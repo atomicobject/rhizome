@@ -35,14 +35,13 @@ const (
 type PlannerBinding string
 
 const (
-	PlannerBindingNone                   PlannerBinding = ""
-	PlannerBindingGenericRequestPlan     PlannerBinding = "generic_request_plan"
-	PlannerBindingAgentStart             PlannerBinding = "agent_start"
-	PlannerBindingOntologyQuery          PlannerBinding = "ontology_query"
-	PlannerBindingQueryRecipeRun         PlannerBinding = "query_recipe_run"
-	PlannerBindingOntologyAuthoringGuide PlannerBinding = "ontology_authoring_guide"
-	PlannerBindingNextID                 PlannerBinding = "next_id"
-	PlannerBindingCurrentUserValidate    PlannerBinding = "current_user_validate"
+	PlannerBindingNone                 PlannerBinding = ""
+	PlannerBindingGenericRequestPlan   PlannerBinding = "generic_request_plan"
+	PlannerBindingAgentStart           PlannerBinding = "agent_start"
+	PlannerBindingOntologyQuery        PlannerBinding = "ontology_query"
+	PlannerBindingQueryRecipeRun       PlannerBinding = "query_recipe_run"
+	PlannerBindingIdentifierProjection PlannerBinding = "identifier_projection"
+	PlannerBindingCurrentUserValidate  PlannerBinding = "current_user_validate"
 )
 
 // RuntimeExemption names a deliberately preserved composition path. It is
@@ -289,9 +288,9 @@ func DefaultRegistry() Registry {
 		request("agent.view.run", "agent view run", CompositionBoundedService, AuthorityReadOnly),
 		static("agent.view.eject", "agent view eject", CompositionBoundedService, AuthorityWriteCapable, empty()),
 		static("agent.ontology-reference", "agent ontology-reference", CompositionNone, AuthorityReadOnly, empty()),
-		boundRequest("agent.ontology-authoring-guide", "agent ontology-authoring-guide", CompositionOneShotRuntime, AuthorityReadOnly, PlannerBindingOntologyAuthoringGuide),
+		boundRequest("agent.ontology-authoring-guide", "agent ontology-authoring-guide", CompositionOneShotRuntime, AuthorityReadOnly, PlannerBindingIdentifierProjection),
 		request("agent.ontology-inspect", "agent ontology-inspect", CompositionValidationProduct, AuthorityReadOnly),
-		boundRequest("agent.next-id", "agent next-id", CompositionOneShotRuntime, AuthorityReadOnly, PlannerBindingNextID),
+		boundRequest("agent.next-id", "agent next-id", CompositionOneShotRuntime, AuthorityReadOnly, PlannerBindingIdentifierProjection),
 		static("agent.current-user.help", "agent current-user", CompositionNone, AuthorityReadOnly, empty()),
 		static("agent.current-user.show", "agent current-user show", CompositionNone, AuthorityReadOnly, empty()),
 		static("agent.current-user.set", "agent current-user set", CompositionBoundedService, AuthorityWriteCapable, empty()),
@@ -377,8 +376,7 @@ func knownPlannerBinding(binding PlannerBinding) bool {
 		PlannerBindingAgentStart,
 		PlannerBindingOntologyQuery,
 		PlannerBindingQueryRecipeRun,
-		PlannerBindingOntologyAuthoringGuide,
-		PlannerBindingNextID,
+		PlannerBindingIdentifierProjection,
 		PlannerBindingCurrentUserValidate:
 		return true
 	default:

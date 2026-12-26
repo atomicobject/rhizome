@@ -9,6 +9,7 @@ import (
 	"sort"
 	"strings"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	"github.com/atomicobject/rhizome/internal/testkit"
@@ -18,6 +19,7 @@ import (
 	"github.com/atomicobject/rhizome/pkg/indexingperf"
 	"github.com/atomicobject/rhizome/pkg/ontology"
 	"github.com/atomicobject/rhizome/pkg/paths"
+	"github.com/atomicobject/rhizome/pkg/sqliteutil"
 	semdb "github.com/atomicobject/rhizome/pkg/store"
 	"github.com/atomicobject/rhizome/pkg/vault/indexlock"
 	"github.com/atomicobject/rhizome/pkg/vault/obsidian"
@@ -670,6 +672,39 @@ func TestRefreshValidationProjectionHeldLockCoreDoesNotReacquireOrRelease(t *tes
 	require.NoError(t, lease.Release())
 }
 
+func TestIdentifierProjectionDefersToPublisherBeforeWritingNotes(t *testing.T) {
+	t.Parallel()
+	for _, state := range []string{"empty publication", "partial publication"} {
+		t.Run(state, func(t *testing.T) {
+			root := writeValidationProjectionVault(t)
+			request := normalizeValidationProjectionRequest(ValidationProjectionRequest{
+				VaultPath: root, NoteMetadata: testkit.NoteMetadataIndexer(t), UseIndexOwnership: true,
+			})
+			lease, acquired, err := indexlock.TryAcquireLease(root, indexlock.AcquireOptions{})
+			require.NoError(t, err)
+			require.True(t, acquired)
+			t.Cleanup(func() { require.NoError(t, lease.Release()) })
+			store, path, cleanup, err := openValidationProjectionStore(t.Context(), request)
+			require.NoError(t, err)
+			t.Cleanup(func() { require.NoError(t, cleanup()) })
+			ctx := t.Context()
+			if state == "empty publication" {
+				require.NoError(t, store.SetScopeConfigHash(ctx, "scope"))
+			} else {
+				require.NoError(t, store.UpsertFileMeta(ctx, codeanchor.FileMeta{Path: "src/empty.go", Lang: "go"}))
+			}
+			closeErr := errors.New("store cleanup failed")
+			result, err := refreshValidationProjectionWithHeldStore(ctx, lease, request, store, path, func() error { return closeErr })
+			require.Nil(t, result)
+			require.ErrorIs(t, err, closeErr)
+			notes, err := store.AllNoteMetadataPaths(ctx)
+			require.NoError(t, err)
+			require.Empty(t, notes)
+			require.NoError(t, lease.Validate(root))
+		})
+	}
+}
+
 func TestValidationProjectionFailureWaitsForQueuedWritesBeforeStoreCleanup(t *testing.T) {
 	t.Parallel()
 	writeErr := errors.New("ontology write failed")
@@ -748,6 +783,48 @@ func TestValidationProjectionFailureWaitsForQueuedWritesBeforeStoreCleanup(t *te
 			}
 		})
 	}
+}
+
+func TestIdentifierProjectionReleasesWriterOnSchemaLockCancellation(t *testing.T) {
+	t.Parallel()
+	root := writeValidationProjectionVault(t)
+	request := ValidationProjectionRequest{
+		VaultPath: root, NoteMetadata: testkit.NoteMetadataIndexer(t), UseIndexOwnership: true,
+	}
+	synctest.Test(t, func(t *testing.T) {
+		release, err := sqliteutil.LockSchemaInit(t.Context(), repoconfig.UnifiedIndexPath(root, ""))
+		require.NoError(t, err)
+
+		ctx, cancel := context.WithCancel(t.Context())
+		done := make(chan struct{})
+		var refreshErr error
+		go func() {
+			result, err := RefreshValidationProjection(ctx, request)
+			refreshErr = errors.Join(err, result.Close())
+			close(done)
+		}()
+		defer func() {
+			cancel()
+			release()
+			<-done
+		}()
+		synctest.Wait()
+		_, held := indexlock.ReadLockData(repoconfig.IndexLockPath(root))
+		require.True(t, held)
+
+		cancel()
+		synctest.Wait()
+		select {
+		case <-done:
+			require.ErrorIs(t, refreshErr, context.Canceled)
+		default:
+			t.Fatal("cancelled projection still waiting for the schema lock")
+		}
+		lease, acquired, err := indexlock.TryAcquireLease(root, indexlock.AcquireOptions{})
+		require.NoError(t, err)
+		require.True(t, acquired)
+		require.NoError(t, lease.Release())
+	})
 }
 
 func TestRefreshValidationProjectionOwnedLockHonorsContention(t *testing.T) {

@@ -11,7 +11,6 @@ import (
 	"time"
 
 	codeanchor "github.com/atomicobject/rhizome/pkg/anchors"
-	"github.com/atomicobject/rhizome/pkg/app/bootstrap/lane"
 	"github.com/atomicobject/rhizome/pkg/app/indexcore"
 	"github.com/atomicobject/rhizome/pkg/app/indexwriter"
 	"github.com/atomicobject/rhizome/pkg/app/noteownership"
@@ -19,49 +18,9 @@ import (
 	"github.com/atomicobject/rhizome/pkg/notemeta"
 	"github.com/atomicobject/rhizome/pkg/ontology"
 	"github.com/atomicobject/rhizome/pkg/paths"
-	"github.com/atomicobject/rhizome/pkg/skilloverlay"
 	semdb "github.com/atomicobject/rhizome/pkg/store"
 	"github.com/atomicobject/rhizome/pkg/vault/indexlock"
-	"github.com/atomicobject/rhizome/pkg/vault/obsidian"
 )
-
-// ValidationProjectionTarget selects the durable live index or an isolated,
-// process-local scratch database. Scratch location is intentionally not caller
-// configurable so WAL never lands on a shared checkout filesystem.
-type ValidationProjectionTarget string
-
-const (
-	ValidationProjectionLive    ValidationProjectionTarget = "live"
-	ValidationProjectionScratch ValidationProjectionTarget = "scratch"
-)
-
-// ValidationProjectionPaths is an exact post-mutation refresh set. A nil
-// request discovers dirtiness; a non-nil empty set is an explicit no-op.
-type ValidationProjectionPaths struct {
-	Changed []paths.NotePath
-	Deleted []paths.NotePath
-}
-
-type ValidationProjectionRequest struct {
-	// Lane owns projection writes inside a live runtime. One-shot callers leave it nil.
-	Lane          lane.Lane
-	VaultPath     string
-	VaultDef      obsidian.VaultDefinition
-	NoteMetadata  notemeta.Indexer
-	NoteReader    obsidian.NoteReader
-	Target        ValidationProjectionTarget
-	SkillOverlays func() (skilloverlay.Manifest, error)
-	ExactPaths    *ValidationProjectionPaths
-	// BeforeMutation runs while the canonical index lock is held and before a
-	// live or scratch projection store is opened. Product orchestration uses it
-	// for read-only barriers that must be atomic with projection entry.
-	BeforeMutation func(context.Context) error
-	// refreshNoteAnchors is post-apply-only. Normal live and scratch validation
-	// projection deliberately leave independently indexed anchor declarations
-	// untouched.
-	refreshNoteAnchors     bool
-	noteAnchorChangedPaths []paths.NotePath
-}
 
 type ProjectionDomain string
 
@@ -151,6 +110,12 @@ func RefreshValidationProjection(ctx context.Context, request ValidationProjecti
 	}
 	result, refreshErr := refreshValidationProjectionWithHeldIndexLock(ctx, lease, request)
 	releaseErr := lease.Release()
+	if request.UseIndexOwnership && result == nil {
+		if refreshErr == nil {
+			refreshErr = ctx.Err()
+		}
+		return nil, errors.Join(refreshErr, releaseErr)
+	}
 	if refreshErr != nil {
 		if result != nil {
 			_ = result.Close()
@@ -172,7 +137,7 @@ func refreshValidationProjectionWithHeldIndexLock(ctx context.Context, lease *in
 	if err := lease.Validate(request.VaultPath); err != nil {
 		return nil, fmt.Errorf("validation projection lease: %w", err)
 	}
-	store, indexPath, cleanup, err := openValidationProjectionStore(request)
+	store, indexPath, cleanup, err := openValidationProjectionStore(ctx, request)
 	if err != nil {
 		return nil, err
 	}
@@ -204,10 +169,14 @@ func refreshValidationProjectionWithHeldStore(
 	if err := lease.Validate(request.VaultPath); err != nil {
 		return nil, errors.Join(fmt.Errorf("validation projection lease: %w", err), result.Close())
 	}
-	reader := request.NoteReader
-	if reader == nil {
-		reader = &obsidian.Note{}
+	if request.UseIndexOwnership {
+		// A note-only refresh leaves published code-anchor declarations untouched.
+		indexed, err := store.HasCodeIndexState(ctx)
+		if err != nil || indexed {
+			return nil, errors.Join(err, result.Close())
+		}
 	}
+	reader := request.projectionReader(ctx, store)
 	store.SetWriteMu(&sync.Mutex{})
 	handlers := indexwriter.Handlers{
 		ApplyNoteMetadataDelta:     store.ApplyNoteMetadataDelta,
@@ -257,6 +226,10 @@ func refreshValidationProjectionWithHeldStore(
 	}()
 
 	changed, deleted, discoverErr := validationProjectionPaths(ctx, request, reader, store, &result.Counters, result.Timings)
+	if discoverErr == errEmptyIndex {
+		queueClosed = true
+		return nil, errors.Join(queue.Close(), result.Close())
+	}
 	if discoverErr != nil {
 		return fail(discoverErr)
 	}

@@ -4,9 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
-	"github.com/atomicobject/rhizome/pkg/app/oneshotruntime"
 	"github.com/atomicobject/rhizome/pkg/app/queryengine/runtimeproviders"
-	"github.com/atomicobject/rhizome/pkg/ontology"
 	"github.com/atomicobject/rhizome/pkg/ontology/idalloc"
 	ontologyquery "github.com/atomicobject/rhizome/pkg/ontology/query"
 	ontoschema "github.com/atomicobject/rhizome/pkg/ontology/schema"
@@ -213,14 +211,11 @@ func (commandOptions *vaultCommandOptions) authoringGuideIDLookup(ctx context.Co
 	if !anyRequestedTypeUsesIDFormat(schema, requested) {
 		return schema, nil, func() {}
 	}
-	live, err := commandOptions.buildOntologyQueryLiveRuntime(ctx, oneshotruntime.OntologyQueryPlan(false, false))
+	runtime, cleanup, err := commandOptions.openAgentIdentifierRuntime(ctx)
 	if err != nil {
 		return schema, nil, func() {}
 	}
-	cleanup := func() { _ = live.Close() }
-	runtime, err := ontology.PublishedRuntimeWithStore(ctx, live.NoteMetadataIndexer(), live.VaultDef, live.IntelStore())
-	if err != nil || runtime == nil || runtime.Schema == nil || runtime.Store == nil {
-		live.RequestOntologyRefresh()
+	if !runtime.Ready {
 		cleanup()
 		return schema, nil, func() {}
 	}

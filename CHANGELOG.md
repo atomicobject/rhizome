@@ -2,6 +2,7 @@
 
 ## [Unreleased]
 
+- In repositories with default note formats and no code index, `rzm agent next-id` and `rzm agent ontology-authoring-guide` can check for added, edited, and deleted notes without indexing code. Run `rzm index` to enable code links. When suggesting IDs, both commands retain the existing refresh behavior for repositories with a code index.
 - `rzm agent next-id` reports an unknown type, unsupported identifier, or invalid path before it builds or refreshes the index. Valid requests still check the latest identifiers.
 - The index takes about a quarter less disk space, because two tables no longer give every note a page of its own that is mostly empty. An index of 5,000 notes shrinks from 151 MB to 110 MB. Existing indexes are converted once, the first time this version opens them. Nothing is sent to an embedding provider again.
 - A first `rzm index`, and one after a large change, reads and prepares several notes at once where it took them one by one. In a vault of 5,000 notes a first index takes about 3.6 s instead of 4.0 s.
