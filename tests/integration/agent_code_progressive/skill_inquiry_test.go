@@ -580,7 +580,7 @@ items:
 		return header, rows, uncited
 	}
 	header, rows, uncited := survey(`{"angles":{"noise":["alarm"],"delay":"delayed"}}`)
-	require.Contains(t, header, "search: text (meaning search failed: ", "search is off, so the result names the fallback and why")
+	require.Contains(t, header, "search: text (meaning search is off here, so results match words only)")
 	require.Contains(t, header, "). every match shown")
 	require.Len(t, rows, 5)
 	require.Contains(t, rows, "retired-echo", "a claim whose standing differs keeps its own line")
@@ -599,6 +599,9 @@ items:
 	require.Contains(t, header, "). more rows: noise")
 	_, rows, _ = survey(`{"angles":{"delay":["nothing says this","delayed"]}}`)
 	require.Contains(t, rows, "by-line", "every phrasing is searched when meaning search is off")
+	header, rows, _ = survey(`{"angles":{"night":["the alarm was missed when night fell"]},"perAngle":1}`)
+	require.Contains(t, rows, "echo", "the record with the most of a phrase's words wins, though none has them all")
+	require.Contains(t, header, "). more rows: night")
 	_, shift, _ := survey(`{"angles":{"title":["overnight"],"intro":["relief"]}}`)
 	require.Contains(t, shift, "a-shift")
 	require.ElementsMatch(t, []string{"title", "intro"}, strings.Split(shift["a-shift"][6], "+"))

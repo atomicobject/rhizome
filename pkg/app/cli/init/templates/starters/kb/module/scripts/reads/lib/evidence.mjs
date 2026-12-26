@@ -7,7 +7,7 @@ import { RAW_EVIDENCE_PATH, linkReference, noteBody, resolvePassage, selectLocat
 import { inSelectedProductScope, normalizeAudience } from '../../lib/modeling-core.mjs';
 import { computeQuoteHash, parseFrontmatterProducts } from '../../verify-quotes.mjs';
 import { isWithdrawn } from '../../../views/knowledge/lib/areas-core.mjs';
-import { paginateRoot, queryError } from './kb-read.mjs';
+import { WORDS_ONLY, isSemanticUnavailable, paginateRoot, queryError } from './kb-read.mjs';
 import { projectionScope, resolveReadScope } from './scope.mjs';
 
 const PROVENANCE = 'source:provenanceSource quoteHash:provenanceQuoteHash speaker:provenanceSpeaker';
@@ -216,6 +216,38 @@ async function markReplaced(rzm, keep, rows, n = 0) {
   return Object.fromEntries(Object.entries({ ...edges.incomplete, ...declared.incomplete, ...declaring.incomplete, ...long }).map(([name, why]) => [`replacements (${name})`, why]));
 }
 
+const SEARCHED = [['kbClaim', CLAIM], ['assertion', ASSERTION]];
+const COMMON = new Set('about after all and any are because been before but can could did does for from had has have how into its not our out over she should that the their them then there they this too was were what when where which who why will with would you your'.split(' '));
+const wordsOf = (phrase) => {
+  const words = phrase.toLowerCase().split(/\s+/).map((word) => word.replace(/^[^\p{L}\p{N}]+|[^\p{L}\p{N}]+$/gu, '')).filter((word) => word.length > 2 && !COMMON.has(word));
+  return words.length ? words : [phrase];
+};
+
+/** Word search wants every word of its text in one record, which a phrase rarely meets. So each word is
+ * searched alone, and an angle keeps the records that match most of its words, rare ones counting more. */
+async function searchWords(rzm, named, perAngle, inScope) {
+  const wanted = named.map(([, phrases]) => [...new Set(phrases.flatMap(wordsOf))]);
+  const all = [...new Set(wanted.flat())];
+  const { data, incomplete, warnings } = await read(rzm, `{ ${all.flatMap((word, i) => SEARCHED.map(([root, fields]) =>
+    `w${i}_${root}: ${root}(text: ${JSON.stringify(word)}, first: ${perAngle}) { ${fields} }`)).join('\n')} }`);
+  const out = { data: {}, incomplete: {}, warnings };
+  for (const [i, words] of wanted.entries()) for (const [root] of SEARCHED) {
+    const scored = new Map();
+    for (const word of words) {
+      const alias = `w${all.indexOf(word)}_${root}`;
+      if (incomplete[alias]) out.incomplete[`a${i}_${root}`] = incomplete[alias];
+      for (const row of data[alias].filter((row) => inScope({ ...row, notePath: row.notePath ?? row.path }))) {
+        const key = `${row.notePath ?? row.path} ${row.kbId}`;
+        scored.set(key, { row, score: (scored.get(key)?.score ?? 0) + 1 / data[alias].length });
+      }
+    }
+    const best = [...scored.values()].sort((a, b) => b.score - a.score);
+    if (best.length > perAngle) out.incomplete[`a${i}_${root}`] = 'more rows';
+    out.data[`a${i}_${root}`] = best.slice(0, perAngle).map(({ row }) => row);
+  }
+  return out;
+}
+
 /**
  * Searches YAML claims and Markdown assertions from every angle at once.
  * `angles` maps a name to phrasings of one idea. A record found from several angles appears once and lists them.
@@ -225,14 +257,15 @@ export async function survey(rzm, { angles, perAngle = 8, ...args }) {
   const named = Object.entries(angles ?? {}).map(([name, phrases]) => [name, [phrases].flat()]);
   if (!named.length) throw new Error('Pass {"angles": {"<name>": ["<phrase>", "<other phrasing>"]}}');
   const { selectedProducts, inScope, keep, open, tell } = await readScope(args);
-  // Meaning search takes every phrasing at once. Word search takes one, so each gets its own.
-  const search = (lane) => read(rzm, `{ ${named.flatMap(([, phrases], i) => (lane === 'semantic' ? [phrases] : phrases).flatMap((phrase, j) =>
-    [['kbClaim', CLAIM], ['assertion', ASSERTION]].map(([root, fields]) =>
-      `a${i}_${j}_${root}: ${root}(${lane}: ${JSON.stringify(phrase)}, first: ${Number(perAngle)}) { ${fields} }`))).join('\n')} }`);
   const sources = paginateRoot(rzm, 'source', SOURCE);
   let lane = 'semantic';
   let fallback;
-  const found = await search(lane).catch((error) => { fallback = error.message; return search((lane = 'text')); });
+  const found = await read(rzm, `{ ${named.flatMap(([, phrases], i) => SEARCHED.map(([root, fields]) =>
+    `a${i}_${root}: ${root}(semantic: ${JSON.stringify(phrases)}, first: ${Number(perAngle)}) { ${fields} }`)).join('\n')} }`).catch(({ message }) => {
+    lane = 'text';
+    fallback = isSemanticUnavailable(message) ? WORDS_ONLY : `meaning search failed: ${message}`;
+    return searchWords(rzm, named, Number(perAngle), inScope);
+  });
   const angleOf = (alias) => named[Number(/\d+/.exec(alias)[0])][0];
   const hits = new Map();
   for (const [alias, rows] of Object.entries(found.data)) {

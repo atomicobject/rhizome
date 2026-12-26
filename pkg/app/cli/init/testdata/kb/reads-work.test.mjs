@@ -6,7 +6,7 @@ import { cpSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync } fr
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import test from 'node:test';
-import { isSemanticUnavailable } from '../../templates/starters/kb/module/scripts/reads/lib/kb-read.mjs';
+import { WORDS_ONLY, isSemanticUnavailable } from '../../templates/starters/kb/module/scripts/reads/lib/kb-read.mjs';
 
 const module = new URL('../../templates/starters/kb/module/', import.meta.url);
 const AsyncFunction = (async () => {}).constructor;
@@ -86,7 +86,7 @@ test('inquire asks a vault with no embedding provider for semantic recall once, 
   assert.equal(off.calls.queries.length, 1 + 1 + INQUIRE_ROOTS.length, 'type discovery, one semantic probe, one lexical read per root');
 
   assert.equal(out.recallMode, 'lexical');
-  assert.equal(out.semanticFallbackReason, 'semantic search is unavailable');
+  assert.equal(out.semanticFallbackReason, WORDS_ONLY);
   for (const name of INQUIRE_ROOTS) {
     assert.equal(out.coverage[name].recallMode, 'lexical', name);
     assert.equal(out.coverage[name].error, undefined, name);
@@ -105,7 +105,8 @@ test('disabled runtime embeddings return a code-mode failure on stderr before Gr
   assert.equal(engine.calls.semantic.length, 1);
   assert.equal(engine.calls.text.length, INQUIRE_ROOTS.length);
   assert.equal(out.recallMode, 'lexical');
-  assert.match(out.semanticFallbackReason, /embeddings not enabled/);
+  assert.equal(out.semanticFallbackReason, WORDS_ONLY);
+  assert.doesNotMatch(JSON.stringify(out), /embeddings not enabled/, 'a setting is not reported as a refused read');
 });
 
 test('inquire labels semantic-only terms lexical-fallback when the vault has no embedding provider', async (t) => {
@@ -114,7 +115,7 @@ test('inquire labels semantic-only terms lexical-fallback when the vault has no 
   assert.deepEqual(off.calls.semantic, ['source']);
   assert.equal(off.calls.text.length, INQUIRE_ROOTS.length);
   assert.equal(out.recallMode, 'lexical-fallback');
-  assert.equal(out.semanticFallbackReason, 'no note embedding provider available');
+  assert.equal(out.semanticFallbackReason, WORDS_ONLY);
   assert.equal(out.coverage.kbClaim.recallMode, 'lexical-fallback');
 });
 
