@@ -9,6 +9,7 @@ import (
 	"net/http/httptest"
 	"strings"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	appruntime "github.com/atomicobject/rhizome/pkg/app/runtime"
@@ -184,16 +185,19 @@ func TestDiagnosticHealthProbesRecordOnlyWhenUnhealthyOrSlow(t *testing.T) {
 		status, delay = code, wait
 		s.observeRequest(s.mux).ServeHTTP(httptest.NewRecorder(), httptest.NewRequest(http.MethodGet, "http://127.0.0.1"+appruntime.HealthPath, nil))
 	}
-	probe(http.StatusOK, 0)
-	probe(http.StatusOK, 0)
-	probe(http.StatusInternalServerError, 0)
-	probe(http.StatusOK, quietHealthLimit)
-	require.Panics(t, func() { probe(0, 0) })
-	ctx, cancel := context.WithCancel(context.Background())
-	cancel()
-	status, delay = http.StatusOK, 0
-	s.observeRequest(s.mux).ServeHTTP(httptest.NewRecorder(), httptest.NewRequest(http.MethodGet, "http://127.0.0.1"+appruntime.HealthPath, nil).WithContext(ctx))
-	s.observeRequest(s.mux).ServeHTTP(httptest.NewRecorder(), httptest.NewRequest(http.MethodGet, "http://127.0.0.1/api/other", nil))
+	synctest.Test(t, func(t *testing.T) {
+		probe(http.StatusOK, 0)
+		probe(http.StatusOK, 0)
+		probe(http.StatusOK, quietHealthLimit-time.Nanosecond)
+		probe(http.StatusInternalServerError, 0)
+		probe(http.StatusOK, quietHealthLimit)
+		require.Panics(t, func() { probe(0, 0) })
+		ctx, cancel := context.WithCancel(context.Background())
+		cancel()
+		status, delay = http.StatusOK, 0
+		s.observeRequest(s.mux).ServeHTTP(httptest.NewRecorder(), httptest.NewRequest(http.MethodGet, "http://127.0.0.1"+appruntime.HealthPath, nil).WithContext(ctx))
+		s.observeRequest(s.mux).ServeHTTP(httptest.NewRecorder(), httptest.NewRequest(http.MethodGet, "http://127.0.0.1/api/other", nil))
+	})
 	require.NoError(t, recorder.Close())
 	events, err := diagnostics.ReadEvents(root, diagnostics.Filter{})
 	require.NoError(t, err)
