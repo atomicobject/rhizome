@@ -206,6 +206,22 @@ func configHasTopLevelKey(path string, key string) bool {
 	return false
 }
 
+// Each read-only walk shares directory prefixes. The cache also retains file
+// names, so replace it in batches instead of keeping the entire tree.
+func newLayoutWalkResolver(root paths.VaultPaths) func(string) (paths.RelPath, error) {
+	const batchSize = 256
+	var links *paths.SymlinkCache
+	remaining := 0
+	return func(path string) (paths.RelPath, error) {
+		if remaining == 0 {
+			links = paths.NewSymlinkCache()
+			remaining = batchSize
+		}
+		remaining--
+		return root.RelStrictCached(path, links)
+	}
+}
+
 // detectVaults proposes vault definitions from common markers.
 func detectVaults(root string) []VaultSuggestion {
 	var suggestions []VaultSuggestion
@@ -307,6 +323,7 @@ func findObsidianVault(root string) string {
 	found := ""
 	matcher := initIgnoreMatcher(root)
 	rootPaths, _ := paths.NewVaultPaths(root)
+	relStrict := newLayoutWalkResolver(rootPaths)
 	walkRoot := root
 	if rootPaths.Root() != "" {
 		walkRoot = rootPaths.Root()
@@ -320,7 +337,7 @@ func findObsidianVault(root string) string {
 			return fs.SkipAll
 		}
 		if d.IsDir() {
-			if rel, relErr := rootPaths.RelStrict(path); relErr == nil {
+			if rel, relErr := relStrict(path); relErr == nil {
 				if shouldSkipDir(rel.String(), d.Name(), matcher) {
 					return filepath.SkipDir
 				}
@@ -398,6 +415,7 @@ func hasMarkdown(path string) bool {
 
 	matcher := initIgnoreMatcher(path)
 	rootPaths, _ := paths.NewVaultPaths(path)
+	relStrict := newLayoutWalkResolver(rootPaths)
 	walkRoot := path
 	if rootPaths.Root() != "" {
 		walkRoot = rootPaths.Root()
@@ -408,7 +426,7 @@ func hasMarkdown(path string) bool {
 			return err
 		}
 		if d.IsDir() {
-			if rel, relErr := rootPaths.RelStrict(p); relErr == nil {
+			if rel, relErr := relStrict(p); relErr == nil {
 				if shouldSkipDir(rel.String(), d.Name(), matcher) {
 					return filepath.SkipDir
 				}

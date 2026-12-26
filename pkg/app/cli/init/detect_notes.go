@@ -68,6 +68,7 @@ func scanMarkdownDirCandidate(root, dir, name string) markdownDirCandidate {
 	}
 
 	rootPaths, _ := paths.NewVaultPaths(root)
+	relStrict := newLayoutWalkResolver(rootPaths)
 	matcher := initIgnoreMatcher(root)
 
 	_ = filepath.WalkDir(dir, func(path string, d fs.DirEntry, err error) error {
@@ -75,7 +76,7 @@ func scanMarkdownDirCandidate(root, dir, name string) markdownDirCandidate {
 			return err
 		}
 		if d.IsDir() {
-			if rel, relErr := rootPaths.RelStrict(path); relErr == nil && shouldSkipDir(rel.String(), d.Name(), matcher) {
+			if rel, relErr := relStrict(path); relErr == nil && shouldSkipDir(rel.String(), d.Name(), matcher) {
 				return filepath.SkipDir
 			}
 			return nil

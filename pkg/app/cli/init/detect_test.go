@@ -128,3 +128,28 @@ func TestDetectLayout_SuggestsUnconventionalKnowledgeDir(t *testing.T) {
 	require.NoError(t, err)
 	assert.Equal(t, []string{"handbookish/**/*.md"}, layout.SuggestedVault.Includes)
 }
+
+func TestDetectLayoutResolvesLinksAgainOnEachWalk(t *testing.T) {
+	t.Parallel()
+	root := t.TempDir()
+	require.NoError(t, os.MkdirAll(filepath.Join(root, ".git"), 0o755))
+	writeFixtureFile(t, root, ".gitignore", "ignored/\n")
+	writeFixtureFile(t, root, "ignored/go.mod", "module ignored\n")
+	writeFixtureFile(t, root, "ignored/main.go", "")
+	writeFixtureFile(t, root, "src/go.mod", "module example\n")
+	writeFixtureFile(t, root, "src/A.go", "")
+	writeFixtureFile(t, root, "src/B.go", "")
+	link := filepath.Join(root, "src", "alias.go")
+	require.NoError(t, os.Symlink("missing.go", filepath.Join(root, "src", "broken.go")))
+
+	for _, target := range []string{"A.go", "B.go"} {
+		require.NoError(t, os.Symlink(target, link))
+		layout, err := DetectLayout(root)
+		require.NoError(t, err)
+		require.Equal(t, []string{".gitignore", "src/A.go", "src/B.go", "src/" + target, "src/broken.go", "src/go.mod"}, layout.Code.Files)
+		require.Equal(t, 4, layout.Code.FileCount)
+		require.Equal(t, []string{"src"}, layout.Code.GoRoots)
+		require.Equal(t, []string{"ignored"}, candidateRels(layout.IgnoredRepoCandidates))
+		require.NoError(t, os.Remove(link))
+	}
+}
