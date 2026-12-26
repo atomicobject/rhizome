@@ -135,28 +135,42 @@ func AllocateBatch(ctx context.Context, schema *ontoschema.Schema, store Store, 
 	return AllocateRequest(ctx, schema, store, Request{Type: typeName, Count: count})
 }
 
-// AllocateRequest dispatches allocation from the compiled identifier strategy.
-func AllocateRequest(ctx context.Context, schema *ontoschema.Schema, store Store, request Request) (*Result, error) {
+type allocationPlan struct {
+	result   *Result
+	field    *ontoschema.Field
+	strategy ontoschema.IdentifierStrategyContract
+	input    ontoschema.IdentifierAllocationRequest
+}
+
+// ValidateRequest checks the declared type and strategy before the caller opens
+// the index. The result carries request metadata for typed errors, never an ID.
+func ValidateRequest(schema *ontoschema.Schema, request Request) (*Result, error) {
+	plan, err := prepareRequest(schema, request)
+	return plan.result, err
+}
+
+func prepareRequest(schema *ontoschema.Schema, request Request) (allocationPlan, error) {
+	var plan allocationPlan
 	if schema == nil {
-		return nil, ErrSchemaMissing
+		return plan, ErrSchemaMissing
 	}
 	typeName := strings.TrimSpace(request.Type)
 	if typeName == "" {
-		return nil, fmt.Errorf("%w: type name required", ErrTypeNotFound)
+		return plan, fmt.Errorf("%w: type name required", ErrTypeNotFound)
 	}
 	nt := schema.Types[typeName]
 	if nt == nil {
-		return nil, fmt.Errorf("%w: %q is not a typed note family", ErrTypeNotFound, typeName)
+		return plan, fmt.Errorf("%w: %q is not a typed note family", ErrTypeNotFound, typeName)
 	}
 	field := nt.PreferredIdentifierField()
 	if field == nil {
-		return nil, fmt.Errorf("%w: type %q has no @identifier(preferred: true) field", ErrNoPreferredIdentifier, typeName)
+		return plan, fmt.Errorf("%w: type %q has no @identifier(preferred: true) field", ErrNoPreferredIdentifier, typeName)
 	}
 	if field.IsDerivableIdentifier || strings.TrimSpace(field.DerivedSuffix) != "" {
-		return nil, fmt.Errorf("%w: %s.%s is derived from its parent and bypasses identifier allocation", ErrUnsupportedForType, typeName, field.Name)
+		return plan, fmt.Errorf("%w: %s.%s is derived from its parent and bypasses identifier allocation", ErrUnsupportedForType, typeName, field.Name)
 	}
 	if field.IdentifierFormat == nil {
-		return nil, fmt.Errorf("%w: %s.%s does not declare prefix; add prefix:\"...\" to @identifier or allocate manually", ErrUnsupportedForType, typeName, field.Name)
+		return plan, fmt.Errorf("%w: %s.%s does not declare prefix; add prefix:\"...\" to @identifier or allocate manually", ErrUnsupportedForType, typeName, field.Name)
 	}
 
 	count := request.Count
@@ -167,28 +181,39 @@ func AllocateRequest(ctx context.Context, schema *ontoschema.Schema, store Store
 		count = MaxBatchCount
 	}
 	paths := append([]string(nil), request.Paths...)
-	result := requestResult(typeName, field, count, paths)
+	plan.field = field
+	plan.result = requestResult(typeName, field, count, paths)
 
 	strategy, err := field.IdentifierFormat.StrategyContract()
 	if err != nil {
-		return result, fmt.Errorf("%w: %v", ErrUnsupportedForType, err)
+		return plan, fmt.Errorf("%w: %v", ErrUnsupportedForType, err)
 	}
-	strategyRequest := ontoschema.IdentifierAllocationRequest{Count: count, Paths: paths}
-	if err := strategy.ValidateAllocationRequest(strategyRequest); err != nil {
-		return result, translateStrategyError(err)
+	plan.input = ontoschema.IdentifierAllocationRequest{Count: count, Paths: paths}
+	if err := strategy.ValidateAllocationRequest(plan.input); err != nil {
+		return plan, translateStrategyError(err)
+	}
+	plan.strategy = strategy
+	return plan, nil
+}
+
+// AllocateRequest dispatches allocation from the compiled identifier strategy.
+func AllocateRequest(ctx context.Context, schema *ontoschema.Schema, store Store, request Request) (*Result, error) {
+	plan, err := prepareRequest(schema, request)
+	if err != nil {
+		return plan.result, err
 	}
 	if store == nil {
-		return result, ErrStoreMissing
+		return plan.result, ErrStoreMissing
 	}
-	inventory, err := collectIdentifierInventory(ctx, schema, store, typeName, field)
+	inventory, err := collectIdentifierInventory(ctx, schema, store, plan.result.Type, plan.field)
 	if err != nil {
-		return result, err
+		return plan.result, err
 	}
-	allocation, err := strategy.Allocate(strategyRequest, ontoschema.IdentifierReservationInventory{Reservations: inventory.reservations})
+	allocation, err := plan.strategy.Allocate(plan.input, ontoschema.IdentifierReservationInventory{Reservations: inventory.reservations})
 	if err != nil {
-		return result, translateStrategyError(err)
+		return plan.result, translateStrategyError(err)
 	}
-	return buildResult(result, inventory, strategy, allocation)
+	return buildResult(plan.result, inventory, plan.strategy, allocation)
 }
 
 func requestResult(typeName string, field *ontoschema.Field, count int, paths []string) *Result {
