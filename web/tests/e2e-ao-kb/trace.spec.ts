@@ -196,11 +196,19 @@ test("keyboard cards and list links work, source extraction is separate, and unk
   await expect(history.filter({ hasText: "Also cites this source" })).toHaveCount(12);
 
   const claim = view.locator("[data-row]:visible").filter({ hasText: CLAIM_TITLE }).first();
+  const claimNote = /[?&]note=assertions%2Fclinic-patient-books-own-slot\.md(?:&|$)/;
+  const open = leaf(page).getByRole("link", { name: "Open", exact: true });
+
+  // On a narrow list Enter shows the leaf. On a wide list it opens the full record immediately.
+  await page.setViewportSize({ width: 728, height: 1000 });
+  await expect(leaf(page)).toBeHidden();
   await claim.getByRole("button").focus();
   await page.keyboard.press("Enter");
-  await leaf(page).getByRole("link", { name: "Open", exact: true }).focus();
+  await expect(open).toHaveAttribute("href", claimNote);
+  await open.focus();
+  await expect(open).toBeFocused();
   await page.keyboard.press("Enter");
-  await expect(page).toHaveURL(/note=assertions%2Fclinic-patient-books-own-slot.md/);
+  await expect(page).toHaveURL(claimNote);
   await expect(
     frame(page).getByRole("heading", { level: 1, name: CLAIM_TITLE, exact: true }),
   ).toBeVisible();
