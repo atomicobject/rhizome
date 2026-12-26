@@ -68,9 +68,22 @@ func (e *executor) propertyTypedNotes(ctx context.Context, args map[string]any, 
 	return e.filterTypedRecords(ctx, pathsList, typeFilter, first)
 }
 
+// semanticUnavailable fails one semantic root and leaves the query's other roots
+// to answer.
+func (e *executor) semanticUnavailable() error {
+	const alternative = "a typed root's text: argument matches words without embeddings"
+	switch {
+	case e.deps.SemanticErr != nil:
+		return fmt.Errorf("semantic search is unavailable: %w; %s", e.deps.SemanticErr, alternative)
+	case e.deps.SemanticSearcher == nil:
+		return fmt.Errorf("semantic search is unavailable; %s", alternative)
+	}
+	return nil
+}
+
 func (e *executor) semanticNotes(ctx context.Context, queryTerms []string, first int) ([]*noteRecord, error) {
-	if e.deps.SemanticSearcher == nil {
-		return nil, fmt.Errorf("semantic search is unavailable")
+	if err := e.semanticUnavailable(); err != nil {
+		return nil, err
 	}
 	var results []semantic.Result
 	for _, queryText := range queryTerms {
@@ -114,8 +127,8 @@ func (e *executor) semanticNotes(ctx context.Context, queryTerms []string, first
 // semanticTypedNotes is a typed-slice survey, not a fallback for unbounded or
 // failed queries. Docs: [[ontology-graphql-query-contract#^SPEC-0042-US5]]
 func (e *executor) semanticTypedNotes(ctx context.Context, queryTerms []string, typeFilter string, first int) ([]*noteRecord, error) {
-	if e.deps.SemanticSearcher == nil {
-		return nil, fmt.Errorf("semantic search is unavailable")
+	if err := e.semanticUnavailable(); err != nil {
+		return nil, err
 	}
 	results, err := e.deps.SemanticSearcher.SurveyNodesByType(ctx, semantic.SurveyNodesByTypeRequest{
 		QueryTerms: queryTerms,
@@ -335,6 +348,8 @@ func (e *executor) resolveNoteConnectionSelectionSet(ctx context.Context, record
 		}
 		key := responseKey(field)
 		switch field.Name {
+		case "__typename":
+			out[key] = field.ObjectDefinition.Name
 		case "nodes":
 			out[key] = e.resolveNodeList(ctx, records, field.SelectionSet, append(path, key))
 		case "pageInfo":
@@ -397,6 +412,8 @@ func (e *executor) resolveSearchSelectionSet(ctx context.Context, field *ast.Fie
 		}
 		key := responseKey(current)
 		switch current.Name {
+		case "__typename":
+			out[key] = current.ObjectDefinition.Name
 		case "nodes":
 			out[key] = e.resolveNodeList(ctx, records, current.SelectionSet, append(path, key))
 		case "pageInfo":
@@ -421,6 +438,8 @@ func (e *executor) resolvePageInfoSelectionSet(info pageInfo, set ast.SelectionS
 		}
 		key := responseKey(field)
 		switch field.Name {
+		case "__typename":
+			out[key] = field.ObjectDefinition.Name
 		case "queryShapeVersion":
 			out[key] = firstNonEmpty(info.QueryShapeVersion, "v1")
 		case "requestedFirst":

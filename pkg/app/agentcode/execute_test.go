@@ -32,11 +32,39 @@ return {calls:[first.payload.calls, second.payload.calls], close:typeof rzm.clos
 	require.Equal(t, "function", value["files"])
 }
 
+func TestExecuteAcceptsGraphQLNameAndNamesTheClosestMethods(t *testing.T) {
+	requireNode(t)
+	fake := writeExecuteServer(t, `reply({ok:true, exitCode:0, payload:{op:frame.params.operation, input:frame.params.input}});`)
+	result, err := Execute(context.Background(), executeOptions(t, fake, `
+const calls = [rzm.graphql("{ a }"), rzm.graphql({query:"{ b }", variables:{n:1}}), rzm.ontologyQuery("{ c }"), rhizome.query("{ d }")];
+return {absent: rzm.queryAll?.() ?? "absent", calls: (await Promise.all(calls)).map(call => call.payload)};`))
+	require.NoError(t, err)
+	require.True(t, result.OK, "%+v", result.Error)
+	require.JSONEq(t, `{"absent":"absent","calls":[
+		{"op":"ontology_query","input":{"query":"{ a }"}},
+		{"op":"ontology_query","input":{"query":"{ b }","variables":{"n":1}}},
+		{"op":"ontology_query","input":{"query":"{ c }"}},
+		{"op":"ontology_query","input":{"query":"{ d }"}}]}`, string(result.Result))
+
+	for code, message := range map[string]string{
+		`return await rzm.semantic({});`:            "rzm.semantic is not a function. rzm has no semantic; closest: semanticQuery",
+		`const {fileText} = rzm; fileText();`:       "rzm has no fileText; closest: files, fileContext",
+		`return await rzm.graph.path({from:"a"});`:  "rzm has no graph; closest: graphql, graphPath",
+		`return await rzm.zebra({});`:               "rzm has no zebra; its methods are ",
+		`const local = {}; return local.semantic()`: "local.semantic is not a function",
+	} {
+		result, err := Execute(context.Background(), executeOptions(t, fake, code))
+		require.NoError(t, err)
+		require.Equal(t, "script_failed", result.Error.Code)
+		require.Contains(t, result.Error.Message, message)
+	}
+}
+
 func TestExecuteForwardsSessionAndReadWrite(t *testing.T) {
 	requireNode(t)
-	fake := writeExecuteServer(t, `reply({ok:true, exitCode:0, payload:{args:process.argv.slice(2), initialize, sessionId:frame.params.sessionId}});`)
+	fake := writeExecuteServer(t, `reply({ok:true, exitCode:0, payload:{args:process.argv.slice(2), initialize, sessionId:frame.params.sessionId, timeoutMs:frame.params.timeoutMs}});`)
 	options := executeOptions(t, fake, `return await rzm.files({name:"read"}, {sessionId:"call-session"});`)
-	options.SessionID, options.ReadWrite = "connection-session", true
+	options.SessionID, options.ReadWrite, options.Timeout = "connection-session", true, 2*time.Minute
 	result, err := Execute(context.Background(), options)
 	require.NoError(t, err)
 	require.True(t, result.OK)
@@ -45,12 +73,14 @@ func TestExecuteForwardsSessionAndReadWrite(t *testing.T) {
 			Args       []string       `json:"args"`
 			Initialize map[string]any `json:"initialize"`
 			SessionID  string         `json:"sessionId"`
+			TimeoutMS  int            `json:"timeoutMs"`
 		} `json:"payload"`
 	}
 	require.NoError(t, json.Unmarshal(result.Result, &outcome))
 	require.Contains(t, outcome.Payload.Args, "--read-write")
 	require.Equal(t, "connection-session", outcome.Payload.Initialize["sessionId"])
 	require.Equal(t, "call-session", outcome.Payload.SessionID)
+	require.InDelta(t, 120_000, outcome.Payload.TimeoutMS, 10_000, "one slow call may use the whole deadline")
 }
 
 func TestExecuteExposesInputToScript(t *testing.T) {

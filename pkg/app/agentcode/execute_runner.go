@@ -41,6 +41,17 @@ function errorRecord(error, fallback) {
   }
   return { code: fallback, message: String(error?.message || error || fallback), details: {} };
 }
+// A wrong method name fails as a plain TypeError, so name the real methods.
+function explainMissingMethod(error, missing, methods) {
+  if (!(error instanceof TypeError)) return error;
+  const name = Array.from(missing).findLast(name => new RegExp("(^|\\W)" + name + " is not a function").test(error.message) || error.message.startsWith("Cannot read properties of undefined"));
+  if (name === undefined) return error;
+  const words = value => value.split(/(?=[A-Z])/).map(word => word.toLowerCase());
+  const asked = words(name);
+  const shared = method => words(method).filter(word => asked.some(other => word.startsWith(other) || other.startsWith(word))).length;
+  const closest = methods.filter(shared).sort((a, b) => shared(b) - shared(a) || a.length - b.length).slice(0, 3);
+  return new TypeError(error.message + ". rzm has no " + name + "; " + (closest.length ? "closest: " + closest.join(", ") : "its methods are " + methods.join(", ")));
+}
 let unhandledError;
 process.on("unhandledRejection", error => { unhandledError ??= errorRecord(error, "unhandled_rejection"); });
 
@@ -107,7 +118,7 @@ try {
         lateCallError ??= errorRecord(error, "execution_finished");
         return Promise.reject(error);
       }
-      const activeClient = client ??= sdk.createManagedClient({ sessionId: config.sessionId }, connection);
+      const activeClient = client ??= sdk.createManagedClient({ sessionId: config.sessionId, timeoutMs: config.callTimeoutMs }, connection);
       const writeMode = classifyWriteCall(operation, args[0]);
       const promise = activeClient[method](...args).then(outcome => {
         recordOutcomeEvidence(operation, writeMode, outcome);
@@ -141,12 +152,21 @@ try {
       return tracked;
     };
   }
-  Object.freeze(rzm);
+  // A query string is the common shape, and graphql and query the common names for it.
+  const ontologyQuery = rzm.ontologyQuery;
+  rzm.ontologyQuery = rzm.graphql = rzm.query = (input, ...options) => ontologyQuery(typeof input === "string" ? { query: input } : input, ...options);
+  // An absent method still reads as undefined, so a script can test for one.
+  const missingMethods = new Set();
+  const api = new Proxy(Object.freeze(rzm), { get(methods, name) {
+    if (typeof name === "string" && /^\w+$/.test(name) && !(name in methods)) missingMethods.add(name);
+    return methods[name];
+  } });
+  globalThis.rhizome = api;
   originalWrite('{"executionReady":true}\n');
   const AsyncFunction = Object.getPrototypeOf(async function () {}).constructor;
   let value, executionError;
-  try { value = await new AsyncFunction("rzm", "input", config.code)(rzm, config.input ?? null); }
-  catch (error) { executionError = errorRecord(error, "script_failed"); }
+  try { value = await new AsyncFunction("rzm", "input", config.code)(api, config.input ?? null); }
+  catch (error) { executionError = errorRecord(explainMissingMethod(error, missingMethods, Object.keys(rzm)), "script_failed"); }
   finally { acceptingCalls = false; }
   await Promise.all(Array.from(pendingCalls, record => record.wait));
   executionError ??= lateCallError;

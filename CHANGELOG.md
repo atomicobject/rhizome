@@ -30,6 +30,16 @@
 - When an index was written by a newer Rhizome, the message says so and names `rzm update`. It no longer suggests a rebuild, which would replace the newer index.
 - When a repository is not trusted, the message says that only a person may run `rzm trust`, in their own terminal.
 - A scheduled task's prompt says how large its note for the next run is, what size to aim for, and when and how the previous run ended.
+- Queries that agents write on the first try now work or say what to change:
+  - In code mode, `rzm.graphql` and `rzm.query` are other names for `rzm.ontologyQuery`, and all accept a plain query string. An unknown method's error names the closest real ones.
+  - `rzm ontology query` and `rzm agent ontology-query` accept the query as an argument, and `rzm graphql`, or `rzm query`, runs the same command. `rzm ontology query` prints a failed query or bad input as JSON on stdout and exits 1, so a pipe shows the reason.
+  - A code-mode query that fails before it runs returns `{data: null, errors: [...]}` as its payload. Before, the payload was empty.
+  - A shared interface's rows expose `title`, `path` and `ref`, and notes expose `notePath` as well as `path`. A field your schema declares with one of these names keeps its meaning.
+  - `filters` and `sort` accept one object without brackets. Before, `filters: {...}` was ignored and returned every record. `op: in` also reads its list from `value`. An unknown filter field's error lists the fields that exist.
+  - `__typename` works on every object, and `__type` and `__schema` work beside other roots.
+  - In a vault without embeddings, a `semantic:` root returns an error for that root only. Before, the whole query failed.
+- When `rzm agent code execute` runs out of time, the error names the calls that finished and the ones still waiting. A longer `--timeout` now also applies to a single slow call, up to 5 minutes. Redirecting the output to a file writes the whole result there instead of a summary.
+- The `rhizome` skill's code mode guide is half as long, so agents can read it in one step. Rarely needed parts moved to `code-mode-details.md`.
 - The index takes about a quarter less disk space, because two tables no longer give every note a page of its own that is mostly empty. An index of 5,000 notes shrinks from 151 MB to 110 MB. Existing indexes are converted once, the first time this version opens them. Nothing is sent to an embedding provider again.
 - A first `rzm index`, and one after a large change, reads and prepares several notes at once where it took them one by one. In a vault of 5,000 notes a first index takes about 3.6 s instead of 4.0 s.
 - `rzm index` does less repeated work after a small edit: it no longer resolves the folders of a note before each time it opens it, and it sorts the link graph once instead of twice. In a vault of 5,000 notes this saves about 0.08 s per run.

@@ -459,3 +459,22 @@ func TestAgentCodeSpillPreservesExplicitFileGaps(t *testing.T) {
 	require.Contains(t, string(omissions), `"unmatchedInputIndexes":[1,3]`)
 	require.Contains(t, string(omissions), `"metadataStatus":"differs_from_live"`)
 }
+
+func TestRedirectedToFileTellsAUserFileFromACapturedShell(t *testing.T) {
+	dir := t.TempDir()
+	open := func(name string) *os.File {
+		file, err := os.OpenFile(filepath.Join(dir, name), os.O_CREATE|os.O_WRONLY|os.O_APPEND, 0o600)
+		require.NoError(t, err)
+		t.Cleanup(func() { _ = file.Close() })
+		return file
+	}
+	out := open("out.json")
+	require.True(t, redirectedToFile(out, open("err.log")))
+	require.False(t, redirectedToFile(out, open("out.json")), "an agent shell captures both streams in one file")
+	require.False(t, redirectedToFile(&bytes.Buffer{}, out))
+	reader, writer, err := os.Pipe()
+	require.NoError(t, err)
+	defer reader.Close()
+	defer writer.Close()
+	require.False(t, redirectedToFile(writer, out))
+}

@@ -26,8 +26,8 @@ const (
 // it equal to the Cobra root's commands, since pkg must not import cmd.
 var BuiltinCommandNames = []string{
 	"agent", "auth", "changelog", "ci", "claude", "code", "codex", "completion", "config", "credentials",
-	"desktop", "desktop-bridge", "diagnostics", "doctor", "graph", "harness", "health", "help", "hook", "index", "init", "l",
-	"list", "mcp", "module", "new-worktree", "note", "ontology", "prompt", "query-recipe", "search", "serve",
+	"desktop", "desktop-bridge", "diagnostics", "doctor", "graph", "graphql", "harness", "health", "help", "hook", "index", "init", "l",
+	"list", "mcp", "module", "new-worktree", "note", "ontology", "prompt", "query", "query-recipe", "search", "serve",
 	"start", "status", "stop", "tasks", "trust", "untrust", "update", "use", "validate", "vault", "version", "view",
 }
 

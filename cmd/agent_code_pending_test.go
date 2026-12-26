@@ -3,6 +3,7 @@ package cmd
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"net/http"
 	"path/filepath"
@@ -13,6 +14,7 @@ import (
 	"github.com/atomicobject/rhizome/pkg/app/agentapi"
 	"github.com/atomicobject/rhizome/pkg/app/bootstrap"
 	actions "github.com/atomicobject/rhizome/pkg/app/operations"
+	appruntime "github.com/atomicobject/rhizome/pkg/app/runtime"
 	vaultconfig "github.com/atomicobject/rhizome/pkg/vault/config"
 	"github.com/atomicobject/rhizome/pkg/vault/indexlock"
 	"github.com/stretchr/testify/require"
@@ -88,4 +90,31 @@ func TestAgentCodePendingReadHonorsCancellation(t *testing.T) {
 	outcome, err = call(base, "ontology_query", map[string]any{"query": "{ project(first: 1) { title } }"})
 	require.NoError(t, err)
 	require.True(t, outcome.OK, "cancellation must not force fallback or invalidate the connection")
+}
+
+func TestAgentCodeFailedQueryCarriesErrorsInItsPayload(t *testing.T) {
+	options := newRuntimeOptionsForTest(t)
+	vault := setupAgentTestVault(t, nil)
+	options.vaultName = vault.name
+	attachFakeRuntime(t, vault.path, func(w http.ResponseWriter, r *http.Request) {
+		var request appruntime.AgentOpRequest
+		require.NoError(t, json.NewDecoder(r.Body).Decode(&request))
+		writeOutcome(t, w, codeModeFailure(errors.New(request.Input["query"].(string))), 1)
+	})
+	base := contextWithCommandEnv(vaultconfig.WithEnv(context.Background(), vault.env), commandEnv{Getwd: func() (string, error) { return vault.path, nil }})
+	call, err := options.newAgentCodeInvoker(base, false)
+	require.NoError(t, err)
+	for failure, payload := range map[string]string{
+		`{"errors":[{"message":"no such field","path":["a"]}]}`: `{"data":null,"errors":[{"message":"no such field","path":["a"]}]}`,
+		`{"code":"stale","message":"index is stale"}`:           `{"data":null,"errors":[{"message":"index is stale"}]}`,
+		`plain failure`: `{"data":null,"errors":[{"message":"plain failure"}]}`,
+	} {
+		outcome, err := call(base, "ontology_query", map[string]any{"query": failure})
+		require.NoError(t, err)
+		require.False(t, outcome.OK)
+		encoded, err := json.Marshal(outcome.Payload)
+		require.NoError(t, err)
+		require.JSONEq(t, payload, string(encoded))
+		require.NotEmpty(t, outcome.Stderr, "existing readers of stderr keep working")
+	}
 }

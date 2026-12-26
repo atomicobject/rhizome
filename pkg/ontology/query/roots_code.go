@@ -175,6 +175,8 @@ func (e *executor) resolveRefSelectionSet(ctx context.Context, input string, set
 		}
 		key := responseKey(field)
 		switch field.Name {
+		case "__typename":
+			out[key] = field.ObjectDefinition.Name
 		case "input":
 			out[key] = resolution.Input
 		case "found":

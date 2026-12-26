@@ -160,6 +160,9 @@ func writeInterfacesSDL(b *strings.Builder, schema *ontoschema.Schema, typeNames
 		writeSDLLines(b, recordFactSDL(func(field string) bool {
 			return interfaceRecordFactFree(schema, iface.Name, implementors, field)
 		}))
+		if !sectionDerived {
+			writeSDLLines(b, interfaceIdentitySDL(schema, iface.Name, implementors))
+		}
 		b.WriteString("}\n\n")
 	}
 
@@ -208,6 +211,9 @@ func writeTypesSDL(b *strings.Builder, schema *ontoschema.Schema, typeNames []st
 		writeSDLLines(b, recordFactSDL(func(field string) bool {
 			return recordFactFree(schema, noteType, field)
 		}))
+		if hasNotePath(schema, noteType) {
+			writeSDLLines(b, []string{notePathSDL})
+		}
 		b.WriteString("}\n\n")
 	}
 }
@@ -393,9 +399,14 @@ func noteInterfaceRecordFactSDL(schema *ontoschema.Schema) []string {
 			noteTypes = append(noteTypes, noteType)
 		}
 	}
-	return recordFactSDL(func(field string) bool {
+	free := func(field string) bool {
 		return interfaceRecordFactFree(schema, "Note", noteTypes, field)
-	})
+	}
+	lines := recordFactSDL(free)
+	if free(recordFieldNotePath) {
+		lines = append(lines, notePathSDL)
+	}
+	return lines
 }
 
 func typeInterfaces(noteType *ontoschema.NoteType) []string {

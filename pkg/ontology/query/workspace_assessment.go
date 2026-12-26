@@ -11,6 +11,8 @@ func (e *executor) resolveWorkspaceAssessment(item ontology.NoteAssessment, set 
 	e.eachSelectionField(set, func(field *ast.Field) {
 		key := responseKey(field)
 		switch field.Name {
+		case "__typename":
+			out[key] = field.ObjectDefinition.Name
 		case "notePath":
 			out[key] = item.NotePath
 		case "declaredType":
@@ -48,7 +50,7 @@ func (e *executor) resolveAssessmentIssue(item ontology.ValidationIssue, set ast
 	out := make(map[string]any)
 	e.eachSelectionField(set, func(field *ast.Field) {
 		key := responseKey(field)
-		values := map[string]any{"code": emptyNil(item.Code), "notePath": emptyNil(item.NotePath), "typeName": emptyNil(item.TypeName), "fieldName": emptyNil(item.FieldName), "nodeRef": emptyNil(item.NodeRef), "nodeId": emptyNil(item.NodeID), "line": item.Line, "message": item.Message}
+		values := map[string]any{"__typename": field.ObjectDefinition.Name, "code": emptyNil(item.Code), "notePath": emptyNil(item.NotePath), "typeName": emptyNil(item.TypeName), "fieldName": emptyNil(item.FieldName), "nodeRef": emptyNil(item.NodeRef), "nodeId": emptyNil(item.NodeID), "line": item.Line, "message": item.Message}
 		if value, ok := values[field.Name]; ok {
 			out[key] = value
 		} else {
@@ -63,6 +65,8 @@ func (e *executor) resolveFieldAssessment(item ontology.FieldAssessment, set ast
 	e.eachSelectionField(set, func(field *ast.Field) {
 		key := responseKey(field)
 		switch field.Name {
+		case "__typename":
+			out[key] = field.ObjectDefinition.Name
 		case "name":
 			out[key] = item.Name
 		case "description":
@@ -103,6 +107,8 @@ func (e *executor) resolveRelationAssessment(item ontology.RelationAssessment, s
 	e.eachSelectionField(set, func(field *ast.Field) {
 		key := responseKey(field)
 		switch field.Name {
+		case "__typename":
+			out[key] = field.ObjectDefinition.Name
 		case "name":
 			out[key] = item.Name
 		case "description":
@@ -132,6 +138,8 @@ func (e *executor) resolveRelationAssessment(item ontology.RelationAssessment, s
 				e.eachSelectionField(field.SelectionSet, func(child *ast.Field) {
 					childKey := responseKey(child)
 					switch child.Name {
+					case "__typename":
+						entry[childKey] = child.ObjectDefinition.Name
 					case "path":
 						entry[childKey] = value.Path
 					case "typeName":

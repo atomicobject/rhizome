@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	ontoschema "github.com/atomicobject/rhizome/pkg/ontology/schema"
+	"slices"
 	"sort"
 	"strings"
 
@@ -100,6 +101,18 @@ func (e *executor) rootTypedNotes(ctx context.Context, typeName string, args map
 	return rootPage[*noteRecord]{records: records, candidateBound: candidateBound}, err
 }
 
+// filterFieldNames lists what a filter may name, for an error about one it may not.
+func filterFieldNames(fields map[string]*ontoschema.Field) string {
+	names := []string{"notePath", "path", "ref", "title"}
+	for name, field := range fields {
+		if field != nil && field.Kind != ontoschema.FieldKindNeighbor && field.Kind != ontoschema.FieldKindReverse && !slices.Contains(names, name) {
+			names = append(names, name)
+		}
+	}
+	slices.Sort(names)
+	return "available fields: " + strings.Join(names, ", ")
+}
+
 func (e *executor) validateRootFilters(ctx context.Context, typeName string, raw any) error {
 	var fields map[string]*ontoschema.Field
 	if noteType := e.schema.Types[typeName]; noteType != nil {
@@ -112,7 +125,7 @@ func (e *executor) validateRootFilters(ctx context.Context, typeName string, raw
 		name := strings.TrimSpace(filter.Field)
 		if name != "" && name != "title" && name != "ref" {
 			if err := pushdown.FilterFieldError(name, resolvers...); err != nil {
-				return fmt.Errorf("%s: %w", typeName, err)
+				return fmt.Errorf("%s: %w; %s", typeName, err, filterFieldNames(fields))
 			}
 		}
 		if err := pushdown.FilterRangeError(filter, resolvers...); err != nil {

@@ -10,6 +10,8 @@ func (e *executor) resolveWorkspaceFieldDeferred(item ontology.NodeFieldState, l
 	e.eachSelectionField(set, func(field *ast.Field) {
 		key := responseKey(field)
 		switch field.Name {
+		case "__typename":
+			out[key] = field.ObjectDefinition.Name
 		case "name":
 			out[key] = item.Name
 		case "kind":
@@ -82,6 +84,7 @@ func (e *executor) resolveWorkspaceFieldCapability(item ontology.NodeFieldCapabi
 	e.eachSelectionField(set, func(field *ast.Field) {
 		key := responseKey(field)
 		values := map[string]any{
+			"__typename":          field.ObjectDefinition.Name,
 			"ownerRef":            e.nodeRefGraphQLValue(item.OwnerRef, field.SelectionSet),
 			"ownerType":           item.OwnerType,
 			"typeName":            item.TypeName,
@@ -133,6 +136,7 @@ func (e *executor) resolveWorkspaceSourceRevision(item ontology.NodeSourceRevisi
 	e.eachSelectionField(set, func(field *ast.Field) {
 		key := responseKey(field)
 		values := map[string]any{
+			"__typename":         field.ObjectDefinition.Name,
 			"notePath":           item.NotePath,
 			"contentFingerprint": item.ContentFingerprint,
 			"content":            item.Content,
@@ -151,6 +155,8 @@ func (e *executor) resolveWorkspaceCollection(item ontology.NodeCollectionState,
 	e.eachSelectionField(set, func(field *ast.Field) {
 		key := responseKey(field)
 		switch field.Name {
+		case "__typename":
+			out[key] = field.ObjectDefinition.Name
 		case "name":
 			out[key] = item.Name
 		case "kind":
@@ -166,6 +172,8 @@ func (e *executor) resolveWorkspaceCollection(item ontology.NodeCollectionState,
 				e.eachSelectionField(field.SelectionSet, func(child *ast.Field) {
 					childKey := responseKey(child)
 					switch child.Name {
+					case "__typename":
+						entry[childKey] = child.ObjectDefinition.Name
 					case "ref":
 						entry[childKey] = e.nodeRefGraphQLValue(value.Ref, child.SelectionSet)
 					case "range":
@@ -191,6 +199,8 @@ func (e *executor) resolveWorkspaceRange(item ontology.ByteRange, set ast.Select
 	e.eachSelectionField(set, func(field *ast.Field) {
 		key := responseKey(field)
 		switch field.Name {
+		case "__typename":
+			out[key] = field.ObjectDefinition.Name
 		case "start":
 			out[key] = item.Start
 		case "end":
@@ -209,6 +219,8 @@ func (e *executor) resolveWorkspaceCapabilities(item ontology.NodeCapabilities, 
 		key := responseKey(field)
 		if value, ok := values[field.Name]; ok {
 			out[key] = value
+		} else if field.Name == "__typename" {
+			out[key] = field.ObjectDefinition.Name
 		} else {
 			e.addError(append(path, key), "field does not exist on NodeCapabilities")
 		}
@@ -221,6 +233,8 @@ func (e *executor) resolveWorkspaceStatus(item ontology.NodeStatus, set ast.Sele
 	e.eachSelectionField(set, func(field *ast.Field) {
 		key := responseKey(field)
 		switch field.Name {
+		case "__typename":
+			out[key] = field.ObjectDefinition.Name
 		case "dirty":
 			out[key] = item.Dirty
 		case "hasWarnings":
@@ -244,6 +258,8 @@ func (e *executor) resolveSingleInt(name string, value int, set ast.SelectionSet
 		key := responseKey(field)
 		if field.Name == name {
 			out[key] = value
+		} else if field.Name == "__typename" {
+			out[key] = field.ObjectDefinition.Name
 		} else {
 			e.addError(append(path, key), "unknown field")
 		}
@@ -256,6 +272,8 @@ func (e *executor) resolveSingleString(name, value string, set ast.SelectionSet,
 		key := responseKey(field)
 		if field.Name == name {
 			out[key] = emptyNil(value)
+		} else if field.Name == "__typename" {
+			out[key] = field.ObjectDefinition.Name
 		} else {
 			e.addError(append(path, key), "unknown field")
 		}

@@ -23,7 +23,7 @@ func (commandOptions *vaultCommandOptions) newAgentCodeExecuteCmd() *cobra.Comma
 	output := agentCodeOutputOptions{MaxStdoutBytes: defaultMaxStdoutBytes}
 	command := &cobra.Command{
 		Use: "execute", Short: "Run JavaScript with Rhizome operations and managed process lifetime", Args: cobra.NoArgs,
-		Long:    "Run JavaScript supplied with --code or standard input. Use await rzm.files({...}) and return a JSON value. --input or --input-file passes one JSON value the script reads as input (null when omitted). Rhizome owns client setup and cleanup; Node.js must be on PATH. JavaScript runs with the caller's host permissions. When the printed envelope would exceed --max-stdout-bytes, the full result is written to a file under .rhizome/state/code-execute and stdout carries a short summary naming it; --inline prints everything on stdout. --table optionally encodes a successful result that is an array of uniform flat objects as compact columnar JSON ({format,columns,rows}) when meaningfully smaller.",
+		Long:    "Run JavaScript supplied with --code or standard input. Use await rzm.files({...}) and return a JSON value. --input or --input-file passes one JSON value the script reads as input (null when omitted). Rhizome owns client setup and cleanup; Node.js must be on PATH. JavaScript runs with the caller's host permissions. When the printed envelope would exceed --max-stdout-bytes, the full result is written to a file under .rhizome/state/code-execute and stdout carries a short summary naming it; --inline, or redirecting stdout to a file, prints everything. --table optionally encodes a successful result that is an array of uniform flat objects as compact columnar JSON ({format,columns,rows}) when meaningfully smaller.",
 		Example: "  rzm agent code execute --code 'return await rzm.files({inputs: [\"README.md\"]});'\n  rzm agent code execute --session-id <id> < task.js\n  rzm agent code execute --session-id <id> --input '{\"path\":\"Notes/Topic.md\"}' < scripts/subject.js",
 		RunE: func(command *cobra.Command, _ []string) error {
 			if err := assertRuntimeFreeAgentOperation(command); err != nil {
@@ -65,6 +65,9 @@ func (commandOptions *vaultCommandOptions) newAgentCodeExecuteCmd() *cobra.Comma
 			setCommandDiagnosticMetrics(command.Context(), metrics.report(result.Timing))
 			if err != nil {
 				return agentCodeError(err)
+			}
+			if !command.Flags().Changed("max-stdout-bytes") && redirectedToFile(command.OutOrStdout(), command.ErrOrStderr()) {
+				output.Inline = true
 			}
 			if table && result.OK {
 				result.Result = compactAgentCodeTable(result.Result)

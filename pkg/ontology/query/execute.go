@@ -52,6 +52,7 @@ func Execute(ctx context.Context, deps Deps, schema *ontoschema.Schema, prepared
 	exec := executor{
 		schema:              schema,
 		rootTypes:           prepared.rootTypes,
+		executable:          prepared.schema,
 		deps:                deps,
 		loaders:             loaders,
 		variables:           prepared.Variables,
@@ -135,6 +136,7 @@ func ExecutePrepared(ctx context.Context, deps Deps, schema *ontoschema.Schema, 
 type executor struct {
 	ownership      *sourceownership.Policy
 	rootTypes      map[string]string
+	executable     *ast.Schema
 	schema         *ontoschema.Schema
 	deps           Deps
 	loaders        *loaders
@@ -252,6 +254,7 @@ func (e *executor) newChildExecutor(baseOwnership *sourceownership.Policy) *exec
 	return &executor{
 		ownership:             baseOwnership.ForReads(paths.NewSymlinkCache()),
 		rootTypes:             e.rootTypes,
+		executable:            e.executable,
 		schema:                e.schema,
 		deps:                  e.deps,
 		loaders:               newLoadersWithVaultPaths(e.deps, e.schema, e.loaders.vaultPaths, e.sharedNotePathCache),
@@ -593,6 +596,13 @@ func (e *executor) resolveRootField(ctx context.Context, field *ast.Field, path 
 		name = strings.TrimSpace(field.Definition.Name)
 	}
 	switch name {
+	case "__typename", "__schema", "__type":
+		introspection := introspectionExecutor{schema: e.executable, variables: e.variables, fragments: e.fragments}
+		value := introspection.resolveField(introspectionValue{kind: "Query"}, field, path)
+		for _, err := range introspection.errors {
+			e.appendErrorValue(err)
+		}
+		return value, true
 	case "node":
 		args := e.fieldArgs(field)
 		resolved, err := e.rootNode(ctx, stringValue(args["ref"]))
@@ -797,6 +807,8 @@ func (e *executor) resolveNodeBatchSelectionSet(ctx context.Context, field *ast.
 		}
 		key := responseKey(current)
 		switch current.Name {
+		case "__typename":
+			out[key] = current.ObjectDefinition.Name
 		case "items":
 			rows := make([]any, 0, len(items))
 			for _, item := range items {
@@ -821,6 +833,8 @@ func (e *executor) resolveNodeBatchItemSelectionSet(ctx context.Context, item no
 		}
 		key := responseKey(field)
 		switch field.Name {
+		case "__typename":
+			out[key] = field.ObjectDefinition.Name
 		case "requestedRef":
 			out[key] = item.Input
 		case "ref":
