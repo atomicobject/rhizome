@@ -18,6 +18,7 @@ from email.message import EmailMessage
 
 def receipt(booking):
     message = EmailMessage()
+    message["From"] = "bookings@dock.example"
     message["To"] = booking["email"]
     message["Subject"] = "Your refund from the dock"
     message.set_content(f"We refunded ${booking['paid'] / 100:.2f} for your {booking['boat']} booking.")
