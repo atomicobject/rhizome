@@ -490,7 +490,11 @@ func TestE2ERelayIdentityGuardsAndRevocationAtDelivery(t *testing.T) {
 				m["op"] == readerwire.OpE2EHandshake &&
 				m["e2e_session_id"] == "cancelled-hs" {
 				captureOnce.Do(func() { close(replyCaptured) })
-				<-releaseReply
+				select {
+				case <-releaseReply:
+				case <-t.Context().Done():
+					return nil, false
+				}
 			}
 			return [][]byte{frame}, true
 		})
@@ -507,6 +511,7 @@ func TestE2ERelayIdentityGuardsAndRevocationAtDelivery(t *testing.T) {
 		_, _ = rand.Read(hs1Nonce[:])
 
 		cancelCtx, cancel := context.WithCancel(context.Background())
+		defer cancel()
 		hs1Done := make(chan error, 1)
 		go func() {
 			_, err := c.E2EHandshake(cancelCtx, E2EHandshakeRequest{
@@ -517,9 +522,10 @@ func TestE2ERelayIdentityGuardsAndRevocationAtDelivery(t *testing.T) {
 			hs1Done <- err
 		}()
 
-		<-replyCaptured
+		waitSignal(t, replyCaptured, "E2EHandshake reply capture")
+		waitWriteIdle(t, c, "E2EHandshake write")
 		cancel()
-		if err := <-hs1Done; !errors.Is(err, ErrCancelled) {
+		if err := waitErr(t, hs1Done, "cancelled E2EHandshake"); !errors.Is(err, ErrCancelled) {
 			t.Fatalf("cancelled E2EHandshake: got %v, want ErrCancelled", err)
 		}
 
@@ -637,7 +643,11 @@ func TestE2ERelayIdentityGuardsAndRevocationAtDelivery(t *testing.T) {
 				m["e2e_session_id"] == "cancel-retry-sess" &&
 				m["seq"] == float64(1) {
 				captureOnce.Do(func() { close(replyCaptured) })
-				<-releaseReply
+				select {
+				case <-releaseReply:
+				case <-t.Context().Done():
+					return nil, false
+				}
 			}
 			return [][]byte{frame}, true
 		})
@@ -723,14 +733,16 @@ func TestE2ERelayIdentityGuardsAndRevocationAtDelivery(t *testing.T) {
 
 		req1, _, _ := makeSeqReq(1)
 		cancelCtx, cancel := context.WithCancel(context.Background())
+		defer cancel()
 		req1Done := make(chan error, 1)
 		go func() {
 			_, err := c.E2ERelay(cancelCtx, req1, noopAuthorize)
 			req1Done <- err
 		}()
-		<-replyCaptured
+		waitSignal(t, replyCaptured, "E2ERelay reply capture")
+		waitWriteIdle(t, c, "E2ERelay write")
 		cancel()
-		if err := <-req1Done; !errors.Is(err, ErrCancelled) {
+		if err := waitErr(t, req1Done, "cancelled E2ERelay"); !errors.Is(err, ErrCancelled) {
 			t.Fatalf("cancelled E2ERelay: got %v, want ErrCancelled", err)
 		}
 
