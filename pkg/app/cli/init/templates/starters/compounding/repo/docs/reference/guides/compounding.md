@@ -104,7 +104,7 @@ The workspace runs the module's actions in `.rhizome/modules/compounding/actions
 
 ## How shards reach agents
 
-**Lookup works everywhere.** The managed `AGENTS.md` block tells agents to run lookup before working in an unfamiliar area. It returns up to five current shards for files, a command, or a task, rules first, and withholds shards whose files changed since they were verified.
+**Lookup works everywhere.** The managed `AGENTS.md` block tells agents to run lookup before working in an unfamiliar area. It returns up to five current shards for files, a command, or a task, rules first, and withholds shards whose files changed since they were verified. A task lookup lists every shard while there are five or fewer. When search cannot run, such as in a new worktree without an index, it says so and ranks shards by the words they share with the task.
 
 **Hooks deliver automatically, once you turn them on.**
 

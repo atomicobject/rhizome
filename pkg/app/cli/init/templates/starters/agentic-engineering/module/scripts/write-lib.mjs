@@ -27,9 +27,10 @@ export function isDryRun(input) {
   return !(value === false || value === 'false');
 }
 
+/** A list input: repeated, or joined with commas (`A,B`). A comma inside a `[[link|label]]` is part of it. */
 export function list(value) {
-  if (value == null || value === '') return [];
-  return (Array.isArray(value) ? value : [value]).map(String).map((s) => s.trim()).filter(Boolean);
+  if (value == null) return [];
+  return [value].flat().flatMap((v) => String(v).split(/,(?![^[\]]*\]\])/)).map((s) => s.trim()).filter(Boolean);
 }
 
 /** The action clock: the preview's, from a `<hash>.<seconds>` plan token; else AE_WRITE_NOW (ISO, for tests); else now. */

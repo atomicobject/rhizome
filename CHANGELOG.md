@@ -8,6 +8,12 @@
   - `--scope-note` limits every check. Before, all but `fragile-external` ignored it.
   - `rzm validate --json` prints the same JSON as `rzm agent validate`.
   - Text output shows the notes a check adds, such as links to notes that never existed. Before, only the JSON had them.
+- A linked Git worktree uses the current user set in the main checkout, so approvals and "my action items" have a name there. A user set in the worktree wins. `rzm agent current-user show` and `validate` name the file the value came from in `source`.
+- Compounding's rule lookup (`lookup.mjs --task`) no longer says that no shard matches when the search behind it failed, as it did in a new worktree without an index. It gives the reason in one line and ranks the shards by the words they share with the task. With five shards or fewer it lists them all without searching. In a repository without shards it says so.
+- `rzm agentic-engineering effort-close` names each frozen story it leaves unsettled, with its status, in the preview and after applying.
+- `--stories`, `--specs`, `--satisfy` and `--pull-requests` of the agentic-engineering actions accept a comma-separated list. Before, `A,B` was read as one missing ID.
+- `rzm agentic-engineering status` counts owed checks when one of them has no assignee. Before, one incomplete item made it report that no owed checks were read and that the action-items add-on might be off.
+- `rzm agentic-engineering drift --effort` reads the effort and its stories from their files when the index is not ready, and says that the graph was not read. Before, it said that the effort does not exist.
 - The index takes about a quarter less disk space, because two tables no longer give every note a page of its own that is mostly empty. An index of 5,000 notes shrinks from 151 MB to 110 MB. Existing indexes are converted once, the first time this version opens them. Nothing is sent to an embedding provider again.
 - A first `rzm index`, and one after a large change, reads and prepares several notes at once where it took them one by one. In a vault of 5,000 notes a first index takes about 3.6 s instead of 4.0 s.
 - `rzm index` does less repeated work after a small edit: it no longer resolves the folders of a note before each time it opens it, and it sorts the link graph once instead of twice. In a vault of 5,000 notes this saves about 0.08 s per run.
