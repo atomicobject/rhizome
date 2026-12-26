@@ -20,12 +20,12 @@ def pkg(rel, deps=(), test_imports=()):
 # leaf <- mid <- top; xuser only imports mid from its external tests;
 # cmd reads templates; graph reads mocks.
 FAKE = {p.path: p for p in [
-    pkg(".", deps=["cmd", "pkg/top", "pkg/mid", "pkg/leaf"]),
-    pkg("cmd", deps=["pkg/top", "pkg/mid", "pkg/leaf"]),
+    pkg(".", deps=["cmd", "pkg/top", "pkg/mid", "pkg/leaf", "pkg/noteformat"]),
+    pkg("cmd", deps=["pkg/top", "pkg/mid", "pkg/leaf", "pkg/noteformat"]),
     pkg("pkg/leaf"),
     pkg("pkg/mid", deps=["pkg/leaf"]),
     pkg("pkg/top", deps=["pkg/mid", "pkg/leaf"]),
-    pkg("pkg/xuser", test_imports=["pkg/mid"]),
+    pkg("pkg/xuser", test_imports=["pkg/mid", "pkg/noteformat"]),
     pkg("pkg/xuser/child", deps=["pkg/xuser"]),
     pkg("pkg/app/cli/init"),
     pkg("pkg/validate"),
@@ -43,10 +43,21 @@ def rels(paths):
 
 
 def affected_by(*files):
-    return rels(sel.affected(sel.changed_seeds(list(files), FAKE), FAKE))
+    return rels(sel.affected(list(files), FAKE))
 
 
 class SelectionTest(unittest.TestCase):
+    def test_go_source_audit_does_not_invalidate_its_importers(self):
+        for file in ("pkg/graph/graph.go", "pkg/graph/graph_test.go"):
+            with self.subTest(file=file):
+                self.assertEqual(affected_by(file), ["pkg/graph", "pkg/noteformat"])
+
+    def test_actual_audit_package_changes_still_propagate(self):
+        for file in ("pkg/noteformat/viewer.go", "pkg/noteformat/architecture_test.go"):
+            with self.subTest(file=file):
+                self.assertEqual(affected_by("pkg/graph/graph.go", file),
+                                 [".", "cmd", "pkg/graph", "pkg/noteformat", "pkg/xuser"])
+
     def test_reverse_transitive_closure(self):
         self.assertEqual(affected_by("pkg/leaf/leaf.go"),
                          [".", "cmd", "pkg/leaf", "pkg/mid", "pkg/noteformat", "pkg/top", "pkg/xuser"])
@@ -159,15 +170,20 @@ class RealModuleTest(unittest.TestCase):
         self.assertIn(f"{M}/pkg/app/agentcode", got)
 
     def test_root_cli_changes_select_cloudproto_consumers(self):
-        seeds = sel.changed_seeds(["cmd/root.go"], self.packages)
-        selected = sel.affected(seeds, self.packages)
+        selected = sel.affected(["cmd/root.go"], self.packages)
         self.assertIn(f"{M}/tools/cloudproto/internal/snapshot", selected)
         self.assertIn(f"{M}/tools/cloudproto/internal/trials", selected)
         self.assertIn(f"{M}/tools/cloudproto/cmd/cloudpublish", selected)
 
+    def test_go_changes_add_only_the_audit_to_package_data_selection(self):
+        for file in ("tools/searchquality/answer_replay.go", "pkg/noteformat/viewer.go", "cmd/root.go"):
+            with self.subTest(file=file):
+                expected = sel.affected([file + ".txt"], self.packages)
+                expected.add(f"{M}/pkg/noteformat")
+                self.assertEqual(sel.affected([file], self.packages), expected)
+
     def test_compounding_testdata_selects_cli_hook(self):
-        seeds = sel.changed_seeds(["pkg/app/cli/init/testdata/compounding/guard-paths.json"], self.packages)
-        selected = sel.affected(seeds, self.packages)
+        selected = sel.affected(["pkg/app/cli/init/testdata/compounding/guard-paths.json"], self.packages)
         self.assertIn(f"{M}/pkg/app/cli/hook", selected)
 
 
