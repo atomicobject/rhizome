@@ -46,7 +46,7 @@ def source_reads(run):
     code = r"\.(mjs|graphql|js|ts|tsx)\b"
 
     def opens(segment):
-        words = segment.split()
+        words = re.sub(r">+ *\S+", "", segment).split()
         if not words or words[0] not in ("cat", "sed", "head", "tail", "grep", "rg", "less", "awk", "for"):
             return False
         # A quoted word is a pattern, unless it follows --include.
