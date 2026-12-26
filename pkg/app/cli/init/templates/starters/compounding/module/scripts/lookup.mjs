@@ -49,7 +49,9 @@ function searchError(err) {
   return line.length > 160 ? `${line.slice(0, 157)}...` : line;
 }
 
-const words = (text) => new Set((text.toLowerCase().match(/[a-z0-9]{3,}/g) ?? []).map((w) => w.replace(/(?:ing|ed|es|s)$/, "")));
+const COMMON = new Set("all and any are before but can for from has have into its must not only should that the then this use was when with you".split(" "));
+// The words that tell one text from another, without endings: "prices" and "price" are one word.
+const words = (text) => new Set((text.toLowerCase().match(/[a-z0-9]{3,}/g) ?? []).filter((w) => !COMMON.has(w)).map((w) => w.replace(/(?:ing|ed|es|e|s)$/, "")));
 
 // The shards that share the most telling words with the task, best first. A
 // word most shards use says little, so each counts by its rarity.

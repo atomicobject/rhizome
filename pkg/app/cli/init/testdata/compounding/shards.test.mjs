@@ -11,7 +11,7 @@ import { scratchRepo } from "./fakes.mjs";
 const scripts = new URL("../../templates/starters/compounding/module/scripts/", import.meta.url);
 const { globRegExp, loadShards, parseShard, approvedHash, titleOf } = await import(new URL("lib/shards.mjs", scripts));
 const { run } = await import(new URL("shards.mjs", scripts));
-const { lookup } = await import(new URL("lookup.mjs", scripts));
+const { lookup, rankByWords } = await import(new URL("lookup.mjs", scripts));
 
 const user = { found: true, typeName: "Person", path: "docs/people/pat-example.md", title: "Pat Example" };
 const git = (root, ...args) => execFileSync("git", args, { cwd: root, encoding: "utf8" });
@@ -262,6 +262,7 @@ test("a task lookup lists a small store whole, ranks by shared words when search
   assert.deepEqual(ranked.match(/^- .*/gm).length, 1);
   assert.match(ranked, /card reader takes whole 50 cents/);
   assert.doesNotMatch(ranked, /Usage|No current context shards match/);
+  assert.deepEqual(rankByWords([["a", "The prices are set by the dock."], ["b", "The dock opens at noon."]].map(([path, statement]) => ({ path, statement, why: "", target: null, appliesTo: [], commands: [] })), "Round the price"), ["a"], "endings and common words do not count");
   const none = cli("--task", "Translate the glossary");
   assert.match(none, /None of the 7 context shards shares a telling word with the task; read docs\/memory\/context-shards\//);
   assert.doesNotMatch(none, /No current context shards match/);

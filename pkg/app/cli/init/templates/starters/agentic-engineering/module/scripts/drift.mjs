@@ -8,6 +8,7 @@
 //   echo '{"effort": "EFF-2026-01-01-10-00"}' | node .rhizome/modules/agentic-engineering/scripts/drift.mjs
 
 import { driftGrid, gateTrack, sectionTexts, statusOnDefault, storyState, upkeep } from '../views/delivery/lib/model.mjs';
+import { snapshot } from './in-flight.mjs';
 import { Refused, isMain, runAction } from './lib/git.mjs';
 import { loadContext } from './status.mjs';
 import { Plan, ROOTS, fmValue, resolveNote, storyIndex } from './write-lib.mjs';
@@ -27,7 +28,8 @@ function fromFiles(root, name) {
   return {
     effort: [{
       id: note.id ?? note.path, name: field('name'), status: field('status'), createdAt: field('created-at'), closedAt: field('closed-at'),
-      planApprovedBy: field('plan-approved-by'), pullRequests: [field('pull-requests') ?? []].flat(), ref: { notePath: note.path, typeName: note.type },
+      planApprovedBy: field('plan-approved-by'), pullRequests: [field('pull-requests') ?? []].flat(),
+      governingSpecs: snapshot(note.path, text).governingSpecs.map(id => ({ id })), ref: { notePath: note.path, typeName: note.type },
       storiesInScopeFrozen: section('Stories In Scope (Frozen)'), closureChecklist: section('Closure Checklist'), planApproval: section('Plan Approval'),
     }],
     userStory,

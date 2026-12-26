@@ -350,10 +350,11 @@ test('one incomplete record leaves its rows readable, and a query that did not r
 test('drift reads an effort from its file when the graph was not read, and never denies one on disk', { skip: shellStubs }, async t => {
   const { root, write, commit } = repo(t);
   write('docs/specs/s.md', '---\ntype: TechnicalSpec\nid: SPEC-0001\n---\n\n### US1\n\n- id:: ^SPEC-0001-US1\n- summary:: First\n- status:: ready\n');
-  write('docs/efforts/a.md', effort('EFF-A', 'active'));
+  const governed = status => effort('EFF-A', status).replace('name:', 'governing-specs: ["[[docs/specs/s.md|SPEC-0001]]"]\nname:');
+  write('docs/efforts/a.md', governed('active'));
   commit('start');
   // Closed by hand, without settling its story.
-  write('docs/efforts/a.md', effort('EFF-A', 'complete'));
+  write('docs/efforts/a.md', governed('complete'));
   commit('close a (#4)');
   writeFileSync(join(bin, 'rzm'), '#!/bin/sh\necho \'{"ok":false,"error":{"message":"call deadline exceeded"}}\'\n', { mode: 0o755 });
   t.after(() => rmSync(join(bin, 'rzm'), { force: true }));
@@ -361,6 +362,7 @@ test('drift reads an effort from its file when the graph was not read, and never
     const d = await drift(root, { effort: name });
     assert.deepEqual([d.read.graph, d.read.graphReason], [false, 'code mode: call deadline exceeded']);
     assert.match(d.read.source, /the graph was not read/);
+    assert.equal(d.derived.gates[0].detail, '1 story, 1 spec');
     assert.deepEqual([d.effort.path, d.authored.status, d.owed], ['docs/efforts/a.md', 'complete', null]);
     assert.deepEqual(d.stories.map(s => [s.id, s.authored, s.derived, s.agrees]), [['SPEC-0001-US1', 'ready', 'delivered', false]]);
   }
