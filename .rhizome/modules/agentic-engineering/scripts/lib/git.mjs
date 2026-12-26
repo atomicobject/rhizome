@@ -160,25 +160,33 @@ const GRAPH_CODE = `const [graph, user, ...extra] = await Promise.all([
 ]);
 return { graph, user, extra };`;
 
-/** One ontology query result: its data and typed-root coverage, or why it was not read. */
+/**
+ * One ontology query result: its data and typed-root coverage, or why it was not read. A record that lacks a
+ * required field adds an error below its root and fails the call, yet every row is there: `incomplete` says so.
+ */
 function queryResult(r) {
-  const payload = r?.ok ? r.payload : null;
-  if (payload?.data) return { data: payload.data, typedRoots: payload.extensions?.typedRoots ?? {}, reason: null };
-  return { data: null, typedRoots: {}, reason: `graph query: ${r?.diagnostic?.errors?.[0]?.message ?? (lastLine(r?.stderr) || r?.error || 'failed')}` };
+  const errors = r?.payload?.errors ?? r?.diagnostic?.errors ?? [];
+  const failed = errors.find(e => !(e.path?.length > 1));
+  if (r?.payload?.data && !failed && (r.ok || errors.length)) {
+    const incomplete = errors.length ? `${errors.length} ${errors.length === 1 ? 'value is' : 'values are'} missing or invalid in the records read: ${errors[0].message}` : null;
+    return { data: r.payload.data, typedRoots: r.payload.extensions?.typedRoots ?? {}, reason: null, incomplete };
+  }
+  return { data: null, typedRoots: {}, reason: `graph query: ${(failed ?? errors[0])?.message || lastLine(r?.stderr) || r?.error || 'failed'}`, incomplete: null };
 }
 
 /**
  * One code-mode call through the Rhizome runtime for this repository (RZM names the binary that runs the
  * action): a GraphQL query, optional extra queries that may fail on their own, and the configured current
- * user. Never throws; each `reason` says why that query was not read.
+ * user. Never throws; each `reason` says why that query was not read, and `incomplete` what its rows lack.
  * @param {string} root @param {string} query @param {string[]} [extra]
- * @returns {Promise<{ data: any, typedRoots: Record<string, any>, user: any, reason: string | null,
- *   extra: { data: any, typedRoots: Record<string, any>, reason: string | null }[] }>}
+ * @returns {Promise<{ data: any, typedRoots: Record<string, any>, user: any, reason: string | null, incomplete: string | null,
+ *   extra: { data: any, typedRoots: Record<string, any>, reason: string | null, incomplete: string | null }[] }>}
  */
 export async function graphRead(root, query, extra = []) {
   const bin = process.env.RZM || 'rzm';
   const r = await run(bin, ['agent', 'code', 'execute', '--timeout', '60s', '--input', JSON.stringify({ query, extra }), '--code', GRAPH_CODE], { cwd: root, timeoutMs: 70000 });
-  const fail = reason => ({ data: null, typedRoots: {}, user: null, reason, extra: extra.map(() => ({ data: null, typedRoots: {}, reason })) });
+  const unread = reason => ({ data: null, typedRoots: {}, reason, incomplete: null });
+  const fail = reason => ({ ...unread(reason), user: null, extra: extra.map(() => unread(reason)) });
   if (r.missing) return fail(`${bin} not found`);
   let body;
   try {

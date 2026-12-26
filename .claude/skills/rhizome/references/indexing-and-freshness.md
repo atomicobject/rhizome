@@ -1,10 +1,12 @@
 # Indexing and freshness
 
-Use the project launcher and inspect status before assuming search is current:
+Check before assuming search is current:
 
 ```bash
-rzm index --status
+rzm status
 ```
+
+It only reads, works without an index, and says why when something is off.
 
 For slow or failed indexing, read `rzm diagnostics index --last --json` before rerunning it. `references/diagnostics.md` explains the retained timings, fallback reasons, history, and evidence gaps. This offline read works even when the index or runtime is unavailable.
 
@@ -14,7 +16,7 @@ Normal `rzm index` refreshes configured notes, code, and enabled embeddings base
 
 Each vault root has at most one runtime process (`rzm serve`, started headless on demand). It watches files, keeps the index fresh, and runs every indexing job on one lane, so `rzm index` never contends with it: with a runtime present, `rzm index` submits the job to the runtime and streams its progress. Commands such as `rzm agent start` and code mode start the runtime when none exists; you do not need to start it yourself.
 
-- `rzm index --status` shows the runtime (mode, PID, whether a job is running) and the index lock holder, or says neither exists.
+- `rzm index --status` adds the index lock holder.
 - If `rzm index` reports it is waiting on a lock holder, the message names the holder's role and PID; wait or stop the holder. Do not delete lock files.
 - `rzm stop` shuts the vault's runtime down; `rzm stop --all` stops every runtime on the machine. A headless runtime also exits on its own after an hour without activity.
 - `rzm index --rebuild` stops a headless runtime, rebuilds, and restarts it. Against an attached runtime (a terminal running `rzm serve` or `rzm start`) it refuses; stop that first.
@@ -35,7 +37,7 @@ Distinguish these cases:
 - **unindexed**: the relevant lane has never been built
 - **stale**: source/config changed after the index snapshot
 - **excluded**: an ignore rule or a code folder limit keeps the path out
-- **capability unavailable**: for example, semantic search is off or its key is missing (`rzm index` stops when search is on and the key is missing)
+- **capability unavailable**: for example, semantic search is off or its key is missing (`rzm index` then finishes notes, links and code, and warns that embeddings are pending)
 - **retrieval warning**: the lane exists but a query timed out or degraded
 
 After indexing, rerun the same focused query or exact lookup that exposed the problem. Do not claim freshness only because the index command exited successfully.
