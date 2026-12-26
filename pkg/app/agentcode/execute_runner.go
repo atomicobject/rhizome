@@ -50,7 +50,7 @@ function explainMissingMethod(error, missing, methods) {
   const asked = words(name);
   const shared = method => words(method).filter(word => asked.some(other => word.startsWith(other) || other.startsWith(word))).length;
   const closest = methods.filter(shared).sort((a, b) => shared(b) - shared(a) || a.length - b.length).slice(0, 3);
-  return new TypeError(error.message + ". rzm has no " + name + "; " + (closest.length ? "the closest methods are " + closest.join(", ") : "its methods are " + methods.join(", ")));
+  return new TypeError(error.message + ". rzm has no " + name + "; " + (closest.length ? "closest: " + closest.join(", ") : "its methods are " + methods.join(", ")));
 }
 let unhandledError;
 process.on("unhandledRejection", error => { unhandledError ??= errorRecord(error, "unhandled_rejection"); });

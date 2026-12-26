@@ -80,8 +80,9 @@ func TestOntologyQueryCommandPrintsEveryFailureOnStdout(t *testing.T) {
 		"missing file":  {[]string{"--file", filepath.Join(vault.path, "absent.graphql")}, "absent.graphql"},
 	} {
 		t.Run(name, func(t *testing.T) {
-			stdout, _, err := runRootCLI(t, ctx, append([]string{"ontology", "query", "--vault", vault.name}, test.args...))
+			stdout, stderr, err := runRootCLIWithRootSilence(t, ctx, append([]string{"ontology", "query", "--vault", vault.name}, test.args...), false)
 			require.Error(t, err)
+			require.Empty(t, stderr, "usage text would break a pipe that joins both streams")
 			var result query.Result
 			require.NoError(t, json.Unmarshal([]byte(stdout), &result), stdout)
 			require.NotEmpty(t, result.Errors)

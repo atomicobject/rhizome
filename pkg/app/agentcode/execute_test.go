@@ -47,9 +47,9 @@ return {absent: rzm.queryAll?.() ?? "absent", calls: (await Promise.all(calls)).
 		{"op":"ontology_query","input":{"query":"{ d }"}}]}`, string(result.Result))
 
 	for code, message := range map[string]string{
-		`return await rzm.semantic({});`:            "rzm.semantic is not a function. rzm has no semantic; the closest methods are semanticQuery",
-		`const {fileText} = rzm; fileText();`:       "rzm has no fileText; the closest methods are files, fileContext",
-		`return await rzm.graph.path({from:"a"});`:  "rzm has no graph; the closest methods are graphql, graphPath",
+		`return await rzm.semantic({});`:            "rzm.semantic is not a function. rzm has no semantic; closest: semanticQuery",
+		`const {fileText} = rzm; fileText();`:       "rzm has no fileText; closest: files, fileContext",
+		`return await rzm.graph.path({from:"a"});`:  "rzm has no graph; closest: graphql, graphPath",
 		`return await rzm.zebra({});`:               "rzm has no zebra; its methods are ",
 		`const local = {}; return local.semantic()`: "local.semantic is not a function",
 	} {

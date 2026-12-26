@@ -49,6 +49,7 @@ func (commandOptions *vaultCommandOptions) newOntologyQueryCmd() *cobra.Command 
 		Args:  cobra.MaximumNArgs(1),
 		Long:  "Execute a read-only GraphQL ontology query. Typed-root coverage is returned in extensions.typedRoots by response alias; continue with offset when nextOffset is present. Non-fatal warnings, such as a relation value left out of its list, are in extensions.warnings.",
 		RunE: func(cmd *cobra.Command, args []string) error {
+			cmd.SilenceUsage, cmd.SilenceErrors = true, true
 			rawQuery, err := readOntologyQueryInput(args, queryText, queryFile)
 			if err != nil {
 				return fail(cmd, err)
