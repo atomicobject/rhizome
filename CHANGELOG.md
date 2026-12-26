@@ -56,6 +56,7 @@
 - A query that asks for `content` or `locator` on a story or acceptance criterion keeps its derived ID, such as `SPEC-0001-US1`, when the note has no `id::` line. Before, the ID was missing and the query reported an error. A written ID such as `^SPEC-0001-US1` now also reads as `SPEC-0001-US1` in these queries, as it already did in others.
 - `rzm agent node-link` and the `node_link` MCP tool report a link target as `unresolved` when no note has that path or name, and name the candidates when several notes fit. Before, they answered `linkable` with `exists: true`, so an agent could write a broken link. A name or alias that fits one note now returns that note's real path.
 - `node_link` with `ensure=apply` adds the block ID a link needs when `rzm mcp serve` runs with `--read-write`. Before, it always failed with "requires an explicit live writer".
+- Antigravity no longer queues a follow-up message if the request to send it was already cancelled. Previously, the turn could keep running while it waited for an answer to that message.
 - `rzm note rename-heading` updates Markdown links such as `[x](Note.md#old-part)`, `Note.md#Old%20part`, and `#old-part`, along with reference definitions, nested links such as `[[Note#Parent#Old part]]`, and links through a note's alias. Before, it left them broken and said that no references remained. It now prints a line for each link it could not update. Headings written with closing hashes (`## Old part ##`) or underlined can be renamed.
 
 ## [v0.62.0] - 2026-12-24
