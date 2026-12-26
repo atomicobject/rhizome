@@ -272,6 +272,18 @@ describe("usePaneStack model bug paths", () => {
     return reads;
   }
 
+  // React can render a section before the event stream subscribes to it.
+  function waitForSectionStream(fragment: string) {
+    return waitFor(() => {
+      const source = sources.latest();
+      const refs = new URL(source.url, window.location.href).searchParams.getAll("ref");
+      expect(source.closed).toBe(false);
+      expect(refs).toContain(`${NOTE}#${fragment}`);
+
+      return source;
+    });
+  }
+
   // TopMatchesUrl and NoDuplicatePanes, NavRetry.cfg path.
   it("retries a deleted section pane with that section, not the whole note", async () => {
     const reads = serveNote();
@@ -281,8 +293,10 @@ describe("usePaneStack model bug paths", () => {
     // 2-3. The URL names #s; the tab opens it and the read returns.
     view.rerender(<Tab anchor="s" />);
     await screen.findByText("Section S body");
+
     // 4. The section is deleted on disk.
-    act(() => sources.latest().emitJSON(nodeEvent("node.deleted", "s")));
+    const stream = await waitForSectionStream("s");
+    act(() => stream.emitJSON(nodeEvent("node.deleted", "s")));
     await screen.findByText(`${NOTE} was deleted or moved on disk.`);
     // 5. You press Retry.
     fireEvent.click(screen.getByRole("button", { name: "Retry" }));
@@ -391,8 +405,9 @@ describe("usePaneStack model bug paths", () => {
     view.rerender(<Tab anchor="s" onFocusedTarget={focused} />);
     await screen.findByText("Section S body");
     // Section s is renumbered to #u in the same note.
+    const stream = await waitForSectionStream("s");
     act(() =>
-      sources.latest().emitJSON({
+      stream.emitJSON({
         ...nodeEvent("node.changed", "s"),
         canonicalRef: { kind: "SECTION", notePath: NOTE, fragment: "u" },
       }),
