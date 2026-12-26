@@ -45,11 +45,13 @@ func (s CodeModeOntologyQueryService) Call(ctx context.Context, input map[string
 	if err != nil {
 		return codeModeFailure(err, 1)
 	}
-	exit := 0
-	if len(result.Errors) > 0 {
-		exit = 1
+	if len(result.Errors) == 0 {
+		return codeModeOutcome(result, 0)
 	}
-	return codeModeOutcome(result, exit)
+	outcome := codeModeOutcome(result, 1)
+	// A script that checks stderr sees the reason, as it does for a query that never ran.
+	outcome.Stderr = result.Errors[0].Message + "\n"
+	return outcome
 }
 
 type CodeModeOntologyReferenceRuntime interface {

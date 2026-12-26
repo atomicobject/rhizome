@@ -42,10 +42,10 @@ func TestOntologyQueryReadinessPreservesExactCapabilityErrors(t *testing.T) {
 	require.ErrorIs(t, err, codeFailure)
 	require.EqualError(t, err, "code index unavailable: exact baseline detail")
 
-	semanticFailure := errors.New("semantic unavailable: exact baseline detail")
+	// The query's semantic roots report this one, so its other roots still answer.
+	semanticFailure := errors.New("semantic unavailable")
 	err = awaitOntologyQueryRuntime(context.Background(), &ontologyQueryTestRuntime{semanticErr: semanticFailure}, oneshotruntime.OntologyQueryPlan(true, false))
-	require.ErrorIs(t, err, semanticFailure)
-	require.EqualError(t, err, "semantic unavailable: exact baseline detail")
+	require.NoError(t, err)
 }
 
 type ontologyQueryTestRuntime struct {

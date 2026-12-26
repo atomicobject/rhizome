@@ -226,7 +226,7 @@ func TestCodeModeOntologyQueryServicePreservesQueryDomainErrors(t *testing.T) {
 	})
 	require.Equal(t, 1, outcome.ExitCode)
 	require.Empty(t, outcome.Stdout, "payload must not be repeated as stdout")
-	require.Empty(t, outcome.Stderr)
+	require.Equal(t, "bad query\n", outcome.Stderr, "a script that checks stderr sees the reason")
 	require.Equal(t, "query Example { notes { path } }", runtime.query)
 	require.Equal(t, float64(3), runtime.variables["limit"])
 }

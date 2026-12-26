@@ -52,6 +52,44 @@ func TestOntologyQueryCommandExecutesGraphQL(t *testing.T) {
 	require.Len(t, note["decisions"].([]any), 2)
 }
 
+func TestQueryCommandsAcceptAPositionalQuery(t *testing.T) {
+	vault := setupAgentTestVault(t, ontologyCommandFiles())
+	ctx := vaultconfig.WithEnv(context.Background(), vault.env)
+	graphql := `{ project(path: "notes/projects/roadmap-refresh.md") { name } }`
+
+	for _, command := range [][]string{{"ontology", "query"}, {"graphql"}, {"agent", "ontology-query"}} {
+		stdout, stderr, err := runRootCLI(t, ctx, append(command, "--vault", vault.name, graphql))
+		require.NoError(t, err, "%v: %s", command, stderr)
+		require.Contains(t, stdout, "Roadmap Refresh", "%v", command)
+
+		_, _, err = runRootCLI(t, ctx, append(command, "--vault", vault.name, graphql, "--query", graphql))
+		require.Error(t, err, "%v must not pick one of two queries", command)
+	}
+}
+
+func TestOntologyQueryCommandPrintsEveryFailureOnStdout(t *testing.T) {
+	vault := setupAgentTestVault(t, ontologyCommandFiles())
+	ctx := vaultconfig.WithEnv(context.Background(), vault.env)
+	for name, test := range map[string]struct {
+		args []string
+		want string
+	}{
+		"no query":      {nil, "give one query"},
+		"unknown root":  {[]string{`{ projects { name } }`}, `Did you mean \"project\"`},
+		"bad variables": {[]string{`{ project { name } }`, "--variables-json", "{"}, "variables"},
+		"missing file":  {[]string{"--file", filepath.Join(vault.path, "absent.graphql")}, "absent.graphql"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			stdout, _, err := runRootCLI(t, ctx, append([]string{"ontology", "query", "--vault", vault.name}, test.args...))
+			require.Error(t, err)
+			var result query.Result
+			require.NoError(t, json.Unmarshal([]byte(stdout), &result), stdout)
+			require.NotEmpty(t, result.Errors)
+			require.Contains(t, stdout, test.want)
+		})
+	}
+}
+
 func TestOntologyQueryCommandExecutesGraphQLWithVariables(t *testing.T) {
 	vault := setupAgentTestVault(t, ontologyCommandFiles())
 	varsPath := filepath.Join(vault.path, "vars.json")
@@ -711,9 +749,10 @@ func TestAgentOntologyQueryReportsSemanticUnavailableAsJSON(t *testing.T) {
 	require.Error(t, err)
 	require.Empty(t, stdout)
 
-	var payload map[string]string
-	require.NoError(t, json.Unmarshal([]byte(stderr), &payload))
-	require.Contains(t, payload["error"], "embedding")
+	var result query.Result
+	require.NoError(t, json.Unmarshal([]byte(stderr), &result))
+	require.Len(t, result.Errors, 1)
+	require.Contains(t, result.Errors[0].Message, "embeddings not enabled")
 }
 
 func ontologyCommandFiles() map[string]string {

@@ -61,11 +61,12 @@ func (commandOptions *vaultCommandOptions) newAgentOntologyQuerySchemaCmd() *cob
 func (commandOptions *vaultCommandOptions) newAgentOntologyQueryCmd() *cobra.Command {
 	var queryText, queryFile, jsonPayload string
 	cmd := &cobra.Command{
-		Use:   "ontology-query",
+		Use:   "ontology-query [query]",
 		Short: "Execute a read-only ontology GraphQL query as JSON",
+		Args:  cobra.MaximumNArgs(1),
 		Long:  "Execute a read-only ontology GraphQL query as JSON. Typed-root coverage is returned in extensions.typedRoots by response alias; continue with offset when nextOffset is present. Non-fatal warnings, such as a relation value left out of its list, are in extensions.warnings.",
 		RunE: func(cmd *cobra.Command, args []string) error {
-			rawQuery, variables, err := readAgentOntologyQueryInput(queryText, queryFile, jsonPayload)
+			rawQuery, variables, err := readAgentOntologyQueryInput(args, queryText, queryFile, jsonPayload)
 			if err != nil {
 				writeAgentError(err)
 				return silentExitError{code: 1}
@@ -104,14 +105,14 @@ type agentOntologyQueryPayload struct {
 	Variables map[string]any `json:"variables,omitempty"`
 }
 
-func readAgentOntologyQueryInput(queryText, queryFile, jsonPayload string) (string, map[string]any, error) {
+func readAgentOntologyQueryInput(args []string, queryText, queryFile, jsonPayload string) (string, map[string]any, error) {
 	hasPayload := strings.TrimSpace(jsonPayload) != ""
 	if !hasPayload {
-		rawQuery, err := readOntologyQueryInput(queryText, queryFile)
+		rawQuery, err := readOntologyQueryInput(args, queryText, queryFile)
 		return rawQuery, nil, err
 	}
-	if strings.TrimSpace(queryText) != "" || strings.TrimSpace(queryFile) != "" {
-		return "", nil, fmt.Errorf("--json cannot be combined with --query or --file")
+	if len(args) > 0 || strings.TrimSpace(queryText) != "" || strings.TrimSpace(queryFile) != "" {
+		return "", nil, fmt.Errorf("--json cannot be combined with another query")
 	}
 	var payload agentOntologyQueryPayload
 	decoder := json.NewDecoder(strings.NewReader(jsonPayload))
