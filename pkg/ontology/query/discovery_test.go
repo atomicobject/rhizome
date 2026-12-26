@@ -289,7 +289,7 @@ approval:
 		require.Empty(t, res.Errors, "%s example failed to execute: %s", entry.Name, entry.Example)
 		require.NotEmpty(t, res.Data, entry.Name)
 	}
-	require.Contains(t, release.Example, "shippingRelease(first: 5)")
+	require.Contains(t, release.Example, "shippingRelease(first: 5, filters: [{field: ")
 	require.Contains(t, release.Example, "reviewer")
 }
 

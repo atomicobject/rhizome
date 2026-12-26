@@ -35,7 +35,7 @@
   - `rzm ontology query` and `rzm agent ontology-query` accept the query as an argument, and `rzm graphql`, or `rzm query`, runs the same command. `rzm ontology query` prints a failed query or bad input as JSON on stdout and exits 1, so a pipe shows the reason.
   - A code-mode query that fails before it runs returns `{data: null, errors: [...]}` as its payload. Before, the payload was empty.
   - A shared interface's rows expose `title`, `path` and `ref`, and notes expose `notePath` as well as `path`. A field your schema declares with one of these names keeps its meaning.
-  - `filters` and `sort` accept one object without brackets. Before, `filters: {...}` was ignored and returned every record. `op: in` also reads its list from `value`. An unknown filter field's error lists the fields that exist.
+  - `filters` and `sort` accept one object without brackets. Before, `filters: {...}` was ignored and returned every record. `op: in` also reads its list from `value`. An unknown filter field's error lists the fields that exist, and an error about an argument or input object names what it takes. The examples in the schema map now show a filter.
   - `__typename` works on every object, and `__type` and `__schema` work beside other roots.
   - In a vault without embeddings, a `semantic:` root returns an error for that root only. Before, the whole query failed.
 - When `rzm agent code execute` runs out of time, the error names the calls that finished and the ones still waiting. A longer `--timeout` now also applies to a single slow call, up to 5 minutes. Redirecting the output to a file writes the whole result there instead of a summary.

@@ -3,6 +3,7 @@ package query
 import (
 	"errors"
 	"fmt"
+	"regexp"
 	"strings"
 
 	"github.com/vektah/gqlparser/v2/ast"
@@ -53,7 +54,7 @@ func PrepareWithOptions(execSchema *ExecutableSchema, raw string, opts PrepareOp
 	coerceInputValues(execSchema.Schema, doc)
 	errs := validator.ValidateWithRules(execSchema.Schema, doc, nil)
 	if len(errs) > 0 {
-		return nil, gqlErrors(errs)
+		return nil, describeInputs(execSchema.Schema, gqlErrors(errs))
 	}
 	if strings.TrimSpace(opts.OperationName) == "" && len(doc.Operations) != 1 {
 		return nil, []Error{{Message: "exactly one query operation is required"}}
@@ -362,6 +363,42 @@ func gqlErrors(errs gqlerror.List) []Error {
 		out = append(out, Error{Message: err.Error()})
 	}
 	return out
+}
+
+var (
+	inputTypeInError    = regexp.MustCompile(`type "(\w+)`)
+	unknownArgumentName = regexp.MustCompile(`^input:\d+:\d+: Unknown argument "\w+" on field "(\w+)\.(\w+)"`)
+)
+
+// describeInputs ends an error about an argument or an input object with what
+// the schema takes there, once per input, so the next query need not guess.
+func describeInputs(schema *ast.Schema, errs []Error) []Error {
+	seen := map[string]bool{}
+	for i, err := range errs {
+		var about, names string
+		if match := unknownArgumentName.FindStringSubmatch(err.Message); match != nil {
+			if field := schema.Types[match[1]].Fields.ForName(match[2]); field != nil {
+				arguments := make([]string, len(field.Arguments))
+				for i, argument := range field.Arguments {
+					arguments[i] = argument.Name
+				}
+				about, names = match[2], strings.Join(arguments, ", ")
+			}
+		} else if match := inputTypeInError.FindStringSubmatch(err.Message); match != nil {
+			if def := schema.Types[match[1]]; def != nil && def.Kind == ast.InputObject {
+				fields := make([]string, len(def.Fields))
+				for i, field := range def.Fields {
+					fields[i] = field.Name + ": " + field.Type.String()
+				}
+				about, names = def.Name, "{"+strings.Join(fields, ", ")+"}"
+			}
+		}
+		if names != "" && !seen[about] {
+			seen[about] = true
+			errs[i].Message += " " + about + " takes " + names + "."
+		}
+	}
+	return errs
 }
 
 func stringArg(v any) string {

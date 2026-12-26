@@ -129,6 +129,17 @@ func TestQueryErrorsNameWhatExists(t *testing.T) {
 		require.Contains(t, errs[0].Message, `Did you mean "`+want+`"`, root)
 	}
 
+	for query, want := range map[string]string{
+		`{ chore(where: {status: "open"}) { path } }`:              `chore takes path, find, property, semantic, text, first, offset, filters, sort.`,
+		`{ chore(filters: {status: {neq: "done"}}) { path } }`:     `FieldFilterInput takes {field: String!, op: FieldFilterOperator, value: String, values: [String!]}.`,
+		`{ groupCounts(type: "Chore", by: ["status"]) { total } }`: `GroupKeyInput takes {field: String!, `,
+	} {
+		_, errs := Prepare(env.execSchema, query)
+		require.NotEmpty(t, errs, query)
+		messages := fmt.Sprint(errs)
+		require.Equal(t, 1, strings.Count(messages, want), messages)
+	}
+
 	prepared, errs := Prepare(env.execSchema, `{ chore(filters: {field: "stage", value: "open"}) { path } }`)
 	require.Empty(t, errs)
 	result := Execute(t.Context(), env.deps(nil), env.schema, prepared)
