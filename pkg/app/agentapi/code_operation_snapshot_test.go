@@ -20,7 +20,7 @@ func TestCodeOperationSchemaContracts(t *testing.T) {
 		"code_symbol":              "003e05e02cd69c09952fa536afb725c4f4009067681a9a266069d498f1f1eee6",
 		"code_symbol_context":      "671691d34635c5f4e954700c8c69d3737cda6dfcc318bb4a78f7764aaf94ced0",
 		"community_list":           "8a22dd55004b9e8979685fd06423f69464d628a58726b82a3e5e8c09ad747b7e",
-		"current_user":             "d52cfca9bd7ab13430854e9060eeaf474a5bdeff67195e044fac7b7dc280777e",
+		"current_user":             "73f246b5ea8df7c9c101123cefeace09dedd688768f77f99a43272e276383990",
 		"evaluate":                 "8325fba318839710dddb6b7223d35ec56984f0b0d7c9d8edd028156f7d8d2bb6",
 		"evaluate_batch":           "464fbfe48a6682123f38d9d2d4d06399548131bbc5d8a20cca7d9f2540efd231",
 		"external_references":      "887d63d4f6fd6325adeb52525aa419702123d363d5b9575cc7e004644a975bcd",

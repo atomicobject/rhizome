@@ -29,7 +29,7 @@ func coerceInputValues(schema *ast.Schema, doc *ast.QueryDocument) {
 
 func moveInListToValues(filter *ast.Value) {
 	op := filter.Children.ForName("op")
-	if op == nil || op.Raw != "in" || filter.Children.ForName("values") != nil {
+	if op == nil || op.Kind == ast.Variable || op.Raw != "in" || filter.Children.ForName("values") != nil {
 		return
 	}
 	for _, child := range filter.Children {

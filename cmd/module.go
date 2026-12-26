@@ -148,7 +148,14 @@ func (opts *vaultCommandOptions) moduleCommandTree(def obsidian.VaultDefinition,
 		return nil, err
 	}
 
-	root := &cobra.Command{Use: "rzm", SilenceErrors: true, PersistentPreRunE: silenceUsage}
+	chosen := opts.vaultName
+	root := &cobra.Command{Use: "rzm", SilenceErrors: true, PersistentPreRunE: func(cmd *cobra.Command, args []string) error {
+		// moduleVaultFlag read the vault before these flags were known.
+		if opts.vaultName != chosen {
+			return fmt.Errorf("write the vault as --vault %s, before the command's other flags", opts.vaultName)
+		}
+		return silenceUsage(cmd, args)
+	}}
 	root.PersistentFlags().StringVarP(&opts.vaultName, "vault", "v", opts.vaultName, "vault name (uses default if unset)")
 	root.PersistentFlags().Bool("no-pager", false, "disable paging (when stdout is a TTY)")
 	module := &cobra.Command{

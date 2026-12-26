@@ -74,14 +74,19 @@ func SemanticQueryTool(config Config) func(context.Context, mcp.CallToolRequest)
 				}
 			}
 		}
+		// Without a provider the index still has text to match, as `rzm search` does.
+		textOnly := ""
 		if provider == nil && !indexedStoreUnavailable {
+			textOnly = "embedding provider is not configured; run `rzm index`"
 			if config.Runtime != nil {
 				snapshot := config.Runtime.Snapshot()
 				if snapshot.Semantic.Done && snapshot.Semantic.Err != nil {
-					return mcp.NewToolResultError(fmt.Sprintf("semantic search unavailable: initialization failed: %v", snapshot.Semantic.Err)), nil
+					textOnly = snapshot.Semantic.Err.Error()
 				}
 			}
-			return mcp.NewToolResultError("semantic search unavailable: embedding provider is not configured; run `rzm index`"), nil
+			if config.GetIntelStore() == nil {
+				return mcp.NewToolResultError("semantic search unavailable: " + textOnly), nil
+			}
 		}
 		if rawIntent, ok := args["intent"]; ok {
 			if intentText, ok := rawIntent.(string); ok && strings.TrimSpace(intentText) != "" {
@@ -158,6 +163,9 @@ func SemanticQueryTool(config Config) func(context.Context, mcp.CallToolRequest)
 		})
 		if err != nil {
 			return mcp.NewToolResultError(fmt.Sprintf("search failed: %v", err)), nil
+		}
+		if textOnly != "" {
+			resp.Warnings = append([]search.Warning{{Code: "semantic_unavailable", Kind: "index_state", Source: "semantic_query", Message: "searched by text only: " + textOnly}}, resp.Warnings...)
 		}
 
 		finishHandler(nil)

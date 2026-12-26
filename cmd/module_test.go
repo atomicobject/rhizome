@@ -175,6 +175,10 @@ func TestModuleCommandRunsActionsWithExitCodes(t *testing.T) {
 		_, _, err = runRootCLI(t, ctx, args)
 		require.ErrorContains(t, err, `unknown command "demo"`)
 	}
+	for _, vault := range []string{"-vno-such-vault", "-v=no-such-vault"} {
+		_, _, err = runRootCLI(t, ctx, []string{"demo", "echo", "--items", "a", "--dry", vault})
+		require.ErrorContains(t, err, "--vault no-such-vault", "never run in another vault")
+	}
 
 	// Without the test driver's silencing, a refusal prints only its reason.
 	stdout, stderr, err := runRootCLIWithRootSilence(t, ctx, []string{"demo", "refuse"}, false)

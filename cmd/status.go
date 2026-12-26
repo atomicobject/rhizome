@@ -134,7 +134,11 @@ func embeddingProviderProblem(ctx context.Context, cfg embeddings.Config) error 
 	if strings.EqualFold(strings.TrimSpace(cfg.Provider), "ollama") && embeddings.OllamaEndpointIsLocal(cfg.Endpoint) && !embeddings.OllamaInstalled() {
 		return errors.New(embeddings.FormatOllamaEnsureError(embeddings.ErrOllamaNotInstalled, cfg.Model))
 	}
-	provider, _, err := provideraccess.Default().NewEmbeddings(vaultconfig.FromContext(ctx), cfg, "")
+	providerCfg, err := provideraccess.Default().EmbeddingConfig(vaultconfig.FromContext(ctx), cfg, "")
+	if err != nil {
+		return err
+	}
+	provider, err := embeddings.NewProvider(providerCfg)
 	if closer, ok := provider.(io.Closer); ok && err == nil {
 		_ = closer.Close()
 	}

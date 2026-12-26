@@ -515,7 +515,7 @@ func TestReadinessCoordinatorReportsUnreadableIndex(t *testing.T) {
 	r := c.BindLive(ctx, &bootstrap.LiveRuntime{})
 	require.ErrorIs(t, c.BackgroundIndexer(ctx, notemeta.Indexer{}, t.TempDir(), obsidian.VaultDefinition{}, false), future)
 	require.False(t, r.IndexReady())
-	require.Contains(t, r.IndexFailure(), "have 80, support 78")
+	require.Contains(t, r.IndexFailure(), "intel schema 80; this build reads up to 78")
 
 	r.MarkIndexReady()
 	require.Empty(t, r.IndexFailure(), "a later successful index supersedes the failure")
