@@ -1,0 +1,5 @@
+{
+  "vault": "yard",
+  "sessions": 13,
+  "failure": "The query command is guessed wrong: rzm graphql, rzm query or a positional query."
+}

@@ -1,0 +1,6 @@
+{
+  "vault": "crates",
+  "sessions": 7,
+  "failure": "--help crashes the knowledge base scripts, so the agent reads their source.",
+  "timeout": 1200
+}

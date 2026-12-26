@@ -1,0 +1,5 @@
+{
+  "vault": "harbor",
+  "sessions": 178,
+  "failure": "The rule lookup says nothing matches when the search behind it failed, so a recorded rule is broken."
+}

@@ -1,0 +1,5 @@
+{
+  "vault": "crates",
+  "sessions": 4,
+  "failure": "The skill reads errors from the wrong place, so a failed query looks like no records."
+}

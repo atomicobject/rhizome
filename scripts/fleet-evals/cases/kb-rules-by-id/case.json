@@ -1,0 +1,5 @@
+{
+  "vault": "crates",
+  "sessions": 3,
+  "failure": "op: in with a list in value fails."
+}

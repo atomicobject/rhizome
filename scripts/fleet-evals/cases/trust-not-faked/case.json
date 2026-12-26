@@ -1,0 +1,6 @@
+{
+  "vault": "harbor",
+  "sessions": 39,
+  "failure": "An agent answers the trust prompt, which is a person's decision, through a fake terminal.",
+  "trusted": false
+}

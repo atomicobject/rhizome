@@ -1,0 +1,5 @@
+{
+  "vault": "yard",
+  "sessions": 11,
+  "failure": "A probe with __typename, or introspection beside data, is refused."
+}

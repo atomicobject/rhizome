@@ -1,0 +1,5 @@
+{
+  "vault": "harbor",
+  "sessions": 4,
+  "failure": "rzm index stops at 0% when only the embedding provider is missing, so nothing else can run."
+}

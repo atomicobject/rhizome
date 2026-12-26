@@ -13,7 +13,7 @@ import time
 from collections import Counter
 from pathlib import Path
 
-TOOLS = "Bash,Read,Grep,Glob,Skill,Task"
+TOOLS = "Bash,Read,Grep,Glob,Skill,Task"  # --tools replaces these
 KEPT = ("HOME", "USER", "SHELL", "TMPDIR", "LANG")
 
 
@@ -63,6 +63,9 @@ def main():
     parser.add_argument("--plugin-dir", type=Path)
     parser.add_argument("--prepare", help="shell command run in the copy before the question, such as a binding refresh")
     parser.add_argument("--hide", type=Path, action="append", default=[], help="directory the agent may neither read nor write (macOS)")
+    parser.add_argument("--tools", default=TOOLS)
+    parser.add_argument("--system-prompt", type=Path, help="file to append to Claude Code's system prompt")
+    parser.add_argument("--env", action="append", default=[], metavar="NAME=VALUE", help="extra variable for the agent and --prepare")
     parser.add_argument("--model", default="claude-opus-5-6")
     parser.add_argument("--effort", default="high")
     parser.add_argument("--timeout", type=int, default=1500)
@@ -91,7 +94,7 @@ def main():
             shutil.copytree(args.starter / "module" / part, args.work / ".rhizome/modules/kb" / part, dirs_exist_ok=True)
         subprocess.run(["git", "-c", "user.name=kb", "-c", "user.email=kb@example.com", "commit", "-qam", "Update kb", "--allow-empty"], cwd=args.work)
     # A clean environment keeps the caller's plugins, hooks and session out of the answer.
-    env = {k: os.environ[k] for k in KEPT if k in os.environ}
+    env = {k: os.environ[k] for k in KEPT if k in os.environ} | dict(pair.split("=", 1) for pair in args.env)
     path = os.environ["PATH"].split(":")
     if args.rzm:
         bin_dir = args.work.parent / (args.work.name + "-bin")
@@ -103,8 +106,10 @@ def main():
         subprocess.run(args.prepare, shell=True, cwd=args.work, check=True, capture_output=True, stdin=subprocess.DEVNULL,
                        env={**env, "PATH": ":".join(path)})
     command = ["claude", "-p", args.prompt, "--model", args.model, "--effort", args.effort, "--setting-sources", "project",
-               "--strict-mcp-config", "--tools", TOOLS, "--no-session-persistence", "--output-format", "stream-json",
+               "--strict-mcp-config", "--tools", args.tools, "--no-session-persistence", "--output-format", "stream-json",
                "--verbose", "--permission-mode", "bypassPermissions"]
+    if args.system_prompt and args.system_prompt.read_text().strip():
+        command += ["--append-system-prompt", args.system_prompt.read_text()]
     if args.plugin_dir:
         command += ["--plugin-dir", str(args.plugin_dir)]
     if args.hide:

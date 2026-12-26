@@ -1,0 +1,5 @@
+{
+  "vault": "harbor",
+  "sessions": 11,
+  "failure": "rzm validate has no --json, and with errors hidden the failure reads as no issues. The list is also cut at 20."
+}

@@ -1,0 +1,5 @@
+{
+  "vault": "yard",
+  "sessions": 6,
+  "failure": "A failed query returns payload null. A script that reads payload.errors, as the guide says, prints empty lists and no reason."
+}

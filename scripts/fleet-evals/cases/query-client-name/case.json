@@ -1,0 +1,5 @@
+{
+  "vault": "yard",
+  "sessions": 9,
+  "failure": "Code mode is called with a client that does not exist, and the error does not name the real one."
+}

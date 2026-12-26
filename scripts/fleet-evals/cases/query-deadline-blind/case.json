@@ -1,0 +1,5 @@
+{
+  "vault": "yard",
+  "sessions": 8,
+  "failure": "A script that passes the 30 second limit is reported without the slow step or the flag that raises the limit."
+}

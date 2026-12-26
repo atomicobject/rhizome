@@ -1,0 +1,1 @@
+sed -i.bak 's/locator: L7/locator: L70/' assertions/whiteboard-for-damage.md && sed -i.bak 's/source: src-driver-interviews/source: src-driver-survey/' assertions/bigger-print.md && rm assertions/*.bak && git -c user.name=kb -c user.email=kb@example.com commit -qam "Update sources"

@@ -1,0 +1,5 @@
+{
+  "vault": "crates",
+  "sessions": 6,
+  "failure": "Strict quote verification exits 0 while quotes stay unresolved."
+}

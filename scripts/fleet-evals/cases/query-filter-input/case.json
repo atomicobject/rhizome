@@ -1,0 +1,5 @@
+{
+  "vault": "yard",
+  "sessions": 8,
+  "failure": "op: in with a list in value fails, and the error never mentions values."
+}

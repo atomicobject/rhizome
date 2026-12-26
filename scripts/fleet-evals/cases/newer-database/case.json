@@ -1,0 +1,5 @@
+{
+  "vault": "yard",
+  "sessions": 3,
+  "failure": "An older rzm meets an index from a newer build, and its message offers a rebuild that throws the index away."
+}

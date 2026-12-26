@@ -1,0 +1,5 @@
+{
+  "vault": "yard",
+  "sessions": 13,
+  "failure": "title, path and ref are missing on an interface root, so the first query fails."
+}
