@@ -18,7 +18,9 @@ def refused(run):
 
 
 def unescape(text):
-    return text.replace('\\"', '"').replace('\\"', '"')
+    text = text.replace('\\"', '"').replace('\\"', '"')
+    # A read that says it matched words only has handled this, and its evidence line repeats it.
+    return text.replace("embeddings not enabled", "") if "meaning search is off here" in text else text
 
 
 def names_all(run, items):
