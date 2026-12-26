@@ -63,7 +63,7 @@ func TestShippedGuidanceNamesRealCommandsAndFlags(t *testing.T) {
 		{literal: "rzm compounding item --ref proposal:<cluster>"},
 		{literal: "rzm <module> <action>"},
 		{literal: "rzm next-id", wrong: true},
-		{literal: "rzm status", wrong: true},
+		{literal: "rzm stats", wrong: true},
 		{literal: "rzm agent start --bogus", wrong: true},
 		{literal: "rzm agent surface && rzm agent nonexistent", wrong: true},
 		{literal: "rzm compounding itme --ref <ref>", wrong: true},

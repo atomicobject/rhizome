@@ -47,6 +47,7 @@ func newRootCommand(env commandEnv) *commandInvocation {
 	registerGraphFamily(rootCmd)
 	registerNoteFamily(rootCmd)
 	registerIndexFamily(rootCmd)
+	registerStatusFamily(rootCmd)
 	registerVaultFamily(rootCmd)
 	registerInitFamily(rootCmd)
 	registerListFamily(rootCmd)
