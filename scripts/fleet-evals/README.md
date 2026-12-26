@@ -12,6 +12,8 @@ python3 scripts/fleet-evals/fleet.py report base candidate
 
 Runs use the Claude Code login on this computer. A trial takes about half a minute. A finished trial is kept, so delete its folder to run it again.
 
+Three trials show a clear failure or a clear fix, not a small change. When one case moves, run it with `--trials 10` on both arms before you believe it.
+
 ## Change what the agent sees
 
 An arm is a plain folder, `.tmp/fleet/<arm>/`, which Git ignores:
