@@ -198,7 +198,7 @@ const queryRoot = async (spec) => {
   if (!r?.ok && usedMode === 'semantic' && lexicalQuery) {
     if (r) {
       fallbackReason = r.errors?.[0]?.message ?? r.stderr ?? 'semantic recall unavailable';
-      if (readLib.isSemanticUnavailable(fallbackReason)) semanticUnavailableReason = fallbackReason;
+      if (readLib.isSemanticUnavailable(fallbackReason)) fallbackReason = semanticUnavailableReason = readLib.WORDS_ONLY;
     }
     usedMode = textQuery ? 'lexical' : 'lexical-fallback';
     r = await run(usedMode);

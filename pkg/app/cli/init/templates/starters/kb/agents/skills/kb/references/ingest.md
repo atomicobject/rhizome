@@ -17,7 +17,7 @@ Use this reference to turn raw transcripts, interviews, architecture docs, schem
    name: "<Human source title>"
    headline: "<One-line summary of what this source covers>"
    kind: interview # interview | workshop | spec | export | code_review | email | ticket
-   sourceDate: "2026-12-04"
+   sourceDate: "2026-12-04" # queries call this recordedDate
    locator_scheme: line # line | section
    path:
      - sources/_raw/<source-slug>.md
@@ -54,6 +54,12 @@ Merge proposals across workers and sources. Use the reconciliation pass in `refe
 
 Split mixed passages before writing. If a team approves a review and someone suggests random sampling, record only the review as agreed. Keep sampling as a proposal, outside the chosen option and its check fields. Make the status clear in the headline itself, for example “Review approved” and “Random sampling proposed”. A hypothesis tag or caveat in the body is invisible in a title-only list.
 
+Before the first write, save what already fails, so §3 can tell your failures from old ones. When the KB has Areas or Neighborhoods, save `areas.mjs verify` and `neighborhoods.mjs verify` the same way:
+
+```bash
+node .rhizome/modules/kb/scripts/verify-quotes.mjs > /tmp/quotes-before.json
+```
+
 Write each model file in one idempotent batch:
 
 ```bash
@@ -76,9 +82,9 @@ What `kb-graph.mjs apply --batch --input <file>` enforces automatically (note: `
 
 Always run verification immediately after the Reduce batch:
 
-1. **Quote verification (works with or without Rhizome):**
+1. **Quote verification (works with or without Rhizome).** It fails only on what the saved report does not have, and names each one. `--baseline` works for the other two commands as well:
    ```bash
-   node .rhizome/modules/kb/scripts/verify-quotes.mjs --strict
+   node .rhizome/modules/kb/scripts/verify-quotes.mjs --strict --baseline /tmp/quotes-before.json
    ```
    To compute a single passage hash directly, run `node .rhizome/modules/kb/scripts/verify-quotes.mjs --compute --source <source-slug> --locator L12-L18`. Inspect the actual per-claim verification status on every newly authored claim (do not treat `unsupported` or `skipped` as verified) and fix any `UNVERIFIED_QUOTE` or locator mismatch before reporting success.
 2. **Deterministic graph audit:**

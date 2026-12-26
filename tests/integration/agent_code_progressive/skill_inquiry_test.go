@@ -157,23 +157,22 @@ checks:
 
 	discovery := example("Discover an unfamiliar topic")
 	var survey struct {
-		Result []struct {
-			Mode    string
-			OK      bool
-			Rows    struct{ Items []struct{ KbID string } }
-			Failure json.RawMessage
+		Result struct {
+			Search string
+			Hits   [][]any
+			Model  struct {
+				OK    bool
+				Items []struct{ KbID string }
+			}
 		}
 	}
 	require.NoError(t, json.Unmarshal([]byte(discovery), &survey))
-	require.Len(t, survey.Result, 2, discovery)
-	exact, topic := survey.Result[0], survey.Result[1]
-	require.Equal(t, "exact", exact.Mode)
-	require.True(t, exact.OK, discovery)
-	require.Len(t, exact.Rows.Items, 1)
-	require.Equal(t, "F06", exact.Rows.Items[0].KbID)
-	require.Equal(t, "topic", topic.Mode)
-	require.False(t, topic.OK)
-	require.Contains(t, string(topic.Failure), "embeddings not enabled")
+	require.Equal(t, "meaning search is off here, so results match words only", survey.Result.Search, discovery)
+	require.NotEmpty(t, survey.Result.Hits, discovery)
+	require.True(t, survey.Result.Model.OK, discovery)
+	require.Len(t, survey.Result.Model.Items, 1)
+	require.Equal(t, "F06", survey.Result.Model.Items[0].KbID)
+	require.NotContains(t, discovery, "embeddings not enabled")
 
 	trace := func(input string) (got kbTrace) {
 		t.Helper()
@@ -580,7 +579,7 @@ items:
 		return header, rows, uncited
 	}
 	header, rows, uncited := survey(`{"angles":{"noise":["alarm"],"delay":"delayed"}}`)
-	require.Contains(t, header, "search: text (meaning search failed: ", "search is off, so the result names the fallback and why")
+	require.Contains(t, header, "search: text (meaning search is off here, so results match words only)")
 	require.Contains(t, header, "). every match shown")
 	require.Len(t, rows, 5)
 	require.Contains(t, rows, "retired-echo", "a claim whose standing differs keeps its own line")
@@ -599,6 +598,9 @@ items:
 	require.Contains(t, header, "). more rows: noise")
 	_, rows, _ = survey(`{"angles":{"delay":["nothing says this","delayed"]}}`)
 	require.Contains(t, rows, "by-line", "every phrasing is searched when meaning search is off")
+	header, rows, _ = survey(`{"angles":{"night":["the alarm was missed when night fell"]},"perAngle":1}`)
+	require.Contains(t, rows, "echo", "the record with the most of a phrase's words wins, though none has them all")
+	require.Contains(t, header, "). more rows: night")
 	_, shift, _ := survey(`{"angles":{"title":["overnight"],"intro":["relief"]}}`)
 	require.Contains(t, shift, "a-shift")
 	require.ElementsMatch(t, []string{"title", "intro"}, strings.Split(shift["a-shift"][6], "+"))

@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { execFileSync } from 'node:child_process';
+import { execFileSync, spawnSync } from 'node:child_process';
 import {
   mkdirSync,
   mkdtempSync,
@@ -815,4 +815,37 @@ test('a verification pass reuses the selected raw file and notices a changed fil
     mock.mock.restore();
     syncBuiltinESMExports();
   }
+});
+
+test('--strict names every citation it cannot find, passes over ones it cannot read, and --baseline accepts known failures', (t) => {
+  const root = makeTempVault(t, 'kb-verify-quotes-strict-');
+  mkdirSync(join(root, 'sources/_raw'), { recursive: true });
+  mkdirSync(join(root, 'model'), { recursive: true });
+  writeFileSync(join(root, 'sources/_raw/call.txt'), 'One.\nTwo.\n');
+  writeFileSync(join(root, 'sources/s-call.md'), '---\nid: s-call\npath: sources/_raw/call.txt\nlocator_scheme: line\n---\n');
+  writeFileSync(join(root, 'sources/s-tape.md'), '---\nid: s-tape\npath: sources/_raw/call.txt\nlocator_scheme: timestamp\n---\n');
+  const claims = (list) => writeFileSync(join(root, 'model/all.yaml'), JSON.stringify({ claims: list.map(([id, source, locator]) => ({ id, provenance: { source, locator } })) }));
+  const strict = (...args) => {
+    const r = spawnSync(process.execPath, [verifyQuotesScript, '--root', root, '--strict', ...args], { encoding: 'utf8', input: '' });
+    return { ...r, report: JSON.parse(r.stdout) };
+  };
+
+  claims([['cl-tape', 's-tape', '00:01:10-00:01:20']]);
+  const unreadable = strict();
+  assert.deepEqual([unreadable.status, unreadable.report.ok, unreadable.report.unresolved], [0, true, 1], unreadable.stdout);
+
+  claims([['cl-past-end', 's-call', 'L70'], ['cl-no-source', 's-gone', 'L1']]);
+  const broken = strict();
+  assert.equal(broken.status, 1);
+  assert.equal(broken.report.ok, false);
+  assert.match(broken.stderr, /^2 failures\n- model\/all\.yaml \(cl-past-end\): .*s-call L70\n- model\/all\.yaml \(cl-no-source\): .*s-gone L1\n$/);
+
+  const saved = join(root, 'before.json');
+  writeFileSync(saved, broken.stdout);
+  assert.equal(strict('--baseline', saved).status, 0);
+  claims([['cl-past-end', 's-call', 'L70'], ['cl-no-source', 's-gone', 'L1'], ['cl-new', 's-gone', 'L2']]);
+  const later = strict('--baseline', saved);
+  assert.equal(later.status, 1);
+  assert.match(later.stderr, /^1 new failure, 2 already in .*\n- .*cl-new.*\n$/);
+  assert.equal(later.report.sinceBaseline.existing.length, 2);
 });

@@ -8,9 +8,11 @@
  *   areas.mjs packet [--top K] [--area PATH]
  *                                       one bounded packet per area to refresh, leaves first:
  *                                       every area with no summary, plus the top K others
- *   areas.mjs verify [--area PATH] [--full]
+ *   areas.mjs verify [--area PATH] [--full] [--baseline FILE]
  *                                       checks every finding's citations; exits 1 on a failure.
- *                                       Prints only failing findings unless --full
+ *                                       Prints only failing findings unless --full. --baseline
+ *                                       takes an earlier verify report, saved to FILE: only
+ *                                       failures it does not have count
  *   areas.mjs apply --area PATH --input FILE|JSON [--rewrite]
  *                                       writes {summary, findings} to the note and stamps it,
  *                                       refusing findings that fail verification
@@ -31,6 +33,8 @@ import { pathToFileURL } from 'node:url';
 import { parseArgs } from 'node:util';
 import * as core from './lib/areas-core.mjs';
 import { areaPaths, areasUnindexed, evolve, writeAtomic } from './lib/areas-evolve.mjs';
+import { findingFailures, judge } from './lib/baseline.mjs';
+import { askedForHelp } from './lib/help.mjs';
 import { resolveRzm } from './lib/model-calls.mjs';
 import { assertWritableBySourceOwnership } from './lib/source-ownership.mjs';
 
@@ -367,26 +371,25 @@ function readInput(value) {
 }
 
 const isMain = process.argv[1] && import.meta.url === pathToFileURL(resolve(process.argv[1])).href;
-if (isMain) {
-  const { positionals, values } = parseArgs({
-    allowPositionals: true,
-    options: { top: { type: 'string' }, area: { type: 'string' }, input: { type: 'string' }, rewrite: { type: 'boolean' }, full: { type: 'boolean' }, stdin: { type: 'boolean' } },
-  });
-  const opts = { ...(values.stdin ? JSON.parse(readStdin() || '{}') : {}), ...values };
-  const root = process.cwd();
-  const command = positionals[0];
-  const checked = (command === 'check' && process.env.RZM_TASK_MAIN_CHECKOUT) || root;
-  const gql = rzmQuery(checked);
+if (isMain && !askedForHelp(import.meta.url)) {
   try {
+    const { positionals, values } = parseArgs({
+      allowPositionals: true,
+      options: { top: { type: 'string' }, area: { type: 'string' }, input: { type: 'string' }, baseline: { type: 'string' }, rewrite: { type: 'boolean' }, full: { type: 'boolean' }, stdin: { type: 'boolean' } },
+    });
+    const opts = { ...(values.stdin ? JSON.parse(readStdin() || '{}') : {}), ...values };
+    const root = process.cwd();
+    const command = positionals[0];
+    const checked = (command === 'check' && process.env.RZM_TASK_MAIN_CHECKOUT) || root;
+    const gql = rzmQuery(checked);
     let out;
     if (command === 'check') out = await check(gql, checked);
     else if (command === 'packet') out = await packets(gql, { top: opts.top ? Number(opts.top) : core.DEFAULT_TOP, area: opts.area });
     else if (command === 'verify') {
-      out = await verify(gql, { area: opts.area, full: Boolean(opts.full) });
-      if (!out.ok) {
-        process.exitCode = 1;
-        process.stderr.write(`${plural(out.failing, 'finding')} fail: ${out.areas.filter((a) => a.findings.some((f) => !f.ok)).map((a) => a.path).join(', ')}\n`);
-      }
+      const judged = judge(await verify(gql, { area: opts.area, full: Boolean(opts.full) }), (report) => findingFailures(report.areas), opts.baseline);
+      out = judged.report;
+      if (!out.ok) process.exitCode = 1;
+      if (!out.ok || opts.baseline) process.stderr.write(judged.summary);
     } else if (command === 'apply') {
       const input = readInput(opts.input);
       out = await apply(root, gql, { area: opts.area ?? input.area, summary: input.summary, findings: input.findings, rewrite: Boolean(opts.rewrite ?? input.rewrite) });
@@ -395,7 +398,7 @@ if (isMain) {
     else if (command === 'evolve') {
       out = await evolve(root, gql, readInput(opts.input));
       if (!out.ok) process.exitCode = 1;
-    } else throw new Error('usage: areas.mjs <check|packet|verify|apply|structure|evolve> [--top K] [--area PATH] [--input FILE|JSON] [--rewrite] [--full]');
+    } else throw new Error('usage: areas.mjs <check|packet|verify|apply|structure|evolve> [--top K] [--area PATH] [--input FILE|JSON] [--rewrite] [--full] [--baseline FILE]');
     process.stdout.write(`${JSON.stringify(out, null, ['check', 'structure'].includes(command) ? 0 : 2)}\n`);
   } catch (err) {
     process.stderr.write(`${err.message}\n`);

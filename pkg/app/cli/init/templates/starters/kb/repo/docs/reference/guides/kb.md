@@ -64,10 +64,11 @@ Use the `kb-curate` skill for existing records, the `kb-next` skill for read-onl
 
 ### CLI, Recipes, and Read Scripts
 
-- **Deterministic graph CLI (`kb-graph.mjs`):** `rzm kb kb-graph` or `node .rhizome/modules/kb/scripts/kb-graph.mjs` provides atomic, schema-checked writes (`apply`, `link`, `supersede`) and zero-Rhizome standalone reads/audits (`query`, `traverse`, `cite`, `audit` with `--verify-quotes`, `--packet`, `--emit-judge-packet`).
-- **Quote verifier (`verify-quotes.mjs`):** `rzm kb verify-quotes` or `node .rhizome/modules/kb/scripts/verify-quotes.mjs` verifies (`--strict`) and computes (`--compute --source <src> --locator <loc>`) SHA-256 `quote_hash` across both Markdown `Assertion`s and YAML `KbClaim`s.
+- **Deterministic graph CLI (`kb-graph.mjs`):** `rzm kb kb-graph` or `node .rhizome/modules/kb/scripts/kb-graph.mjs` prints every record kind, field and allowed value (`schema`), and provides atomic, schema-checked writes (`apply`, `link`, `supersede`) and zero-Rhizome standalone reads/audits (`query`, `traverse`, `cite`, `audit` with `--verify-quotes`, `--packet`, `--emit-judge-packet`).
+- **Quote verifier (`verify-quotes.mjs`):** `rzm kb verify-quotes` or `node .rhizome/modules/kb/scripts/verify-quotes.mjs` verifies (`--strict`) and computes (`--compute --source <src> --locator <loc>`) SHA-256 `quote_hash` across both Markdown `Assertion`s and YAML `KbClaim`s. `--strict` exits 1 and names each quote that changed or cannot be found in its source. A locator it cannot read, such as a timestamp, does not fail.
+- **New failures only:** save a report of `verify-quotes.mjs`, `areas.mjs verify` or `neighborhoods.mjs verify`, then run the same command with `--baseline <file>`. Failures the saved report already had do not count.
 - **Query recipes:** `kb-modeling.yaml` ships 6 modeling recipes (`kb-workflow-trace`, `kb-hypothesis-lineage`, `kb-component-checks`, `kb-behavior-trace`, `kb-invariant-coverage`, `kb-thin-ice`) beside 5 Markdown spine recipes in `kb.yaml` (`kb-claim-to-source`, `kb-reverse-impact`, `kb-concept-evidence`, `kb-artifact-evidence`, `kb-model-to-evidence`).
-- **Inquiry commands (`.rhizome/modules/kb/scripts/reads/`):** `survey.js` searches claims and assertions from several angles at once. `trace.js` follows one record to its claims, corrections, rules, checks and original passages. `passages.js` opens the words behind chosen records. Agents can import the same functions from `lib/evidence.mjs` and combine them in code mode. These are team reads and refuse a client audience.
+- **Inquiry commands (`.rhizome/modules/kb/scripts/reads/`):** `survey.js` searches claims and assertions from several angles at once. `trace.js` follows one record to its claims, corrections, rules, checks and original passages. `passages.js` opens the words behind chosen records. `follow-ups.js` lists open commitments as overdue, upcoming and undated. When meaning search is off, `survey.js` searches by words and says so. Agents can import the same functions from `lib/evidence.mjs` and combine them in code mode. These are team reads and refuse a client audience.
 - **Code-mode read scripts (`.rhizome/modules/kb/scripts/reads/`):** `inquire.js`, `thin-ice.js`, `workflow-audit.js`, `behavior-audit.js`, and `invariant-coverage.js` accept `kbProducts` (and `products`) and report `recallMode` and truncation explicitly. `areas.js` returns live Area facts, and `neighborhoods.js` returns one Concept's neighborhood summaries with freshness flags and its unassigned pool.
 
 ## Neighborhoods and Triage (Dense Concepts and Unfiled Claims)
@@ -100,7 +101,7 @@ Repositories using the legacy `ao-kb` starter can move to standalone `kb` withou
    rzm init --remove-addon ao-kb --add-addon kb
    rzm index
    ```
-3. Verify ontology health and quotes (`rzm validate ontology`, `rzm kb check`, `node .rhizome/modules/kb/scripts/verify-quotes.mjs --strict`).
+3. Verify ontology health and quotes (`rzm validate ontology`, `node .rhizome/modules/kb/scripts/check.mjs`, `node .rhizome/modules/kb/scripts/verify-quotes.mjs --strict`).
 4. If legacy `artifacts/_assets/_model/*.yaml` files remain, follow `kb`'s `references/migrate.md` to convert them incrementally into `model/*.yaml` via `kb-graph.mjs apply` while keeping the originals intact until verified.
 
 ## Re-init, Removal, and Ejection

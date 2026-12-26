@@ -5,7 +5,7 @@ import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSyn
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { REJECTIONS, apply, attach, check, packets, proposeSplit, setFrontmatter, verify } from '../../templates/starters/kb/module/scripts/neighborhoods.mjs';
+import { REJECTIONS, apply, attach, check, packets, proposeSplit, setFrontmatter, verify, verifyFailures } from '../../templates/starters/kb/module/scripts/neighborhoods.mjs';
 import { BudgetExceeded, makeModelCaller, parseBudget, strictSchema } from '../../templates/starters/kb/module/scripts/lib/model-calls.mjs';
 import * as core from '../../templates/starters/kb/module/scripts/lib/neighborhoods-core.mjs';
 
@@ -217,6 +217,7 @@ test('verify reports stale members as warnings and duplicates, orphans and ambig
     const bad = await verify(fixture(root, cityClaims()).gql);
     assert.equal(bad.ok, false);
     assert.deepEqual(bad.errors.map((e) => e.reason).sort(), ['concept-unresolved', 'duplicate-member']);
+    assert.deepEqual(verifyFailures({ ...bad, neighborhoods: edited.neighborhoods }).map((line) => line.split(' ')[0]), [...bad.errors.map((e) => `${e.reason}:`), `${INTAKE}:`]);
     await assert.rejects(verify(fixture(root, cityClaims()).gql, { neighborhood: 'neighborhoods/nope.md' }), /no Neighborhood note/);
   } finally {
     rmSync(root, { recursive: true, force: true });
