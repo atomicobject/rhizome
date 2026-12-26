@@ -107,8 +107,8 @@ func repoDelegateDecisionForRequiredTrust(
 	}
 	if !trusted {
 		return repoDelegateDecision{Err: fmt.Errorf(
-			"repository is not trusted to select a Rhizome executable: %s; review the checkout, then run `rzm trust` from that checkout",
-			checkout,
+			"repository is not trusted to select a Rhizome executable: %s; review the checkout, then run `rzm trust` from that checkout. %s",
+			checkout, repositorytrust.AskPerson,
 		)}
 	}
 	decision := repoDelegateDecisionFor(args, cwd, exe)
@@ -204,7 +204,7 @@ func checkDelegatedInitDowngrade(checkout, dest string, decision repoDelegateDec
 func repositoryTrustPrompt(in io.Reader, out io.Writer) func(string) (bool, error) {
 	reader := bufio.NewReader(in)
 	return func(checkout string) (bool, error) {
-		if _, err := fmt.Fprintf(out, "Trust this repository to select and run its Rhizome executable?\n  %s\n[y/N]: ", checkout); err != nil {
+		if _, err := fmt.Fprintf(out, "Trust this repository to select and run its Rhizome executable?\n  %s\n%s.\n[y/N]: ", checkout, repositorytrust.AskPerson); err != nil {
 			return false, err
 		}
 		line, err := reader.ReadString('\n')

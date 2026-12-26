@@ -37,7 +37,7 @@ func newRepositoryTrustCmd() *cobra.Command {
 				return err
 			}
 			if !isInteractive(cmd.InOrStdin()) {
-				return errors.New("trust requires an interactive terminal; run `rzm trust` directly from the repository checkout")
+				return fmt.Errorf("this repository is not trusted, and `rzm trust` needs a terminal: run it in %s. %s", checkout, repositorytrust.AskPerson)
 			}
 			confirmed, err := repositoryTrustPrompt(cmd.InOrStdin(), cmd.OutOrStdout())(checkout)
 			if err != nil {
