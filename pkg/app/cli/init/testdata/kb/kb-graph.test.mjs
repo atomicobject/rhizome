@@ -2504,6 +2504,25 @@ test('Council v5 fixes: sensitivity round-trips on YAML RECORDs and audit surfac
   }
 });
 
+test('module action reads the complete UTF-8 packet when it exceeds the stdin pipe buffer', (t) => {
+  const root = makeTempVault(t);
+  const file = 'model/checkout.yaml';
+  const summary = 'Café orders ☕ '.repeat(64 * 1024);
+  const input = JSON.stringify({
+    items: [{ id: 'wf-checkout', kind: 'workflow', name: 'Checkout', summary }],
+  });
+  const action = spawnSync(process.execPath, [kbGraphScript], {
+    cwd: root,
+    input: JSON.stringify({ command: 'apply', file, input }),
+    encoding: 'utf8',
+    timeout: 10_000,
+  });
+  assert.equal(action.status, 0, action.stdout || action.stderr || action.error?.message);
+  assert.equal(JSON.parse(action.stdout).inserted, 1);
+  const saved = parseModelYaml(readFileSync(join(root, file), 'utf8'));
+  assert.equal(saved.items[0].summary, summary);
+});
+
 test('Windows CI regression: CLI subcommands that do not read stdin exit promptly even when child.stdin stays open', async (t) => {
   const root = makeTempVault(t, 'ao-kb-open-stdin-');
 
