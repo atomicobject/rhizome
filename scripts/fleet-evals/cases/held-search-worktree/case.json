@@ -1,0 +1,6 @@
+{
+  "vault": "harbor",
+  "sessions": 178,
+  "failure": "rzm search fails with a database error in a worktree that has no index.",
+  "holdout": true
+}

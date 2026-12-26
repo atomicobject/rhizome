@@ -1,0 +1,6 @@
+{
+  "vault": "crates",
+  "sessions": 25,
+  "failure": "Agents read module source to learn which fields and values a record may have.",
+  "holdout": true
+}
