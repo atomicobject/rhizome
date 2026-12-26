@@ -30,8 +30,8 @@ type progressBar struct {
 	label      string
 	showCounts bool
 	tty        bool
-	lastLog    time.Time
-	lastPct    int
+	started    bool // without a terminal: the first line is out
+	finished   bool // without a terminal: the last line is out
 	lastDone   int
 	lastTotal  int
 	lastRender time.Time
@@ -65,7 +65,6 @@ func newCLIProgressBar(primary io.Writer) *progressBar {
 		bar.ownedTTY = tty
 		bar.tty = true
 		bar.showCounts = false
-		bar.lastPct = -1
 		return bar
 	}
 	bar := newProgressBarWithLabel(preferredProgressWriter(primary, os.Stderr), "Indexing")
@@ -92,7 +91,6 @@ func newProgressBarWithLabel(out io.Writer, label string) *progressBar {
 		bar.label = label
 	}
 	bar.tty = isTerminalWriter(out)
-	bar.lastPct = -1
 	return bar
 }
 
@@ -171,8 +169,6 @@ func (p *progressBar) SetLabel(label string) {
 		return
 	}
 	if !p.tty {
-		p.lastLog = time.Time{}
-		p.updateNonTTY(p.lastDone, p.lastTotal)
 		return
 	}
 	p.renderLocked()
@@ -203,9 +199,6 @@ func (p *progressBar) SetLabelAndUpdate(label string, done, total int) {
 	p.lastTotal = total
 
 	if !p.tty {
-		if labelChanged {
-			p.lastLog = time.Time{}
-		}
 		p.updateNonTTY(done, total)
 		return
 	}
@@ -266,51 +259,20 @@ func (p *progressBar) clearLine() {
 	p.lastLen = 0
 }
 
+// updateNonTTY prints the first label and the finished one. Whoever captures the
+// output reads all of it, so the steps between are noise.
 func (p *progressBar) updateNonTTY(done, total int) {
-	if total <= 0 {
-		// Avoid spamming logs when we don't know the total.
-		if time.Since(p.lastLog) >= 5*time.Second || p.lastLog.IsZero() {
-			if p.showCounts {
-				fmt.Fprintf(p.out, "%s %d/?\n", p.label, done)
-			} else {
-				fmt.Fprintf(p.out, "%s\n", p.label)
-			}
-			p.lastLog = time.Now()
-		}
-		p.active = true
+	finished := total > 0 && done >= total
+	p.active = !finished
+	if (p.started && !finished) || (p.finished && finished) {
 		return
 	}
-
-	if done > total {
-		done = total
+	p.started, p.finished = true, finished
+	if p.showCounts {
+		fmt.Fprintf(p.out, "%s %d/%d\n", p.label, done, total)
+	} else {
+		fmt.Fprintln(p.out, p.label)
 	}
-	pct := 0
-	if total > 0 {
-		pct = done * 100 / total
-	}
-
-	shouldLog := false
-	switch {
-	case p.lastLog.IsZero():
-		shouldLog = true
-	case done == total:
-		shouldLog = true
-	case pct != p.lastPct && pct%5 == 0:
-		shouldLog = true
-	case time.Since(p.lastLog) >= 10*time.Second:
-		shouldLog = true
-	}
-
-	if shouldLog {
-		if p.showCounts {
-			fmt.Fprintf(p.out, "%s %d/%d (%d%%)\n", p.label, done, total, pct)
-		} else {
-			fmt.Fprintf(p.out, "%s %d%%\n", p.label, pct)
-		}
-		p.lastLog = time.Now()
-		p.lastPct = pct
-	}
-	p.active = done < total
 }
 
 func (p *progressBar) shouldRenderTTY(done, total int) bool {
