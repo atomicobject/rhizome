@@ -86,11 +86,17 @@ run((input) => {
     plan.setFrontmatter(effort.path, 'status', 'complete', `status: ${status ?? '(none)'} → complete`);
   }
   if (!plan.edits.length) plan.notes.push(`${effort.path} is already closed with these values`);
+  // Stories are never settled unasked, so the ones this closure leaves open are named.
+  const open = frozen.filter((id) => stories.get(id)?.status !== 'satisfied');
+  if (open.length) {
+    plan.notes.push(`${open.length} frozen ${open.length === 1 ? 'story stays' : 'stories stay'} unsettled: ${open.map((id) => `${id} (${stories.get(id)?.status || 'no status'})`).join(', ')}. For each one delivered whole, preview again with --satisfy ${open.join(',')}; say why any other stays open`);
+  }
+  if (ambiguous) plan.notes.push(`${effort.path} has more than one Stories In Scope (Frozen) section, so its stories were not read`);
 
   plan.finish(input, {
     effort: { id: effort.id, path: effort.path },
     satisfied: satisfy.map((s) => ({ story: s.id, spec: s.spec })),
-    frozenNotSatisfied: frozen.filter((id) => stories.get(id)?.status !== 'satisfied'),
+    frozenNotSatisfied: open,
   });
 });
 
