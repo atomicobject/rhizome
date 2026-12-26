@@ -5,14 +5,27 @@
  * Plain Node 22.0+ with zero third-party npm packages and zero `rzm` dependency.
  * Accepts both direct CLI flags and Rhizome module-action JSON on stdin.
  *
- * Subcommands:
- *   apply      - Atomic idempotent upsert into model/<topic>.yaml with validation & quote hashing
- *   link       - Convenience wrapper creating/upserting a reified-edge KbClaim
- *   cite       - Resolve passage & compute/verify KB SHA-256 quote_hash
- *   supersede  - Non-destructively add a supersedes KbClaim and mark old claim superseded
- *   query      - Standalone lexical & structured search across YAML RECORDs + Markdown spine
- *   traverse   - Standalone deterministic BFS graph traversal across YAML + Markdown edges
- *   audit      - Standalone full-vault audit + modeling-core builders + optional JudgePacket
+ *   kb-graph.mjs schema
+ *       Every record kind with its fields, links, allowed values and an example.
+ *   kb-graph.mjs apply --file model/TOPIC.yaml --input FILE|JSON [--expected-hash HASH] [--batch] [--recompute-hashes]
+ *       Adds records, or replaces whole records with the same id. Checks everything first and fills in
+ *       quote_hash. Also reads the JSON from stdin.
+ *   kb-graph.mjs link --file model/TOPIC.yaml --id ID --from ID --predicate PREDICATE --to ID
+ *                     [--headline TEXT] [--statement TEXT] [--source SOURCE --locator LOCATOR] [--confidence C]
+ *       Adds one claim that links two records.
+ *   kb-graph.mjs cite --source SOURCE --locator LOCATOR [--expected-hash HASH]
+ *       Prints a passage and its quote_hash, or checks it. Read-only.
+ *   kb-graph.mjs supersede --file model/TOPIC.yaml --old ID --new ID [--reason TEXT] [--id ID]
+ *       Marks the old claim superseded and links the new one to it.
+ *   kb-graph.mjs query [--text WORDS] [--type TYPE] [--kind KIND] [--predicate P] [--status S] [--limit N]
+ *       Word and field search over the YAML records and the notes. Read-only.
+ *   kb-graph.mjs traverse --id ID [--hops N] [--direction out|in|both] [--predicate P]
+ *       What is linked to a record. Read-only.
+ *   kb-graph.mjs audit [--verify-quotes] [--model-only] [--packet | --packet-only | --emit-judge-packet FILE]
+ *                      [--focus TEXT] [--audience client] [--verbose]
+ *       Audits the whole vault. Exits 1 on a problem. Read-only.
+ *
+ * Every command takes --product SLUG and --root DIR.
  */
 import { createHash, randomUUID } from 'node:crypto';
 import { existsSync, readFileSync, realpathSync } from 'node:fs';
@@ -20,6 +33,7 @@ import { link, lstat, mkdir, readFile, readdir, realpath, rename, rm, stat, unli
 import { basename, dirname, isAbsolute, join, posix, relative, resolve, sep } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { parseArgs } from 'node:util';
+import { askedForHelp } from './lib/help.mjs';
 import {
   linkReference,
   noteBody,
@@ -44,30 +58,22 @@ import {
   parseModelYaml,
 } from './lib/model-yaml.mjs';
 import {
+  COLLECTION_TO_TYPE,
+  FIELD_SCHEMAS_BY_COLLECTION,
+  FOLLOW_UP_STATUSES,
+  FOLLOW_UP_WHENS,
+  KIND_NEEDS,
+  PROVENANCE_FIELD_ORDER,
+  STANDARD_COLLECTIONS,
+  schemaText,
+} from './lib/record-schema.mjs';
+import {
   computePassageCitation,
   computeQuoteHash,
   verifyVaultQuotes,
 } from './verify-quotes.mjs';
 
-export { parseModelYaml };
-
-export const STANDARD_COLLECTIONS = Object.freeze([
-  'items',
-  'claims',
-  'rules',
-  'attributes',
-  'transitions',
-  'checks',
-]);
-
-const COLLECTION_TO_TYPE = Object.freeze({
-  items: 'KbItem',
-  claims: 'KbClaim',
-  rules: 'KbRule',
-  attributes: 'KbAttribute',
-  transitions: 'KbTransition',
-  checks: 'KbCheck',
-});
+export { parseModelYaml, STANDARD_COLLECTIONS };
 
 const FIELD_ORDER_BY_COLLECTION = Object.freeze({
   items: [
@@ -106,15 +112,6 @@ const FIELD_ORDER_BY_COLLECTION = Object.freeze({
   ],
 });
 
-const PROVENANCE_FIELD_ORDER = Object.freeze([
-  'source',
-  'locator',
-  'quote_hash',
-  'speaker',
-  'speaker_role',
-  'extracted_by',
-]);
-
 const REFERENCE_FIELDS = Object.freeze([
   'subjects',
   'objects',
@@ -139,110 +136,6 @@ const REFERENCE_FIELDS = Object.freeze([
   'emittedBy',
   'verifies',
 ]);
-
-const FIELD_SCHEMAS_BY_COLLECTION = Object.freeze({
-  items: {
-    integer: ['order'],
-    boolean: [],
-    string: [
-      'id', 'kind', 'subkind', 'name', 'summary', 'surfaceKind', 'mode',
-      'status', 'maturity', 'horizon', 'optionGroup', 'owner', 'actor', 'protocol', 'direction',
-      'authScheme', 'autonomy', 'humanGate', 'canonicalKey', 'sensitivity', 'organization',
-    ],
-    stringArray: [
-      'lifecycleStates', 'formalSpecRefs', 'guidanceRefs', 'codeRefs', 'tags', 'products',
-      'parent', 'concept', 'handledBy', 'dependsOn', 'enforces', 'governedBy',
-      'automates', 'carries',
-    ],
-    strictRefs: {
-      parent: { types: ['KbItem'], allowYaml: true, allowMarkdown: false },
-      concept: { types: ['Concept'], allowYaml: false, allowMarkdown: true },
-      handledBy: { types: ['KbItem'], allowYaml: true, allowMarkdown: false },
-      dependsOn: { types: null, allowYaml: true, allowMarkdown: true },
-      enforces: { types: ['KbRule'], allowYaml: true, allowMarkdown: false },
-      governedBy: { types: ['KbItem'], allowYaml: true, allowMarkdown: false },
-      automates: { types: ['KbItem'], allowYaml: true, allowMarkdown: false },
-      carries: { types: null, allowYaml: true, allowMarkdown: true },
-      organization: { types: ['KbItem'], allowYaml: true, allowMarkdown: false },
-    },
-  },
-  claims: {
-    integer: [],
-    boolean: [],
-    string: [
-      'id', 'kind', 'subkind', 'headline', 'statement', 'predicate', 'status',
-      'confidence', 'attestation', 'severity', 'priority', 'horizon', 'validFrom', 'validUntil', 'optionGroup',
-      'decidedOn', 'reopeningCondition', 'observed', 'expected', 'sensitivity',
-      'due', 'when', 'closedOn', 'ticket',
-    ],
-    stringArray: ['deciders', 'codeRefs', 'products', 'subjects', 'objects', 'evidence', 'owner', 'legacyIds'],
-    strictRefs: {
-      owner: { types: ['KbItem'], allowYaml: true, allowMarkdown: false },
-      subjects: { types: null, allowYaml: true, allowMarkdown: true },
-      objects: { types: null, allowYaml: true, allowMarkdown: true },
-      evidence: { types: null, allowYaml: true, allowMarkdown: true },
-    },
-  },
-  rules: {
-    integer: [],
-    boolean: [],
-    string: [
-      'id', 'ruleKind', 'title', 'rulebook', 'category', 'severity', 'condition',
-      'action', 'exception', 'confirmationStatus', 'sourceField', 'targetField', 'sensitivity',
-    ],
-    stringArray: [
-      'appliesToSurfaceKinds', 'codeRefs', 'products', 'appliesTo',
-      'sourceSystems', 'targetSystems',
-    ],
-    strictRefs: {
-      appliesTo: { types: null, allowYaml: true, allowMarkdown: true },
-      sourceSystems: { types: ['KbItem'], allowYaml: true, allowMarkdown: false },
-      targetSystems: { types: ['KbItem'], allowYaml: true, allowMarkdown: false },
-    },
-  },
-  attributes: {
-    integer: [],
-    boolean: ['nullable'],
-    string: ['id', 'name', 'summary', 'dataType', 'cardinality', 'keyRole', 'sensitivity'],
-    stringArray: ['sourceSystems', 'sourceColumns', 'products', 'owner', 'referencesEntity'],
-    strictRefs: {
-      owner: { types: null, allowYaml: true, allowMarkdown: true },
-      referencesEntity: { types: null, allowYaml: true, allowMarkdown: true },
-    },
-  },
-  transitions: {
-    integer: [],
-    boolean: [],
-    string: ['id', 'transitionKind', 'name', 'guard', 'effect', 'sensitivity'],
-    stringArray: [
-      'products', 'behavior', 'fromState', 'event', 'toState',
-      'emittedBy', 'handledBy', 'enforces',
-    ],
-    strictRefs: {
-      behavior: { types: ['KbItem'], allowYaml: true, allowMarkdown: false },
-      fromState: { types: null, allowYaml: true, allowMarkdown: true },
-      event: { types: null, allowYaml: true, allowMarkdown: true },
-      toState: { types: null, allowYaml: true, allowMarkdown: true },
-      emittedBy: { types: null, allowYaml: true, allowMarkdown: true },
-      handledBy: { types: null, allowYaml: true, allowMarkdown: true },
-      enforces: { types: ['KbRule'], allowYaml: true, allowMarkdown: false },
-    },
-  },
-  checks: {
-    integer: [],
-    boolean: [],
-    string: [
-      'id', 'checkKind', 'title', 'method', 'graderKind', 'metric', 'targetBar',
-      'observed', 'score', 'evalStatus', 'latestRun', 'verifiedCommit', 'formalSpecRef', 'sensitivity',
-    ],
-    stringArray: ['codeRefs', 'products', 'subjects', 'verifies', 'evidence'],
-    strictRefs: {
-      subjects: { types: null, allowYaml: true, allowMarkdown: true },
-      verifies: { types: null, allowYaml: true, allowMarkdown: true },
-      evidence: { types: null, allowYaml: true, allowMarkdown: true },
-    },
-  },
-});
 
 const VALID_MODEL_FILE_RE = /^(?:products\/[A-Za-z0-9_-]+\/)?model\/.+\.yaml$/;
 
@@ -436,9 +329,6 @@ export function serializeModelYaml(doc) {
 function sha256Hex(bufOrStr) {
   return createHash('sha256').update(bufOrStr).digest('hex');
 }
-
-const FOLLOW_UP_STATUSES = new Set(['open', 'done', 'dropped']);
-const FOLLOW_UP_WHENS = new Set(['today', 'this-week', 'next-meeting', 'this-iteration', 'unspecified']);
 
 function isIsoDate(value) {
   return typeof value === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(value) &&
@@ -1647,13 +1537,12 @@ async function applyModelBatchUnlocked(
 
         const kind = String(rec.kind ?? '').trim().toLowerCase();
         if (kind === 'decision') {
-          const hasDecidedOn = typeof rec.decidedOn === 'string' && rec.decidedOn.trim().length > 0;
-          const hasDeciders = toStringList(rec.deciders).length > 0;
-          if (!hasDecidedOn || !hasDeciders) {
+          const { expected } = KIND_NEEDS.claims.decision;
+          if (expected.some((field) => toStringList(rec[field]).length === 0)) {
             warnings.push({
               code: 'DECISION_PROFILE_INCOMPLETE',
               id: rec.id,
-              message: `Decision claim "${rec.id}" should specify both decidedOn and deciders.`,
+              message: `Decision claim "${rec.id}" should specify both ${expected.join(' and ')}.`,
             });
           }
         }
@@ -1664,11 +1553,10 @@ async function applyModelBatchUnlocked(
           }
         }
         if (kind === 'specimen') {
-          const hasObserved = typeof rec.observed === 'string' && rec.observed.trim().length > 0;
-          const hasExpected = typeof rec.expected === 'string' && rec.expected.trim().length > 0;
-          if (!hasObserved && !hasExpected) {
+          const { oneOf } = KIND_NEEDS.claims.specimen;
+          if (oneOf.every((field) => toStringList(rec[field]).length === 0)) {
             throw new Error(
-              `kb_invalid_specimen: specimen claim "${rec.id}" requires "observed" or "expected"`,
+              `kb_invalid_specimen: specimen claim "${rec.id}" requires ${oneOf.map((field) => `"${field}"`).join(' or ')}`,
             );
           }
         }
@@ -1707,7 +1595,7 @@ async function applyModelBatchUnlocked(
 
       if (col === 'items') {
         const kind = String(rec.kind ?? '').trim().toLowerCase();
-        if (kind === 'step' && toStringList(rec.parent).length === 0) {
+        if (kind === 'step' && KIND_NEEDS.items.step.expected.some((field) => toStringList(rec[field]).length === 0)) {
           warnings.push({
             code: 'STEP_MISSING_PARENT',
             id: rec.id,
@@ -2901,6 +2789,7 @@ function readRawStdin() {
 }
 
 async function main() {
+  if (askedForHelp(import.meta.url)) return;
   const { values: flags, positionals } = parseArgs({
     allowPositionals: true,
     options: {
@@ -2965,12 +2854,16 @@ async function main() {
 
   if (!command) {
     throw new Error(
-      'usage: kb-graph.mjs <apply|link|cite|supersede|query|traverse|audit> [options]',
+      'usage: kb-graph.mjs <schema|apply|link|cite|supersede|query|traverse|audit> [options]',
     );
   }
 
   let result;
   switch (command) {
+    case 'schema':
+      process.stdout.write(schemaText(serializeModelYaml));
+      return;
+
     case 'apply': {
       let payload;
       if (opts.input) {

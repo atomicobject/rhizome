@@ -2,11 +2,14 @@
 /**
  * Standalone Knowledge Base readiness assessment for Rhizome module lifecycle.
  *
+ *   readiness.mjs     prints {next, reason, ...} for the repository in the current directory
+ *
  * Zero dependency on `bindings/`, `.kb/config/vault.md`, or `uv`.
  */
 import path from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { check as prerequisites } from './check.mjs';
+import { askedForHelp } from './lib/help.mjs';
 
 const retry = { kind: 'retry', label: 'Retry' };
 const blocked = (reason, recovery = [retry]) => ({ next: 'blocked', reason, recovery });
@@ -43,7 +46,7 @@ export async function assess(root, { preflight = prerequisites } = {}) {
   };
 }
 
-if (process.argv[1] && import.meta.url === pathToFileURL(path.resolve(process.argv[1])).href) {
+if (process.argv[1] && import.meta.url === pathToFileURL(path.resolve(process.argv[1])).href && !askedForHelp(import.meta.url)) {
   try {
     console.log(JSON.stringify(await assess(process.cwd())));
   } catch (error) {

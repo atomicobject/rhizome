@@ -2,6 +2,9 @@
 /**
  * Standalone Knowledge Base health & prerequisite check (read-only).
  *
+ *   check.mjs     prints {ok, checks} as JSON; exits 1 when something needs fixing. Run it from the
+ *                 repository root. It needs no trust, unlike `rzm kb check`, which runs it.
+ *
  * Verifies:
  * - Static `kb` starter installation and ontology collision freedom
  * - `model/**\/*.yaml` and `products/*\/model/**\/*.yaml` parseability & graph health
@@ -13,6 +16,7 @@
 import { existsSync, lstatSync, readdirSync, readFileSync } from 'node:fs';
 import { join, posix, resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
+import { askedForHelp } from './lib/help.mjs';
 import { parseModelYaml } from './lib/model-yaml.mjs';
 import { detectAoKbSetup } from './migrate-from-ao-kb.mjs';
 
@@ -409,7 +413,7 @@ export function check(root) {
   };
 }
 
-if (process.argv[1] && import.meta.url === pathToFileURL(resolve(process.argv[1])).href) {
+if (process.argv[1] && import.meta.url === pathToFileURL(resolve(process.argv[1])).href && !askedForHelp(import.meta.url)) {
   try {
     const report = check(process.cwd());
     console.log(JSON.stringify(report));
