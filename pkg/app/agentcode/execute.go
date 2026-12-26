@@ -70,6 +70,8 @@ type executeInput struct {
 	Module     string          `json:"module"`
 	Operations []string        `json:"operations"`
 	WriteRules []writeCallRule `json:"writeRules,omitempty"`
+	// CallTimeoutMS lets a longer whole-execution deadline reach a single slow call.
+	CallTimeoutMS int64 `json:"callTimeoutMs"`
 }
 
 type executeEnvelope struct {
@@ -99,6 +101,7 @@ func Execute(ctx context.Context, options ExecuteOptions) (result ExecuteResult,
 	input, err := json.Marshal(executeInput{
 		Code: options.Code, Input: options.Input, SessionID: options.SessionID,
 		Module: module, Operations: description.Selected, WriteRules: trackedWriteRules,
+		CallTimeoutMS: min(max(timeout.Milliseconds(), defaultCallTimeoutMS), maxTimeout.Milliseconds()),
 	})
 	if err != nil {
 		return ExecuteResult{}, fmt.Errorf("encode execution input: %w", err)
@@ -132,11 +135,16 @@ func Execute(ctx context.Context, options ExecuteOptions) (result ExecuteResult,
 	select {
 	case waitErr = <-wait:
 	case <-executionCtx.Done():
+		deadlineMessage := transport.evidence.deadlineMessage(timeout)
 		_ = terminateExecuteProcessTree(command)
 		transport.close()
 		<-wait
 		hostEv, hostDenial := transport.hostEvidence(true)
-		return interruptedExecution(executionCtx.Err(), mergeDiagnosticsWithProtected(nil, stderr.diagnostics(), hostEv, hostDenial), true), nil
+		interrupted := interruptedExecution(executionCtx.Err(), mergeDiagnosticsWithProtected(nil, stderr.diagnostics(), hostEv, hostDenial), true)
+		if interrupted.Error.Code == "deadline_exceeded" {
+			interrupted.Error.Message = deadlineMessage
+		}
+		return interrupted, nil
 	case <-transport.failed:
 		_ = terminateExecuteProcessTree(command)
 		transport.close()

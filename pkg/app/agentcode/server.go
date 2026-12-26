@@ -339,6 +339,7 @@ func (s *serverState) run(parent context.Context, rawID, raw json.RawMessage, re
 	var writeMode writeOutcomeMode
 	var isWrite bool
 	if recorder != nil {
+		recorder.beginCall(id, params.Operation)
 		writeMode, isWrite = classifyWriteCall(params.Operation, params.Input)
 		if isWrite {
 			recorder.beginWrite(id, params.Operation)
@@ -350,6 +351,9 @@ func (s *serverState) run(parent context.Context, rawID, raw json.RawMessage, re
 		completion = &outcome
 	}
 	if recorder != nil {
+		if parent.Err() == nil {
+			recorder.endCall(id)
+		}
 		recorder.finishCall(id, params.Operation, writeMode, isWrite, completion, err, requestCtx.Err())
 	}
 	if errors.Is(requestCtx.Err(), context.DeadlineExceeded) {

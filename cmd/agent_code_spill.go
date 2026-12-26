@@ -67,6 +67,25 @@ func (o *agentCodeOutputOptions) prepare(getwd func() (string, error)) error {
 	return nil
 }
 
+// redirectedToFile reports whether the caller sent stdout to a file of its own,
+// where a summary would lose the result. Agent shells also capture output in a
+// file, but one that stderr shares, and there the summary still protects them.
+func redirectedToFile(stdout, stderr io.Writer) bool {
+	out, ok := stdout.(*os.File)
+	if !ok {
+		return false
+	}
+	info, err := out.Stat()
+	if err != nil || !info.Mode().IsRegular() {
+		return false
+	}
+	if errOut, ok := stderr.(*os.File); ok {
+		errInfo, err := errOut.Stat()
+		return err == nil && !os.SameFile(info, errInfo)
+	}
+	return true
+}
+
 // writeAgentCodeResult prints the execution envelope inline when it fits the
 // stdout budget and otherwise spills the full result to a file and prints a
 // bounded summary that names it. An explicit output file always spills. It

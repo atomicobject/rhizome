@@ -142,6 +142,9 @@ func (commandOptions *vaultCommandOptions) newAgentCodeInvoker(ctx context.Conte
 				finish(false, errors.New("diagnostic boundary panicked"))
 				panic(panicked)
 			}
+			if name == "ontology_query" {
+				outcome = withQueryErrors(outcome)
+			}
 			metrics.record(name, forwarded, !outcome.OK || callErr != nil, time.Since(started))
 			finish(outcome.OK, callErr)
 		}()
@@ -358,7 +361,7 @@ func postAgentOp(ctx context.Context, client *appruntime.Client, name string, pa
 		return agentcode.CallOutcome{}, 0, err
 	}
 	outcome := agentcode.CallOutcome{OK: wire.OK, ExitCode: wire.ExitCode, Stdout: wire.Stdout, Stderr: wire.Stderr}
-	if len(wire.Payload) > 0 {
+	if len(wire.Payload) > 0 && string(wire.Payload) != "null" {
 		outcome.Payload = wire.Payload
 	}
 	diagnostic, generation := takeConfigGeneration(wire.Diagnostic)
@@ -434,6 +437,25 @@ func (commandOptions *vaultCommandOptions) callAgentCodeOperation(ctx context.Co
 	}
 	// Payload is the structured result; repeating it as stdout text doubles what the agent reads.
 	return agentcode.CallOutcome{OK: true, Payload: json.RawMessage(payload)}
+}
+
+// withQueryErrors gives a query that never ran the response shape of one that
+// did, so payload.errors carries the reason either way.
+func withQueryErrors(outcome agentcode.CallOutcome) agentcode.CallOutcome {
+	diagnostic, _ := outcome.Diagnostic.(map[string]any)
+	if outcome.OK || outcome.Payload != nil || diagnostic == nil {
+		return outcome
+	}
+	errs := diagnostic["errors"]
+	if errs == nil {
+		message, ok := diagnostic["message"]
+		if !ok {
+			message = diagnostic["error"]
+		}
+		errs = []any{map[string]any{"message": message}}
+	}
+	outcome.Payload = map[string]any{"data": nil, "errors": errs}
+	return outcome
 }
 
 func codeModeFailure(err error) agentcode.CallOutcome {
