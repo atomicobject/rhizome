@@ -251,6 +251,7 @@ test("a task lookup lists a small store whole, ranks by shared words when search
   assert.match(cli("--files", "pkg/store/db.go"), /^This repository has no context shards yet/);
 
   save("k-0", "k-1");
+  assert.match(cli("--files", "docs/store.md"), /^No current context shards match\. The repository has 2; --task "TEXT" finds/);
   const small = cli("--task", "Give members ten percent off");
   assert.match(small, /card reader takes whole 50 cents/);
   assert.match(small, /every current context shard in this repository/);

@@ -91,9 +91,11 @@ export function lookup({ root, files = [], command, task, skip = 0, search = sea
 
 // What to print when nothing is returned: an empty store, a search that did
 // not run, and a real miss are different answers.
-function nothing({ stored, searchFailed, withheld }, skip) {
+function nothing({ stored, searchFailed, withheld }, skip, task) {
   if (!stored) return "This repository has no context shards yet, so no lookup can match. No need to run it again.";
-  return searchFailed && !withheld.length && !skip ? `None of the ${stored} context shards shares a telling word with the task; read ${SHARD_DIR}/ if one may apply.` : "No current context shards match.";
+  if (withheld.length || skip) return "No current context shards match.";
+  if (searchFailed) return `None of the ${stored} context shards shares a telling word with the task; read ${SHARD_DIR}/ if one may apply.`;
+  return `No current context shards match.${task ? "" : ` The repository has ${stored}; --task "TEXT" finds one that names other files or commands.`}`;
 }
 
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
@@ -103,7 +105,7 @@ if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) 
   if (a.json) console.log(JSON.stringify(result, null, 2));
   else {
     if (result.searchFailed) console.log(`(search failed: ${result.searchFailed}; shards ranked by the words they share with the task)`);
-    console.log(result.shards.length ? result.shards.map((s) => s.text).join("\n") : nothing(result, skip));
+    console.log(result.shards.length ? result.shards.map((s) => s.text).join("\n") : nothing(result, skip, a.task));
     if (a.task && result.shards.length && result.stored <= MAX_SHARDS && !result.omitted && !skip) console.log("(That is every current context shard in this repository, whatever the task.)");
     if (result.omitted) console.log(`(${result.omitted} more matched; run again with --skip ${skip + result.shards.length} to see them)`);
     if (result.withheld.length) console.log(`(${result.withheld.length} matching shard(s) withheld until re-verified; see \`shards.mjs check\`)`);
