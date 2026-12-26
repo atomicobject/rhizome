@@ -28,6 +28,7 @@ func TestAgentIdentifiersRejectIncompleteDiscovery(t *testing.T) {
 	opts.vaultName = vault.name
 	result, err := opts.allocateAgentNextID(ctx, "Spec", 1, nil)
 	require.ErrorIs(t, err, os.ErrPermission)
+	require.ErrorContains(t, err, "discover current projection: ")
 	require.Nil(t, result)
 	stdout, stderr, err := runRootCLI(t, ctx, []string{"agent", "ontology-authoring-guide", "--vault", vault.name, "--type", "Spec"})
 	require.NoError(t, err, stderr)

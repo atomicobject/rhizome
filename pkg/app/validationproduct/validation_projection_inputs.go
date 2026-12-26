@@ -120,7 +120,11 @@ func openValidationProjectionStore(request ValidationProjectionRequest) (*semdb.
 func (request ValidationProjectionRequest) projectionReader(ctx context.Context, store *semdb.Store) obsidian.NoteReader {
 	if request.UseIndexOwnership {
 		return &obsidian.Note{ListNotes: func(def obsidian.VaultDefinition) ([]string, error) {
-			return indexcore.DiscoverNotePaths(ctx, def, request.NoteMetadata, store)
+			notes, err := indexcore.DiscoverNotePaths(ctx, def, request.NoteMetadata, store)
+			if err != nil {
+				return nil, fmt.Errorf("discover current projection: %w", err)
+			}
+			return notes, nil
 		}}
 	}
 	if request.NoteReader != nil {
