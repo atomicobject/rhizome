@@ -53,6 +53,10 @@ func (s *session) Steer(ctx context.Context, id, text string) error {
 		return harness.ErrSteerRefused
 	}
 	if !s.active {
+		if err := ctx.Err(); err != nil {
+			s.mu.Unlock()
+			return harness.Phase(harness.ErrTimeout, err)
+		}
 		s.waiting = append(s.waiting, waitingSteer{id, text})
 		s.mu.Unlock()
 		return nil

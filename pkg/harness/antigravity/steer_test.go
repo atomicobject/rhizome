@@ -146,13 +146,40 @@ func TestSteerBehindACancelledPromptIsNotRead(t *testing.T) {
 	require.NoError(t, session.Stop())
 }
 
+func TestSteerAlreadyCancelledIsNotQueued(t *testing.T) {
+	script, session, done := startTurn(t, "1.6.1")
+	ctx, cancel := context.WithCancel(context.Background())
+	require.NoError(t, session.Steer(ctx, "a", "Say MANGO"))
+	cancel()
+	err := session.Steer(ctx, "x", "Cancelled")
+	require.ErrorIs(t, err, harness.ErrTimeout)
+	require.ErrorIs(t, err, context.Canceled)
+	require.NoError(t, session.Steer(context.Background(), "b", "Say KIWI"))
+
+	script.Push(toolStarts)
+	script.Push(says("Working"))
+	collect(session.Events(), harness.EventAssistantTextDelta)
+	require.Equal(t, 5, script.WriteCount())
+	script.Push(answersSent("3", "end_turn"))
+	script.Push(answersSent("4", "end_turn"))
+	script.Push(answersSent("5", "end_turn"))
+	require.NoError(t, <-done)
+	require.Equal(t, []string{"read a", "read b", "completed"}, order(collect(session.Events(), harness.EventTurnCompleted)))
+	require.NoError(t, session.Stop())
+}
+
 func TestSteerThatWasNotWrittenLeavesNothingToWaitFor(t *testing.T) {
 	script, session, done := startTurn(t, "1.6.1")
+	// Seeing the second update guarantees the reader finished activating the turn.
+	script.Push(says("Working"))
 	script.Push(toolStarts)
 	collect(session.Events(), harness.EventCommandExecution)
 	expired, cancel := context.WithCancel(context.Background())
 	cancel()
-	require.Error(t, session.Steer(expired, "a", "Say MANGO"))
+	err := session.Steer(expired, "a", "Say MANGO")
+	require.ErrorIs(t, err, harness.ErrTimeout)
+	require.ErrorIs(t, err, context.Canceled)
+	require.Equal(t, 3, script.WriteCount())
 	script.Push(answersSent("3", "end_turn"))
 	require.NoError(t, <-done)
 	require.NotContains(t, order(collect(session.Events(), harness.EventTurnCompleted)), "read a")
