@@ -161,7 +161,8 @@ export function computeCity({ concept, neighborhoods, rows, cited = [], resolved
     const restrictedFinding = (f) => f.problems.some((p) => p.reason === 'restricted');
     // A link the index does not record could lead to any claim, so a client sees none of that text.
     const unchecked = client && n.unchecked;
-    const clientWithheld = teamHidden || unchecked || (client && (newlyRestrictedMembers > 0 || restrictedSummaries.includes(n.path) || findings.some(restrictedFinding)));
+    const textProblem = unchecked ? 'not-wikilink' : client && restrictedSummaries.includes(n.path) ? 'restricted' : null;
+    const clientWithheld = teamHidden || !!textProblem || (client && (newlyRestrictedMembers > 0 || findings.some(restrictedFinding)));
     const shownFindings = findings.map((f) => (teamHidden || unchecked || (clientWithheld && restrictedFinding(f))
       ? { ...f, text: null, withheld: true, citations: f.citations.map((c) => ({ ...c, headline: null })) }
       : f));
@@ -179,8 +180,8 @@ export function computeCity({ concept, neighborhoods, rows, cited = [], resolved
       restrictedCount: members.filter(isRestricted).length,
       kinds: tally(members, 'kind'), confidence: tally(members, 'confidence'),
       tooBig: members.length > TOO_BIG,
-      clientWithheld,
-      fresh: !!n.summary && !!summarized && newSince === 0 && !membershipStale && editedMembers === 0 && staleMembers.length === 0 && newlyRestrictedMembers === 0 && failingFindings === 0,
+      clientWithheld, textProblem,
+      fresh: !!n.summary && !textProblem && !!summarized && newSince === 0 && !membershipStale && editedMembers === 0 && staleMembers.length === 0 && newlyRestrictedMembers === 0 && failingFindings === 0,
     };
   });
   // Derive scoped assignment from the same filtered membership used for counts and sectors.

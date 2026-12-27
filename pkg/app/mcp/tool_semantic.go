@@ -54,17 +54,17 @@ func SemanticQueryTool(config Config) func(context.Context, mcp.CallToolRequest)
 		if provider == nil {
 			provider = codeProvider
 		}
+		var startErr error
 		if provider == nil && config.Runtime != nil && !indexedStoreUnavailable {
 			snapshot := config.Runtime.Snapshot()
 			if !snapshot.Semantic.Done {
 				// Semantic query is provider-backed, so waiting here is worth it
 				// when initialization is already in flight. Context-only tools avoid
 				// this wait and can still operate from cache/metadata.
-				if err := config.Runtime.WaitForSemantic(ctx); err != nil {
-					if errors.Is(err, context.Canceled) || errors.Is(err, context.DeadlineExceeded) {
-						return nil, err
-					}
-					return mcp.NewToolResultError(fmt.Sprintf("semantic search initialization failed: %v", err)), nil
+				// Any other failure leaves no provider, and the text search below says why.
+				startErr = config.Runtime.WaitForSemantic(ctx)
+				if errors.Is(startErr, context.Canceled) || errors.Is(startErr, context.DeadlineExceeded) {
+					return nil, startErr
 				}
 				_, _, noteProvider, _ = config.NoteEmbeddings()
 				_, _, codeProvider = config.CodeEmbeddingsState()
@@ -81,8 +81,11 @@ func SemanticQueryTool(config Config) func(context.Context, mcp.CallToolRequest)
 			if config.Runtime != nil {
 				snapshot := config.Runtime.Snapshot()
 				if snapshot.Semantic.Done && snapshot.Semantic.Err != nil {
-					textOnly = snapshot.Semantic.Err.Error()
+					startErr = snapshot.Semantic.Err
 				}
+			}
+			if startErr != nil {
+				textOnly = startErr.Error()
 			}
 			if config.GetIntelStore() == nil {
 				return mcp.NewToolResultError("semantic search unavailable: " + textOnly), nil

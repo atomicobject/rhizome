@@ -320,6 +320,8 @@ test('a client read withholds a saved summary that links to a restricted claim, 
       assert.equal(intake.summary, core.WITHHELD);
       assert.equal(rank(cities)[0].path, INTAKE);
       assert.equal(rank(cities)[0].hard, true);
+      assert.equal(intake.fresh, false, 'a reader drills into the claims instead');
+      assert.equal((await verify(gql)).ok, false);
       const refused = await apply(root, gql, { neighborhood: INTAKE, summary: `Rests on ${link}.`, findings: ['Intake is open ([[assertions/a-1]]).'] });
       assert.equal(refused.ok, false, link);
     } finally {

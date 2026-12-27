@@ -154,7 +154,7 @@ try {
   }
   // A query string is the common shape, and graphql and query the common names for it.
   const ontologyQuery = rzm.ontologyQuery;
-  rzm.ontologyQuery = rzm.graphql = rzm.query = (input, ...options) => ontologyQuery(typeof input === "string" ? { query: input } : input, ...options);
+  if (ontologyQuery) rzm.ontologyQuery = rzm.graphql = rzm.query = (input, ...options) => ontologyQuery(typeof input === "string" ? { query: input } : input, ...options);
   // semanticQuery takes a list, and one text is the common first guess.
   const semanticQuery = rzm.semanticQuery;
   if (semanticQuery) rzm.semanticQuery = (input, ...options) => {

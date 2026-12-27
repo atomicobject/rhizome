@@ -248,7 +248,9 @@ export async function packets(gql, { top = core.DEFAULT_TOP, area } = {}) {
     const a = byPath.get(pick.path);
     if (!a) throw new Error(`no Area note at ${pick.path}`);
     // Old text can carry a claim restricted since it was written: write it afresh, and show it to no one.
-    if (a.citesRestricted) pick.mode = 'rewrite';
+    const withheld = (c) => a.audience === 'client' && !!c.summary && (c.citable === 0 || c.citesRestricted);
+    const hideText = a.citesRestricted || withheld(a);
+    if (hideText) pick.mode = 'rewrite';
     const rewrite = pick.mode === 'rewrite' || !a.summarizedAt;
     const members = await memberRows(gql, areas, a.path);
     // Superseded and withdrawn claims can't be cited (verify refuses them), so they never enter a packet.
@@ -258,8 +260,6 @@ export async function packets(gql, { top = core.DEFAULT_TOP, area } = {}) {
     const byClaim = new Map(detail.map((c) => [c.path, c]));
     const visibleChildren = a.children.filter((p) => a.audience !== 'client' || byPath.get(p).audience !== 'team');
     const fresh = visibleChildren.filter((p) => selected.some((s) => s.path === p)).map((p) => byPath.get(p).title);
-    const withheld = (c) => a.audience === 'client' && !!c.summary && (c.citable === 0 || c.citesRestricted);
-    const hideText = a.citesRestricted || withheld(a);
     const redactFinding = (f) => {
       if (a.audience !== 'client') return f;
       const restrictedTargets = new Set(f.problems.filter((p) => p.reason === 'restricted').map((p) => p.target));

@@ -57,6 +57,8 @@ const sha = (v) => createHash('sha256').update(typeof v === 'string' ? v : JSON.
 const plural = (n, noun) => `${n} ${noun}${n === 1 ? '' : 's'}`;
 const round2 = (n) => Math.round(n * 100) / 100;
 const base = (p) => String(p ?? '').replace(/\.md$/i, '').split('/').pop();
+/** A client neighborhood whose text links to a claim its readers may not see, or in a way that cannot be checked. */
+const TEXT_PROBLEM = (reason) => ({ text: reason === 'restricted' ? 'In the summary' : 'In the summary or findings', ok: false, problems: [{ target: null, reason }], citations: [] });
 const noul = (instructions) => ({ type: 'noul', instructions });
 
 // ---------------------------------------------------------------- ranking (check, packet)
@@ -164,7 +166,7 @@ export async function verify(gql, { concept, neighborhood, full = false } = {}) 
   const ids = [...new Set(notes.filter((n) => scoped.has(n.path)).flatMap((n) => n.members))].sort();
   for (const id of await ambiguousIds(gql, ids)) errors.push({ reason: 'ambiguous-member', kbId: id, neighborhoods: notes.filter((n) => scoped.has(n.path) && n.members.includes(id)).map((n) => n.path) });
   const warnings = cities.flatMap((c) => c.warnings.map((w) => ({ reason: 'stale-members', ...w })));
-  const report = cities.flatMap((c) => c.neighborhoods.map((n) => ({ path: n.path, title: n.title, concept: c.concept, findings: n.findings })));
+  const report = cities.flatMap((c) => c.neighborhoods.map((n) => ({ path: n.path, title: n.title, concept: c.concept, findings: [...n.findings, ...(n.textProblem ? [TEXT_PROBLEM(n.textProblem)] : [])] })));
   const failing = report.reduce((k, n) => k + n.findings.filter((f) => !f.ok).length, 0);
   const shown = full ? report : report.map((n) => ({ ...n, findings: n.findings.filter((f) => !f.ok) })).filter((n) => n.findings.length);
   return { ok: !errors.length && failing === 0, errors, warnings, failing, neighborhoods: shown };
@@ -311,7 +313,7 @@ export async function apply(root, gql, { neighborhood, summary, findings, rewrit
   text = setFrontmatter(text, rewrite ? { summarizedAt: now, rewrittenAt: now, patches: 0 } : { summarizedAt: now, patches: current.patches + 1 });
   text = setSection(text, 'Summary', summary.trim());
   text = setSection(text, 'Findings', bullets(items));
-  if (current.audience === 'client' && linksUnchecked(parseAreaBody(text), text)) return { ok: false, refused: 'findings fail verification', findings: [{ text: 'In the summary or findings', ok: false, problems: [{ target: null, reason: 'not-wikilink' }], citations: [] }] };
+  if (current.audience === 'client' && linksUnchecked(parseAreaBody(text), text)) return { ok: false, refused: 'findings fail verification', findings: [TEXT_PROBLEM('not-wikilink')] };
   writeAtomic(file, text);
   return { ok: true, neighborhood, summarizedAt: now, mode: rewrite ? 'rewrite' : 'patch', findings: items.length };
 }
