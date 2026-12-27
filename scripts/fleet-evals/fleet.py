@@ -57,6 +57,8 @@ def environment(space, binary):
 
 # These find the home directory without reading HOME: trusted repositories, the team sign-in, local overrides and the development gateway.
 REAL_HOME = ["pkg/repositorytrust/store.go", "pkg/teamapi/session/store.go", "pkg/app/repoexec/override.go", "pkg/app/teamdev/teamdev.go"]
+# On macOS the team sign-in itself is in the login keychain, whatever the home directory.
+SIGN_IN = "pkg/teamapi/session/store_darwin.go"
 
 
 def private_home(arm, source):
@@ -71,6 +73,11 @@ def private_home(arm, source):
             text = text.replace("import (", 'import (\n\t"os"', 1)
         (arm / f"home{number}.go").write_text(text)
         replace[str(source / name)] = str(arm / f"home{number}.go")
+    text, found = re.subn(r"return Keychain\{\}, nil", "return nil, ErrStoreUnavailable", (source / SIGN_IN).read_text())
+    if found != 1:
+        raise SystemExit(f"{SIGN_IN} changed. Update private_home so runs stay away from the real team sign-in.")
+    (arm / "sign-in.go").write_text(text)
+    replace[str(source / SIGN_IN)] = str(arm / "sign-in.go")
     (arm / "overlay.json").write_text(json.dumps({"Replace": replace}))
     return arm / "overlay.json"
 
