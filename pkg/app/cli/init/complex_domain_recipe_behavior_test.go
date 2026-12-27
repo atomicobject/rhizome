@@ -111,6 +111,9 @@ func TestComplexDomainRecipesExecutePopulatedTraceabilityFixture(t *testing.T) {
 		require.Len(t, specs, 1)
 		require.Equal(t, "docs/specs/product/shipping.md", specs[0].(map[string]any)["path"])
 		require.Equal(t, "Shipping Product Spec", specs[0].(map[string]any)["title"])
+		require.Contains(t, note["linked"], map[string]any{
+			"path": "docs/specs/product/shipping.md", "title": "Shipping Product Spec",
+		})
 	})
 
 	t.Run("spec context separates incoming candidates and confirms typed specs", func(t *testing.T) {

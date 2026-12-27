@@ -18,7 +18,7 @@ func (e *executor) resolveNeighborField(ctx context.Context, node *noteRecord, f
 	if _, ok := e.schema.Interfaces[typeFilter]; ok {
 		typeFilter = ""
 	}
-	rows, ok := e.resolveAmbientRows(ctx, node.Path, "", directionProvenance(field.Direction), typeFilter, 0, path)
+	rows, ok := e.resolveAmbientRows(ctx, node.Path, "", directionProvenance(field.Direction), typeFilter, path)
 	if !ok {
 		return nil, false
 	}
@@ -194,37 +194,63 @@ func (e *executor) resolveReverseField(ctx context.Context, ref ontology.NodeRef
 	return out, true
 }
 
-func (e *executor) resolveAmbientBuiltin(ctx context.Context, node *noteRecord, field *ast.Field, path []string) (any, bool) {
+var noteLinkDirections = map[string]noderead.TraversalDirection{
+	"linked":     noderead.TraversalDirectionOutbound,
+	"backlinked": noderead.TraversalDirectionInbound,
+	"connected":  noderead.TraversalDirectionBoth,
+}
+
+func (e *executor) noteLinkSelection(field *ast.Field) (noderead.RelationSelection, bool) {
 	args := e.fieldArgs(field)
-	typeFilter := strings.TrimSpace(stringValue(args["type"]))
 	first := intValue(args["first"], 20)
 	if first <= 0 {
 		first = 20
 	}
-	loadType := typeFilter
-	loadFirst := first
-	if _, ok := e.schema.Interfaces[typeFilter]; ok {
-		loadType = ""
-		loadFirst = 0
+	selection := noderead.RelationSelection{
+		Name:           field.Name,
+		Direction:      noteLinkDirections[field.Name],
+		NoteLinks:      true,
+		FirstPerSource: first,
 	}
-	rows, ok := e.resolveAmbientRows(ctx, node.Path, "", builtinProvenance(field.Name), loadType, loadFirst, path)
-	if !ok {
-		return nil, false
+	if typeFilter := strings.TrimSpace(stringValue(args["type"])); typeFilter != "" {
+		selection.TargetTypes = e.possibleConcreteTypes(typeFilter)
+		if len(selection.TargetTypes) == 0 {
+			return noderead.RelationSelection{}, false
+		}
 	}
-	records, err := e.edgeRecordsWithNeeds(ctx, rows, field.SelectionSet, typeFilter)
+	return selection, true
+}
+
+func (e *executor) resolveNoteLinks(ctx context.Context, node *noteRecord, field *ast.Field, path []string) (any, bool) {
+	selection, matches := e.noteLinkSelection(field)
+	if !matches {
+		return []any{}, true
+	}
+	result, err := e.loaders.scope.Edges(ctx, noderead.NeighborhoodRequest{
+		Sources: noteRefsForPaths([]string{node.Path}), Direction: selection.Direction, NoteLinks: selection.NoteLinks,
+		TargetTypes: selection.TargetTypes, FirstPerSource: selection.FirstPerSource,
+	})
 	if err != nil {
 		e.addError(path, err.Error())
 		return nil, false
 	}
-	records = e.filterRecordsByType(records, typeFilter)
-	if first > 0 && len(records) > first {
-		records = records[:first]
+	rows := make([]semdb.OntologyEdgeRow, 0, len(result.Edges))
+	for _, edge := range result.Edges {
+		rows = append(rows, semdb.OntologyEdgeRow{DstPath: edge.Target.NotePath, DstType: edge.TargetType})
+	}
+	records, err := e.edgeRecordsWithNeeds(ctx, rows, field.SelectionSet, stringValue(e.fieldArgs(field)["type"]))
+	if err != nil {
+		e.addError(path, err.Error())
+		return nil, false
+	}
+	if len(result.Sources) > 0 && result.Sources[0].Truncated {
+		e.addTruncation(path, len(records), selection.FirstPerSource)
 	}
 	return e.resolveNodeList(ctx, records, field.SelectionSet, path), true
 }
 
-func (e *executor) resolveAmbientRows(ctx context.Context, notePath, relation string, provenance map[string]struct{}, typeFilter string, first int, path []string) ([]semdb.OntologyEdgeRow, bool) {
-	grouped, err := e.loaders.ambientEdges(ctx, []string{notePath}, relation, provenance, typeFilter, first)
+func (e *executor) resolveAmbientRows(ctx context.Context, notePath, relation string, provenance map[string]struct{}, typeFilter string, path []string) ([]semdb.OntologyEdgeRow, bool) {
+	grouped, err := e.loaders.ambientEdges(ctx, []string{notePath}, relation, provenance, typeFilter)
 	if err != nil {
 		e.addError(path, err.Error())
 		return nil, false

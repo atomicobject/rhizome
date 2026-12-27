@@ -19,7 +19,7 @@ func (e *executor) resolveSectionNeighborField(ctx context.Context, node *sectio
 		return []any{}, true
 	}
 	if field.Scope != ontoschema.NeighborScopeSubtree {
-		rows, ok := e.resolveAmbientRows(ctx, node.Note.Path, "", directionProvenance(field.Direction), field.TypeName, 0, path)
+		rows, ok := e.resolveAmbientRows(ctx, node.Note.Path, "", directionProvenance(field.Direction), field.TypeName, path)
 		if !ok {
 			return nil, false
 		}

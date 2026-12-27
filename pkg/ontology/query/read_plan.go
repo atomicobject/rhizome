@@ -168,28 +168,19 @@ func (e *executor) compileNodeRelationField(field *ast.Field, sourceTypes []stri
 	}
 	switch field.Name {
 	case "linked", "backlinked", "connected":
-		args := e.fieldArgs(field)
-		typeFilter := strings.TrimSpace(stringValue(args["type"]))
-		first := intValue(args["first"], 20)
-		if first <= 0 {
-			first = 20
+		selection, matches := e.noteLinkSelection(field)
+		if !matches {
+			return nil
 		}
-		loadType := typeFilter
-		if _, ok := e.schema.Interfaces[typeFilter]; ok {
-			loadType = ""
+		targetTypes := selection.TargetTypes
+		if len(targetTypes) == 0 {
+			targetTypes = e.possibleConcreteTypes("")
 		}
-		targetTypes := e.possibleConcreteTypes(typeFilter)
-		return []noderead.RelationSelection{{
-			Name:           field.Name,
-			SourceTypes:    cloneStrings(sourceTypes),
-			Provenance:     builtinProvenance(field.Name),
-			IncludeAmbient: true,
-			TargetTypes:    optionalSingle(loadType),
-			FirstPerSource: first,
-			Fields:         e.compileNodeFieldSelection(field.SelectionSet, targetTypes),
-			Hydrate:        noderead.HydrateOptions{NoteFields: e.compileNoteSelectionNeeds(field.SelectionSet, targetTypes, nil, nil)},
-			Children:       e.compileNodeRelationSelections(field.SelectionSet, targetTypes),
-		}}
+		selection.SourceTypes = cloneStrings(sourceTypes)
+		selection.Fields = e.compileNodeFieldSelection(field.SelectionSet, targetTypes)
+		selection.Hydrate = noderead.HydrateOptions{NoteFields: e.compileNoteSelectionNeeds(field.SelectionSet, targetTypes, nil, nil)}
+		selection.Children = e.compileNodeRelationSelections(field.SelectionSet, targetTypes)
+		return []noderead.RelationSelection{selection}
 	}
 	out := make([]noderead.RelationSelection, 0)
 	for _, typeName := range sourceTypes {

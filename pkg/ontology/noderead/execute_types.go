@@ -34,6 +34,7 @@ type RelationSelection struct {
 	SourceTypes       []string
 	Sources           []ontology.NodeRef
 	Direction         TraversalDirection
+	NoteLinks         bool
 	RelationNames     []string
 	Provenance        map[string]struct{}
 	IncludeStructural bool
