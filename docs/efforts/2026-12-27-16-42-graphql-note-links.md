@@ -8,6 +8,7 @@ status: complete
 summary: "Return every resolved note target once and make backlinks the reverse of outgoing links."
 governing-specs: ["[[docs/specs/technical/ontology-graphql-query-contract|SPEC-0042]]"]
 closed-at: "2026-12-27T22:23:15Z"
+pull-requests: ["#427"]
 ---
 
 # Include declared links in GraphQL note traversal
