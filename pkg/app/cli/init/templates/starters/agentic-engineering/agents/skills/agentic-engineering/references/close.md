@@ -21,7 +21,7 @@ When reusable knowledge changed, update its smallest durable home (the governing
 1. Fill Actual Delivered with verified outcomes, including partial ones, and Deviations with each difference from the plan and its authority.
 2. Check each Closure Checklist item that is true. An item left unchecked needs a carry-forward reason and the authority for it.
 3. Turn every check only a person can do (click-through, live run, install, soak, a pending decision) into an owed check under `## Owed Checks`: `- [ ] **<Kind>**: <what to do> #action-item` with `assignee::` and, when known, `due::`. The kinds are the team's, from the Owed check kinds table in `docs/engineering/review-and-approval.md`. An owed check with an assignee does not block closing: it stays open and assigned, and you name it when you report.
-4. Preview, then apply. A request to close ("close it out", "mark it done") approves the edits: say what the preview changes and apply it in the same turn. Stop only for a decision the request leaves open, such as an item to carry forward, a material deviation, or an owed check without an assignee:
+4. Run the preview and check that it matches what was verified as delivered. When the user asked to close this effort ("close it out", "mark it done"), that approves the edits: apply them without asking again, then report what changed. When they did not ask, show the edits and wait for approval. In both cases stop first for a decision only a person can make: an unresolved Align or `frozen-scope-drift` finding, an item to carry forward, a material deviation, or an owed check without an assignee.
 
 ```bash
 rzm agentic-engineering effort-close --effort <id or path> --satisfy <story-id>,<story-id> [--pull-requests <N>] [--carry-forward "<reason and authority>"]
@@ -41,4 +41,4 @@ When the effort hit the same friction more than once, name the recurrence, the e
 <!-- rzm:skill-slot id="routing.additional-compounding" mode="extension" -->
 <!-- /rzm:skill-slot -->
 
-Decision boundaries: the human accepts completion, which a request to close does, and material deviations and carried-forward items, which it does not. Present closure-blocking decisions one at a time with a recommendation; settle mechanical updates yourself.
+Decision boundaries: the human accepts completion, material deviations and carried-forward items. A request to close accepts completion only. Present closure-blocking decisions one at a time with a recommendation; settle mechanical updates yourself.

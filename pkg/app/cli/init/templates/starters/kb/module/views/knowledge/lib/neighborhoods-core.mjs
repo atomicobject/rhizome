@@ -12,7 +12,7 @@
  * unassigned. A claim in two concepts may sit in one neighborhood of each. Findings links never
  * feed membership: they are read only by the shared `verifyFindings`.
  */
-import { CITED_SELECTION, hash32, isRestricted, isSuperseded, isWithdrawn, parseAreaBody, readCitedRows, resolveTargets, verifyFindings } from './areas-core.mjs';
+import { CITED_SELECTION, hash32, isRestricted, isSuperseded, isWithdrawn, parseAreaBody, readCitedRows, resolveTargets, restrictedInSummary, verifyFindings } from './areas-core.mjs';
 
 /** A neighborhood with more eligible members than this shows a "too big" flag (no recursive split in v1). */
 export const TOO_BIG = 35;
@@ -102,13 +102,14 @@ const tally = (rows, key) => {
 /** Live facts for one concept's neighborhoods (US2): eligible and unassigned members, per
  * neighborhood member-wide freshness, verified findings and client redaction.
  * - `rows`: the concept's member rows (MEMBER_SELECTION); `cited`: extra cited rows (outside the
- *   concept); `resolved`: finding target resolutions (`resolveTargets`).
+ *   concept); `resolved`: finding target resolutions (`resolveTargets`); `restrictedSummaries`:
+ *   neighborhoods a client reads whose summary links to a claim clients may not see.
  * - `products`: the active product scope; each neighborhood's own `products` narrows it further.
  * - `audience`: the reader. `client` withholds a `team` neighborhood's text and applies client
  *   restriction rules to every neighborhood; otherwise each neighborhood's own audience applies.
  * Errors are hard (verify fails): duplicate kbIds across this concept's neighborhoods and kbIds
  * that name more than one member row. Stale member ids are warnings. */
-export function computeCity({ concept, neighborhoods, rows, cited = [], resolved = {}, products = [], audience = null }) {
+export function computeCity({ concept, neighborhoods, rows, cited = [], resolved = {}, restrictedSummaries = [], products = [], audience = null }) {
   const conceptPath = typeof concept === 'string' ? concept : concept.path;
   const byPath = new Map(rows.map((r) => [r.path, r]));
   const byKbId = new Map();
@@ -157,7 +158,7 @@ export function computeCity({ concept, neighborhoods, rows, cited = [], resolved
     const findings = verifyFindings({ ...n, audience: client ? 'client' : 'team', resolved }, null, allRows, undefined, { isMember: (r) => memberPaths.has(r.path) });
     const failingFindings = findings.filter((f) => !f.ok).length;
     const restrictedFinding = (f) => f.problems.some((p) => p.reason === 'restricted');
-    const clientWithheld = teamHidden || (client && (newlyRestrictedMembers > 0 || findings.some(restrictedFinding)));
+    const clientWithheld = teamHidden || (client && (newlyRestrictedMembers > 0 || restrictedSummaries.includes(n.path) || findings.some(restrictedFinding)));
     const shownFindings = findings.map((f) => (teamHidden || (clientWithheld && restrictedFinding(f))
       ? { ...f, text: null, withheld: true, citations: f.citations.map((c) => ({ ...c, headline: null })) }
       : f));
@@ -212,19 +213,20 @@ async function readMissingMemberRows(gql, kbIds) {
 }
 
 /** Cited rows outside the member set, missing saved member rows, and finding target resolutions, for `computeCity`. */
-async function citations(gql, neighborhoods, rows) {
-  if (!neighborhoods.length) return { cited: [], resolved: {} };
+async function citations(gql, neighborhoods, rows, audience) {
+  if (!neighborhoods.length) return {};
   const have = new Set(rows.map((r) => r.path));
   const haveKbIds = new Set(rows.map((r) => r.kbId).filter(Boolean));
   const outside = [...new Set(neighborhoods.flatMap((n) => n.cited))].filter((p) => !have.has(p));
   const missingIds = [...new Set(neighborhoods.flatMap((n) => n.members))].filter((id) => !haveKbIds.has(id));
-  const [citedPaths, missingRows, resolved] = await Promise.all([
+  const [citedPaths, missingRows, resolved, inSummaries] = await Promise.all([
     readCitedRows(gql, outside),
     missingIds.length ? readMissingMemberRows(gql, missingIds) : [],
     resolveTargets(gql, neighborhoods),
+    Promise.all(neighborhoods.map((n) => (audience === 'client' || n.audience === 'client' ? restrictedInSummary(gql, n.path, n.summary) : []))),
   ]);
   const merged = [...new Map([...citedPaths, ...missingRows].map((r) => [r.path, r])).values()];
-  return { cited: merged, resolved };
+  return { cited: merged, resolved, restrictedSummaries: neighborhoods.filter((_, i) => inSummaries[i].length).map((n) => n.path) };
 }
 
 /** The city-scoped read (US4) Atlas and `reads/neighborhoods.js` share: one concept's
@@ -236,8 +238,7 @@ export async function readConceptNeighborhoods(gql, conceptPath, { products = []
   if (!c) throw new Error(`no Concept note at ${conceptPath}`);
   const neighborhoods = (d.n ?? []).map(neighborhoodFromRow).filter((n) => n.concept === c.path);
   const rows = conceptMembers(c);
-  const { cited, resolved } = await citations(gql, neighborhoods, rows);
-  return { ...computeCity({ concept: c, neighborhoods, rows, cited, resolved, products, audience }), conceptRow: { path: c.path, kbId: c.kbId ?? null, name: c.name ?? null }, notes: neighborhoods, rows };
+  return { ...computeCity({ concept: c, neighborhoods, rows, ...(await citations(gql, neighborhoods, rows, audience)), products, audience }), conceptRow: { path: c.path, kbId: c.kbId ?? null, name: c.name ?? null }, notes: neighborhoods, rows };
 }
 
 /** Every Neighborhood note, paged. */
@@ -275,8 +276,7 @@ export async function readAllCities(gql, { concept = null, memberSelection = MEM
     const entry = byConcept.get(path);
     if (!entry) continue;
     const mine = chosen.filter((n) => n.concept === path);
-    const { cited, resolved } = await citations(gql, mine, entry.rows);
-    cities.push({ ...computeCity({ concept: entry.concept, neighborhoods: mine, rows: entry.rows, cited, resolved, products, audience }), conceptRow: entry.concept, notes: mine, rows: entry.rows });
+    cities.push({ ...computeCity({ concept: entry.concept, neighborhoods: mine, rows: entry.rows, ...(await citations(gql, mine, entry.rows, audience)), products, audience }), conceptRow: entry.concept, notes: mine, rows: entry.rows });
   }
   return { notes, cities, orphans };
 }

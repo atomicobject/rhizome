@@ -160,7 +160,7 @@ This spec adds four tightly scoped capabilities, grounded in `SPEC-0145` ([[docs
     6. `failingFindings === 0`.
 - **Audience & product isolation (including post-summary restriction):**
   - Product scope and `audience` rules apply **before** naming or summarizing any neighborhood: `client` neighborhoods exclude restricted claims from naming, packets, and citations while counting them in `restrictedCount`.
-  - If any contributing member (cited or uncited) of a `client` neighborhood becomes restricted after `summarizedAt`, client reads (both Atlas and `reads/neighborhoods.js`) **withhold the stale `## Summary` and affected `## Findings` text**, displaying an explicit `"Summary withheld pending client-safe refresh"` state alongside live counts until refreshed.
+  - If any contributing member (cited or uncited) of a `client` neighborhood becomes restricted after `summarizedAt`, or its summary links to a restricted claim, client reads (both Atlas and `reads/neighborhoods.js`) **withhold the stale `## Summary` and affected `## Findings` text**, displaying an explicit `"Summary withheld pending client-safe refresh"` state alongside live counts until refreshed.
 - Depth is 1 in v1. A neighborhood whose eligible member count exceeds **35** displays a computed `"too big"` flag (no automatic recursive split in v1). A KB with no `neighborhoods/` directory keeps working identically to `SPEC-0145`.
 
 ### US3 - Ward split proposals, two-band incremental attachment, and bounded summary refresh

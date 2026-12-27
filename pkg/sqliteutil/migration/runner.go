@@ -9,7 +9,6 @@ import (
 	"time"
 
 	"github.com/atomicobject/rhizome/pkg/sqliteutil"
-	"github.com/atomicobject/rhizome/pkg/vault/version"
 )
 
 // Domain identifies an independently versioned schema domain.
@@ -75,8 +74,8 @@ func (e *ErrFutureSchema) Error() string {
 		return fmt.Sprintf("personal-state database newer than this rhizome build (have %d, support %d); upgrade rhizome", e.Current, e.Supported)
 	}
 	return fmt.Sprintf(
-		"this rzm (%s) is older than the index, which a newer rzm wrote (%s schema %d; this build reads up to %d). Run `rzm update`, or use the rzm that wrote it. Until then, read the note files themselves and leave the index as it is",
-		version.Version, e.Domain, e.Current, e.Supported,
+		"this rzm is older than the index, which a newer rzm wrote (%s schema %d; this build reads up to %d). Run `rzm update`, or use the rzm that wrote it. Until then, read the note files themselves and leave the index as it is",
+		e.Domain, e.Current, e.Supported,
 	)
 }
 

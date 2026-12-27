@@ -380,12 +380,14 @@ test('every label clients never see is restricted in client areas, in any case',
   const tree = core.buildTree(areas);
   const linking = area(SYS, { concepts: [{ path: 'c/intake.md' }], findingsSection: { citedAssertions: [{ path: 'assertions/x.md' }] } }, '## Summary\n\nOne [[assertions/x]].\n\n## Findings\n\n- One ([[assertions/x]]).\n');
   const at = (sensitivity) => ({ path: 'assertions/x.md', headline: 'One', sensitivity, memberConcepts: [{ path: 'c/intake.md' }], tags: [] });
-  for (const label of ['team-only', 'team_only', 'leadership', 'internal', 'confidential', 'restricted', 'private', 'Internal', 'CONFIDENTIAL']) {
+  for (const label of ['team-only', 'team_only', 'leadership', 'internal', 'confidential', 'restricted', 'private', 'Team-Only', 'InTeRnAl', 'CONFIDENTIAL']) {
     assert.equal(core.verifyFindings(linking, tree, [at(label)])[0].problems[0]?.reason, 'restricted', label);
     assert.deepEqual(Object.values(core.restrictedLinks(linking, [at(label)])).flat(), ['assertions/x.md'], label);
-    assert.ok(core.LIVE_KEYS.at(-1).classes.includes(JSON.stringify(label)), `${label} is counted as restricted`);
-    const o = core.computeOutline(areas, { ...counts, sensitivity: result([ga(SYS, 2, label)]) }, []);
-    assert.equal(o.areas.find((a) => a.path === SYS).restricted, 2, label);
+    const live = { groups: [{ values: [[SYS], ['live'], [], [label]], count: 2 }] };
+    const o = core.computeOutline(areas, { ...counts, live, sensitivity: result([ga(SYS, 2, label)]) }, []);
+    const { restricted, citable } = o.areas.find((a) => a.path === SYS);
+    assert.deepEqual([restricted, citable], [2, 0], label);
   }
+  assert.deepEqual(core.LIVE_KEYS.at(-1), { field: 'sensitivity' }, 'grouped by the label itself, not by a list of spellings');
   for (const label of ['client-ready', 'public', '', null]) assert.equal(core.verifyFindings(linking, tree, [at(label)])[0].ok, true, String(label));
 });

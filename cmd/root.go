@@ -189,7 +189,12 @@ func Execute() int {
 		}
 		message := strings.TrimSpace(err.Error())
 		if strings.HasPrefix(message, "unknown command ") {
-			message += "\nRun `" + command.CommandPath() + " --help` for the list of commands."
+			// The message names the command, which for a module's is not in command's tree.
+			path := command.CommandPath()
+			if _, rest, ok := strings.Cut(message, `" for "`); ok {
+				path, _, _ = strings.Cut(rest, `"`)
+			}
+			message += "\nRun `" + path + " --help` for the list of commands."
 		}
 		fmt.Fprintln(os.Stderr, "Error:", message)
 		return 1

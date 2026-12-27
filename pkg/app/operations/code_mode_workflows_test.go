@@ -183,6 +183,12 @@ func TestCodeModeValidationServiceReadsPaths(t *testing.T) {
 	require.Equal(t, []string{"Notes/A.md"}, runner.requests[0].Paths)
 	require.Equal(t, []string{"broken-links"}, runner.requests[1].Selectors)
 	require.Equal(t, []string{"Notes/A.md", "docs"}, runner.requests[1].Paths)
+
+	for _, paths := range []any{"Notes/A.md", []any{}, []any{nil}} {
+		outcome := service.Call(context.Background(), map[string]any{"action": "run", "paths": paths})
+		require.Contains(t, outcome.Stderr, "paths must be a list")
+	}
+	require.Len(t, runner.requests, 2, "an unreadable paths value must not check the whole vault")
 }
 
 func TestCodeModeValidationServiceRejectsApplyBeforeRunning(t *testing.T) {

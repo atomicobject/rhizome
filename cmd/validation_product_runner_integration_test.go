@@ -200,6 +200,7 @@ func TestValidatePathsLimitEveryCheckToTheNamedNotes(t *testing.T) {
 		"skipped/note.md": `"skipped/note.md" holds no note that Rhizome reads`,
 		"../out.md":       "is outside the vault",
 		"brokenlnks":      `unknown validation selector "brokenlnks"`,
+		"":                "a path is empty",
 	} {
 		_, stderr, err := run(input)
 		assertValidationProductIntegrationExit(t, err, actions.ValidationExitFailure)
@@ -217,8 +218,12 @@ type Spec @node(paths: ["specs/*.md"], propertyCase: AS_DEFINED) {
   id: String! @field @identifier(preferred: true, prefix: "SPEC", separator: "-", pad: 4)
   aliases: [String!] @field
 }
+type Step implements Section @node(locator: EMBEDDED) { note: String @field }
+type Plan @node(paths: ["plans/*.md"]) { steps: [Step!] @contains(level: H2) }
 `,
 		"Fitting Guide.md": "# Fitting Guide\n",
+		"plans/one.md":     "# One\n\n## Measure the frame\n",
+		"c.md":             "[[plans/one#Measure the fram]]\n",
 		"a.md":             "[[fitting-guide]]\n",
 		"b.md":             "[[fitting-guide]]\n",
 		"specs/a.md":       "---\nid: SPEC-0001\naliases: [SPEC-0001]\n---\n# A\n",
@@ -246,9 +251,15 @@ type Spec @node(paths: ["specs/*.md"], propertyCase: AS_DEFINED) {
 	require.Equal(t, 1, result.IssueCount)
 	require.Equal(t, 1, result.FixPlan.AgentCount)
 	require.Contains(t, result.FixPlan.Actions[0].Summary, "without a path")
-	for _, path := range []string{"specs/a.md", "specs/b.md"} {
+	// Upgrading a heading link can write a block ID into the note it points to.
+	result = run("fix", "fragile-external", "c.md", "--apply")
+	require.Equal(t, 1, result.FixPlan.AgentCount)
+	require.Contains(t, result.FixPlan.Actions[0].Summary, "can also change plans/one.md")
+	for _, path := range []string{"specs/a.md", "specs/b.md", "plans/one.md", "c.md"} {
 		assert.Equal(t, files[path], string(readValidationProductIntegrationFile(t, root, path)))
 	}
+	require.Zero(t, run("fix", "fragile-external", "c.md", "plans", "--apply", "--action", "upgrade-heading-link:c.md:0").IssueCount)
+	assert.Contains(t, string(readValidationProductIntegrationFile(t, root, "c.md")), "[[one#^")
 }
 
 func TestValidateSaysWhenTheIssueListIsCut(t *testing.T) {

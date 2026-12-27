@@ -51,7 +51,9 @@ func TestStatusReportsEachPartWithoutWriting(t *testing.T) {
 	out, err = run("health")
 	require.NoError(t, err)
 	require.Contains(t, out, "changed since the last index: 2; run `rzm index`")
-	writeCmdFixture(t, root, "notes/a.md", "# A, edited\n")
+	// Same length and the same recorded second, so only the text shows the edit.
+	writeCmdFixture(t, root, "notes/a.md", "# C\n")
+	require.NoError(t, os.Chtimes(filepath.Join(root, "notes", "a.md"), touched, touched))
 	out, err = run("status")
 	require.NoError(t, err)
 	require.Contains(t, out, "changed since the last index: 3; run `rzm index`")

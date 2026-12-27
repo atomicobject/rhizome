@@ -21,19 +21,16 @@ const fieldFilterInputName = "FieldFilterInput"
 // for by the key its notes store it under reads that field, under the name asked
 // for, and an enum value matches in any case.
 func coerceInputValues(execSchema *ExecutableSchema, doc *ast.QueryDocument) {
+	for _, op := range doc.Operations {
+		renameStoredFields(execSchema, execSchema.Schema.Query, op.SelectionSet)
+	}
+	for _, fragment := range doc.Fragments {
+		renameStoredFields(execSchema, execSchema.Schema.Types[fragment.TypeCondition], fragment.SelectionSet)
+	}
 	events := &validator.Events{}
-	events.OnField(func(_ *validator.Walker, field *ast.Field) {
-		if parent := field.ObjectDefinition; parent != nil && parent.Fields.ForName(field.Name) == nil {
-			if name := fieldStoredAs(execSchema.sourceSchema, parent.Name, field.Name); name != "" {
-				field.Name = name
-			}
-		}
-	})
 	events.OnValue(func(_ *validator.Walker, value *ast.Value) {
-		if value.Kind == ast.EnumValue && value.Definition != nil && value.Definition.Kind == ast.Enum && value.Definition.EnumValues.ForName(value.Raw) == nil {
-			if i := slices.IndexFunc(value.Definition.EnumValues, func(v *ast.EnumValueDefinition) bool { return strings.EqualFold(v.Name, value.Raw) }); i >= 0 {
-				value.Raw = value.Definition.EnumValues[i].Name
-			}
+		if value.Kind == ast.EnumValue {
+			value.Raw = enumName(value.Definition, value.Raw)
 		}
 		if value.Kind == ast.ObjectValue && value.Definition != nil && value.Definition.Name == fieldFilterInputName {
 			moveInListToValues(value)
@@ -43,6 +40,48 @@ func coerceInputValues(execSchema *ExecutableSchema, doc *ast.QueryDocument) {
 		}
 	})
 	validator.Walk(execSchema.Schema, doc, events)
+}
+
+// renameStoredFields renames a field before the fields under it, because its
+// real name is what says their type.
+func renameStoredFields(execSchema *ExecutableSchema, parent *ast.Definition, selections ast.SelectionSet) {
+	if parent == nil {
+		return
+	}
+	for _, selection := range selections {
+		switch selection := selection.(type) {
+		case *ast.Field:
+			field := parent.Fields.ForName(selection.Name)
+			if field == nil {
+				if name := fieldStoredAs(execSchema.sourceSchema, parent.Name, selection.Name); name != "" {
+					selection.Name = name
+					field = parent.Fields.ForName(name)
+				}
+			}
+			if field != nil {
+				renameStoredFields(execSchema, execSchema.Schema.Types[field.Type.Name()], selection.SelectionSet)
+			}
+		case *ast.InlineFragment:
+			on := parent
+			if selection.TypeCondition != "" {
+				on = execSchema.Schema.Types[selection.TypeCondition]
+			}
+			renameStoredFields(execSchema, on, selection.SelectionSet)
+		}
+	}
+}
+
+// enumName spells an enum value as its type declares it.
+func enumName(def *ast.Definition, raw string) string {
+	if def == nil || def.Kind != ast.Enum || def.EnumValues.ForName(raw) != nil {
+		return raw
+	}
+	for _, value := range def.EnumValues {
+		if strings.EqualFold(value.Name, raw) {
+			return value.Name
+		}
+	}
+	return raw
 }
 
 // fieldStoredAs names the one field of a type whose value notes keep under key.
@@ -130,13 +169,16 @@ func coerceVariable(schema *ast.Schema, typ *ast.Type, value any) any {
 		}
 		return out
 	}
-	object, ok := value.(map[string]any)
 	def := schema.Types[typ.NamedType]
+	if text, ok := value.(string); ok {
+		return enumName(def, text)
+	}
+	object, ok := value.(map[string]any)
 	if !ok || def == nil || def.Kind != ast.InputObject {
 		return value
 	}
 	object = maps.Clone(object)
-	if def.Name == fieldFilterInputName && object["op"] == "in" && object["values"] == nil && object["value"] != nil {
+	if op, _ := object["op"].(string); def.Name == fieldFilterInputName && strings.EqualFold(op, "in") && object["values"] == nil && object["value"] != nil {
 		object["values"] = object["value"]
 		delete(object, "value")
 	}

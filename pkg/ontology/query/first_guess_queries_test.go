@@ -242,9 +242,16 @@ func TestQueriesReadAFieldByItsStoredKeyAndEnumsInAnyCase(t *testing.T) {
   recordedDate: String @field(sources: ["sourceDate", "date"])
   lead: String @field(source: "owner")
   backup: String @field(source: "owner")
-}`, map[string]string{"talks/a.md": "---\nsourceDate: \"2026-03-05\"\nowner: Sam\n---\n# A\n", "talks/b.md": "---\nsourceDate: \"2026-03-03\"\n---\n# B\n"})
+  next: Talk @link(source: "followup")
+}`, map[string]string{"talks/a.md": "---\nsourceDate: \"2026-03-05\"\nowner: Sam\nfollowup: \"[[talks/b]]\"\n---\n# A\n", "talks/b.md": "---\nsourceDate: \"2026-03-03\"\n---\n# B\n"})
 	data := runGuess(t, env, `{ talk(sort: {field: "recordedDate", direction: DESC}) { sourceDate day: date recordedDate } }`, nil)
 	require.Equal(t, map[string]any{"sourceDate": "2026-03-05", "day": "2026-03-05", "recordedDate": "2026-03-05"}, data["talk"].([]any)[0])
+	data = runGuess(t, env, `{ talk(path: "talks/a.md") { followup { sourceDate } } }`, nil)
+	require.Equal(t, map[string]any{"followup": map[string]any{"sourceDate": "2026-03-03"}}, data["talk"].([]any)[0])
+
+	data = runGuess(t, env, `query($f: [FieldFilterInput!]) { talk(filters: $f) { path } }`,
+		map[string]any{"f": []any{map[string]any{"field": "recordedDate", "op": "IN", "value": []any{"2026-03-03"}}}})
+	require.Equal(t, []any{map[string]any{"path": "talks/b.md"}}, data["talk"])
 
 	_, errs := Prepare(env.execSchema, `{ talk { owner } }`)
 	require.Len(t, errs, 1, "two fields share this key, so neither is chosen")

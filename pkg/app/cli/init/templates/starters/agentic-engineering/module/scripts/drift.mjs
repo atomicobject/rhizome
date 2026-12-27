@@ -39,15 +39,17 @@ function fromFiles(root, name) {
 /** @param {string} root @param {{ effort?: string, refresh?: boolean, full?: boolean, now?: string }} [opts] */
 export async function drift(root, opts = {}) {
   const name = String(opts.effort ?? '').trim();
-  const files = name ? fromFiles(root, name) : null;
-  const { ctx, read } = await loadContext(root, { ...opts, fallback: () => files });
+  let files = null;
+  const fromDisk = () => (name ? (files ??= fromFiles(root, name)) : null);
+  const { ctx, read } = await loadContext(root, { ...opts, fallback: fromDisk });
   if (!name && !read.graph) return { read, grid: null, statusByPosition: null, upkeep: null };
   const rows = upkeep(ctx);
   if (name) {
-    const onDisk = files?.effort[0]?.ref.notePath;
-    const effort = ctx.effortsById.get(name) ?? ctx.effortsByPath.get(name) ?? ctx.effortsByPath.get(onDisk);
+    // Reading every spec file is slow, so only a name the context does not have needs them.
+    const onDisk = () => fromDisk()?.effort[0]?.ref.notePath;
+    const effort = ctx.effortsById.get(name) ?? ctx.effortsByPath.get(name) ?? ctx.effortsByPath.get(onDisk());
     if (!effort && !read.graph) throw new Refused(`the graph was not read (${read.graphReason}), and no Markdown effort under ${ROOTS.efforts} has the id or path ${name}; run rzm index and try again`);
-    if (!effort) throw new Refused(onDisk ? `${onDisk} is on disk but not in the graph yet; run rzm index and try again` : `no effort with id or path ${name}`);
+    if (!effort) throw new Refused(onDisk() ? `${onDisk()} is on disk but not in the graph yet; run rzm index and try again` : `no effort with id or path ${name}`);
     const branch = (ctx.liveByPath.get(effort.path) ?? []).map(x => ({ ref: x.ref.name, status: x.snapshot.status, change: x.snapshot.change, pr: x.ref.pr?.number ?? null }));
     const stories = [...ctx.frozenBy].filter(([, efforts]) => efforts.includes(effort)).map(([id]) => {
       const story = ctx.storiesById.get(id);

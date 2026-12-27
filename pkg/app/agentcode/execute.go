@@ -135,8 +135,9 @@ func Execute(ctx context.Context, options ExecuteOptions) (result ExecuteResult,
 	select {
 	case waitErr = <-wait:
 	case <-executionCtx.Done():
-		deadlineMessage := transport.evidence.deadlineMessage(timeout)
+		// Kill first: a script that outlives its deadline can report on itself.
 		_ = terminateExecuteProcessTree(command)
+		deadlineMessage := transport.evidence.deadlineMessage(timeout)
 		transport.close()
 		<-wait
 		hostEv, hostDenial := transport.hostEvidence(true)

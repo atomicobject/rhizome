@@ -49,12 +49,12 @@ func writeStatus(ctx context.Context, out io.Writer, def obsidian.VaultDefinitio
 	if err != nil {
 		return err
 	}
-	index, pending := indexSummary(ctx, def, resolved)
+	index, state := indexSummary(ctx, def, resolved)
 	for _, line := range [][2]string{
 		{"Vault", root},
 		{"Setup", setupSummary(ctx, root)},
 		{"Index", index},
-		{"Search", searchSummary(ctx, resolved, pending)},
+		{"Search", searchSummary(ctx, resolved, state)},
 		{"Runtime", runtimeSummary(ctx, root)},
 	} {
 		fmt.Fprintf(out, "%-9s%s\n", line[0], line[1])
@@ -73,59 +73,74 @@ func setupSummary(ctx context.Context, root string) string {
 	return "up to date"
 }
 
-func indexSummary(ctx context.Context, def obsidian.VaultDefinition, resolved repoconfig.Resolved) (summary string, embeddingsPending bool) {
+// indexState is what the index means for search.
+type indexState struct{ readable, embeddingsPending bool }
+
+func indexSummary(ctx context.Context, def obsidian.VaultDefinition, resolved repoconfig.Resolved) (string, indexState) {
 	store, err := semdb.OpenReadOnlyExisting(repoconfig.UnifiedIndexPath(def.BasePath(), resolved.Code.IndexPath), ctx, sqliteutil.Options{})
 	if errors.Is(err, os.ErrNotExist) {
-		return "none yet; run `rzm index`", false
+		return "none yet; run `rzm index`", indexState{}
 	}
 	if err != nil {
-		return "not readable: " + err.Error(), false
+		return "not readable: " + err.Error(), indexState{}
 	}
 	defer func() { _ = store.Close() }()
 	metadata, err := newNoteMetadataIndexer()
 	if err != nil {
-		return "not checked: " + err.Error(), false
+		return "not checked: " + err.Error(), indexState{}
 	}
 	fresh, err := indexing.CheckFreshness(ctx, def, resolved, metadata, store)
 	if err != nil {
-		return "not checked: " + err.Error(), false
+		return "not checked: " + err.Error(), indexState{}
 	}
+	state := indexState{readable: true, embeddingsPending: fresh.EmbeddingsPending}
 	held := fmt.Sprintf("notes: %d, code files: %d", fresh.Notes, fresh.Code)
 	switch {
 	case fresh.Changed > 0:
-		return fmt.Sprintf("%s, changed since the last index: %d; run `rzm index`", held, fresh.Changed), fresh.EmbeddingsPending
+		return fmt.Sprintf("%s, changed since the last index: %d; run `rzm index`", held, fresh.Changed), state
 	case fresh.Unfinished:
-		return held + "; the last index did not finish, so run `rzm index`", fresh.EmbeddingsPending
+		return held + "; the last index did not finish, so run `rzm index`", state
 	}
-	return held + ", changed since the last index: none", fresh.EmbeddingsPending
+	return held + ", changed since the last index: none", state
 }
 
-func searchSummary(ctx context.Context, resolved repoconfig.Resolved, pending bool) string {
-	var on, problems []string
+func searchSummary(ctx context.Context, resolved repoconfig.Resolved, index indexState) string {
+	var on, working, problems, failing []string
 	code, _ := resolved.CodeEmbeddingsFor(resolved.NoteEmbeddings)
 	code.Enabled = code.Enabled && resolved.Code.Enabled
-	for _, cfg := range []embeddings.Config{resolved.NoteEmbeddings, code} {
-		if !cfg.Enabled {
+	for _, part := range []struct {
+		name string
+		cfg  embeddings.Config
+	}{{"notes", resolved.NoteEmbeddings}, {"code", code}} {
+		if !part.cfg.Enabled {
 			continue
 		}
-		name := strings.TrimSpace(cfg.Provider + " " + cfg.Model)
-		if err := embeddingProviderProblem(ctx, cfg); err != nil {
-			if !slices.Contains(problems, err.Error()) {
-				problems = append(problems, err.Error())
-			}
-		} else if !slices.Contains(on, name) {
-			on = append(on, name)
+		if err := embeddingProviderProblem(ctx, part.cfg); err != nil {
+			failing = append(failing, part.name)
+			problems = append(problems, err.Error())
+			continue
 		}
+		working = append(working, part.name)
+		on = append(on, strings.TrimSpace(part.cfg.Provider+" "+part.cfg.Model))
+	}
+	textOnly := strings.Join(slices.Compact(problems), "; ")
+	if len(on) == 0 {
+		if textOnly == "" {
+			textOnly = "semantic search is off in .rhizome/config.yml"
+		}
+		return "text only: " + textOnly
+	}
+	summary := fmt.Sprintf("semantic (%s)", strings.Join(slices.Compact(on), ", "))
+	if len(failing) > 0 {
+		summary += fmt.Sprintf(" for %s; text only for %s: %s", working[0], failing[0], textOnly)
 	}
 	switch {
-	case len(problems) > 0:
-		return "text only: " + strings.Join(problems, "; ")
-	case len(on) == 0:
-		return "text only: semantic search is off in .rhizome/config.yml"
-	case pending:
-		return fmt.Sprintf("semantic (%s), but some text has no embeddings yet; run `rzm index`", strings.Join(on, ", "))
+	case !index.readable:
+		summary += "; it needs the index"
+	case index.embeddingsPending:
+		summary += "; some text has no embeddings yet, so run `rzm index`"
 	}
-	return fmt.Sprintf("semantic (%s)", strings.Join(on, ", "))
+	return summary
 }
 
 // embeddingProviderProblem checks what this computer has. It sends nothing and,

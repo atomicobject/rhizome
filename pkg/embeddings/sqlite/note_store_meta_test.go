@@ -72,7 +72,7 @@ func TestValidateExistingMetadataRejectsPartialMatchingMetadataWithZeroDimension
 	require.NoError(t, err)
 
 	err = validateNoteExisting(ctx, store.db, want)
-	require.ErrorContains(t, err, "metadata is partially populated")
+	require.ErrorIs(t, err, embeddings.ErrNotEmbedded, "a search falls back to text until a run stores a vector")
 	var provider, model string
 	var dimensions int
 	require.NoError(t, store.db.QueryRowContext(ctx, `SELECT provider, model, dimensions FROM `+tableIndexMeta+` WHERE id = 1`).Scan(&provider, &model, &dimensions))

@@ -56,11 +56,13 @@ return {absent: rzm.queryAll?.() ?? "absent", calls: (await Promise.all(calls)).
 		`return await rzm.graph.path({from:"a"});`:  "rzm has no graph; closest: graphql, graphPath",
 		`return await rzm.zebra({});`:               "rzm has no zebra; its methods are ",
 		`const local = {}; return local.semantic()`: "local.semantic is not a function",
+		`if (!rzm.graph) return ({}).rows.length`:   "Cannot read properties of undefined (reading 'length')",
 	} {
 		result, err := Execute(context.Background(), executeOptions(t, fake, code))
 		require.NoError(t, err)
 		require.Equal(t, "script_failed", result.Error.Code)
 		require.Contains(t, result.Error.Message, message)
+		require.Equal(t, strings.Contains(message, "rzm has no"), strings.Contains(result.Error.Message, "rzm has no"), code)
 	}
 }
 

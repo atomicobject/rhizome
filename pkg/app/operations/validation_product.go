@@ -33,11 +33,10 @@ type ValidationProductRequest struct {
 // selector when it names a suite or check; every other argument is a path, so
 // "./tasks" reaches a folder that shares its name with a check.
 func SplitValidationArgs(args []string) (selectors, scope []string) {
-	args = slices.DeleteFunc(slices.Clone(args), func(arg string) bool { return strings.TrimSpace(arg) == "" })
 	if len(args) > 0 && validate.IsSelector(args[0]) {
 		return args[:1], append([]string(nil), args[1:]...)
 	}
-	return nil, args
+	return nil, slices.Clone(args)
 }
 
 // ScopeInputs returns every path that limits the run, --scope-note included.
@@ -138,7 +137,11 @@ func buildValidationProductCommand(request ValidationProductRequest, apply bool)
 	if len(request.Selectors) == 1 && strings.TrimSpace(request.Selectors[0]) != "" {
 		parts = append(parts, shellquote.Quote(request.Selectors[0]))
 	}
-	for _, path := range request.Paths {
+	for i, path := range request.Paths {
+		// A folder named like a check would otherwise be read back as the check.
+		if i == 0 && len(request.Selectors) == 0 && validate.IsSelector(path) {
+			path = "./" + path
+		}
 		parts = append(parts, shellquote.Quote(path))
 	}
 	if apply {

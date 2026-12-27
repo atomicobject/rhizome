@@ -156,6 +156,9 @@ checks:
 	}
 
 	discovery := example("Discover an unfamiliar topic")
+	var answer struct{ Result json.RawMessage }
+	require.NoError(t, json.Unmarshal([]byte(discovery), &answer))
+	require.NotContains(t, string(answer.Result), "embeddings not enabled")
 	var survey struct {
 		Result struct {
 			Search string
@@ -172,7 +175,6 @@ checks:
 	require.True(t, survey.Result.Model.OK, discovery)
 	require.Len(t, survey.Result.Model.Items, 1)
 	require.Equal(t, "F06", survey.Result.Model.Items[0].KbID)
-	require.NotContains(t, discovery, "embeddings not enabled")
 
 	trace := func(input string) (got kbTrace) {
 		t.Helper()

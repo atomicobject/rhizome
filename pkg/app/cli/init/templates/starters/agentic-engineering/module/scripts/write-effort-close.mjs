@@ -55,7 +55,9 @@ run((input) => {
   // The shared model's reader: link targets and plain-id entries, stopping at an exclusion line. Two
   // frozen story sections are ambiguous, so neither is read.
   const ambiguous = sectionTexts(lines.map(bare).join('\n'), 'Stories In Scope (Frozen)').length > 1;
-  const frozen = ambiguous ? [] : frozenStoryIds(sectionBody(lines, 'Stories In Scope (Frozen)')).filter((id) => stories.has(id));
+  const named = ambiguous ? [] : frozenStoryIds(sectionBody(lines, 'Stories In Scope (Frozen)'));
+  const frozen = named.filter((id) => stories.has(id));
+  const unknown = named.filter((id) => !stories.has(id));
   if (ambiguous && list(input.satisfy).length) plan.refused.push(`${effort.path} has more than one Stories In Scope (Frozen) section; merge them before satisfying stories`);
   const satisfy = [];
   for (const value of list(input.satisfy)) {
@@ -91,12 +93,13 @@ run((input) => {
   if (open.length) {
     plan.notes.push(`${open.length} frozen ${open.length === 1 ? 'story stays' : 'stories stay'} unsettled: ${open.map((id) => `${id} (${stories.get(id)?.status || 'no status'})`).join(', ')}. For each one delivered whole, preview again with --satisfy ${open.join(',')}; say why any other stays open`);
   }
+  if (unknown.length) plan.notes.push(`${unknown.length} frozen ${unknown.length === 1 ? 'story is' : 'stories are'} in no spec here: ${unknown.join(', ')}. Correct the link, or say why the story is gone`);
   if (ambiguous) plan.notes.push(`${effort.path} has more than one Stories In Scope (Frozen) section, so its stories were not read`);
 
   plan.finish(input, {
     effort: { id: effort.id, path: effort.path },
     satisfied: satisfy.map((s) => ({ story: s.id, spec: s.spec })),
-    frozenNotSatisfied: open,
+    frozenNotSatisfied: [...open, ...unknown],
   });
 });
 

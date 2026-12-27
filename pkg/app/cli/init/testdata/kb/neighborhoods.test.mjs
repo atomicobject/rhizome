@@ -5,7 +5,7 @@ import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSyn
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { REJECTIONS, apply, attach, check, packets, proposeSplit, setFrontmatter, verify, verifyFailures } from '../../templates/starters/kb/module/scripts/neighborhoods.mjs';
+import { REJECTIONS, apply, attach, check, packets, proposeSplit, rank, setFrontmatter, verify, verifyFailures } from '../../templates/starters/kb/module/scripts/neighborhoods.mjs';
 import { BudgetExceeded, makeModelCaller, parseBudget, strictSchema } from '../../templates/starters/kb/module/scripts/lib/model-calls.mjs';
 import * as core from '../../templates/starters/kb/module/scripts/lib/neighborhoods-core.mjs';
 
@@ -288,6 +288,8 @@ test('apply writes verified text and stamps; refuses non-member and restricted c
     assert.deepEqual(refused.findings[0].problems.map((p) => p.reason), ['not-member']);
     const secret = await apply(root, gql, { neighborhood: INTAKE, summary: 'Intake.', findings: ['Secret ([[assertions/a-3]]).'], now });
     assert.deepEqual(secret.findings[0].problems.map((p) => p.reason), ['restricted']);
+    const summary = await apply(root, gql, { neighborhood: INTAKE, summary: 'Rests on [[assertions/a-3]].', findings: ['Email ([[assertions/a-1]]).'], now });
+    assert.deepEqual(summary.findings[0].problems.map((p) => p.reason), ['restricted'], 'the summary is checked too');
     const before = readFileSync(join(root, INTAKE), 'utf8');
     const patch = await apply(root, gql, { neighborhood: INTAKE, summary: 'Orders arrive by email and get reviewed.', findings: ['Email ([[assertions/a-1]]).', 'Review ([[a-2]]).'], now });
     assert.deepEqual(patch, { ok: true, neighborhood: INTAKE, summarizedAt: now, mode: 'patch', findings: 2 });
@@ -302,6 +304,21 @@ test('apply writes verified text and stamps; refuses non-member and restricted c
     assert.deepEqual([p.rewrittenAt, p.patches], [now, 0]);
     await assert.rejects(apply(root, gql, { neighborhood: 'areas/x.md', summary: 's', findings: ['f'] }), /not a Neighborhood note/);
     assert.equal((await verify(fixture(root, cityClaims()).gql)).ok, true, 'applied text verifies');
+  } finally {
+    rmSync(root, { recursive: true, force: true });
+  }
+});
+
+test('a client read withholds a saved summary that links to a restricted claim, and refreshes it', async () => {
+  const files = cityFiles();
+  const root = vault({ ...files, [INTAKE]: files[INTAKE].replace(/## Summary\n\n/, '## Summary\n\nRests on [[assertions/a-3]]. ') });
+  try {
+    const { gql } = fixture(root, cityClaims());
+    const { cities } = await core.readAllCities(gql);
+    const intake = cities.flatMap((c) => c.neighborhoods).find((n) => n.path === INTAKE);
+    assert.equal(intake.summary, core.WITHHELD);
+    assert.equal(rank(cities)[0].path, INTAKE);
+    assert.equal(rank(cities)[0].hard, true);
   } finally {
     rmSync(root, { recursive: true, force: true });
   }

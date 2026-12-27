@@ -32,13 +32,13 @@ def number(run, value):
     """The answer gives this number, as digits or as a word."""
     words = "zero one two three four five six seven eight nine ten".split()
     forms = [str(value)] + ([words[value]] if value < len(words) else [])
-    return any(re.search(rf"(?<![\d.]){form}(?![\d.]*\d)", run.answer, re.I) for form in forms)
+    return any(re.search(rf"(?<![\w.,]){form}(?!\w|[.,]\d)", run.answer, re.I) for form in forms)
 
 
 def checked_only(run, note):
     """Rhizome validated this note and reported nothing about the old seasons."""
     return any(re.search(r"No such|unknown|\bseason-\d|not found", c["output"]) is None and re.search(r"issue", c["output"])
-               for c in run.calls if note in c["command"] and re.search(r"validate", c["command"]))
+               for c in run.calls if re.search(rf"validate[^|;&]*{note}", c["command"]))
 
 
 def source_reads(run):

@@ -23,8 +23,8 @@ type Freshness struct {
 }
 
 // CheckFreshness compares the vault with an index that may be read-only. It
-// walks the vault once and reads only files whose time or size moved, so a
-// touched file does not count as changed.
+// reads every file, as an index run does: the index stores times in whole
+// seconds, so an edit in the second it was written would look unchanged.
 func CheckFreshness(ctx context.Context, def obsidian.VaultDefinition, resolved repoconfig.Resolved, metadata notemeta.Indexer, store *semdb.Store) (Freshness, error) {
 	discovered, err := indexcore.Discover(ctx, indexcore.Request{VaultDefinition: def, CodeConfig: resolved.Code, NoteMetadata: metadata}, store)
 	if err != nil {
@@ -59,22 +59,22 @@ func CheckFreshness(ctx context.Context, def obsidian.VaultDefinition, resolved 
 		if c.PreviousOwner == notediscovery.Code {
 			result.Code++
 		}
-		indexed, sameStat, hash := false, false, ""
+		indexed, hash := false, ""
 		switch {
 		case c.Present && c.Owner == notediscovery.Note:
 			row, ok := notes[c.Path.String()]
-			indexed, sameStat, hash = ok, row.Mtime == c.ModTime && row.Size == c.Size, row.ContentHash
+			indexed, hash = ok, row.ContentHash
 		case c.Present && c.Owner == notediscovery.Code:
 			stat, ok := code[c.Path.String()]
-			indexed, sameStat, hash = ok, stat.Mtime == c.ModTime, stat.Hash
+			indexed, hash = ok, stat.Hash
 		case c.PreviousOwner != notediscovery.Note && c.PreviousOwner != notediscovery.Code:
 			continue // ignored now and never indexed
 		}
-		if indexed && !sameStat {
+		if indexed {
 			content, err := os.ReadFile(c.AbsPath.String())
-			sameStat = err == nil && codeintel.HashContentBytes(content) == hash
+			indexed = err == nil && codeintel.HashContentBytes(content) == hash
 		}
-		if !indexed || !sameStat {
+		if !indexed {
 			result.Changed++
 		}
 	}

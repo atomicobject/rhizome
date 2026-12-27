@@ -3,15 +3,15 @@
 ## [Unreleased]
 
 - `rzm validate` checks just the notes you name, and tells you more about what it leaves out:
-  - `rzm validate docs/a.md` runs the default checks and reports only that note, then says how many issues are elsewhere. It takes several notes or folders, also after a check, as in `rzm validate broken-links docs/`. `rzm agent validate`, `validate fix` and code mode's `validate` accept paths too. The exit code follows the named notes, and a path that does not exist is an error.
+  - `rzm validate docs/a.md` runs the default checks and reports only that note, then says how many issues are elsewhere. It takes several notes or folders, also after a check, as in `rzm validate broken-links docs/`. `rzm agent validate`, `validate fix` and code mode's `validate` accept paths too. The exit code follows the named notes, and a path that is empty or does not exist is an error. A repair that could also change a note you did not name is reported instead of applied.
   - A list that is cut short says so, for example `Showing 20 of 26 issues; --max-issues 0 lists all`, and the JSON marks the check `truncated`. `--max-issues 0` now lists every issue. Before, it listed 20.
   - `--scope-note` limits every check. Before, all but `fragile-external` ignored it.
   - `rzm validate --json` prints the same JSON as `rzm agent validate`.
   - Text output shows the notes a check adds, such as links to notes that never existed. Before, only the JSON had them.
 - A linked Git worktree uses the current user set in the main checkout, so approvals and "my action items" have a name there. A user set in the worktree wins. `rzm agent current-user show` and `validate` name the file the value came from in `source`.
 - Compounding's rule lookup (`lookup.mjs --task`) no longer says that no shard matches when the search behind it failed, as it did in a new worktree without an index. It gives the reason in one line and ranks the shards by the words they share with the task. With five shards or fewer it lists them all without searching. In a repository without shards it says so.
-- When you ask an agent to close an effort, it shows the edits and applies them without asking again. It still stops for an item to carry forward, a material deviation, or an owed check without an assignee.
-- `rzm agentic-engineering effort-close` names each frozen story it leaves unsettled, with its status, in the preview and after applying.
+- When you ask an agent to close an effort, it shows the edits and applies them without asking again. It still stops for an unresolved drift finding, an item to carry forward, a material deviation, or an owed check without an assignee.
+- `rzm agentic-engineering effort-close` names each frozen story it leaves unsettled, with its status, in the preview and after applying. It also names frozen stories that no spec has.
 - `--stories`, `--specs`, `--satisfy` and `--pull-requests` of the agentic-engineering actions accept a comma-separated list. Before, `A,B` was read as one missing ID.
 - `rzm agentic-engineering status` counts owed checks when one of them has no assignee. Before, one incomplete item made it report that no owed checks were read and that the action-items add-on might be off.
 - `rzm agentic-engineering drift --effort` reads the effort and its stories from their files when the index is not ready, and says that the graph was not read. Before, it said that the effort does not exist.
@@ -20,7 +20,7 @@
   - Every Knowledge Base script answers `--help` with its commands. Before, most of them stopped with an error.
   - `verify-quotes.mjs --strict` fails when a quote's source is missing or its line does not exist, and names each one. Before, it counted them and passed. A locator it cannot read, such as a timestamp, still does not fail.
   - `verify-quotes.mjs`, `areas.mjs verify`, and `neighborhoods.mjs verify` take `--baseline <file>`, an earlier report of the same command. Only failures that report does not have count, so problems you already knew about can stay.
-  - Client-facing Areas and Neighborhoods leave out claims marked `internal`, `confidential`, `restricted` or `private`, in any case, as every other client read does. Before, they left out only `team-only` and `leadership`. An Area or finding that cites such a claim is withheld until the next refresh. A Neighborhood summary written before this version can still draw on one it does not cite, so refresh those summaries if you use these labels.
+  - Client-facing Areas and Neighborhoods leave out claims marked `internal`, `confidential`, `restricted` or `private`, in any case, as every other client read does. Before, they left out only `team-only` and `leadership`. An Area, summary or finding that links to such a claim is withheld until the next refresh. A Neighborhood summary written before this version can still draw on one it does not cite, so refresh those summaries if you use these labels.
   - When meaning search is off, `survey.js` finds records that share the most words with your phrases, and says that results are by words only. Before, it needed every word of a phrase in one record and showed the search engine's error.
   - `follow-ups.js` lists open commitments as overdue, upcoming, and undated.
   - The skill's `inquire.md` is a quarter shorter, so an agent can read it in one call. Rare recipes moved to `inquire-recipes.md`.

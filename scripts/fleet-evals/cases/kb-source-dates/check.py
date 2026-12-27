@@ -2,10 +2,12 @@ from common import *
 
 
 def outside(answer):
-    """The answer with every line that rules a meeting out, or follows a heading that does, taken away."""
+    """The answer without each line that rules a meeting out, or the list under one that does."""
     kept, ruled_out = [], False
     for line in answer.splitlines():
-        ruled_out = ruled_out or bool(re.search(r"outside|other|not (in|from)|before|after|later|earlier|exclud", line, re.I))
+        rules_out = bool(re.search(r"outside|other|not (in|from)|before|after|later|earlier|exclud", line, re.I))
+        listed = not line.strip() or re.match(r"\s*([-*+|]|\d+\.) ", line)
+        ruled_out = rules_out or (ruled_out and bool(listed))
         if not ruled_out:
             kept.append(line)
     return "\n".join(kept)

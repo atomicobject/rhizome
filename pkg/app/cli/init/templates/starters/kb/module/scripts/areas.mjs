@@ -277,7 +277,7 @@ export async function packets(gql, { top = core.DEFAULT_TOP, area } = {}) {
         members: a.members, restricted: a.restricted, kinds: a.kinds, confidence: a.confidence, risks: a.risks, decisions: a.decisions,
         tooBig: a.tooBig, since: a.since, related: a.related.map((r) => ({ title: byPath.get(r.path)?.title, shared: r.shared })),
       },
-      text: a.citesRestricted ? { summary: null, findings: [], withheld: 'it cites, or may cite, claims this audience cannot see; write new text from the claims here' } : { summary: a.summary, findings: a.findings.map((f) => f.text) },
+      text: a.citesRestricted || withheld(a) ? { summary: null, findings: [], withheld: 'it cites, or may cite, claims this audience cannot see; write new text from the claims here' } : { summary: a.summary, findings: a.findings.map((f) => f.text) },
       failingFindings: a.findings.filter((f) => !f.ok).map(redactFinding),
       selection,
       claims: chosen.map((r, i) => [byClaim.get(r.path), i < (selection.changed ?? 0)]).filter(([c]) => c).map(([c, changed]) => ({
@@ -343,8 +343,7 @@ export async function apply(root, gql, { area, summary, findings, rewrite = fals
   draft.cited = [...new Set(Object.values(resolved).filter(Boolean))];
   const tree = core.buildTree(areas.map((a) => (a.path === area ? draft : a)));
   const checks = core.verifyFindings(draft, tree, await core.readCitedRows(gql, draft.cited));
-  const quoted = await core.resolveText(gql, { ...draft, summary, findings: [], resolved: {} });
-  const { ours } = core.restrictedLinks({ ...quoted, links: Object.values(quoted.resolved) }, await core.readCitedRows(gql, [...new Set(Object.values(quoted.resolved).filter(Boolean))]));
+  const ours = current.audience === 'client' ? await core.restrictedInSummary(gql, area, summary) : [];
   const inSummary = ours.length ? [{ text: summary, ok: false, problems: ours.map((path) => ({ target: path, path, reason: 'restricted' })), citations: [] }] : [];
   const failing = [...checks.filter((c) => !c.ok), ...inSummary];
   if (failing.length) return { ok: false, refused: 'findings fail verification', findings: failing };

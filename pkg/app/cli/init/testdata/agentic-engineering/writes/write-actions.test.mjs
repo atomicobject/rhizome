@@ -541,4 +541,10 @@ test('effort-close names each frozen story it leaves unsettled, in the preview a
   assert.deepEqual(applied.frozenNotSatisfied, ['SPEC-9001-US1']);
   assert.match(read(root, SPEC), /### US1[\s\S]*?- status:: ready/, 'nothing is settled unasked');
   assert.equal(ok(action(root, 'effort-close', { ...input, satisfy: 'SPEC-9001-US1' })).notes, undefined);
+
+  const effort = applied.effort.path;
+  writeFileSync(join(root, effort), read(root, effort).replace(/(## Stories In Scope \(Frozen\)\n)/, '$1\n- SPEC-9001-US99\n'));
+  const missing = ok(action(root, 'effort-close', input));
+  assert.deepEqual(missing.frozenNotSatisfied, ['SPEC-9001-US1', 'SPEC-9001-US99']);
+  assert.match(missing.notes.join('\n'), /1 frozen story is in no spec here: SPEC-9001-US99\./);
 });

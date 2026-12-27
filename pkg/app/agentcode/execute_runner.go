@@ -42,9 +42,9 @@ function errorRecord(error, fallback) {
   return { code: fallback, message: String(error?.message || error || fallback), details: {} };
 }
 // A wrong method name fails as a plain TypeError, so name the real methods.
-function explainMissingMethod(error, missing, methods) {
+function explainMissingMethod(error, script, missing, methods) {
   if (!(error instanceof TypeError)) return error;
-  const name = Array.from(missing).findLast(name => new RegExp("(^|\\W)" + name + " is not a function").test(error.message) || error.message.startsWith("Cannot read properties of undefined"));
+  const name = Array.from(missing).findLast(name => new RegExp("(^|\\W)" + name + " is not a function").test(error.message) || error.message.startsWith("Cannot read properties of undefined") && new RegExp("\\.\\s*" + name + "\\s*[.[]").test(script));
   if (name === undefined) return error;
   const words = value => value.split(/(?=[A-Z])/).map(word => word.toLowerCase());
   const asked = words(name);
@@ -176,7 +176,7 @@ try {
   const AsyncFunction = Object.getPrototypeOf(async function () {}).constructor;
   let value, executionError;
   try { value = await new AsyncFunction("rzm", "input", config.code)(api, config.input ?? null); }
-  catch (error) { executionError = errorRecord(explainMissingMethod(error, missingMethods, Object.keys(rzm)), "script_failed"); }
+  catch (error) { executionError = errorRecord(explainMissingMethod(error, config.code, missingMethods, Object.keys(rzm)), "script_failed"); }
   finally { acceptingCalls = false; }
   await Promise.all(Array.from(pendingCalls, record => record.wait));
   executionError ??= lateCallError;

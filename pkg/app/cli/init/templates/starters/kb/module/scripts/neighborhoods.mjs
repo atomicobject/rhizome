@@ -36,7 +36,7 @@ import { dirname, join, resolve, sep } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { parseArgs } from 'node:util';
 import { claimExcerpt, rzmQuery } from './areas.mjs';
-import { DEFAULT_TOP, REWRITE_AFTER_PATCHES, SCORE_THRESHOLD, parseAreaBody, pickClaims, readCitedRows, resolveTargets, verifyFindings } from './lib/areas-core.mjs';
+import { DEFAULT_TOP, REWRITE_AFTER_PATCHES, SCORE_THRESHOLD, parseAreaBody, pickClaims, readCitedRows, resolveTargets, restrictedInSummary, verifyFindings } from './lib/areas-core.mjs';
 import { findingFailures, judge } from './lib/baseline.mjs';
 import { askedForHelp } from './lib/help.mjs';
 import { makeModelCaller, parseBudget, resolveRzm, rzmModelClients } from './lib/model-calls.mjs';
@@ -303,7 +303,8 @@ export async function apply(root, gql, { neighborhood, summary, findings, rewrit
   draft.resolved = await resolveTargets(gql, [draft]);
   draft.cited = [...new Set(Object.values(draft.resolved).filter(Boolean))];
   const checks = verifyFindings(draft, null, await readCitedRows(gql, draft.cited), undefined, { isMember: (r) => members.has(r.path) });
-  const failing = checks.filter((c) => !c.ok);
+  const restricted = current.audience === 'client' ? await restrictedInSummary(gql, neighborhood, summary) : [];
+  const failing = [...checks.filter((c) => !c.ok), ...(restricted.length ? [{ text: summary, ok: false, problems: restricted.map((path) => ({ target: path, path, reason: 'restricted' })), citations: [] }] : [])];
   if (failing.length) return { ok: false, refused: 'findings fail verification', findings: failing };
 
   let text = readFileSync(file, 'utf8').replace(/\r\n?/g, '\n');

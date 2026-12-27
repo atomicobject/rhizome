@@ -79,7 +79,10 @@ def main():
     if args.vault.resolve() in (args.out, *args.out.parents):
         sys.exit("Keep the output outside the vault.")
     # The copy keeps the index, so embedded text is never sent to the provider again.
-    subprocess.run(["cp", "-Rc", args.vault, args.work], check=True)  # an APFS clone
+    if sys.platform == "darwin":
+        subprocess.run(["cp", "-Rc", args.vault, args.work], check=True)  # an APFS clone
+    else:
+        shutil.copytree(args.vault, args.work, symlinks=True)
     # A missing .git, or one that points elsewhere, would let the run change another repository.
     if not (args.work / ".git").is_dir() or (args.work / ".git").is_symlink():
         sys.exit("The vault has to be its own Git repository, with its .git folder inside it.")

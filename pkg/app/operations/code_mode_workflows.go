@@ -210,9 +210,16 @@ func (s CodeModeValidationService) Call(ctx context.Context, input map[string]an
 	if apply && !s.ReadWrite {
 		return codeModeValidationFailure(fmt.Errorf("validate fix apply requires a read-write code-mode connection"))
 	}
-	selectors, scope := SplitValidationArgs([]string{codeModeString(input, "selector")})
+	var selectors, scope []string
+	if selector := codeModeString(input, "selector"); strings.TrimSpace(selector) != "" {
+		selectors, scope = SplitValidationArgs([]string{selector})
+	}
+	paths, err := codeModePaths(input["paths"])
+	if err != nil {
+		return codeModeValidationFailure(err)
+	}
 	request := ValidationProductRequest{
-		Selectors: selectors, Paths: append(scope, codeModeStrings(input, "paths")...), Surface: validate.SurfaceAgent,
+		Selectors: selectors, Paths: append(scope, paths...), Surface: validate.SurfaceAgent,
 		MaxIssues: codeModeIntDefault(input, "maxIssues", 20), SkipAnchors: codeModeBool(input, "skipAnchors"),
 		SkipEmbeds: codeModeBool(input, "skipEmbeds"), IncludeImages: codeModeBool(input, "includeImages"),
 		ScopeNote: codeModeString(input, "scopeNote"), ScopeTarget: codeModeString(input, "scopeTarget"), ScopeRef: codeModeString(input, "scopeRef"),
@@ -224,6 +231,25 @@ func (s CodeModeValidationService) Call(ctx context.Context, input map[string]an
 		return codeModeValidationFailure(err)
 	}
 	return codeModeOutcome(result, result.ExitCode())
+}
+
+// codeModePaths refuses a paths value it cannot read. Dropping one would turn a
+// scoped repair into a repair of the whole vault.
+func codeModePaths(raw any) ([]string, error) {
+	if raw == nil {
+		return nil, nil
+	}
+	items, ok := raw.([]any)
+	if !ok || len(items) == 0 {
+		return nil, fmt.Errorf("paths must be a list of at least one vault path; leave it out to cover the whole vault")
+	}
+	paths := make([]string, len(items))
+	for i, item := range items {
+		if paths[i], ok = item.(string); !ok {
+			return nil, fmt.Errorf("paths must be a list of vault paths")
+		}
+	}
+	return paths, nil
 }
 
 func codeModeValidationFailure(err error) CodeModeOutcome {

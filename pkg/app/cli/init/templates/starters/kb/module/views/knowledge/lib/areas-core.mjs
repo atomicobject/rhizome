@@ -14,7 +14,7 @@
  * stays a few groups per area however many concept and tag combinations the records carry.
  */
 
-import { RESTRICTED_SENSITIVITIES, isRestrictedSensitivity } from './modeling-core.mjs';
+import { isRestrictedSensitivity } from './modeling-core.mjs';
 
 /** @typedef {{ values: string[][], count: number, distinct?: number | null }} Group */
 /** @typedef {{ total: number, truncated: boolean, groups: Group[] }} GroupCounts */
@@ -24,8 +24,6 @@ import { RESTRICTED_SENSITIVITIES, isRestrictedSensitivity } from './modeling-co
 
 export const TOO_BIG_MEMBERS = 1500;
 export const TOO_BIG_CONCEPTS = 12;
-/** The labels a client never sees, one list for every client read, in the spellings people type: index classes match exactly. */
-const RESTRICTED = [...RESTRICTED_SENSITIVITIES].flatMap((s) => [s, s[0].toUpperCase() + s.slice(1), s.toUpperCase()]);
 export const isRestricted = (row) => isRestrictedSensitivity(row?.sensitivity);
 /** Claims a concept or domain tag needs before leaving it in no area is worth a paid run. */
 export const MIN_PLACE_CLAIMS = 3;
@@ -322,6 +320,13 @@ export const restrictedLinks = (area, rows) => {
   return { ours: paths.filter((p) => inText.has(p)), outside: paths.filter((p) => !inText.has(p)) };
 };
 
+/** The claims a client reader may not see that `summary`, in the note `path`, links to. */
+export async function restrictedInSummary(gql, path, summary) {
+  const text = await resolveText(gql, { path, audience: 'client', summary, findings: [], cited: [] });
+  const links = [...new Set(Object.values(text.resolved).filter(Boolean))];
+  return restrictedLinks({ ...text, links }, await readCitedRows(gql, links)).ours;
+}
+
 /** Checks each finding's citations (US4). A problem is one of: `uncited`, `unresolved`,
  * `not-member`, `withdrawn`, `superseded`, `edited` (updated after summarizedAt), or
  * `restricted` (a label clients never see, in a client area). When `area.resolved` carries each
@@ -547,18 +552,19 @@ const DROPPED = ['withdrawn', 'retracted', 'superseded'].flatMap((s) => [s, s[0]
 export const LIVE_KEYS = [
   { field: 'withdrawnAt', also: ['frontmatterSupersededBy'], classes: '[{label: "live", values: [], missing: true}]', required: true },
   { field: 'status', classes: `[{label: "dropped", values: ${JSON.stringify(DROPPED)}}]` },
-  { field: 'sensitivity', classes: `[{label: "restricted", values: ${JSON.stringify(RESTRICTED)}}]` },
+  // The label itself, because a class matches one spelling and a client must not see any of them.
+  { field: 'sensitivity' },
 ];
 export const LIVE_COUNTED = "claims and restricted leave out withdrawn claims and claims whose frontmatter marks them superseded; members, direct, unfiled and total count every claim";
 
 /** Live and restricted claims per value of the first key, from groups keyed [key, ...LIVE_KEYS]. */
 export function liveCounts(result) {
   const out = new Map();
-  for (const { values: [[key], , [dropped], [restricted]], count } of result.groups) {
+  for (const { values: [[key], , [dropped], [sensitivity]], count } of result.groups) {
     if (!key || dropped) continue;
     const row = out.get(key) ?? out.set(key, { claims: 0, restricted: 0 }).get(key);
     row.claims += count;
-    if (restricted) row.restricted += count;
+    if (isRestrictedSensitivity(sensitivity)) row.restricted += count;
   }
   return out;
 }

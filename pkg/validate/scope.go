@@ -1,6 +1,7 @@
 package validate
 
 import (
+	"errors"
 	"fmt"
 	"slices"
 	"strings"
@@ -21,6 +22,9 @@ func ResolveScope(vaultPath string, inputs []string) ([]string, error) {
 	scope := make([]string, 0, len(inputs))
 	wholeVault := false
 	for _, input := range inputs {
+		if strings.TrimSpace(input) == "" {
+			return nil, errors.New("a path is empty, such as one from an unset variable; leave it out to cover the whole vault")
+		}
 		rel, err := vault.RelStrict(strings.TrimSpace(input))
 		if err != nil {
 			return nil, fmt.Errorf("%q is outside the vault at %s", input, vault.Root())
@@ -91,6 +95,15 @@ func (r RunContext) requireScopedNotes(checks []string) error {
 	return nil
 }
 
+// actionPaths lists every note a repair can write.
+func actionPaths(action FixAction) []string {
+	written := slices.Clone(action.AffectedPaths)
+	for _, edit := range action.Edits {
+		written = append(written, edit.NotePath, edit.SourcePath)
+	}
+	return slices.DeleteFunc(sortedUnique(written), func(path string) bool { return path == "" })
+}
+
 // scopeCheckResult keeps the issues about the paths the run was asked about,
 // with their repairs, and counts the rest. Checks still read the whole vault,
 // because a note's links and identifiers are judged against the others.
@@ -122,10 +135,10 @@ func (r RunContext) scopeCheckResult(name string, result CheckResult) CheckResul
 		}
 	}
 
-	reachesOtherNotes := map[string]bool{}
+	rewritesIdentifier := map[string]bool{}
 	if result.identifierRepair != nil {
 		for _, binding := range result.identifierRepair.Bindings {
-			reachesOtherNotes[binding.Action.ID] = true
+			rewritesIdentifier[binding.Action.ID] = true
 		}
 	}
 	fixes := make([]FixAction, 0, len(result.Fixes))
@@ -137,10 +150,16 @@ func (r RunContext) scopeCheckResult(name string, result CheckResult) CheckResul
 		if !inScope {
 			continue
 		}
-		if reachesOtherNotes[action.ID] {
+		others := slices.DeleteFunc(actionPaths(action), func(path string) bool { return r.inScope(path) })
+		switch {
+		case rewritesIdentifier[action.ID]:
 			action.Safety = FixSafetyAgent
 			action.Question = ""
 			action.Summary = "this repair changes every note that uses the identifier; run `rzm validate fix identifiers` without a path to review it"
+		case len(others) > 0 && action.Safety != FixSafetyAgent:
+			action.Safety = FixSafetyAgent
+			action.Question = ""
+			action.Summary = fmt.Sprintf("this repair can also change %s; name that too, or run it without a path", strings.Join(others, ", "))
 		}
 		fixes = append(fixes, action)
 	}
