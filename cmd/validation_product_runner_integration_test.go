@@ -201,6 +201,8 @@ func TestValidatePathsLimitEveryCheckToTheNamedNotes(t *testing.T) {
 		"../out.md":       "is outside the vault",
 		"brokenlnks":      `unknown validation selector "brokenlnks"`,
 		"":                "a path is empty",
+		"clean/":          `no note, file or folder "clean/" in the vault at`,
+		" .":              `no note, file or folder " ." in the vault at`,
 	} {
 		_, stderr, err := run(input)
 		assertValidationProductIntegrationExit(t, err, actions.ValidationExitFailure)

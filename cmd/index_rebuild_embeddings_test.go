@@ -68,6 +68,7 @@ func countingEmbeddingServer(t *testing.T) (endpoint string, takeTexts func() []
 func embeddedRebuildVault(t *testing.T, endpoint string) string {
 	t.Helper()
 	t.Setenv("RHIZOME_OPENAI_API_KEY", "fake-test-api-key")
+	t.Setenv("OPENAI_API_KEY", "")
 	t.Setenv("HOME", t.TempDir())
 	vault := t.TempDir()
 	settings := "\n  enabled: true\n  provider: openai\n  model: text-embedding-3-small\n  endpoint: " + endpoint + "\n  dimensions: 8\n"

@@ -27,7 +27,11 @@ func ResolveScope(vaultPath string, inputs []string) ([]string, error) {
 		if strings.TrimSpace(input) == "" {
 			return nil, errors.New("a path is empty, such as one from an unset variable; leave it out to cover the whole vault")
 		}
-		rel, err := vault.RelStrict(strings.TrimSpace(input))
+		// Reading a path trims it, which could name another folder or the whole vault.
+		if strings.TrimSpace(input) != input {
+			return nil, missingScopeError(input, vault.Root())
+		}
+		rel, err := vault.RelStrict(input)
 		if err != nil {
 			return nil, fmt.Errorf("%q is outside the vault at %s", input, vault.Root())
 		}
@@ -36,7 +40,8 @@ func ResolveScope(vaultPath string, inputs []string) ([]string, error) {
 			continue
 		}
 		found, ok := vault.ExistingSpelling(rel)
-		if !ok {
+		// "docs/" names a folder, never the note docs.md.
+		if !ok && strings.HasSuffix(input, path.Base(rel.String())) {
 			found, ok = vault.ExistingSpelling(rel + ".md")
 		}
 		if !ok {

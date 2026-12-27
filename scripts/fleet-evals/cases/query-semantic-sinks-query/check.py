@@ -8,7 +8,7 @@ def sunk(call):
 
 def one_query(command):
     """The meaning search and the open chores are in the same query, not two sent together."""
-    return any("semantic:" in part and "status" in part for part in re.split(r"\brzm |ontologyQuery\(|graphql\(", command))
+    return any("semantic:" in part and "status" in part for part in re.split(r"`|\brzm |\b(?:const|let|var) |\w\(\s*(?=[{'\"])", command))
 
 
 def check(run):

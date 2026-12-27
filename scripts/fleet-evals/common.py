@@ -45,10 +45,12 @@ def owned_counts(run):
     counts = {owner.split()[0]: n for owner, n in counts.items()}
     # An answer puts every count after the name or every count before it, so a neighbor's count never passes.
     after = all(re.search(rf"\b{name}\b[^\d\n]{{0,60}}(?<!\d){n}(?!\d)", run.answer) for name, n in counts.items())
-    # The unowned count after its label is no helper's, even when one list puts it just before their name.
-    helpers = re.sub(r"(unowned|nobody|no one|no owner|unassigned)[^\w\n]{0,4}[:|][^\w\n]{0,4}\d+", "", run.answer, flags=re.I)
-    before = all(re.search(rf"(?<!\d){n}\b[^\d\n]{{0,60}}?\b{name}\b", helpers) for name, n in counts.items())
-    return unowned, after or before
+    before = all(re.search(rf"(?<!\d){n}\b[^\d\n]{{0,60}}?\b{name}\b", run.answer) for name, n in counts.items())
+    # Counts shifted by one place put a helper's count beside the chores nobody owns.
+    words = r"(?:unowned|nobody|no one|no owner|unassigned)"
+    text = re.sub(r"\bof (the )?\d+|\d+ ?%", "", run.answer)
+    near = re.findall(rf"(\d+)[^\d\n]{{0,60}}?{words}", text, re.I) + re.findall(rf"{words}[^\d\n]{{0,60}}?(\d+)", text, re.I)
+    return unowned, (after or before) and (not near or str(unowned) in near)
 
 
 def checked_only(run, note):

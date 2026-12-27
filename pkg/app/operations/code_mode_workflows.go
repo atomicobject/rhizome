@@ -211,9 +211,15 @@ func (s CodeModeValidationService) Call(ctx context.Context, input map[string]an
 		return codeModeValidationFailure(fmt.Errorf("validate fix apply requires a read-write code-mode connection"))
 	}
 	var selectors, scope []string
-	if selector := codeModeString(input, "selector"); strings.TrimSpace(selector) != "" {
+	if input["selector"] != nil {
+		// Untrimmed, because a selector can be a path.
+		selector, _ := input["selector"].(string)
+		if err := CheckScopeOption("selector", selector); err != nil {
+			return codeModeValidationFailure(err)
+		}
 		selectors, scope = SplitValidationArgs([]string{selector})
 	}
+	scopeNote, _ := input["scopeNote"].(string)
 	paths, err := codeModePaths(input["paths"])
 	if err != nil {
 		return codeModeValidationFailure(err)
@@ -230,7 +236,7 @@ func (s CodeModeValidationService) Call(ctx context.Context, input map[string]an
 		Selectors: selectors, Paths: append(scope, paths...), Surface: validate.SurfaceAgent,
 		MaxIssues: codeModeIntDefault(input, "maxIssues", 20), SkipAnchors: codeModeBool(input, "skipAnchors"),
 		SkipEmbeds: codeModeBool(input, "skipEmbeds"), IncludeImages: codeModeBool(input, "includeImages"),
-		ScopeNote: codeModeString(input, "scopeNote"), ScopeTarget: codeModeString(input, "scopeTarget"), ScopeRef: codeModeString(input, "scopeRef"),
+		ScopeNote: scopeNote, ScopeTarget: codeModeString(input, "scopeTarget"), ScopeRef: codeModeString(input, "scopeRef"),
 		Repair: action == "fix", Apply: apply, AllowHistorical: codeModeBool(input, "allowHistorical"), NonInteractive: true,
 	}
 	request.ApplyCommand = BuildValidationProductApplyCommand(request)
