@@ -50,9 +50,9 @@ func TestPythonFixture_OntologyQuery(t *testing.T) {
 	require.Len(t, rows, 1)
 	note := rows[0].(map[string]any)
 	require.Equal(t, "Roadmap Refresh", note["name"])
-	require.Len(t, note["decisions"].([]any), 2)
-	require.Len(t, note["linked"].([]any), 1)
-	require.Len(t, note["backlinked"].([]any), 1)
+	require.ElementsMatch(t, []string{"Ambient Linked Decision", "Backlink Decision"}, noteFieldValues(note["decisions"].([]any), "title"))
+	require.Equal(t, []string{"Ambient Linked Decision", "Structured Ontology Decision"}, noteFieldValues(note["linked"].([]any), "title"))
+	require.Equal(t, []string{"Backlink Decision"}, noteFieldValues(note["backlinked"].([]any), "title"))
 }
 
 func TestPythonFixture_OntologyQuery_AuthoredNoteFieldsOnNoteNode(t *testing.T) {
