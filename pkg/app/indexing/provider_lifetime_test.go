@@ -2,22 +2,14 @@ package indexing
 
 import (
 	"path/filepath"
-	"runtime"
-	"strings"
 	"sync"
 	"testing"
-	"time"
+	"testing/synctest"
 
 	codeanchor "github.com/atomicobject/rhizome/pkg/anchors"
 	"github.com/atomicobject/rhizome/pkg/embeddings"
 	"github.com/stretchr/testify/require"
 )
-
-func semanticDatabaseOwners() int {
-	stack := make([]byte, 2<<20)
-	n := runtime.Stack(stack, true)
-	return strings.Count(string(stack[:n]), "database/sql.(*DB).connectionOpener(")
-}
 
 func TestUnifiedSemanticResourcesCloseCachedProviders(t *testing.T) {
 	for _, failure := range []string{"", "code store", "note store", "note provider"} {
@@ -36,21 +28,23 @@ func TestUnifiedSemanticResourcesCloseCachedProviders(t *testing.T) {
 			if failure == "note provider" {
 				noteCfg.Provider = "unsupported"
 			}
-			before := semanticDatabaseOwners()
+			// Each open gets its own bubble. A leaked database leaves its
+			// opener blocked, so synctest fails before the next open.
 			for range 3 {
-				resources, err := prepareUnifiedSemanticResources(t.Context(), unifiedSemanticSetupOptions{VaultPath: root, APIKey: "synthetic-only"}, noopProgress{}, &sync.Mutex{}, nil, codeanchor.Config{}, noteCfg, codeCfg)
-				if failure != "" {
-					require.Error(t, err)
-					require.Nil(t, resources)
-				} else {
+				synctest.Test(t, func(t *testing.T) {
+					resources, err := prepareUnifiedSemanticResources(t.Context(), unifiedSemanticSetupOptions{VaultPath: root, APIKey: "synthetic-only"}, noopProgress{}, &sync.Mutex{}, nil, codeanchor.Config{}, noteCfg, codeCfg)
+					if failure != "" {
+						require.Error(t, err)
+						require.Nil(t, resources)
+						return
+					}
 					require.NoError(t, err)
 					// Equal configurations share a node, while each factory-created
 					// provider still owns its separate cache connection.
 					require.Same(t, resources.noteNode, resources.codeNode)
 					resources.close()
 					resources.close()
-				}
-				require.Eventually(t, func() bool { return semanticDatabaseOwners() == before }, 3*time.Second, 10*time.Millisecond)
+				})
 			}
 		})
 	}
