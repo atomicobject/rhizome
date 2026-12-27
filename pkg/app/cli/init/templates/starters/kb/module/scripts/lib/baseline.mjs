@@ -21,4 +21,4 @@ export function judge(report, failures, baseline) {
 
 /** One line per failing finding of an areas or neighborhoods verify report. */
 export const findingFailures = (notes) => notes.flatMap((note) => note.findings.filter((f) => !f.ok)
-  .flatMap((f) => f.problems.map((p) => `${note.path}: "${f.text}" cites ${p.target ?? 'nothing'} (${p.reason})`)));
+  .flatMap((f) => f.problems.map((p) => `${note.path}: "${f.text}" ${p.target || p.reason === 'uncited' ? `cites ${p.target ?? 'nothing'}` : 'has a link its readers must not follow'} (${p.reason})`)));

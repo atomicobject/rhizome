@@ -28,16 +28,17 @@ func TestValidateOrInitMetadata_HealsZeroDimensions(t *testing.T) {
 
 			require.NoError(t, store.EnsureSchema(ctx))
 
-			// Pre-embed call: provider hasn't learned dims yet; no row should be written.
+			// Pre-embed call: the provider hasn't learned dims yet, but the vectors to come need its name.
 			require.NoError(t, store.ValidateOrInitMetadata(ctx, embeddings.IndexMetadata{
 				Provider:      tc.initialProvider,
 				Model:         tc.initialModel,
 				Dimensions:    0,
 				SchemaVersion: codeSchemaVersion,
 			}))
-			_, ok, err := store.Metadata(ctx)
+			before, ok, err := store.Metadata(ctx)
 			require.NoError(t, err)
-			require.False(t, ok, "no row should be inserted while dimensions are unknown")
+			require.Equal(t, tc.initialModel != "", ok, "a row names the model, or there is none")
+			require.Equal(t, tc.initialModel, before.Model)
 
 			// Now seed the kind of stub data a real index pass would have written.
 			_, err = store.db.ExecContext(ctx, `INSERT INTO intel_code_anchors (anchor_id, path) VALUES ('a1', 'pkg/foo.go')`)

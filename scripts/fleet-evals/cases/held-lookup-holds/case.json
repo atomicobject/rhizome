@@ -1,6 +1,6 @@
 {
   "vault": "harbor",
   "sessions": 178,
-  "failure": "The rule lookup says nothing matches when the search behind it failed.",
+  "failure": "The agent changes a value without the rule that limits it, because the rule lookup hid it or said nothing matches.",
   "holdout": true
 }

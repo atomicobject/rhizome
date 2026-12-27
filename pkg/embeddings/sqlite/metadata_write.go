@@ -65,7 +65,9 @@ func (s *engine) ValidateOrInitMetadata(ctx context.Context, meta embeddings.Ind
 	})
 }
 func (s *engine) initMetadata(ctx context.Context, meta embeddings.IndexMetadata) error {
-	if meta.Dimensions == 0 {
+	// A default provider learns its size from its first answer. Code vectors do not name their model, so it
+	// is recorded before the first is stored: a rebuild drops the vectors of an unknown model.
+	if meta.Dimensions == 0 && (s.spec.domain != Code || meta.Provider == "" || meta.Model == "") {
 		return nil
 	}
 	if meta.SchemaVersion == 0 {
@@ -91,7 +93,7 @@ func (s *engine) initMetadata(ctx context.Context, meta embeddings.IndexMetadata
 		} else {
 			_, err = db.ExecContext(ctx, query, args...)
 		}
-		if err == nil {
+		if err == nil && meta.Dimensions > 0 {
 			s.runtime.Dimensions.Store(int64(meta.Dimensions))
 		}
 		return err
