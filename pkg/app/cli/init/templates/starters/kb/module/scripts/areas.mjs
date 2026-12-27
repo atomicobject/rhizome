@@ -40,7 +40,6 @@ import { assertWritableBySourceOwnership } from './lib/source-ownership.mjs';
 
 /** Packets stay under about 4,000 tokens. */
 export const PACKET_BYTES = 16000;
-const RESTRICTED = new Set(core.RESTRICTED);
 
 const TRANSIENT_QUERY_ERROR = /context canceled|yielded to an external priority/i;
 const MUTATION_QUERY = /^(?:\s|#[^\n]*\n)*mutation\b/i;
@@ -253,7 +252,7 @@ export async function packets(gql, { top = core.DEFAULT_TOP, area } = {}) {
     const rewrite = pick.mode === 'rewrite' || !a.summarizedAt;
     const members = await memberRows(gql, areas, a.path);
     // Superseded and withdrawn claims can't be cited (verify refuses them), so they never enter a packet.
-    const eligible = members.rows.filter((r) => !(a.audience === 'client' && RESTRICTED.has(r.sensitivity ?? '')) && !core.isWithdrawn(r) && !core.isSuperseded(r));
+    const eligible = members.rows.filter((r) => !(a.audience === 'client' && core.isRestricted(r)) && !core.isWithdrawn(r) && !core.isSuperseded(r));
     const { claims: chosen, selection } = core.pickClaims(eligible, members, { since: rewrite ? null : a.summarizedAt });
     const detail = chosen.length ? (await gql(`{ r: assertion(filters: [{field: "path", op: in, values: ${JSON.stringify(chosen.map((r) => r.path))}}], first: ${chosen.length}) { path kbId headline kind confidence validFrom provenanceSource content } }`)).r : [];
     const byClaim = new Map(detail.map((c) => [c.path, c]));

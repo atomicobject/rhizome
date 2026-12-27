@@ -384,7 +384,7 @@ export async function planEvolve(root, gql, batch) {
   const treeOf = (all) => core.buildTree(all.map((a) => ({ path: a.path, id: a.path, parent: a.parent, concepts: [...valuesOf(a, 'concepts')], domains: [...valuesOf(a, 'domains')] })));
   const tree = treeOf(ending);
   const oldTree = treeOf(starting);
-  for (const path of await onlyRestricted(gql, areas, tree, oldTree)) bad(`${path}: every claim it would hold, child areas included, is team-only or leadership, and a client area can't cite those; keep these topics under areas created with "audience": "team"`);
+  for (const path of await onlyRestricted(gql, areas, tree, oldTree)) bad(`${path}: every claim it would hold, child areas included, is restricted, and a client area can't cite those; keep these topics under areas created with "audience": "team"`);
   if (created.length) {
     for (const a of created) { const unindexed = areasUnindexed(realRoot, a.path); if (unindexed) bad(unindexed); }
     // The disk scan above skips raw evidence and HTML, which bare links reach through the index.

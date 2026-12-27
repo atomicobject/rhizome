@@ -6,6 +6,7 @@ import { useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { Fact, Facts, NoteLink, Segmented, graphql } from "@rhizome/kit";
 import { claimCite, claimsCite } from "../lib/cite.ts";
+import { isRestrictedSensitivityValue } from "../lib/modeling.ts";
 // @ts-ignore -- plain browser-safe .mjs module shared with Node scripts
 import { readConceptNeighborhoods } from "../lib/neighborhoods-core.mjs";
 import type { Part } from "./claims.ts";
@@ -190,7 +191,7 @@ function Members({ rows }: { rows: MemberRow[] }) {
                 {" "}
                 {[r.kind, r.confidence, shortDay(r.createdAt, now)].filter(Boolean).join(" · ")}
               </span>
-              {(r.sensitivity === "team-only" || r.sensitivity === "leadership") && (
+              {isRestrictedSensitivityValue(r.sensitivity) && (
                 <span className="ak-tag"> {r.sensitivity}</span>
               )}
             </li>

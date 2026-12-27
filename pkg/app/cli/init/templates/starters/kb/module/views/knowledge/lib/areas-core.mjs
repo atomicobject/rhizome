@@ -14,6 +14,8 @@
  * stays a few groups per area however many concept and tag combinations the records carry.
  */
 
+import { RESTRICTED_SENSITIVITIES, isRestrictedSensitivity } from './modeling-core.mjs';
+
 /** @typedef {{ values: string[][], count: number, distinct?: number | null }} Group */
 /** @typedef {{ total: number, truncated: boolean, groups: Group[] }} GroupCounts */
 /** @typedef {{ text: string, targets: string[] }} Finding */
@@ -22,7 +24,9 @@
 
 export const TOO_BIG_MEMBERS = 1500;
 export const TOO_BIG_CONCEPTS = 12;
-export const RESTRICTED = ['team-only', 'leadership'];
+/** The labels a client never sees, one list for every client read, in the spellings people type: index classes match exactly. */
+const RESTRICTED = [...RESTRICTED_SENSITIVITIES].flatMap((s) => [s, s[0].toUpperCase() + s.slice(1), s.toUpperCase()]);
+export const isRestricted = (row) => isRestrictedSensitivity(row?.sensitivity);
 /** Claims a concept or domain tag needs before leaving it in no area is worth a paid run. */
 export const MIN_PLACE_CLAIMS = 3;
 /** Statuses that close a risk or a question; anything else (or none) is open. Views, code
@@ -313,14 +317,14 @@ export const resolveRestricted = (gql, areas, rows) => Promise.all(areas.map((a)
 export const restrictedLinks = (area, rows) => {
   if (area.audience !== 'client') return { ours: [], outside: [] };
   const links = new Set([...area.cited, ...(area.links ?? [])]);
-  const paths = rows.filter((r) => links.has(r.path) && RESTRICTED.includes(r.sensitivity ?? '')).map((r) => r.path);
+  const paths = rows.filter((r) => links.has(r.path) && isRestricted(r)).map((r) => r.path);
   const inText = new Set(textLinks(area));
   return { ours: paths.filter((p) => inText.has(p)), outside: paths.filter((p) => !inText.has(p)) };
 };
 
 /** Checks each finding's citations (US4). A problem is one of: `uncited`, `unresolved`,
  * `not-member`, `withdrawn`, `superseded`, `edited` (updated after summarizedAt), or
- * `restricted` (team-only or leadership in a client area). When `area.resolved` carries each
+ * `restricted` (a label clients never see, in a client area). When `area.resolved` carries each
  * target's resolution from GraphQL `resolve(ref:)`, verification uses it directly; otherwise an
  * explicit path never falls back to basename and ambiguous basenames fail as unresolved.
  * Restricted citations in a client area keep their problem reason with a redacted headline.
@@ -357,7 +361,7 @@ export function verifyFindings(area, tree, citedRows, member, { isMember } = {})
       if (isWithdrawn(row)) problems.push({ ...at, reason: 'withdrawn' });
       if (isSuperseded(row)) problems.push({ ...at, reason: 'superseded' });
       if (after(row.updatedAt, area.summarizedAt)) problems.push({ ...at, reason: 'edited' });
-      if (area.audience === 'client' && RESTRICTED.includes(row.sensitivity ?? '')) {
+      if (area.audience === 'client' && isRestricted(row)) {
         problems.push({ ...at, reason: 'restricted' });
         restrictedTargets.add(target);
       }
@@ -408,7 +412,7 @@ export function computeOutline(areas, counts, cited = [], { product = '' } = {})
     const row = (s.kindConfidence[k] ??= {});
     row[c] = (row[c] ?? 0) + g.count;
   });
-  each(counts.sensitivity, (g, s) => { if (s && RESTRICTED.includes(value(g))) s.restricted += g.count; });
+  each(counts.sensitivity, (g, s) => { if (s && isRestrictedSensitivity(value(g))) s.restricted += g.count; });
   each(counts.periods, (g, s) => { if (s) add(s.periods, value(g), g.count); });
   each(counts.riskStatus, (g, s) => { if (s && isOpenStatus(value(g))) s.risks += g.count; });
 

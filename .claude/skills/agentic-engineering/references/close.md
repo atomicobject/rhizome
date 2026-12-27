@@ -15,7 +15,7 @@ When reusable knowledge changed, update its smallest durable home (the governing
 1. Fill Actual Delivered with verified outcomes, including partial ones, and Deviations with each difference from the plan and its authority.
 2. Check each Closure Checklist item that is true. An item left unchecked needs a carry-forward reason and the authority for it.
 3. Turn every check only a person can do (click-through, live run, install, soak, a pending decision) into an owed check under `## Owed Checks`: `- [ ] **<Kind>**: <what to do> #action-item` with `assignee::` and, when known, `due::`. The kinds are the team's, from the Owed check kinds table in `docs/engineering/review-and-approval.md`. An owed check with an assignee does not block closing: it stays open and assigned, and you name it when you report.
-4. Preview, then apply after the user has seen the edits:
+4. Preview, then apply. A request to close ("close it out", "mark it done") approves the edits: say what the preview changes and apply it in the same turn. Stop only for a decision the request leaves open, such as an item to carry forward, a material deviation, or an owed check without an assignee:
 
 ```bash
 rzm agentic-engineering effort-close --effort <id or path> --satisfy <story-id>,<story-id> [--pull-requests <N>] [--carry-forward "<reason and authority>"]
@@ -32,4 +32,4 @@ Closing comes before the pull request exists, so leave out `--pull-requests` the
 
 When the effort hit the same friction more than once, name the recurrence, the evidence, and the smallest durable improvement (a test, script, template, validation rule, or skill change) in the pull request body. When the compounding add-on is installed, its skill owns capturing it.
 
-Decision boundaries: the human accepts completion, material deviations, and carried-forward items. Present closure-blocking decisions one at a time with a recommendation; settle mechanical updates yourself.
+Decision boundaries: the human accepts completion, which a request to close does, and material deviations and carried-forward items, which it does not. Present closure-blocking decisions one at a time with a recommendation; settle mechanical updates yourself.

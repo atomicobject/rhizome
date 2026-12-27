@@ -242,7 +242,6 @@ validFrom: "2026-12-04"
 createdAt: "2026-12-04T15:00:00Z"
 updatedAt: "2026-12-04T15:00:00Z"
 products: [core]
-sensitivity: internal
 provenance:
   source: src-intake-interview
   locator: L3-L4

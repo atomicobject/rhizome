@@ -156,10 +156,10 @@ This spec adds four tightly scoped capabilities, grounded in `SPEC-0145` ([[docs
     2. `!membershipStale` (`!membershipUpdatedAt || membershipUpdatedAt <= summarizedAt`),
     3. `editedMembers === 0` (eligible members with `updatedAt > summarizedAt`),
     4. `retiredMembers === 0` (stale/withdrawn/superseded entries in `members`),
-    5. `newlyRestrictedMembers === 0` (for `client` neighborhoods: any member whose `sensitivity` is `team-only`/`leadership` and `updatedAt > summarizedAt` or wasn't restricted when summarized), and
+    5. `newlyRestrictedMembers === 0` (for `client` neighborhoods: any member whose `sensitivity` is restricted, as SPEC-0145 defines it, and `updatedAt > summarizedAt` or wasn't restricted when summarized), and
     6. `failingFindings === 0`.
 - **Audience & product isolation (including post-summary restriction):**
-  - Product scope and `audience` rules apply **before** naming or summarizing any neighborhood: `client` neighborhoods exclude `team-only` and `leadership` claims from naming, packets, and citations while counting them in `restrictedCount`.
+  - Product scope and `audience` rules apply **before** naming or summarizing any neighborhood: `client` neighborhoods exclude restricted claims from naming, packets, and citations while counting them in `restrictedCount`.
   - If any contributing member (cited or uncited) of a `client` neighborhood becomes restricted after `summarizedAt`, client reads (both Atlas and `reads/neighborhoods.js`) **withhold the stale `## Summary` and affected `## Findings` text**, displaying an explicit `"Summary withheld pending client-safe refresh"` state alongside live counts until refreshed.
 - Depth is 1 in v1. A neighborhood whose eligible member count exceeds **35** displays a computed `"too big"` flag (no automatic recursive split in v1). A KB with no `neighborhoods/` directory keeps working identically to `SPEC-0145`.
 

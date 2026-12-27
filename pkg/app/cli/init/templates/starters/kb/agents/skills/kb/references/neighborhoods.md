@@ -20,7 +20,7 @@ Proposals for a person: a Concept whose unassigned pool reaches 6 or more claims
 - **Unassigned:** an eligible member of a split Concept absent from every one of its neighborhoods' `members`. Reads always report the Concept's live `unassignedCount`, so partial coverage is never mistaken for the whole Concept.
 - **Many-to-many across Concepts:** a claim in two Concepts may belong to one neighborhood in each, but to only one neighborhood per Concept.
 - **Stable id:** `nbhd-<12 hex>`, derived once from the Concept and the earliest initial member, then kept across renames.
-- **Audience:** `client` (default) neighborhoods exclude `team-only` and `leadership` claims from naming, packets, and citations, while counting them in `restrictedCount`. If a member becomes restricted after `summarizedAt`, client reads withhold the summary and affected findings ("Summary withheld pending client-safe refresh") until the next refresh.
+- **Audience:** `client` (default) neighborhoods exclude restricted claims (sensitivity `team-only`, `leadership`, `internal`, `confidential`, `restricted`, or `private`) from naming, packets, and citations, while counting them in `restrictedCount`. If a member becomes restricted after `summarizedAt`, client reads withhold the summary and affected findings ("Summary withheld pending client-safe refresh") until the next refresh.
 
 ## 3. Note Shape
 

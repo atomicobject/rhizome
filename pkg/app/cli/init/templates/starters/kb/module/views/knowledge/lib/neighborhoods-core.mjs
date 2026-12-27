@@ -12,7 +12,7 @@
  * unassigned. A claim in two concepts may sit in one neighborhood of each. Findings links never
  * feed membership: they are read only by the shared `verifyFindings`.
  */
-import { CITED_SELECTION, RESTRICTED, hash32, isSuperseded, isWithdrawn, parseAreaBody, readCitedRows, resolveTargets, verifyFindings } from './areas-core.mjs';
+import { CITED_SELECTION, hash32, isRestricted, isSuperseded, isWithdrawn, parseAreaBody, readCitedRows, resolveTargets, verifyFindings } from './areas-core.mjs';
 
 /** A neighborhood with more eligible members than this shows a "too big" flag (no recursive split in v1). */
 export const TOO_BIG = 35;
@@ -37,7 +37,7 @@ const stem = (p) => String(p ?? '').replace(/\.md$/i, '');
 const base = (p) => stem(p).split('/').pop();
 const after = (a, b) => !!a && !!b && Date.parse(a) > Date.parse(b);
 const sortedUnique = (xs) => [...new Set((xs ?? []).filter((x) => x !== null && x !== undefined && x !== '').map(String))].sort();
-export const isRestricted = (row) => RESTRICTED.includes(row?.sensitivity ?? '');
+export { isRestricted };
 const isConceptMember = (row, concept) => (row.memberConcepts ?? []).some((c) => c.path === concept);
 /** Whether a record is in a product scope: an empty scope or a record with no products is shared. */
 export const inProducts = (row, products) => !products?.length || !row.products?.length || row.products.some((p) => products.includes(p));

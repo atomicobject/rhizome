@@ -1019,7 +1019,7 @@ test('evolve refuses a batch whole, naming every problem, and writes nothing', a
     ['unplaced domain', edit(LEFT, { removeDomains: ['domain/x'] }), /domain\/x: would be left in no area/],
     ['add and remove', edit(LEFT, { addConcepts: ['concepts/c5.md'], removeConcepts: ['concepts/c5.md'] }), /both added and removed/],
     ['listed twice', { areas: [{ area: LEFT }, { area: LEFT }] }, /listed twice/],
-    ['only restricted claims', create(), /areas\/area-new\.md: every claim it would hold, child areas included, is team-only or leadership/, { gql: heldGql([NEW, 3, 3]) }],
+    ['only restricted claims', create(), /areas\/area-new\.md: every claim it would hold, child areas included, is restricted/, { gql: heldGql([NEW, 3, 3]) }],
     ['a name only the index knows', create(), /areas\/area-new\.md: links to its file name already open docs\/area-new\.html; pick/, { gql: async (q, v) => (q.includes('n0: resolve(ref: "area-new")') ? { n0: { path: 'docs/area-new.html', candidates: [] } } : heldGql()(q, v)) }],
     ['areas Rhizome does not index', create(), /leaves out areas\/.*rzm config add-note-includes "areas\/\*\*\/\*\.md"/, { files: { '.rhizome/config.yml': 'notes:\n  includes: ["assertions/**", "concepts/**"]\n' } }],
     ['merge into itself', merge(LEFT, LEFT), /into itself/],

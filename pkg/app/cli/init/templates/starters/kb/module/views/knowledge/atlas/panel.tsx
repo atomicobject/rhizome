@@ -5,6 +5,7 @@ import { X } from "lucide-react";
 import { useState, type ReactNode } from "react";
 import { Fact, Facts, NoteLink, Section, sectionStatus } from "@rhizome/kit";
 import { areaCite, claimCite, claimsCite, conceptCite, sourceCite } from "../lib/cite.ts";
+import { isRestrictedSensitivityValue } from "../lib/modeling.ts";
 import type {
   AreaVM,
   ClaimDotSet,
@@ -166,7 +167,7 @@ function ClaimList({ scope, total }: { scope: ClaimScope; total: number }) {
                       .filter(Boolean)
                       .join(" · ")}
                   </span>
-                  {(r.sensitivity === "team-only" || r.sensitivity === "leadership") && (
+                  {isRestrictedSensitivityValue(r.sensitivity) && (
                     <span className="ak-tag"> {r.sensitivity}</span>
                   )}
                 </li>
@@ -861,7 +862,7 @@ function ClaimPanel({
             "Not in any area"
           )}
         </dd>
-        {(d.sensitivity === "team-only" || d.sensitivity === "leadership") && (
+        {isRestrictedSensitivityValue(d.sensitivity) && (
           <>
             <dt>Audience</dt>
             <dd>

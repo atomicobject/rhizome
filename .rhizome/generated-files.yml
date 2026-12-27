@@ -4,12 +4,12 @@ version: 1
 writtenBy:
   version: v0.62.0
   channel: dev
-  commit: 0a15b0058
+  commit: 332b6f7ba
 written:
   .agents/skills/action-items/SKILL.md: 409fa2d7d93a2d01
   .agents/skills/agentic-engineering/SKILL.md: ceb5c8c9a6aaa8fc
   .agents/skills/agentic-engineering/references/batch-plan-template.md: 67aa63944d698c68
-  .agents/skills/agentic-engineering/references/close.md: 9403c8e0f74864ca
+  .agents/skills/agentic-engineering/references/close.md: 0c565c64cfd26eec
   .agents/skills/agentic-engineering/references/decide.md: e3513283b5ec239f
   .agents/skills/agentic-engineering/references/decision-evidence.md: 2375a28f9a9da035
   .agents/skills/agentic-engineering/references/effort.md: 860014847dce61cc
@@ -67,7 +67,7 @@ written:
   .claude/skills/action-items/SKILL.md: 409fa2d7d93a2d01
   .claude/skills/agentic-engineering/SKILL.md: ceb5c8c9a6aaa8fc
   .claude/skills/agentic-engineering/references/batch-plan-template.md: 67aa63944d698c68
-  .claude/skills/agentic-engineering/references/close.md: 9403c8e0f74864ca
+  .claude/skills/agentic-engineering/references/close.md: 0c565c64cfd26eec
   .claude/skills/agentic-engineering/references/decide.md: e3513283b5ec239f
   .claude/skills/agentic-engineering/references/decision-evidence.md: 2375a28f9a9da035
   .claude/skills/agentic-engineering/references/effort.md: 860014847dce61cc
