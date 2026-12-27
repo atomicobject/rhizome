@@ -167,6 +167,10 @@ const SESSIONS = {
 // four panes but expands only stacks of three or fewer.
 const MAX_PANES = 3;
 
+const noOutdatedReads: ReadonlySet<string> = new Set();
+
+type PendingRead = { readonly target: Target; readonly answer: NodeWorkspace };
+
 type World = {
   // The path the tab opened with.
   readonly tab: string;
@@ -177,7 +181,7 @@ type World = {
   // What each live read asked for and the workspace it answers with. The
   // runner aborts a cancelled read and never reports it, so it leaves this
   // map at once.
-  readonly reads: ReadonlyMap<ReadId, { readonly target: Target; readonly answer: NodeWorkspace }>;
+  readonly reads: ReadonlyMap<ReadId, PendingRead>;
   readonly session: string;
   // The last read cancelled on the way here, which must stay ignored.
   readonly cancelled: ReadId | null;
@@ -209,11 +213,14 @@ type Step = Event | { readonly type: "blockIdGiven" };
  * holds its old locator; once T has a block id, any spelling of T reads it.
  */
 function answer(world: World, target: Target): NodeWorkspace {
-  if (world.moved === "S" && place(target) === place(locator(NOTE, "S"))) return REUSED;
+  const path = pathOf(target);
+  const node = nodeNamed(target);
 
-  if (world.respelled && place(target) === place(locator(NOTE, "T"))) return BLOCK_T;
+  if (path === NOTE && world.moved === "S" && node === "S") return REUSED;
 
-  return WORKSPACES[pathOf(target)][nodeNamed(target)];
+  if (path === NOTE && world.respelled && node === "T") return BLOCK_T;
+
+  return WORKSPACES[path][node];
 }
 
 /** Where a pane's node is now, as the checker followed it: what it last showed, or its target. */
@@ -278,22 +285,33 @@ function spelling(target: Target | null): string {
   return JSON.stringify(target);
 }
 
+function withEntry<T>(
+  entries: ReadonlyMap<string, T>,
+  id: string,
+  value: T | undefined,
+): ReadonlyMap<string, T> {
+  if (entries.get(id) === value) return entries;
+  const next = new Map(entries);
+
+  if (value === undefined) next.delete(id);
+  else next.set(id, value);
+
+  return next;
+}
+
 function apply(world: World, event: Step): World {
   if (event.type === "blockIdGiven") return { ...world, respelled: true };
 
   const [state, commands] = step(world.state, event);
-  const reads = new Map(world.reads);
-  const shown = new Map(world.shown);
-  let { cancelled } = world;
+  let { cancelled, asked, kept, shown } = world;
+  const reading: string[] = [];
 
-  if (event.type === "readSucceeded" || event.type === "readFailed") reads.delete(event.read);
-
-  const reading = commands.flatMap((command) => {
-    if (command.type !== "read") return [];
+  for (const command of commands) {
+    if (command.type !== "read") continue;
     const pane = state.panes.find((candidate) => liveRead(candidate.view)?.id === command.read);
 
-    return pane ? [pane.id] : [];
-  });
+    if (pane) reading.push(pane.id);
+  }
 
   // 128679924 retried an outdated failure in an effect after the render, so
   // an edit session's reread in the same batch began first and stood in for it.
@@ -328,22 +346,16 @@ function apply(world: World, event: Step): World {
     rule("RenderSettles", again === state && more.length === 0, () => "a second render read again");
   }
 
-  const behind = new Set(
-    event.type === "indexAdvanced" ? state.panes.map((pane) => pane.id) : world.behind,
-  );
+  let reads: Map<ReadId, PendingRead> | undefined;
 
-  reading.forEach((id) => behind.delete(id));
-
-  // Only a pane reading or failed can be retried; any other starts a read first.
-  for (const pane of state.panes) {
-    if (!liveRead(pane.view) && pane.view.status !== "failed") behind.delete(pane.id);
-  }
-
-  for (const id of behind) {
-    if (!state.panes.some((pane) => pane.id === id)) behind.delete(id);
+  if (event.type === "readSucceeded" || event.type === "readFailed") {
+    reads = new Map(world.reads);
+    reads.delete(event.read);
   }
 
   for (const command of commands) {
+    reads ??= new Map(world.reads);
+
     if (command.type === "read") {
       rule(
         "FreshReadIds",
@@ -356,9 +368,6 @@ function apply(world: World, event: Step): World {
       cancelled = command.read;
     }
   }
-
-  const asked = new Map(world.asked);
-  const kept = new Map(world.kept);
 
   // A pane re-reads, for Retry, a refresh or an edit session, the ref it
   // shows or showed before a delete, else its requestedRef. Only a node
@@ -394,9 +403,22 @@ function apply(world: World, event: Step): World {
 
     // An edit session's reread keeps the requestedRef; so does a read React restarted.
     if (event.type !== "sessionChanged" && event.type !== "resumed") {
-      asked.set(pane.id, publicWorkspaceRef(command.target));
+      asked = withEntry(asked, pane.id, publicWorkspaceRef(command.target));
     }
   }
+
+  // A node event that names where the node went moves every pane showing it.
+  if (event.type === "nodeChanged" && event.canonicalRef) {
+    for (const pane of world.state.panes) {
+      const ref = workspaceOf(pane.view)?.node.ref;
+
+      if (ref && spelling(eventRef(ref)) === spelling(event.ref)) {
+        shown = withEntry(shown, pane.id, event.canonicalRef);
+      }
+    }
+  }
+
+  let behind: Set<string> | undefined;
 
   for (const pane of state.panes) {
     const before = world.state.panes.find((candidate) => candidate.id === pane.id);
@@ -411,11 +433,26 @@ function apply(world: World, event: Step): World {
     }
 
     if (pane.view.status !== "deleted") {
-      kept.delete(pane.id);
+      kept = withEntry(kept, pane.id, undefined);
     } else if (before && before.view.status !== "deleted") {
       const ref = workspaceOf(before.view)?.node.ref;
 
-      if (ref) kept.set(pane.id, ref);
+      if (ref) kept = withEntry(kept, pane.id, ref);
+    }
+
+    const workspace = workspaceOf(pane.view);
+
+    if (workspace && (!before || workspaceOf(before.view) !== workspace)) {
+      shown = withEntry(shown, pane.id, workspace.node.ref);
+    }
+
+    // Only a read or failure that predates the index can be retried.
+    if (
+      (event.type === "indexAdvanced" || world.behind.has(pane.id)) &&
+      !reading.includes(pane.id) &&
+      (liveRead(pane.view) || pane.view.status === "failed")
+    ) {
+      (behind ??= new Set()).add(pane.id);
     }
 
     // The requestedRef is the spelling of the pane's last direct read.
@@ -430,35 +467,13 @@ function apply(world: World, event: Step): World {
     }
   }
 
-  for (const id of [...asked.keys(), ...kept.keys()]) {
-    if (!state.panes.some((pane) => pane.id === id)) {
-      asked.delete(id);
-      kept.delete(id);
+  if (state.panes !== world.state.panes) {
+    for (const { id } of world.state.panes) {
+      if (state.panes.some((pane) => pane.id === id)) continue;
+      asked = withEntry(asked, id, undefined);
+      kept = withEntry(kept, id, undefined);
+      shown = withEntry(shown, id, undefined);
     }
-  }
-
-  // A node event that names where the node went moves every pane showing it.
-  if (event.type === "nodeChanged" && event.canonicalRef) {
-    for (const pane of world.state.panes) {
-      const ref = workspaceOf(pane.view)?.node.ref;
-
-      if (ref && spelling(eventRef(ref)) === spelling(event.ref)) {
-        shown.set(pane.id, event.canonicalRef);
-      }
-    }
-  }
-
-  for (const pane of state.panes) {
-    const workspace = workspaceOf(pane.view);
-    const before = world.state.panes.find((candidate) => candidate.id === pane.id);
-
-    if (workspace && (!before || workspaceOf(before.view) !== workspace)) {
-      shown.set(pane.id, workspace.node.ref);
-    }
-  }
-
-  for (const id of shown.keys()) {
-    if (!state.panes.some((pane) => pane.id === id)) shown.delete(id);
   }
 
   // Coming back to a tab sends its path again; that must not reopen it.
@@ -485,7 +500,8 @@ function apply(world: World, event: Step): World {
   if (!follows && event.type !== "opened" && event.type !== "closed") {
     rule(
       "OnlyFollowingMovesStack",
-      state.panes.map((pane) => pane.id).join() === world.state.panes.map((pane) => pane.id).join(),
+      state.panes.length === world.state.panes.length &&
+        state.panes.every((pane, index) => pane.id === world.state.panes[index].id),
       () => `${label(event)} moved the stack`,
     );
   }
@@ -532,14 +548,14 @@ function apply(world: World, event: Step): World {
     rendered,
     state,
     followed,
-    reads,
+    reads: reads ?? world.reads,
     session,
     cancelled,
     shown,
     moved,
     asked,
     kept,
-    behind,
+    behind: behind ?? noOutdatedReads,
   };
 }
 
@@ -819,51 +835,60 @@ function key(world: World): string {
   const { tab, state, reads, session, shown, moved, respelled, asked, kept, behind } = world;
   const order = [...reads.keys()].sort((left, right) => left - right);
   const followed = world.followed === undefined ? -2 : targetId(world.followed);
-  let text = `${stringId(tab)}|${stringId(moved)}|${respelled ? 1 : 0}|${followed}|${machineKey(state)}|${stringId(session)}|`;
+
+  const fields = [
+    stringId(tab),
+    stringId(moved),
+    respelled ? 1 : 0,
+    followed,
+    ...machineKey(state),
+    stringId(session),
+    state.panes.length,
+  ];
 
   for (const pane of state.panes) {
-    const read = liveRead(pane.view);
+    const { view, id } = pane;
+    const read = liveRead(view);
 
-    text += `${paneKey(pane)},${read ? order.indexOf(read.id) : -1},${stringId(asked.get(pane.id))},${refId(kept.get(pane.id))},${refId(shown.get(pane.id))},${behind.has(pane.id) ? 1 : 0};`;
+    // Titles distinguish the reused locator's section from S, whose ref it shares.
+    fields.push(
+      targetId(pane.target),
+      stringId(view.status),
+      stringId(workspaceOf(view)?.content.title),
+      read ? (read.stale ? 1 : 0) : -1,
+      view.status === "failed" && view.stale ? 1 : 0,
+      read ? order.indexOf(read.id) : -1,
+      stringId(asked.get(id)),
+      refId(kept.get(id)),
+      refId(shown.get(id)),
+      behind.has(id) ? 1 : 0,
+    );
   }
-
-  text += "|";
 
   for (const id of order) {
     const read = reads.get(id);
 
-    text += `${stringId(read?.answer.content.title)},${targetId(read?.target)};`;
+    fields.push(stringId(read?.answer.content.title), targetId(read?.target));
   }
 
-  return text;
+  // One code unit per field. Keep -2 and -1 distinct from every id, count and index.
+  if (fields.some((field) => field >= 0xfffe)) {
+    throw new Error("Pane model outgrew its key encoding");
+  }
+
+  return String.fromCharCode(...fields);
 }
 
 // Every other field the machine keeps, so one the walk does not name still
 // splits states: a new State field fails to typecheck until it is keyed here.
-function machineKey(state: State): string {
+function machineKey(state: State): number[] {
   const fields = {
     opened: stringId(state.opened),
     followed: stringId(state.followed),
     fingerprint: stringId(state.fingerprint),
   } satisfies Record<Exclude<keyof State, "panes" | "nextPane" | "nextRead" | "session">, number>;
 
-  return `${fields.opened},${fields.followed},${fields.fingerprint}`;
-}
-
-// What a pane alone decides of its key; most steps keep most panes, so each is built once.
-const paneKeys = new WeakMap<Pane, string>();
-
-// Titles tell the reused locator's section from S, whose ref it shares.
-function paneKey(pane: Pane): string {
-  const known = paneKeys.get(pane);
-
-  if (known !== undefined) return known;
-  const { target, view } = pane;
-  const read = liveRead(view);
-  const text = `${targetId(target)},${stringId(view.status)},${stringId(workspaceOf(view)?.content.title)},${read ? (read.stale ? 1 : 0) : -1},${view.status === "failed" && view.stale ? 1 : 0}`;
-  paneKeys.set(pane, text);
-
-  return text;
+  return [fields.opened, fields.followed, fields.fingerprint];
 }
 
 function stackOf(panes: readonly Pane[]): string {
@@ -938,15 +963,14 @@ function features({ tab, state, cancelled, shown }: World): string[] {
 type Explored = { states: number; broken: string | null; seen: Set<string> };
 
 function explore(): Explored {
-  // States by key; each id indexes the step that first reached it.
-  const ids = new Map<string, number>();
+  const ids = new Set<string>();
   const parents: ({ from: number; event: Step } | null)[] = [];
   const seen = new Set<string>();
-  const queue: { world: World; id: number }[] = [];
+  const queue = new Map<number, World>();
 
   const visit = (at: string, parent: { from: number; event: Step } | null) => {
     const id = ids.size;
-    ids.set(at, id);
+    ids.add(at);
     parents.push(parent);
 
     return id;
@@ -965,14 +989,14 @@ function explore(): Explored {
       respelled: false,
       asked: new Map(),
       kept: new Map(),
-      behind: new Set(),
+      behind: noOutdatedReads,
       rendered: initialState.panes,
     };
 
     const open: Event = { type: "opened", target: tab };
     const world = apply(empty, open);
     const from = visit(key(empty), null);
-    queue.push({ world, id: visit(key(world), { from, event: open }) });
+    queue.set(visit(key(world), { from, event: open }), world);
   }
 
   const broken = (rules: string, at: number, last?: Step): Explored => {
@@ -985,7 +1009,9 @@ function explore(): Explored {
     return { states: ids.size, broken: [rules, ...steps].join("\n  "), seen };
   };
 
-  for (const { world, id: at } of queue) {
+  // A Map visits newly added entries in order, so we can release each world after use.
+  for (const [at, world] of queue) {
+    queue.delete(at);
     const rules = brokenRules(world);
 
     if (rules.length > 0) return broken(rules.join("; "), at);
@@ -1006,7 +1032,7 @@ function explore(): Explored {
 
       const nextKey = key(next);
 
-      if (!ids.has(nextKey)) queue.push({ world: next, id: visit(nextKey, { from: at, event }) });
+      if (!ids.has(nextKey)) queue.set(visit(nextKey, { from: at, event }), next);
     }
   }
 
@@ -1014,7 +1040,6 @@ function explore(): Explored {
 }
 
 describe("pane stack machine", () => {
-  // 909,199 states: about a minute on a laptop.
   it("keeps every rule in every reachable state", () => {
     const { states, broken, seen } = explore();
 
