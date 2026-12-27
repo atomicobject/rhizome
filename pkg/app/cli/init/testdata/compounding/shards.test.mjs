@@ -54,6 +54,59 @@ test("a title that is cut at a word says so", () => {
   assert.equal(titleOf("Short enough. The rest."), "Short enough");
 });
 
+test("task lookup skips search until there is a shard to rank", () => {
+  const root = scratchRepo();
+  const search = () => assert.fail("nothing to rank");
+  const empty = { shards: [], omitted: 0, withheld: [], stored: 0 };
+  assert.deepEqual(lookup({ root, task: "busy timeout", search }), empty);
+
+  const dir = join(root, "docs/memory/context-shards");
+  mkdirSync(dir, { recursive: true });
+  writeFileSync(join(dir, "README.md"), "# No frontmatter\n");
+  writeFileSync(join(dir, "draft.txt"), "Unpublished draft\n");
+  assert.deepEqual(lookup({ root, task: "busy timeout", search }), empty);
+});
+
+// One more than lookup returns at once: with fewer, a task lists them all without a search.
+const SEARCHED = Array.from({ length: 6 }, (_, k) => proposal(`k-${k + 1}`));
+
+test("task lookup omits a shard retired while search runs", () => {
+  const { root, sm } = repo(SEARCHED);
+  const [approved] = SEARCHED.map((p) => sm("approve", p.cluster, "--confirm-publish").approved);
+  const shard = loadShards(root).find((s) => s.path === approved);
+  const search = () => {
+    sm("retire", approved, "--expect", shard.contentHash, "--reason", "no longer applies");
+    return [approved];
+  };
+  assert.deepEqual(lookup({ root, task: "busy timeout", search }), { shards: [], omitted: 0, withheld: [], stored: 5 });
+  assert.equal(existsSync(join(root, approved)), false);
+});
+
+test("task lookup searches once and checks ranked shards for staleness", () => {
+  const { root, sm } = repo(SEARCHED);
+  const [approved] = SEARCHED.map((p) => sm("approve", p.cluster, "--confirm-publish").approved);
+  const calls = [];
+  const search = (dir, task) => {
+    calls.push([dir, task]);
+    return task === "busy timeout" ? [approved] : [];
+  };
+  const files = ["pkg/store/db.go"];
+  const hit = lookup({ root, files, search }).shards.find((s) => s.path === approved);
+  assert.deepEqual(calls, []);
+  assert.ok(hit);
+  assert.deepEqual(lookup({ root, task: "unrelated", search }), { shards: [], omitted: 0, withheld: [], stored: 6 });
+  assert.deepEqual(lookup({ root, task: "busy timeout", search }), {
+    shards: [{ ...hit, reasons: ["matches the task"] }], omitted: 0, withheld: [], stored: 6,
+  });
+
+  writeFileSync(join(root, files[0]), "package store\n\nconst Default = 30\n");
+  git(root, "add", files[0]);
+  assert.deepEqual(lookup({ root, task: "busy timeout", search }), {
+    shards: [], omitted: 0, withheld: [{ path: approved, reason: "files it depends on changed since verification" }], stored: 6,
+  });
+  assert.deepEqual(calls, [[root, "unrelated"], [root, "busy timeout"], [root, "busy timeout"]]);
+});
+
 test("approving writes a current shard that lookup returns and review no longer lists", () => {
   const { root, sm } = repo([proposal("k-1")]);
   assert.throws(() => sm("approve", "k-1"), /fit to publish/);

@@ -16,16 +16,20 @@ func (commandOptions *vaultCommandOptions) allocateAgentNextID(ctx context.Conte
 	if err != nil {
 		return nil, err
 	}
-	// Preserve schema admission errors before starting the live runtime.
-	if _, err := ontoschema.LoadSchema(vaultDef.BasePath()); err != nil {
+	schema, err := ontoschema.LoadSchema(vaultDef.BasePath())
+	if err != nil {
 		return nil, err
+	}
+	request := idalloc.Request{Type: typeName, Count: count, Paths: paths}
+	if result, err := idalloc.ValidateRequest(schema, request); err != nil {
+		return result, err
 	}
 	live, err := commandOptions.buildOntologyQueryLiveRuntime(ctx, oneshotruntime.OntologyQueryPlan(false, false))
 	if err != nil {
 		return nil, err
 	}
 	defer live.Close()
-	return actions.AllocateNextID(ctx, live.VaultDef, live.NoteMetadataIndexer(), live.IntelStore(), idalloc.Request{Type: typeName, Count: count, Paths: paths})
+	return actions.AllocateNextID(ctx, live.VaultDef, live.NoteMetadataIndexer(), live.IntelStore(), request)
 }
 
 func (commandOptions *vaultCommandOptions) newAgentNextIDCmd() *cobra.Command {

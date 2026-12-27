@@ -3,9 +3,11 @@ package cmd
 import (
 	"context"
 	"encoding/json"
-	vaultconfig "github.com/atomicobject/rhizome/pkg/vault/config"
+	"os"
+	"path/filepath"
 	"testing"
 
+	vaultconfig "github.com/atomicobject/rhizome/pkg/vault/config"
 	"github.com/stretchr/testify/require"
 )
 
@@ -124,7 +126,7 @@ func TestAgentNextIDReturnsMaxPlusOne(t *testing.T) {
 	}
 }
 
-func TestAgentNextIDReportsTypedErrorForUnknownType(t *testing.T) {
+func TestAgentNextIDRejectsInvalidRequestsWithoutIndexing(t *testing.T) {
 	legacy := map[string]string{
 		".rhizome/ontology/schema.graphql": `type LegacySpec @node(paths: ["legacy/*.md"]) {
   summary: String!
@@ -146,11 +148,14 @@ func TestAgentNextIDReportsTypedErrorForUnknownType(t *testing.T) {
 		{"unknown type", "DoesNotExist", "type_not_found", "", "", nextIDFixtureFiles(), nil},
 		{"legacy identifier", "LegacySpec", "unsupported_for_type", "", "", legacy, nil},
 		{"sequential paths", "Spec", "invalid_input", "SEQUENTIAL", "", nextIDFixtureFiles(), []string{"specs/2026-08-05-14-32-first.md", "specs/2026-08-05-14-32-second.md"}},
+		{"missing date path", "Effort", "invalid_input", "DATETIME", "", datetime, nil},
 		{"datetime count", "Effort", "invalid_input", "DATETIME", "2", datetime, []string{"efforts/2026-08-05-14-32-example.md"}},
 		{"malformed date", "Effort", "invalid_input", "DATETIME", "", datetime, []string{"efforts/2026-02-30-14-32-impossible.md"}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			vault := setupAgentTestVault(t, tc.files)
+			db := filepath.Join(vault.path, ".rhizome", "db.sqlite")
+			require.NoError(t, os.Remove(db))
 			args := []string{"agent", "next-id", "--vault", vault.name, "--type", tc.typeName}
 			if tc.count != "" {
 				args = append(args, "--count", tc.count)
@@ -174,6 +179,7 @@ func TestAgentNextIDReportsTypedErrorForUnknownType(t *testing.T) {
 			if tc.paths != nil {
 				require.Equal(t, tc.paths, payload.Paths)
 			}
+			require.NoFileExists(t, db)
 		})
 	}
 }

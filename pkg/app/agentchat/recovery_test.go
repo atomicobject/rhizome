@@ -265,34 +265,56 @@ func TestFailedTurnCompletionWriteReleasesTheChat(t *testing.T) {
 	require.False(t, service.live[created.Session.ID].running)
 }
 
-type failingFinishRequestStore struct{ chatStore }
+type failingFinishRequestStore struct {
+	chatStore
+	err error
+}
 
-func (failingFinishRequestStore) FinishRequest(context.Context, requestRecord, RespondRequest, bool) ([]Event, error) {
-	return nil, errors.New("disk full")
+func (s failingFinishRequestStore) FinishRequest(context.Context, requestRecord, RespondRequest, bool) ([]Event, error) {
+	return nil, s.err
 }
 
 func TestBridgeQuestionGetsItsAnswerWhenTheFinalWriteFails(t *testing.T) {
-	service, root, parent, _, _ := newSubagentTest(t, 0, false)
+	finishErr := errors.New("disk full")
+	service, root, parent, _, _ := newSubagentTest(t, 0, false, func(s *Service) {
+		s.store = failingFinishRequestStore{chatStore: s.store, err: finishErr}
+	})
+	events, unsubscribe := service.Subscribe(root.ID)
+	t.Cleanup(unsubscribe)
 	question := map[string]any{"questions": []harness.UserInputQuestion{{ID: "scope", Question: "Which notes?"}}}
-	result := make(chan string, 1)
+	type result struct {
+		text string
+		err  error
+	}
+	answered := make(chan result, 1)
 	go func() {
-		text, _ := bridgeCall(t, service, root.ID, parent.token(), "ask_user", question)
-		result <- text
+		text, err := bridgeCall(t, service, root.ID, parent.token(), "ask_user", question)
+		answered <- result{text, err}
 	}()
 	var requestID string
-	require.Eventually(t, func() bool {
-		tree, err := service.Tree(t.Context(), root.ID)
-		if err == nil && len(tree.Pending) == 1 {
-			requestID = tree.Pending[0].ID
-			return true
+	deadline := time.After(5 * time.Second)
+	for requestID == "" {
+		select {
+		case event, ok := <-events:
+			require.True(t, ok, "event stream closed before the question")
+			if event.Type == string(harness.EventUserInputRequested) {
+				require.NotNil(t, event.Result)
+				requestID = event.Result.RequestID
+			}
+		case early := <-answered:
+			t.Fatalf("bridge returned before the question was answered: %v", early.err)
+		case <-deadline:
+			t.Fatal("timed out waiting for the bridge question")
 		}
-		return false
-	}, 5*time.Second, 5*time.Millisecond)
-	service.mu.Lock()
-	service.store = failingFinishRequestStore{service.store}
-	service.mu.Unlock()
+	}
+	tree, err := service.Tree(t.Context(), root.ID)
+	require.NoError(t, err)
+	require.Len(t, tree.Pending, 1)
+	require.Equal(t, requestID, tree.Pending[0].ID)
 	answers := RespondRequest{Answers: []harness.UserInputAnswer{{QuestionID: "scope", Answers: []string{"All notes"}}}}
-	require.Error(t, service.RespondToRequest(root.ID, requestID, answers))
-	require.Contains(t, receive(t, result), "All notes")
+	require.ErrorIs(t, service.RespondToRequest(root.ID, requestID, answers), finishErr)
+	received := receive(t, answered)
+	require.NoError(t, received.err)
+	require.Contains(t, received.text, "All notes")
 	finishTestTurn(parent, "parent-turn", "")
 }

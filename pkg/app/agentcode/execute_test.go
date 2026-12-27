@@ -3,6 +3,7 @@ package agentcode
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"io"
 	"os"
 	"os/exec"
@@ -64,6 +65,22 @@ return {absent: rzm.queryAll?.() ?? "absent", calls: (await Promise.all(calls)).
 		require.Contains(t, result.Error.Message, message)
 		require.Equal(t, strings.Contains(message, "rzm has no"), strings.Contains(result.Error.Message, "rzm has no"), code)
 	}
+}
+
+func TestExecuteServerShutsDownBeforeHostCancellation(t *testing.T) {
+	requireNode(t)
+	options := executeOptions(t, writeExecuteServer(t, `reply({ok:true});`), `return await rzm.files({});`)
+	host := options.OperationHost
+	var shutdownErr error
+	options.OperationHost = func(ctx context.Context, input io.Reader, output io.Writer, readWrite bool) error {
+		err := host(ctx, input, output, readWrite)
+		shutdownErr = errors.Join(err, ctx.Err())
+		return err
+	}
+	result, err := Execute(t.Context(), options)
+	require.NoError(t, err)
+	require.True(t, result.OK, "%+v", result.Error)
+	require.NoError(t, shutdownErr, "the fake server should finish on shutdown without waiting for cancellation")
 }
 
 func TestExecuteForwardsSessionAndReadWrite(t *testing.T) {
@@ -272,10 +289,35 @@ func executeOptions(t *testing.T, executable, code string) ExecuteOptions {
 			}
 			command := exec.CommandContext(ctx, executable, args...)
 			configureExecuteCommand(command)
-			command.Stdin, command.Stdout = input, output
+			command.Stdout = output
 			command.WaitDelay = time.Second
 			defer func() { _ = terminateExecuteProcessTree(command) }()
-			return command.Run()
+			// The runner keeps the request stream open until the host returns.
+			// Let Wait reap the server before we stop and join the stdin copy.
+			requests, ok := input.(io.ReadCloser)
+			if !ok {
+				return errors.New("fake server requires a closable request stream")
+			}
+			stdin, err := command.StdinPipe()
+			if err != nil {
+				return err
+			}
+			if err := command.Start(); err != nil {
+				return err
+			}
+			copied := make(chan error, 1)
+			go func() {
+				_, err := io.Copy(stdin, requests)
+				_ = stdin.Close()
+				copied <- err
+			}()
+			err = command.Wait()
+			_ = requests.Close()
+			copyErr := <-copied
+			if errors.Is(copyErr, io.ErrClosedPipe) {
+				return err
+			}
+			return errors.Join(err, copyErr)
 		},
 	}
 }

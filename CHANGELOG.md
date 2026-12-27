@@ -44,6 +44,7 @@
   - A query can ask for a field by the key its notes store it under, such as `sourceDate` for `recordedDate`, unless two fields share that key. Enum values match in any case, so `ASC` means `asc`.
 - When `rzm agent code execute` runs out of time, the error names the calls that finished and the ones still waiting. A longer `--timeout` now also applies to a single slow call, up to 5 minutes. Redirecting the output to a file writes the whole result there instead of a summary.
 - The `rhizome` skill's code mode guide is half as long, so agents can read it in one step. Rarely needed parts moved to `code-mode-details.md`.
+- `rzm agent next-id` reports an unknown type, unsupported identifier, or invalid path before it builds or refreshes the index. Valid requests still check the latest identifiers.
 - The index takes about a quarter less disk space, because two tables no longer give every note a page of its own that is mostly empty. An index of 5,000 notes shrinks from 151 MB to 110 MB. Existing indexes are converted once, the first time this version opens them. Nothing is sent to an embedding provider again.
 - A first `rzm index`, and one after a large change, reads and prepares several notes at once where it took them one by one. In a vault of 5,000 notes a first index takes about 3.6 s instead of 4.0 s.
 - `rzm index` does less repeated work after a small edit: it no longer resolves the folders of a note before each time it opens it, and it sorts the link graph once instead of twice. In a vault of 5,000 notes this saves about 0.08 s per run.
@@ -88,8 +89,10 @@
 - Code mode can print repeated rows as a compact table. It also preserves important failures and write outcomes when a script returns only part of the result.
 - `rzm agent list-properties --match`, and `listProperties` and `listTags` in agent code, return an empty list when the match selects no notes. Before, they reported on every note in the vault.
 - `rzm agent list-tags` lists an indexed vault's tags. It had always returned an empty list.
+- The `kb/kb-graph` action now waits for the full JSON request. It could report a usage error when a caller sent valid input in chunks.
 - A module action that reports problems and fails, such as `rzm kb check`, now shows its findings on the command line, to agents, and to custom views. Before, it showed only `exit status 1`. The command still exits 1.
 - `rzm agentic-engineering status` lists only what needs you once your current user is set. It never recognized the configured Person, so it listed everyone's decisions and owed checks. When the current user does not resolve to a Person, `status` says why and lists everything, and the Delivery page no longer filters by it. `rzm agent current-user show` help now says it does not look the Person up.
+- Compounding's `lookup.mjs --task` skips `rzm search` when the repository has no context shards. Fresh repositories now return an empty result without a search error.
 - One note no longer stops the whole vault from indexing. These notes used to: a list item with a field like `first id:: ^x`, a `#` line in a code block inside a list item, a block ID used twice in a note, a block ID on the line above `---`, and a blank property name. A list item now keeps the text and nested items after such a code block, and a tag or field inside the code block is no longer read as the item's own. The first start after this update reads every note again once.
 - A code fence or stray backtick in a note's properties no longer hides the headings below it.
 - A code block that opens on a list marker line, such as ``1. ```sh``, no longer hides the sections and items after it. The same goes for a line that starts with inline code in three backticks.
@@ -98,6 +101,7 @@
 - A query that asks for `content` or `locator` on a story or acceptance criterion keeps its derived ID, such as `SPEC-0001-US1`, when the note has no `id::` line. Before, the ID was missing and the query reported an error. A written ID such as `^SPEC-0001-US1` now also reads as `SPEC-0001-US1` in these queries, as it already did in others.
 - `rzm agent node-link` and the `node_link` MCP tool report a link target as `unresolved` when no note has that path or name, and name the candidates when several notes fit. Before, they answered `linkable` with `exists: true`, so an agent could write a broken link. A name or alias that fits one note now returns that note's real path.
 - `node_link` with `ensure=apply` adds the block ID a link needs when `rzm mcp serve` runs with `--read-write`. Before, it always failed with "requires an explicit live writer".
+- Antigravity no longer queues a follow-up message if the request to send it was already cancelled. Previously, the turn could keep running while it waited for an answer to that message.
 - `rzm note rename-heading` updates Markdown links such as `[x](Note.md#old-part)`, `Note.md#Old%20part`, and `#old-part`, along with reference definitions, nested links such as `[[Note#Parent#Old part]]`, and links through a note's alias. Before, it left them broken and said that no references remained. It now prints a line for each link it could not update. Headings written with closing hashes (`## Old part ##`) or underlined can be renamed.
 
 ## [v0.62.0] - 2026-12-24

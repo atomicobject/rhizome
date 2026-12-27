@@ -73,7 +73,7 @@ export function lookup({ root, files = [], command, task, skip = 0, search = sea
     const p = shellPaths(command, root, true);
     paths.push(...p.reads, ...p.edits);
   }
-  const all = loadShards(root);
+  let all = loadShards(root);
   let ranked = [];
   let searchFailed;
   if (task && all.length <= MAX_SHARDS) ranked = all.map((s) => s.path);
@@ -84,6 +84,7 @@ export function lookup({ root, files = [], command, task, skip = 0, search = sea
       searchFailed = searchError(err);
       ranked = rankByWords(all, task);
     }
+    all = loadShards(root); // a shard can be retired while search runs
   }
   const { shards, omitted, withheld } = selectShards({ root, paths, command, ranked, skip, shards: all });
   return { shards, omitted, withheld, stored: all.length, ...(searchFailed ? { searchFailed } : {}) };
