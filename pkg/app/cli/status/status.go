@@ -108,9 +108,10 @@ func searchSummary(ctx context.Context, resolved repoconfig.Resolved, index inde
 		}
 		if index.readable && part.held > 0 {
 			err := embsqlite.ValidateExisting(ctx, embsqlite.File(part.cfg.IndexPath), part.domain, stored)
-			if errors.Is(err, embeddings.ErrNotEmbedded) {
+			// Waiting work is why there are none yet, and a plain run finishes it.
+			if errors.Is(err, embeddings.ErrNotEmbedded) && !index.embeddingsPending {
 				unusable = "the index has no embeddings yet"
-			} else if err != nil {
+			} else if err != nil && !errors.Is(err, embeddings.ErrNotEmbedded) {
 				unusable = "the index has other embeddings (" + err.Error() + ")"
 			}
 		}
@@ -131,11 +132,11 @@ func searchSummary(ctx context.Context, resolved repoconfig.Resolved, index inde
 	switch {
 	case !index.readable:
 		summary += "; it needs the index"
-	case index.embeddingsPending:
-		summary += "; some text has no embeddings yet, so run `rzm index`"
 	case unusable != "":
 		// A plain run embeds only what changed. A rebuild embeds the rest and keeps what was paid for.
 		summary += "; " + unusable + ", so run `rzm index --rebuild`"
+	case index.embeddingsPending:
+		summary += "; some text has no embeddings yet, so run `rzm index`"
 	}
 	return summary
 }

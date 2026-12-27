@@ -311,10 +311,11 @@ test('apply writes verified text and stamps; refuses non-member and restricted c
 
 test('a client read withholds a saved summary that links to a restricted claim, and refreshes it', async () => {
   const files = cityFiles();
-  for (const link of ['[[assertions/a-3]]', '[a claim](../../assertions/a-3.md)']) {
+  const caret = claim('limit^2', { sensitivity: 'leadership' });
+  for (const link of ['[[assertions/a-3]]', '[a claim](../../assertions/a-3.md)', '[[assertions/limit^2]]', '[[assertions/a-3%2Emd]]']) {
     const root = vault({ ...files, [INTAKE]: files[INTAKE].replace(/## Summary\n\n/, `## Summary\n\nRests on ${link}. `) });
     try {
-      const { gql } = fixture(root, cityClaims());
+      const { gql } = fixture(root, [...cityClaims(), caret]);
       const { cities } = await core.readAllCities(gql);
       const intake = cities.flatMap((c) => c.neighborhoods).find((n) => n.path === INTAKE);
       assert.equal(intake.summary, core.WITHHELD);
@@ -332,7 +333,7 @@ test('a client read withholds a saved summary that links to a restricted claim, 
 
 test('a client finding that spells a restricted link its own way shows no text', async () => {
   const files = cityFiles();
-  for (const [link, indexed] of [['[[../../assertions/a-3]]', true], ['[[assertions/a-3|`cap`]]', false]]) {
+  for (const [link, indexed] of [['[[../../assertions/a-3]]', true], ['[[assertions/a-3|`cap`]]', false], ['[[a spelling only the index knows]]', true], ['[[assertions/a-3%20]]', false]]) {
     const root = vault({ ...files, [INTAKE]: files[INTAKE].replace(/## Findings\n\n/, `## Findings\n\n- The secret cap is nine (${link}).\n`) });
     try {
       const { gql: read } = fixture(root, cityClaims());

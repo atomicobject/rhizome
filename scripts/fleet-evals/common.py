@@ -45,7 +45,8 @@ def owned_counts(run):
     counts = {owner.split()[0]: n for owner, n in counts.items()}
     # An answer puts every count after the name or every count before it, so a neighbor's count never passes.
     after = all(re.search(rf"\b{name}\b[^\d\n]{{0,60}}(?<!\d){n}(?!\d)", run.answer) for name, n in counts.items())
-    before = all(re.search(rf"(?<!\d){n}\b[^\d\n]{{0,60}}?\b{name}\b", run.answer) for name, n in counts.items())
+    before = (not re.search(r"(unowned|nobody|no one|no owner|unassigned)\W{0,4}[:|]\W{0,4}\d", run.answer, re.I)
+              and all(re.search(rf"(?<!\d){n}\b[^\d\n]{{0,60}}?\b{name}\b", run.answer) for name, n in counts.items()))
     return unowned, after or before
 
 

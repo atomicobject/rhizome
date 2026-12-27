@@ -405,6 +405,11 @@ func TestStatusSaysWhenTheIndexHasNoUsableEmbeddings(t *testing.T) {
 	require.Contains(t, status(), "Search   semantic (openai text-embedding-3-small)\n")
 
 	require.NoError(t, os.WriteFile(config, bytes.ReplaceAll(on, []byte("3-small"), []byte("3-large")), 0o600))
+	// An edit indexed with the new model waiting for its key must not hide that.
+	t.Setenv("RHIZOME_OPENAI_API_KEY", "")
+	require.NoError(t, os.WriteFile(filepath.Join(vault, "notes", "guide.md"), []byte("# Guide\n\nEdited.\n"), 0o600))
+	rebuildTestIndex(t, vault)
+	t.Setenv("RHIZOME_OPENAI_API_KEY", "fake-test-api-key")
 	require.Contains(t, status(), "the index has other embeddings (model mismatch: have text-embedding-3-small, expected text-embedding-3-large), so run `rzm index --rebuild`")
 	rebuildTestIndex(t, vault, "--rebuild")
 	require.Contains(t, status(), "Search   semantic (openai text-embedding-3-large)\n")

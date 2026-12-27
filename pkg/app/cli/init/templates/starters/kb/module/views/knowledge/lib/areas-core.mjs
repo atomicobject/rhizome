@@ -149,7 +149,7 @@ const base = (p) => stem(p).split('/').pop();
 const tagName = (t) => String(t).replace(/^#/, '');
 
 /** The distinct wikilink targets in a text. */
-export const linkTargets = (text) => [...new Set([...text.matchAll(/\[\[([^\]|#^]+)/g)].map((m) => m[1].trim()))];
+export const linkTargets = (text) => [...new Set([...text.matchAll(/\[\[([^\]|#]+)/g)].map((m) => m[1].trim()))];
 
 /** Whether a line is a heading by the `===` or `---` under it. */
 export const isUnderlined = (lines, i) => /^[^\s>#*+-]/.test(lines[i]) && /^(?:=+|-+)\s*$/.test(lines[i + 1] ?? '');
@@ -277,15 +277,17 @@ const NOT_WEB = String.raw`\s*<?(?![\s<]|https?:|mailto:|#|$)`;
 const INLINE_LINK = new RegExp(String.raw`\]\(${NOT_WEB}`, 'i');
 const TAG_OR_AUTOLINK = /<(?!https?:|mailto:)[a-z/!?]/i;
 const ESCAPED_WIKILINK = /\[\[[^\]|]*(?:\\|&#?\w+;)/;
+const PLAIN_WIKILINK = /\[\[[\p{L}\p{N} _./'’&,()+^-]+(?:#[^[\]|]*)?(?:\|[^[\]]*)?\]\]/gu;
 const LABEL = String.raw`\[((?:\\.|[^\[\]\\])+)\]`;
 const labels = (text, after = '') => [...text.matchAll(new RegExp(LABEL + after, 'gi'))].map((m) => m[1].replace(/[\s>]+/g, ' ').trim().toLowerCase().toUpperCase());
 /** Whether an area's summary or findings may link to a note other than by wikilink. The index leaves
- * those links out, so a claim behind one can't be checked. This allows only what is safe (prose, plain
- * wikilinks, web links) and counts anything else Markdown could read as a link: `](`, a tag, or
+ * those links out, so a claim behind one can't be checked. This allows only what is safe (prose,
+ * wikilinks to an ordinary file name, web links) and counts anything else Markdown could read as a link: `](`, a tag, or
  * brackets while `note` defines a link anywhere. */
 export function linksUnchecked(area, note) {
   const text = ownText(area);
   if ([INLINE_LINK, TAG_OR_AUTOLINK, ESCAPED_WIKILINK].some((link) => link.test(text))) return true;
+  if (text.replace(PLAIN_WIKILINK, ' ').includes('[[')) return true;
   const defined = new Set(labels(note, `:${NOT_WEB}`));
   if (!defined.size) return false;
   return text.replace(/\[\[[^[\]]+\]\](?!\[(?!\[))|\[[^[\]]*\]\([^)]*\)/g, ' ').includes('[') || labels(text).some((label) => defined.has(label));

@@ -162,8 +162,11 @@ export function computeCity({ concept, neighborhoods, rows, cited = [], resolved
     const restrictedFinding = (f) => f.problems.some((p) => p.reason === 'restricted');
     // A link the index does not record could lead to any claim, so a client sees none of that text.
     const unchecked = client && n.unchecked;
-    const textProblem = unchecked ? 'not-wikilink' : client && restrictedText.includes(n.path) ? 'restricted' : null;
-    const hidden = (f) => restrictedFinding(f) || (textProblem === 'restricted' && f.problems.some((p) => p.reason === 'unresolved'));
+    const inText = client && restrictedText.includes(n.path);
+    // The index follows a link however it is spelled, so its word counts even when no finding resolves to the claim.
+    const citesRestricted = inText || (client && allRows.some((r) => n.cited.includes(r.path) && isRestricted(r)));
+    const textProblem = unchecked ? 'not-wikilink' : inText || (citesRestricted && !findings.some(restrictedFinding)) ? 'restricted' : null;
+    const hidden = (f) => restrictedFinding(f) || (citesRestricted && f.problems.some((p) => p.reason === 'unresolved'));
     const clientWithheld = teamHidden || !!textProblem || (client && (newlyRestrictedMembers > 0 || findings.some(restrictedFinding)));
     const shownFindings = findings.map((f) => (teamHidden || unchecked || (clientWithheld && hidden(f))
       ? { ...f, text: null, withheld: true, citations: f.citations.map((c) => ({ ...c, headline: null })) }
