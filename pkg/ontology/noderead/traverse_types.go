@@ -21,10 +21,14 @@ const (
 // It preserves embedded-node source identity and can hydrate related target
 // records in the same request-scoped cache.
 type NeighborhoodRequest struct {
-	boundSources      map[string]ontology.NodeRef
-	CanonicalSources  bool
-	Sources           []ontology.NodeRef
-	Direction         TraversalDirection
+	boundSources     map[string]ontology.NodeRef
+	CanonicalSources bool
+	Sources          []ontology.NodeRef
+	Direction        TraversalDirection
+	// NoteLinks follows links between whole notes instead of ontology relations
+	// (see readmodel.NeighborhoodQuery) and returns each linked note once per
+	// source, in path order.
+	NoteLinks         bool
 	RelationNames     []string
 	Provenance        map[string]struct{}
 	IncludeStructural bool

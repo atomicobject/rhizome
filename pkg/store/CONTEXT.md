@@ -2,6 +2,7 @@
 
 The unified SQLite store for `.rhizome/db.sqlite`. The stores subsystem owns this package, including code, note metadata, ontology, graph, session, validation, and diagnostic SQL.
 
+- `OntologyNeighborhood` with `NoteLinks` ranks distinct linked paths per parent across resolved document links and declared whole-note fields.
 - `Store` owns one connection pool and one writer mutex. Content/graph writes use `withWrite` or `withWriteTx` (advancing `WriteSequence` and `write_generation`); validation lifecycle/snapshot writes use `withValidationWriteTx` (advancing `ValidationWriteSequence`, read alongside `ValidationGenerations`); embedding, derived-work, chunk, and session-item writes use `withEmbeddingWriteTx` (holding the same write mutex without moving `WriteSequence` or `write_generation`). Embedding stores sharing the database receive the same mutex through `SetWriteMu`.
 - Domain files separate schema assembly/validation, note metadata, ontology identity/fields, code references and anchors, chunks/vectors, graph reads, sessions, validation publication, and analytics. Cross-domain publications retain their original transaction.
 - Consumers own narrow interfaces. Ontology node/field/query-plan DTOs live in `pkg/ontology/readmodel`; code-anchor and code-index contracts remain in `pkg/anchors`.

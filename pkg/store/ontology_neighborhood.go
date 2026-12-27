@@ -35,7 +35,11 @@ func (s *Store) OntologyNeighborhood(ctx context.Context, q readmodel.Neighborho
 		return nil, fmt.Errorf("too many neighborhood filter values")
 	}
 	for start := 0; start < len(q.Sources); start += batchSize {
-		query, args := ontologyNeighborhoodSQL(q.Sources[start:min(start+batchSize, len(q.Sources))], q)
+		buildSQL := ontologyNeighborhoodSQL
+		if q.NoteLinks {
+			buildSQL = noteLinksSQL
+		}
+		query, args := buildSQL(q.Sources[start:min(start+batchSize, len(q.Sources))], q)
 		rows, err := s.db.QueryContext(ctx, query, args...)
 		if err != nil {
 			return nil, err
@@ -119,6 +123,45 @@ func ontologyNeighborhoodSQL(batch []readmodel.EdgeEndpoint, q readmodel.Neighbo
 	}
 	query += " ORDER BY structural DESC,provenance,relation_name,src_path,src_node_id,dst_path,dst_node_id"
 	return query, args
+}
+
+func noteLinksSQL(batch []readmodel.EdgeEndpoint, q readmodel.NeighborhoodQuery) (string, []any) {
+	args := make([]any, 0, len(batch)*2+len(q.DstTypes)+1)
+	for _, src := range batch {
+		args = append(args, src.Path, src.NodeID)
+	}
+	branch := func(near, far string) string {
+		return fmt.Sprintf(`SELECT r.path AS r_path, e.%[2]s_path AS linked, e.src_path, e.dst_path
+			FROM requested r CROSS JOIN graph_doc_edges e ON e.%[1]s_path=r.path
+			WHERE r.node_id='' AND e.src_path<>e.dst_path AND (e.kind IN ('wikilink','mdlink') OR e.kind GLOB 'note_link:*')
+			UNION
+			SELECT r.path, e.%[2]s_path, e.src_path, e.dst_path
+			FROM requested r CROSS JOIN ontology_edges e ON e.%[1]s_path=r.path AND e.%[1]s_node_id=''
+			WHERE r.node_id='' AND e.src_path<>e.dst_path AND e.structural=1 AND e.%[2]s_node_id=''`, near, far)
+	}
+	var pairs string
+	switch q.Direction {
+	case "inbound":
+		pairs = branch("dst", "src")
+	case "both":
+		pairs = branch("src", "dst") + " UNION " + branch("dst", "src")
+	default:
+		pairs = branch("src", "dst")
+	}
+	typed := ""
+	if len(q.DstTypes) > 0 {
+		typed = fmt.Sprintf(" CROSS JOIN ontology_note_types t ON t.note_path=p.linked AND t.type_name IN (%s)", sqlPlaceholderList(len(q.DstTypes)))
+		args = append(args, sliceAny(q.DstTypes)...)
+	}
+	limited := ""
+	if q.PerSourceLimit > 0 {
+		limited = " WHERE ordinal<=?"
+		args = append(args, q.PerSourceLimit)
+	}
+	values := strings.TrimSuffix(strings.Repeat("(?,?),", len(batch)), ",")
+	return fmt.Sprintf(`WITH requested(path,node_id) AS MATERIALIZED (VALUES %s), pairs AS (%s),
+		ranked AS (SELECT p.src_path, p.dst_path, DENSE_RANK() OVER (PARTITION BY p.r_path ORDER BY p.linked) AS ordinal FROM pairs p%s)
+		SELECT DISTINCT src_path, '', '', dst_path, '', '', 'note_link', 0, '', 0, '' FROM ranked%s ORDER BY src_path, dst_path`, values, pairs, typed, limited), args
 }
 
 func sqlPlaceholderList(n int) string {

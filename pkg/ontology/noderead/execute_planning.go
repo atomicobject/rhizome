@@ -49,6 +49,7 @@ func relationWorkKey(selection RelationSelection) string {
 		selection.Name,
 		strings.Join(normalizeStrings(selection.SourceTypes), ","),
 		string(selection.Direction),
+		boolString(selection.NoteLinks),
 		strings.Join(normalizeStrings(selection.RelationNames), ","),
 		provenanceCacheKey(selection.Provenance),
 		boolString(selection.IncludeStructural),
@@ -126,8 +127,8 @@ func mergeNodeRefs(existing, refs []ontology.NodeRef) []ontology.NodeRef {
 	return out
 }
 
-func filterRelationSources(sources []ontology.NodeRef, sourceTypes []string) []ontology.NodeRef {
-	sourceTypes = normalizeStrings(sourceTypes)
+func filterRelationSources(sources []ontology.NodeRef, selection RelationSelection) []ontology.NodeRef {
+	sourceTypes := normalizeStrings(selection.SourceTypes)
 	if len(sourceTypes) == 0 {
 		return sources
 	}
@@ -137,7 +138,7 @@ func filterRelationSources(sources []ontology.NodeRef, sourceTypes []string) []o
 	}
 	out := make([]ontology.NodeRef, 0, len(sources))
 	for _, source := range sources {
-		if _, ok := allowed[source.TypeName]; ok {
+		if _, ok := allowed[source.TypeName]; ok || selection.NoteLinks && source.TypeName == "" {
 			out = append(out, source)
 		}
 	}

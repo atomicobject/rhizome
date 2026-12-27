@@ -3,7 +3,7 @@ type: TechnicalSpec
 summary: "Defines the read-only GraphQL query contract generated from Rhizome ontology SDL: bounded roots, generated type surfaces, GraphQL variables, NodeRef locators, section resolution, relation semantics, batching, errors, limits, semantic fallback, and regression fixtures."
 id: SPEC-0042
 spec-status: active
-last-updated: 2026-12-23
+last-updated: 2026-12-27
 aliases:
   - SPEC-0042
   - ontology-graphql-query-contract
@@ -81,7 +81,7 @@ Related governing specs:
 - Variable definitions MUST preserve GraphQL type semantics for nullable, non-null, scalar, enum, list, and input-object values supported by the generated schema.
 - Operation default variable values MUST be applied when a caller omits the variable.
 - Missing required variables, invalid JSON values, and values that cannot be coerced to the declared GraphQL type MUST fail before execution with structured query errors.
-- Variables MAY be used anywhere the generated query schema accepts argument values, including root selectors, relation fields, `children(first:)`, and built-in ambient fields.
+- Variables MAY be used anywhere the generated query schema accepts argument values, including root selectors, relation fields, `children(first:)`, and built-in note link fields.
 - Variables MUST NOT change field names, type conditions, directive behavior, fragment behavior, operation kind, or root-bounding rules.
 - Prepare-time root validation MUST evaluate literal arguments plus supplied variable/default values so a variable-backed root is still proven bounded before execution.
 - Execution MUST pass the same validated variable value map to every `ArgumentMap(...)` call so root, relation, section, and child field arguments resolve consistently.
@@ -161,9 +161,11 @@ Related governing specs:
 
 - `@link` fields MUST resolve structural ontology edges only.
 - `@neighbors` fields MUST resolve ambient typed neighbors derived from body links, backlinks, or other indexed ambient evidence.
-- Built-in `linked`, `backlinked`, and `connected` fields MUST remain generic ambient escapes and MUST NOT stand in for authored structural fields.
+- `linked` MUST return the distinct notes a note points to through indexed links in prose, frontmatter, lists and inline fields, including resolved paths in declared `@link` fields. A plain path counts only when its target matches the declared field type. A declared field MUST NOT hide an independently indexed link to the same note.
+- Before paging, `backlinked` MUST be the exact reverse of `linked`. `connected` MUST return their distinct union. Each list MUST exclude self-links, deduplicate by note path and sort by path before applying `first`. A clipped list MUST report `extensions.truncated`.
+- Unfiltered lists MUST include untyped notes. A type filter MUST match a concrete type or an implementation of the requested interface. Wiki links, Markdown links and embeds in a section count as links from the note. A plain path declared only on an embedded node belongs to that node. Use the named field to select a particular relationship.
 - Structural and ambient rows MUST remain separate in read models and query loaders so provenance stays explainable to browser and agent surfaces.
-- Interface type filters on relation fields MUST load broadly when necessary, then filter returned records by concrete implementation.
+- Interface type filters on relation fields MUST match concrete implementations before paging.
 - Duplicate ambient relation rows MUST be deduped before GraphQL results are emitted.
 - Section-local outbound neighbors with `scope: SUBTREE` MUST scan only the matched section subtree and ignore links inside fenced or inline code examples.
 - Section-local inbound or `BOTH` neighbors MUST resolve only when the target can be matched by durable block/heading or indexed embedded-node edge evidence.
@@ -271,7 +273,7 @@ type SimilarNodesResult { matches: [SimilarNodeMatch!]!, unembeddedCount: Int!, 
 - Property roots MUST preserve the store-provided path order after type filtering.
 - Semantic roots MUST dedupe by `NoteID` or path before type filtering.
 - Section matches and section children MUST preserve markdown document order.
-- Built-in ambient relation fields MUST apply requested `first` after interface-aware filtering so broad interface filters return the first matching records, not just the first raw rows.
+- Built-in note link fields MUST apply requested `first` after interface-aware filtering so broad interface filters return the first matching records, not just the first raw rows.
 - Per-source relation limits MUST be explicit in the loader request whenever the field asks for bounded ambient results.
 
 ### Semantic Root Selection
@@ -304,7 +306,7 @@ type SimilarNodesResult { matches: [SimilarNodeMatch!]!, unembeddedCount: Int!, 
 - `pkg/ontology/query/query_test.go` is the primary fixture surface for this contract.
 - Schema-generation tests MUST cover built-ins, descriptions, semantics metadata, generated typed roots, interfaces, section types, and embedded-node built-ins.
 - Prepare tests MUST cover unsupported root forms, variable-backed root bounds, missing required variables, invalid variable coercion, variable defaults, named fragments, directives, unbounded roots, multiple root modes, and semantic detection inside root inline fragments.
-- Execute tests MUST cover structural links, ambient built-ins, interface type filters, section matching, section-local neighbors, embedded-node locators, section scalar validation, authored embedded IDs, and semantic roots.
+- Execute tests MUST cover structural links, note link built-ins, interface type filters, section matching, section-local neighbors, embedded-node locators, section scalar validation, authored embedded IDs, and semantic roots.
 - Batching tests MUST count store calls for multi-parent structural and ambient relation selections and fail on per-parent relation query regressions.
 - Fixture notes MUST include both structural frontmatter/inline links and ambient body links/backlinks so relation semantics cannot collapse accidentally.
 - Tests that add new section or embedded-node behavior SHOULD include block-id or heading locator coverage when linkability matters.

@@ -27,6 +27,8 @@ Entry points: `query.BuildExecutableSchema`, `query.Prepare` / `PrepareWithVaria
 
 ## Design constraints
 
+- **Note links have one direction.** `linked` follows indexed links and declared link fields. `backlinked` follows those same pairs in reverse. `connected` combines them. Match the target type and deduplicate paths before paging each parent. Named `@neighbors` still uses ambient edges alone.
+
 A map describes fields the executable schema permits. A neighborhood group counts edges on the selected page and samples the endpoint opposite the focus. Preserve `truncated` even when the visible groups look complete. Skip grouping entirely on ordinary reads.
 
 - **Explicit note paths use canonical indexed spelling.** `rootNote` and `rootNode` share `Scope.StoredNotePaths` with node resolution. The requested text stays in `requestedRef`; returned references and note paths retain the indexed directory-entry spelling. AO KB verification associates batch success with `requestedRef`, so canonical casing is not mistaken for missing coverage.

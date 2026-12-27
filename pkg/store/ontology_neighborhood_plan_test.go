@@ -85,6 +85,69 @@ func TestOntologyNeighborhoodNarrowsOutboundTargetTypes(t *testing.T) {
 	require.ElementsMatch(t, []string{"keep.md", "untyped.md", "host.md"}, got)
 }
 
+func TestOntologyNeighborhoodNoteLinksSeekAndPageDistinctNotes(t *testing.T) {
+	t.Parallel()
+
+	ctx := context.Background()
+	store, err := Open(currentSchemaTestDBPath(t, "index.db"))
+	require.NoError(t, err)
+	t.Cleanup(func() { _ = store.Close() })
+	require.NoError(t, store.ReplaceOntologySnapshot(ctx, OntologySnapshot{Edges: []OntologyEdgeRow{
+		{SrcPath: "a.md", RelationName: "owner", DstPath: "b.md", DstType: "T", Provenance: "field", Structural: true},
+		{SrcPath: "a.md", RelationName: "reviewer", DstPath: "b.md", DstType: "T", Provenance: "field", Structural: true},
+		{SrcPath: "a.md", RelationName: "owner", DstPath: "plain.md", DstType: "T", Provenance: "field", Structural: true},
+		{SrcPath: "a.md", RelationName: "owner", DstPath: "a.md", DstType: "T", Provenance: "field", Structural: true},
+		{SrcPath: "a.md", SrcNodeID: "a.md#^task", RelationName: "owner", DstPath: "from-embedded.md", DstType: "T", Provenance: "field", Structural: true},
+		{SrcPath: "a.md", RelationName: "cites", DstPath: "host.md", DstNodeID: "host.md#^x", DstType: "T", Provenance: "field", Structural: true},
+		{SrcPath: "b.md", RelationName: "related", DstPath: "a.md", DstType: "T", Provenance: "backlink"},
+	}}))
+	for _, edge := range [][3]string{{"a.md", "b.md", "wikilink"}, {"a.md", "b.md", "note_link:wikilink:embed"}, {"a.md", "c.md", "mdlink"}, {"c.md", "a.md", "note_link:uri:basic"}, {"a.md", "mentioned.md", "mentions"}} {
+		_, err := store.db.ExecContext(ctx, "INSERT INTO graph_doc_edges(src_path, dst_path, kind) VALUES (?, ?, ?)", edge[0], edge[1], edge[2])
+		require.NoError(t, err)
+	}
+	for _, tc := range []struct {
+		direction, source string
+		limit             int
+		want              []string
+	}{
+		{"outbound", "a.md", 0, []string{"a.md>b.md", "a.md>c.md", "a.md>plain.md"}},
+		{"outbound", "a.md", 2, []string{"a.md>b.md", "a.md>c.md"}},
+		{"inbound", "a.md", 0, []string{"c.md>a.md"}},
+		{"inbound", "b.md", 0, []string{"a.md>b.md"}},
+		{"both", "a.md", 2, []string{"a.md>b.md", "a.md>c.md", "c.md>a.md"}},
+	} {
+		q := readmodel.NeighborhoodQuery{Sources: []readmodel.EdgeEndpoint{{Path: tc.source}, {Path: "a.md", NodeID: "a.md#^task"}}, Direction: tc.direction, NoteLinks: true, PerSourceLimit: tc.limit}
+		rows, err := store.OntologyNeighborhood(ctx, q)
+		require.NoError(t, err)
+		var got []string
+		for _, row := range rows {
+			got = append(got, row.SrcPath+">"+row.DstPath)
+		}
+		require.Equal(t, tc.want, got, "%s %s %d", tc.direction, tc.source, tc.limit)
+	}
+
+	sources := make([]readmodel.EdgeEndpoint, 440)
+	for i := range sources {
+		sources[i].Path = fmt.Sprintf("p/%05d.md", i)
+	}
+	for _, analyzed := range []bool{false, true} {
+		if analyzed {
+			_, err := store.db.ExecContext(ctx, "ANALYZE")
+			require.NoError(t, err)
+		}
+		for _, direction := range []string{"outbound", "inbound", "both"} {
+			for _, types := range [][]string{nil, {"T", "U"}} {
+				query, args := noteLinksSQL(sources, readmodel.NeighborhoodQuery{Direction: direction, NoteLinks: true, DstTypes: types, PerSourceLimit: 21})
+				plan := explainQueryPlan(t, store, query, args)
+				require.Contains(t, plan, "SEARCH e USING", plan)
+				require.NotContains(t, plan, "SCAN e", plan)
+				require.NotContains(t, plan, "SCAN t", plan)
+				require.NotContains(t, plan, "AUTOMATIC", plan)
+			}
+		}
+	}
+}
+
 func explainQueryPlan(t *testing.T, store *Store, query string, args []any) string {
 	t.Helper()
 	rows, err := store.db.QueryContext(context.Background(), "EXPLAIN QUERY PLAN "+query, args...)

@@ -71,13 +71,13 @@ func TestExecute_ResolvesStructuralAndAmbientFields(t *testing.T) {
 	require.Equal(t, []string{"Structured Ontology Decision"}, decisionNotes)
 
 	linked := titles(root["linked"].([]any))
-	require.Equal(t, []string{"Ambient Linked Decision"}, linked)
+	require.Equal(t, []string{"Ambient Linked Decision", "Structured Ontology Decision"}, linked)
 
 	backlinked := titles(root["backlinked"].([]any))
 	require.Equal(t, []string{"Backlink Decision"}, backlinked)
 
 	connected := titles(root["connected"].([]any))
-	require.Equal(t, []string{"Backlink Decision", "Ambient Linked Decision"}, connected)
+	require.Equal(t, []string{"Ambient Linked Decision", "Backlink Decision", "Structured Ontology Decision"}, connected)
 
 	neighbors := titles(root["decisions"].([]any))
 	require.Equal(t, []string{"Backlink Decision", "Ambient Linked Decision"}, neighbors)
@@ -179,9 +179,11 @@ References [[beta]].
 		}
 	}
 	require.Equal(t, 1, spy.structuralCalls)
-	require.Equal(t, 3, spy.ambientCalls)
+	require.Equal(t, 1, spy.ambientCalls)
+	require.Equal(t, 3, spy.noteLinkCalls)
 	require.Equal(t, 2, spy.maxStructuralSources)
 	require.Equal(t, 2, spy.maxAmbientSources)
+	require.Equal(t, 2, spy.maxNoteLinkSources)
 }
 
 func TestExecute_BatchesNestedRelationFieldsAcrossParentLists(t *testing.T) {
@@ -252,8 +254,8 @@ name: Decision Shared
 	firstLinked := rows[0].(map[string]any)["linked"].([]any)
 	require.NotEmpty(t, firstLinked)
 	require.Equal(t, []string{"Decision Shared"}, titles(firstLinked[0].(map[string]any)["connected"].([]any)))
-	require.Equal(t, 2, spy.ambientCalls)
-	require.Equal(t, 2, spy.maxAmbientSources)
+	require.Equal(t, 2, spy.noteLinkCalls)
+	require.Equal(t, 2, spy.maxNoteLinkSources)
 }
 
 func TestExecute_DedupesDuplicateAmbientRelationRows(t *testing.T) {
@@ -315,9 +317,19 @@ type relationBatchSpyStore struct {
 	ambientCalls         int
 	maxStructuralSources int
 	maxAmbientSources    int
+	noteLinkCalls        int
+	maxNoteLinkSources   int
+	noteLinkRows         int
 }
 
 func (s *relationBatchSpyStore) OntologyNeighborhood(ctx context.Context, request readmodel.NeighborhoodQuery) ([]codeanchorsqlite.OntologyEdgeRow, error) {
+	if request.NoteLinks {
+		s.noteLinkCalls++
+		s.maxNoteLinkSources = max(s.maxNoteLinkSources, len(request.Sources))
+		rows, err := s.Store.OntologyNeighborhood(ctx, request)
+		s.noteLinkRows += len(rows)
+		return rows, err
+	}
 	if request.IncludeStructural {
 		s.structuralCalls++
 		if len(request.Sources) > s.maxStructuralSources {

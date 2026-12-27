@@ -53,17 +53,6 @@ func scalarValue(typeName, raw string) any {
 	return raw
 }
 
-func builtinProvenance(name string) map[string]struct{} {
-	switch name {
-	case "linked":
-		return map[string]struct{}{"body_link": {}}
-	case "backlinked":
-		return map[string]struct{}{"backlink": {}}
-	default:
-		return map[string]struct{}{"body_link": {}, "backlink": {}}
-	}
-}
-
 func directionProvenance(direction ontoschema.NeighborDirection) map[string]struct{} {
 	switch direction {
 	case ontoschema.NeighborDirectionOutbound:
