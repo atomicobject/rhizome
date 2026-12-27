@@ -66,7 +66,7 @@ func (*childTestHarness) Generate(context.Context, harness.GenerateRequest) (har
 	return harness.GenerateResult{}, nil
 }
 
-func newSubagentTest(t *testing.T, depth int, nativeQuestions bool) (*Service, Session, childTestStart, *childTestHarness, *childTestHarness) {
+func newSubagentTest(t *testing.T, depth int, nativeQuestions bool, beforeStart ...func(*Service)) (*Service, Session, childTestStart, *childTestHarness, *childTestHarness) {
 	t.Helper()
 	env := setTestSettings(t, Settings{Harness: harness.KindCodex, Harnesses: map[harness.Kind]HarnessSettings{
 		harness.KindCodex: {PermissionMode: harness.PermissionApprovalRequired},
@@ -83,6 +83,9 @@ func newSubagentTest(t *testing.T, depth int, nativeQuestions bool) (*Service, S
 	})
 	require.NoError(t, err)
 	t.Cleanup(func() { require.NoError(t, service.Close()) })
+	for _, configure := range beforeStart {
+		configure(service)
+	}
 	require.NoError(t, service.SetPageRelayOrigin("http://127.0.0.1:12345"))
 	created, err := service.CreateSession(t.Context(), "Root")
 	require.NoError(t, err)
