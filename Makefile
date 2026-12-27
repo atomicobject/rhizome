@@ -203,7 +203,8 @@ check-changed:
 
 go-analysis:
 	@mkdir -p .golangci-cache
-	$(GO_CACHE_ENV) GOLANGCI_LINT_CACHE=$${GOLANGCI_LINT_CACHE:-$(PWD)/.golangci-cache} golangci-lint run --config .golangci-gate.yml
+	$(GO_CACHE_ENV) GOLANGCI_LINT_CACHE="$${GOLANGCI_LINT_CACHE:-$(CURDIR)/.golangci-cache}" \
+		golangci-lint run $(if $(GOLANGCI_LINT_CACHE),,--allow-parallel-runners) --config .golangci-gate.yml
 
 file-size-check:
 	python3 scripts/quality/file_size.py
