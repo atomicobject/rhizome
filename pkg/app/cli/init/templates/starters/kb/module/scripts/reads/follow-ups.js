@@ -12,7 +12,7 @@ const owner = args.owner ? `, {field: "ownerIds", op: eq, value: ${JSON.stringif
 const r = await rzm.ontologyQuery({ query: `{
   kbClaim(first: 50, filters: [{field:"kind", op:eq, value:"follow-up"}, {field:"status", op:eq, value:"open"}${owner}]) {
     kbId headline status due when validFrom ownerIds subjectIds products provenanceSource passageLocator ref { notePath }
-    owner { name organization { name } }
+    owner { name products ref { notePath } organization { name products ref { notePath } } }
   }
 }` });
 if (!r.ok || r.payload?.errors?.length) throw new Error(r.payload?.errors?.[0]?.message ?? r.stderr ?? "query failed");
@@ -24,10 +24,13 @@ const gap = coverage?.status === "complete" ? undefined : "Page or narrow before
 // "today" and "this-week" are owed that day and that week's Friday.
 const friday = (iso) => { const d = new Date(`${iso}T12:00:00`), day = d.getDay(); d.setDate(d.getDate() + (day === 6 ? 6 : day === 0 ? 5 : 5 - day)); return d.toLocaleDateString("en-CA"); };
 const owed = (c) => c.due ?? (c.validFrom && c.when === "today" ? c.validFrom : c.validFrom && c.when === "this-week" ? friday(c.validFrom) : undefined);
+const inScope = (record) => inSelectedProductScope({ notePath: record.ref?.notePath, products: record.products }, selectedProducts, registeredProducts);
+// A follow-up in scope can be owned by an actor or organization of another product.
+const nameOf = (record) => record && (inScope(record) ? record.name : "(another product's record)");
 const open = r.payload.data.kbClaim
-  .filter((c) => inSelectedProductScope({ notePath: c.ref?.notePath, products: c.products }, selectedProducts, registeredProducts))
+  .filter(inScope)
   .map((c) => ({ ...c, owedBy: owed(c) }));
-const row = (c) => ({ id: c.kbId, path: c.ref.notePath, status: c.status, validFrom: c.validFrom, headline: c.headline, owner: (c.owner ?? []).map((o) => [o.name, o.organization?.name].filter(Boolean).join(", ")), owedBy: c.owedBy ?? c.when ?? "unspecified", inferred: !c.due && !!c.owedBy, subjects: c.subjectIds, source: c.provenanceSource, locator: c.passageLocator });
+const row = (c) => ({ id: c.kbId, path: c.ref.notePath, status: c.status, validFrom: c.validFrom, headline: c.headline, owner: (c.owner ?? []).map((o) => [nameOf(o), nameOf(o.organization)].filter(Boolean).join(", ")), owedBy: c.owedBy ?? c.when ?? "unspecified", inferred: !c.due && !!c.owedBy, subjects: c.subjectIds, source: c.provenanceSource, locator: c.passageLocator });
 return {
   today, coverage, warnings, gap,
   overdue: open.filter((c) => c.owedBy && c.owedBy < today).map(row),

@@ -476,7 +476,7 @@ test('follow-ups sorts open commitments by the day they are owed, and keeps to t
   const claim = (kbId, fields) => ({ kbId, headline: kbId, status: 'open', products: ['core'], ref: { notePath: 'model/f.yaml' }, owner: [{ name: 'Sam', organization: { name: 'Acme' } }], ...fields });
   const rows = [
     claim('late', { due: '2026-12-01' }), claim('next', { due: '2026-12-20' }), claim('soon', { validFrom: '2026-12-08', when: 'this-week' }),
-    claim('someday', { when: 'unspecified' }), claim('other', { due: '2026-12-01', products: ['side'] }), claim('shared', { due: '2026-12-02', products: ['*'] }),
+    claim('someday', { when: 'unspecified' }), claim('other', { due: '2026-12-01', products: ['side'] }), claim('shared', { due: '2026-12-02', products: ['*'], owner: [{ name: 'Lee', organization: { name: 'Secret Org', products: ['side'] } }] }),
   ];
   const queries = [], warnings = [];
   const rzm = { async ontologyQuery({ query }) { queries.push(query); return { ok: true, payload: { data: { kbClaim: rows }, extensions: { warnings, typedRoots: { kbClaim: { status: 'complete' } } } } }; } };
@@ -495,6 +495,7 @@ test('follow-ups sorts open commitments by the day they are owed, and keeps to t
   for (const scope of [{ product: 'core' }, { products: ['core'] }, { kbProducts: ['core'] }]) {
     const out = await run(root, 'follow-ups.js', { today: '2026-12-09', ...scope }, rzm);
     assert.deepEqual(ids(out)[0], ['late', 'shared', 'untagged']);
+    assert.deepEqual(out.overdue[1].owner, ["Lee, (another product's record)"]);
     assert.match(out.warnings.join(), /^1 index warnings withheld/);
   }
   for (const scope of [{ kbProducts: ['*'] }, { product: '' }]) {
