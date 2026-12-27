@@ -72,8 +72,6 @@ test("a model record's node path starts on the presentation's left edge", async 
   await leaf(page).getByRole("link", { name: "Open", exact: true }).click();
   const heading = frame.getByRole("heading", { name: "Book an appointment", level: 1 });
   await expect(heading).toBeVisible();
-  // The line above the title starts with the record's mark and its kind.
-  const head = frame.locator(".rz-masthead-kind:visible");
   const panel = page.locator(".notes-shell__panel.is-active");
   const crumbs = panel.getByRole("navigation", { name: "Node path" });
   await expect(crumbs).toHaveText(/^in /);
@@ -83,14 +81,25 @@ test("a model record's node path starts on the presentation's left edge", async 
   for (const width of [1280, 1000]) {
     await page.setViewportSize({ width, height: 900 });
 
-    const [path, inset, title] = await Promise.all([
-      crumbs.boundingBox(),
-      crumbs.evaluate((el) => parseFloat(getComputedStyle(el).paddingLeft)),
-      head.boundingBox(),
-    ]);
+    // The narrow ledger remounts the masthead inside the scrolling list.
+    const parent = width === 1000 ? ".rz-sheet" : ".rz-record";
 
-    // The path and the record header share one left edge.
-    expect(Math.abs(title!.x - (path!.x + inset))).toBeLessThanOrEqual(1);
+    const head = frame
+      .locator(`${parent} > .rz-masthead`)
+      .filter({ has: heading })
+      .locator(".rz-masthead-kind:visible");
+
+    await expect
+      .poll(async () => {
+        const [path, inset, title] = await Promise.all([
+          crumbs.boundingBox(),
+          crumbs.evaluate((el) => parseFloat(getComputedStyle(el).paddingLeft)),
+          head.boundingBox(),
+        ]);
+
+        return path && title && Math.abs(title.x - (path.x + inset));
+      }, `Node path and record header align at ${width}px`)
+      .toBeLessThanOrEqual(1);
   }
 });
 
