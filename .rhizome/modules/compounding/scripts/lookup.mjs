@@ -14,7 +14,7 @@ import { execFileSync } from "node:child_process";
 import { resolveRzm } from "./lib/calls.mjs";
 import { pathToFileURL } from "node:url";
 import { relativize, shellPaths } from "./lib/paths.mjs";
-import { repoRoot, selectShards } from "./lib/shards.mjs";
+import { hasShards, repoRoot, selectShards } from "./lib/shards.mjs";
 import { taskTestState } from "./lib/state.mjs";
 
 export { MAX_CHARS, MAX_SHARDS } from "./lib/shards.mjs";
@@ -48,7 +48,7 @@ export function lookup({ root, files = [], command, task, skip = 0, search = sea
     const p = shellPaths(command, root, true);
     paths.push(...p.reads, ...p.edits);
   }
-  const ranked = task ? search(root, task) : [];
+  const ranked = task && hasShards(root) ? search(root, task) : [];
   const { shards, omitted, withheld } = selectShards({ root, paths, command, ranked, skip });
   return { shards, omitted, withheld };
 }
