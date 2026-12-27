@@ -15,6 +15,7 @@ func semanticValidationIssues(doc *noteDoc, noteType *ontoschema.NoteType, asses
 	issues = append(issues, validateTitleConstraint(doc.Path, noteType, "", doc.Title, "")...)
 	issues = append(issues, validateAssessmentFieldFormats(doc, noteType, assessment)...)
 	issues = append(issues, validateConditionalRequirements(doc, noteType, assessment)...)
+	issues = append(issues, unquotedNumberIssues(doc, noteType, assessment)...)
 	return issues
 }
 

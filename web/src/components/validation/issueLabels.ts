@@ -43,6 +43,7 @@ const ISSUE_LABELS = new Map([
   ["declared_type_mismatch", "Declared type mismatch"],
   ["unknown_declared_type", "Unknown declared type"],
   ["note_metadata_invalid", "Metadata does not parse"],
+  ["unquoted_number", "Number without quotes"],
   ["type_ambiguous", "Ambiguous type"],
   ["missing_required_field", "Missing required field"],
   ["required_field_missing", "Missing required field"],
@@ -91,6 +92,14 @@ const ISSUE_HELP = new Map<string, IssueHelp>([
       meaning:
         "The note's frontmatter (or HTML metadata block) does not parse, so the note is indexed without its properties and loses its type and fields.",
       fix: "Fix the named field at the named line. In frontmatter, a value containing a colon followed by a space needs quotes.",
+    },
+  ],
+  [
+    "unquoted_number",
+    {
+      meaning:
+        "A text or ID field holds a number without quotes, so the note's `1.10` reads as `1.1`.",
+      fix: 'Put the value in quotes, as in `version: "1.10"`.',
     },
   ],
   [

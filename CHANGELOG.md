@@ -2,6 +2,7 @@
 
 ## [Unreleased]
 
+- `rzm validate` and the app's issue list report a number without quotes in a text or ID field when reading it changes how it is written. `version: 1.10` reads as `1.1`, `serial: 007` as `7`. Put the value in quotes, as in `version: "1.10"`, to keep it. A vault with such a value now fails `rzm validate` until it is fixed. The first start after this update rewrites the ontology index once; no text is sent to the embedding provider again.
 - `rzm agent next-id` reports an unknown type, unsupported identifier, or invalid path before it builds or refreshes the index. Valid requests still check the latest identifiers.
 - The index takes about a quarter less disk space, because two tables no longer give every note a page of its own that is mostly empty. An index of 5,000 notes shrinks from 151 MB to 110 MB. Existing indexes are converted once, the first time this version opens them. Nothing is sent to an embedding provider again.
 - A first `rzm index`, and one after a large change, reads and prepares several notes at once where it took them one by one. In a vault of 5,000 notes a first index takes about 3.6 s instead of 4.0 s.
