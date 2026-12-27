@@ -15,9 +15,10 @@
  *   audit      - Standalone full-vault audit + modeling-core builders + optional JudgePacket
  */
 import { createHash, randomUUID } from 'node:crypto';
-import { existsSync, readFileSync, realpathSync } from 'node:fs';
+import { existsSync, realpathSync } from 'node:fs';
 import { link, lstat, mkdir, readFile, readdir, realpath, rename, rm, stat, unlink, writeFile } from 'node:fs/promises';
 import { basename, dirname, isAbsolute, join, posix, relative, resolve, sep } from 'node:path';
+import { text } from 'node:stream/consumers';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { parseArgs } from 'node:util';
 import {
@@ -2890,16 +2891,6 @@ export async function auditVaultGraph(
 // 5. CLI & Rhizome Module Action Entrypoint
 // ===========================================================================
 
-function readRawStdin() {
-  try {
-    if (process.stdin.isTTY) return '';
-    return readFileSync(0, 'utf8');
-  } catch (error) {
-    if (error.code === 'EAGAIN' || error.code === 'EOF') return '';
-    throw error;
-  }
-}
-
 async function main() {
   const { values: flags, positionals } = parseArgs({
     allowPositionals: true,
@@ -2947,7 +2938,7 @@ async function main() {
   // Only read stdin when running as a Rhizome module action (!cliCommand) or `apply` without `--input`.
   // Reading fd 0 unconditionally blocks indefinitely on Windows when spawned with an open pipe (e.g. execFile).
   const needsStdin = !cliCommand || (cliCommand === 'apply' && !flags.input);
-  const rawStdin = needsStdin ? readRawStdin() : '';
+  const rawStdin = needsStdin && !process.stdin.isTTY ? await text(process.stdin) : '';
 
   // If invoked as a Rhizome module action (no CLI subcommand, JSON object on stdin):
   let actionInput = {};
