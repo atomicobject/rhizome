@@ -320,9 +320,9 @@ export const restrictedLinks = (area, rows) => {
   return { ours: paths.filter((p) => inText.has(p)), outside: paths.filter((p) => !inText.has(p)) };
 };
 
-/** The claims a client reader may not see that `summary`, in the note `path`, links to. */
-export async function restrictedInSummary(gql, path, summary) {
-  const text = await resolveText(gql, { path, audience: 'client', summary, findings: [], cited: [] });
+/** The claims a client reader may not see that `written`, in the note `path`, links to. */
+export async function restrictedInText(gql, path, written) {
+  const text = await resolveText(gql, { path, audience: 'client', summary: written, findings: [], cited: [] });
   const links = [...new Set(Object.values(text.resolved).filter(Boolean))];
   return restrictedLinks({ ...text, links }, await readCitedRows(gql, links)).ours;
 }

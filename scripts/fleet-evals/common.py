@@ -42,7 +42,11 @@ def owned_counts(run):
         owner = field(text, "owner")[10:-2]
         counts[owner] = counts.get(owner, 0) + 1
     unowned = counts.pop("", 0)
-    return unowned, all(re.search(rf"{owner.split()[0]}\D{{0,60}}(?<!\d){n}(?!\d)|(?<!\d){n}\W{{1,10}}{owner.split()[0]}", run.answer) for owner, n in counts.items())
+    counts = {owner.split()[0]: n for owner, n in counts.items()}
+    # An answer puts every count after the name or every count before it, so a neighbor's count never passes.
+    after = all(re.search(rf"\b{name}\b[^\d\n]{{0,60}}(?<!\d){n}(?!\d)", run.answer) for name, n in counts.items())
+    before = all(re.search(rf"(?<!\d){n}\b[^\d\n]{{0,60}}?\b{name}\b", run.answer) for name, n in counts.items())
+    return unowned, after or before
 
 
 def checked_only(run, note):

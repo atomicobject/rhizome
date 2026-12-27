@@ -15,6 +15,7 @@ import (
 	"github.com/atomicobject/rhizome/pkg/app/provideraccess"
 	appruntime "github.com/atomicobject/rhizome/pkg/app/runtime"
 	"github.com/atomicobject/rhizome/pkg/embeddings"
+	embsqlite "github.com/atomicobject/rhizome/pkg/embeddings/sqlite"
 	"github.com/atomicobject/rhizome/pkg/notemeta"
 	"github.com/atomicobject/rhizome/pkg/sqliteutil"
 	semdb "github.com/atomicobject/rhizome/pkg/store"
@@ -56,7 +57,10 @@ func setupSummary(ctx context.Context, root string) string {
 }
 
 // indexState is what the index means for search.
-type indexState struct{ readable, embeddingsPending bool }
+type indexState struct {
+	readable, embeddingsPending bool
+	notes, code                 int
+}
 
 func indexSummary(ctx context.Context, def obsidian.VaultDefinition, resolved repoconfig.Resolved, metadata notemeta.Indexer) (string, indexState) {
 	store, err := semdb.OpenReadOnlyExisting(repoconfig.UnifiedIndexPath(def.BasePath(), resolved.Code.IndexPath), ctx, sqliteutil.Options{})
@@ -71,7 +75,7 @@ func indexSummary(ctx context.Context, def obsidian.VaultDefinition, resolved re
 	if err != nil {
 		return "not checked: " + err.Error(), indexState{}
 	}
-	state := indexState{readable: true, embeddingsPending: fresh.EmbeddingsPending}
+	state := indexState{readable: true, embeddingsPending: fresh.EmbeddingsPending, notes: fresh.Notes, code: fresh.Code}
 	held := fmt.Sprintf("notes: %d, code files: %d", fresh.Notes, fresh.Code)
 	switch {
 	case fresh.Changed > 0:
@@ -84,19 +88,31 @@ func indexSummary(ctx context.Context, def obsidian.VaultDefinition, resolved re
 
 func searchSummary(ctx context.Context, resolved repoconfig.Resolved, index indexState) string {
 	var on, working, problems, failing []string
+	unusable := ""
 	code, _ := resolved.CodeEmbeddingsFor(resolved.NoteEmbeddings)
 	code.Enabled = code.Enabled && resolved.Code.Enabled
 	for _, part := range []struct {
-		name string
-		cfg  embeddings.Config
-	}{{"notes", resolved.NoteEmbeddings}, {"code", code}} {
+		name   string
+		domain embsqlite.Domain
+		cfg    embeddings.Config
+		held   int
+	}{{"notes", embsqlite.Notes, resolved.NoteEmbeddings, index.notes}, {"code", embsqlite.Code, code, index.code}} {
 		if !part.cfg.Enabled {
 			continue
 		}
-		if err := embeddingProviderProblem(ctx, part.cfg); err != nil {
+		stored, err := embeddingProviderProblem(ctx, part.cfg)
+		if err != nil {
 			failing = append(failing, part.name)
 			problems = append(problems, err.Error())
 			continue
+		}
+		if index.readable && part.held > 0 {
+			err := embsqlite.ValidateExisting(ctx, embsqlite.File(part.cfg.IndexPath), part.domain, stored)
+			if errors.Is(err, embeddings.ErrNotEmbedded) {
+				unusable = "the index has no embeddings yet"
+			} else if err != nil {
+				unusable = "the index has other embeddings (" + err.Error() + ")"
+			}
 		}
 		working = append(working, part.name)
 		on = append(on, strings.TrimSpace(part.cfg.Provider+" "+part.cfg.Model))
@@ -117,25 +133,31 @@ func searchSummary(ctx context.Context, resolved repoconfig.Resolved, index inde
 		summary += "; it needs the index"
 	case index.embeddingsPending:
 		summary += "; some text has no embeddings yet, so run `rzm index`"
+	case unusable != "":
+		// A plain run embeds only what changed. A rebuild embeds the rest and keeps what was paid for.
+		summary += "; " + unusable + ", so run `rzm index --rebuild`"
 	}
 	return summary
 }
 
-// embeddingProviderProblem checks what this computer has. It sends nothing and,
-// unlike an index run, does not start Ollama or pull its model.
-func embeddingProviderProblem(ctx context.Context, cfg embeddings.Config) error {
+// embeddingProviderProblem checks what this computer has, and returns what an index made with it would
+// record. It sends nothing and, unlike an index run, does not start Ollama or pull its model.
+func embeddingProviderProblem(ctx context.Context, cfg embeddings.Config) (embeddings.IndexMetadata, error) {
 	if strings.EqualFold(strings.TrimSpace(cfg.Provider), "ollama") && embeddings.OllamaEndpointIsLocal(cfg.Endpoint) && !embeddings.OllamaInstalled() {
-		return errors.New(embeddings.FormatOllamaEnsureError(embeddings.ErrOllamaNotInstalled, cfg.Model))
+		return embeddings.IndexMetadata{}, errors.New(embeddings.FormatOllamaEnsureError(embeddings.ErrOllamaNotInstalled, cfg.Model))
 	}
 	providerCfg, err := provideraccess.Default().EmbeddingConfig(vaultconfig.FromContext(ctx), cfg, "")
 	if err != nil {
-		return err
+		return embeddings.IndexMetadata{}, err
 	}
 	provider, err := embeddings.NewProvider(providerCfg)
-	if closer, ok := provider.(io.Closer); ok && err == nil {
+	if err != nil {
+		return embeddings.IndexMetadata{}, err
+	}
+	if closer, ok := provider.(io.Closer); ok {
 		_ = closer.Close()
 	}
-	return err
+	return embeddings.MetadataForProvider(provider, providerCfg), nil
 }
 
 func runtimeSummary(ctx context.Context, root string) string {

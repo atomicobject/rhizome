@@ -330,6 +330,31 @@ test('a client read withholds a saved summary that links to a restricted claim, 
   }
 });
 
+test('a client finding that spells a restricted link its own way shows no text', async () => {
+  const files = cityFiles();
+  for (const [link, indexed] of [['[[../../assertions/a-3]]', true], ['[[assertions/a-3|`cap`]]', false]]) {
+    const root = vault({ ...files, [INTAKE]: files[INTAKE].replace(/## Findings\n\n/, `## Findings\n\n- The secret cap is nine (${link}).\n`) });
+    try {
+      const { gql: read } = fixture(root, cityClaims());
+      const gql = async (...args) => {
+        const data = await read(...args);
+        for (const n of [data.n ?? [], data.neighborhood ?? []].flat()) {
+          if (n.path === INTAKE) n.findingsSection = { citedAssertions: ['a-1', ...(indexed ? ['a-3'] : [])].map((id) => ({ path: `assertions/${id}.md` })) };
+        }
+        return data;
+      };
+      const { cities } = await core.readAllCities(gql);
+      const intake = cities.flatMap((c) => c.neighborhoods).find((n) => n.path === INTAKE);
+      assert.equal(intake.summary, core.WITHHELD, link);
+      assert.ok(!JSON.stringify(cities.map((c) => c.neighborhoods)).includes('secret cap'), link);
+      assert.ok(!JSON.stringify((await packets(gql, { neighborhood: INTAKE })).packets[0]).includes('secret cap'), link);
+      assert.equal((await verify(gql)).ok, false, link);
+    } finally {
+      rmSync(root, { recursive: true, force: true });
+    }
+  }
+});
+
 // ---------------------------------------------------------------- attach
 
 // Candidate scores by group. `u-shift` scores higher against intake as intake grows (its

@@ -12,7 +12,7 @@
  * unassigned. A claim in two concepts may sit in one neighborhood of each. Findings links never
  * feed membership: they are read only by the shared `verifyFindings`.
  */
-import { CITED_SELECTION, hash32, isRestricted, isSuperseded, isWithdrawn, linksUnchecked, parseAreaBody, readCitedRows, resolveTargets, restrictedInSummary, verifyFindings } from './areas-core.mjs';
+import { CITED_SELECTION, hash32, isRestricted, isSuperseded, isWithdrawn, linksUnchecked, parseAreaBody, readCitedRows, resolveTargets, restrictedInText, verifyFindings } from './areas-core.mjs';
 
 /** A neighborhood with more eligible members than this shows a "too big" flag (no recursive split in v1). */
 export const TOO_BIG = 35;
@@ -103,14 +103,15 @@ const tally = (rows, key) => {
 /** Live facts for one concept's neighborhoods (US2): eligible and unassigned members, per
  * neighborhood member-wide freshness, verified findings and client redaction.
  * - `rows`: the concept's member rows (MEMBER_SELECTION); `cited`: extra cited rows (outside the
- *   concept); `resolved`: finding target resolutions (`resolveTargets`); `restrictedSummaries`:
- *   neighborhoods a client reads whose summary links to a claim clients may not see.
+ *   concept); `resolved`: finding target resolutions (`resolveTargets`); `restrictedText`:
+ *   neighborhoods a client reads whose summary, or a finding the verifier cannot resolve, links to a
+ *   claim clients may not see.
  * - `products`: the active product scope; each neighborhood's own `products` narrows it further.
  * - `audience`: the reader. `client` withholds a `team` neighborhood's text and applies client
  *   restriction rules to every neighborhood; otherwise each neighborhood's own audience applies.
  * Errors are hard (verify fails): duplicate kbIds across this concept's neighborhoods and kbIds
  * that name more than one member row. Stale member ids are warnings. */
-export function computeCity({ concept, neighborhoods, rows, cited = [], resolved = {}, restrictedSummaries = [], products = [], audience = null }) {
+export function computeCity({ concept, neighborhoods, rows, cited = [], resolved = {}, restrictedText = [], products = [], audience = null }) {
   const conceptPath = typeof concept === 'string' ? concept : concept.path;
   const byPath = new Map(rows.map((r) => [r.path, r]));
   const byKbId = new Map();
@@ -161,9 +162,10 @@ export function computeCity({ concept, neighborhoods, rows, cited = [], resolved
     const restrictedFinding = (f) => f.problems.some((p) => p.reason === 'restricted');
     // A link the index does not record could lead to any claim, so a client sees none of that text.
     const unchecked = client && n.unchecked;
-    const textProblem = unchecked ? 'not-wikilink' : client && restrictedSummaries.includes(n.path) ? 'restricted' : null;
+    const textProblem = unchecked ? 'not-wikilink' : client && restrictedText.includes(n.path) ? 'restricted' : null;
+    const hidden = (f) => restrictedFinding(f) || (textProblem === 'restricted' && f.problems.some((p) => p.reason === 'unresolved'));
     const clientWithheld = teamHidden || !!textProblem || (client && (newlyRestrictedMembers > 0 || findings.some(restrictedFinding)));
-    const shownFindings = findings.map((f) => (teamHidden || unchecked || (clientWithheld && restrictedFinding(f))
+    const shownFindings = findings.map((f) => (teamHidden || unchecked || (clientWithheld && hidden(f))
       ? { ...f, text: null, withheld: true, citations: f.citations.map((c) => ({ ...c, headline: null })) }
       : f));
     return {
@@ -223,14 +225,16 @@ async function citations(gql, neighborhoods, rows, audience) {
   const haveKbIds = new Set(rows.map((r) => r.kbId).filter(Boolean));
   const outside = [...new Set(neighborhoods.flatMap((n) => n.cited))].filter((p) => !have.has(p));
   const missingIds = [...new Set(neighborhoods.flatMap((n) => n.members))].filter((id) => !haveKbIds.has(id));
-  const [citedPaths, missingRows, resolved, inSummaries] = await Promise.all([
+  const [citedPaths, missingRows, resolved] = await Promise.all([
     readCitedRows(gql, outside),
     missingIds.length ? readMissingMemberRows(gql, missingIds) : [],
     resolveTargets(gql, neighborhoods),
-    Promise.all(neighborhoods.map((n) => (audience === 'client' || n.audience === 'client' ? restrictedInSummary(gql, n.path, n.summary) : []))),
   ]);
+  // A finding can spell a link so that the index follows it and the verifier does not, or the reverse.
+  const unlisted = (n) => n.findings.filter((f) => f.targets.some((t) => !n.cited.includes(resolved[t]))).map((f) => f.text);
+  const restricted = await Promise.all(neighborhoods.map((n) => (audience === 'client' || n.audience === 'client' ? restrictedInText(gql, n.path, [n.summary ?? '', ...unlisted(n)].join('\n')) : [])));
   const merged = [...new Map([...citedPaths, ...missingRows].map((r) => [r.path, r])).values()];
-  return { cited: merged, resolved, restrictedSummaries: neighborhoods.filter((_, i) => inSummaries[i].length).map((n) => n.path) };
+  return { cited: merged, resolved, restrictedText: neighborhoods.filter((_, i) => restricted[i].length).map((n) => n.path) };
 }
 
 /** The city-scoped read (US4) Atlas and `reads/neighborhoods.js` share: one concept's

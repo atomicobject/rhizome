@@ -248,7 +248,7 @@ export async function packets(gql, { top = core.DEFAULT_TOP, area } = {}) {
     const a = byPath.get(pick.path);
     if (!a) throw new Error(`no Area note at ${pick.path}`);
     // Old text can carry a claim restricted since it was written: write it afresh, and show it to no one.
-    const withheld = (c) => a.audience === 'client' && !!c.summary && (c.citable === 0 || c.citesRestricted);
+    const withheld = (c) => a.audience === 'client' && (!!c.summary || c.findings.length > 0) && (c.citable === 0 || c.citesRestricted);
     const hideText = a.citesRestricted || withheld(a);
     if (hideText) pick.mode = 'rewrite';
     const rewrite = pick.mode === 'rewrite' || !a.summarizedAt;
@@ -344,7 +344,7 @@ export async function apply(root, gql, { area, summary, findings, rewrite = fals
   draft.cited = [...new Set(Object.values(resolved).filter(Boolean))];
   const tree = core.buildTree(areas.map((a) => (a.path === area ? draft : a)));
   const checks = core.verifyFindings(draft, tree, await core.readCitedRows(gql, draft.cited));
-  const ours = current.audience === 'client' ? await core.restrictedInSummary(gql, area, summary) : [];
+  const ours = current.audience === 'client' ? await core.restrictedInText(gql, area, summary) : [];
   const inSummary = ours.length ? [{ text: summary, ok: false, problems: ours.map((path) => ({ target: path, path, reason: 'restricted' })), citations: [] }] : [];
   const failing = [...checks.filter((c) => !c.ok), ...inSummary];
   if (failing.length) return { ok: false, refused: 'findings fail verification', findings: failing };

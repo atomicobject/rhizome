@@ -36,7 +36,7 @@ import { dirname, join, resolve, sep } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { parseArgs } from 'node:util';
 import { claimExcerpt, rzmQuery } from './areas.mjs';
-import { DEFAULT_TOP, REWRITE_AFTER_PATCHES, SCORE_THRESHOLD, linksUnchecked, parseAreaBody, pickClaims, readCitedRows, resolveTargets, restrictedInSummary, verifyFindings } from './lib/areas-core.mjs';
+import { DEFAULT_TOP, REWRITE_AFTER_PATCHES, SCORE_THRESHOLD, linksUnchecked, parseAreaBody, pickClaims, readCitedRows, resolveTargets, restrictedInText, verifyFindings } from './lib/areas-core.mjs';
 import { findingFailures, judge } from './lib/baseline.mjs';
 import { askedForHelp } from './lib/help.mjs';
 import { makeModelCaller, parseBudget, resolveRzm, rzmModelClients } from './lib/model-calls.mjs';
@@ -58,7 +58,7 @@ const plural = (n, noun) => `${n} ${noun}${n === 1 ? '' : 's'}`;
 const round2 = (n) => Math.round(n * 100) / 100;
 const base = (p) => String(p ?? '').replace(/\.md$/i, '').split('/').pop();
 /** A client neighborhood whose text links to a claim its readers may not see, or in a way that cannot be checked. */
-const TEXT_PROBLEM = (reason) => ({ text: reason === 'restricted' ? 'In the summary' : 'In the summary or findings', ok: false, problems: [{ target: null, reason }], citations: [] });
+const TEXT_PROBLEM = (reason) => ({ text: 'In the summary or findings', ok: false, problems: [{ target: null, reason }], citations: [] });
 const noul = (instructions) => ({ type: 'noul', instructions });
 
 // ---------------------------------------------------------------- ranking (check, packet)
@@ -305,7 +305,7 @@ export async function apply(root, gql, { neighborhood, summary, findings, rewrit
   draft.resolved = await resolveTargets(gql, [draft]);
   draft.cited = [...new Set(Object.values(draft.resolved).filter(Boolean))];
   const checks = verifyFindings(draft, null, await readCitedRows(gql, draft.cited), undefined, { isMember: (r) => members.has(r.path) });
-  const restricted = current.audience === 'client' ? await restrictedInSummary(gql, neighborhood, summary) : [];
+  const restricted = current.audience === 'client' ? await restrictedInText(gql, neighborhood, summary) : [];
   const failing = [...checks.filter((c) => !c.ok), ...(restricted.length ? [{ text: summary, ok: false, problems: restricted.map((path) => ({ target: path, path, reason: 'restricted' })), citations: [] }] : [])];
   if (failing.length) return { ok: false, refused: 'findings fail verification', findings: failing };
 

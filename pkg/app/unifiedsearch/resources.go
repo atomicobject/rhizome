@@ -60,7 +60,8 @@ func openSearchResources(ctx context.Context, opts Options) (searchResources, er
 
 	// Without embeddings or a provider there is still text to search. An index
 	// embedded by another model still fails below: its owner has to choose.
-	const notEmbedded = "there are no embeddings yet; run `rzm index`"
+	// A plain index run embeds only what changed, so it adds none to notes indexed while search was off.
+	const notEmbedded = "there are no embeddings yet; run `rzm index --rebuild`"
 	var warnings []search.Warning
 	var textOnlyKinds, textOnlyReason string
 	var resolved repoconfig.Resolved

@@ -381,3 +381,31 @@ func TestRebuildReportsTheEmbeddingsItKept(t *testing.T) {
 	require.NoError(t, os.WriteFile(repoconfig.UnifiedIndexPath(vault, ""), []byte("not a database"), 0o600))
 	require.Regexp(t, `no embeddings could be kept: .*file is not a database\n`, rebuildTestIndex(t, vault, "--rebuild"))
 }
+
+// Turning search on, or changing its model, after an index run leaves nothing waiting for a provider,
+// so status has to look at what the index stores.
+func TestStatusSaysWhenTheIndexHasNoUsableEmbeddings(t *testing.T) {
+	endpoint, _ := countingEmbeddingServer(t)
+	vault := embeddedRebuildVault(t, endpoint)
+	config := filepath.Join(vault, ".rhizome", "config.yml")
+	on, err := os.ReadFile(config)
+	require.NoError(t, err)
+	status := func() string {
+		out, _, err := runCLIWithVault(t, []string{"status", "--vault", vault}, "", vault)
+		require.NoError(t, err)
+		return out
+	}
+	require.NoError(t, os.WriteFile(config, bytes.ReplaceAll(on, []byte("enabled: true\n  provider"), []byte("enabled: false\n  provider")), 0o600))
+	rebuildTestIndex(t, vault)
+	require.Contains(t, status(), "Search   text only: semantic search is off")
+
+	require.NoError(t, os.WriteFile(config, on, 0o600))
+	require.Contains(t, status(), "Search   semantic (openai text-embedding-3-small); the index has no embeddings yet, so run `rzm index --rebuild`")
+	rebuildTestIndex(t, vault, "--rebuild")
+	require.Contains(t, status(), "Search   semantic (openai text-embedding-3-small)\n")
+
+	require.NoError(t, os.WriteFile(config, bytes.ReplaceAll(on, []byte("3-small"), []byte("3-large")), 0o600))
+	require.Contains(t, status(), "the index has other embeddings (model mismatch: have text-embedding-3-small, expected text-embedding-3-large), so run `rzm index --rebuild`")
+	rebuildTestIndex(t, vault, "--rebuild")
+	require.Contains(t, status(), "Search   semantic (openai text-embedding-3-large)\n")
+}

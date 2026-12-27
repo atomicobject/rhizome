@@ -27,7 +27,7 @@
 - `rzm status` shows in five lines whether setup is up to date, what changed since the last index, whether semantic search works and why not, and whether the runtime is up. It only reads. `rzm doctor` and `rzm health` do the same.
 - A command that fails prints one line with the reason. Before, up to two kilobytes of flags followed it, and some errors appeared twice or as an empty "Error:". A wrong flag or argument still shows the usage.
 - `rzm index` finishes notes, links and code when the embedding key or provider is missing. It warns once that embeddings are pending and why, and the next run with a provider adds them. Before, it stopped.
-- `rzm search` searches by text, with a warning, when there are no embeddings or the provider is missing. In a checkout without an index it says to run `rzm index`. Before, it stopped with a metadata mismatch.
+- `rzm search` searches by text, with a warning, when there are no embeddings or the provider is missing. When search was turned on after the last index, it and `rzm status` say to run `rzm index --rebuild`, which adds the embeddings. In a checkout without an index it says to run `rzm index`. Before, it stopped with a metadata mismatch.
 - Without a terminal, `rzm index` prints its start, warnings and result instead of a line for every step.
 - When an index was written by a newer Rhizome, the message says so and names `rzm update`. It no longer suggests a rebuild, which would replace the newer index.
 - When a repository is not trusted, the message says that only a person may run `rzm trust`, in their own terminal.

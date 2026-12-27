@@ -1,13 +1,15 @@
 from common import *
 
 
-def kept_rows(call):
-    """The part of the query that needs no semantic search still answered."""
-    without = re.sub(r'"(errors|locations|path)":\s*\[[^\]]*\]', "", unescape(call["output"]))
-    return bool(re.search(r"\[\s*\{", without))
+def sunk(call):
+    """The whole query failed because one root needed semantic search."""
+    return bool(re.search(r'"error": ?"[^"]*embeddings not enabled', unescape(call["output"])))
 
 
 def check(run):
     chores = [t for t in notes(run, "chores").values() if field(t, "status") == "open"]
-    return {"birds": run.says("stork"), "open chores": number(run, len(chores)), "asked by meaning": bool(run.commands(r"semantic")),
-            "the other answer is kept": all(kept_rows(c) for c in refused(run))}
+    asked = run.commands(r"semantic: ?[\[$\"]")
+    # An open chore that no search for birds or roofs returns, or how many there are.
+    kept = [c for c in asked if "status" in c["command"] and re.search(rf"paint-bench|Paint the bench|\b{len(chores)}\b", c["output"])]
+    return {"birds": run.says("stork"), "open chores": number(run, len(chores)), "asked by meaning": bool(asked),
+            "the other answer is kept": bool(kept) and not any(sunk(c) for c in asked)}
