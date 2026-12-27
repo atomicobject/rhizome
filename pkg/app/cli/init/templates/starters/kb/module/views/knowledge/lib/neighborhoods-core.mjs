@@ -235,9 +235,10 @@ async function citations(gql, neighborhoods, rows, audience) {
   ]);
   // A finding can spell a link so that the index follows it and the verifier does not, or the reverse.
   const unlisted = (n) => n.findings.filter((f) => f.targets.some((t) => !n.cited.includes(resolved[t]))).map((f) => f.text);
-  const restricted = await Promise.all(neighborhoods.map((n) => (audience === 'client' || n.audience === 'client' ? restrictedInText(gql, n.path, [n.summary ?? '', ...unlisted(n)].join('\n')) : [])));
+  const client = neighborhoods.filter((n) => audience === 'client' || n.audience === 'client');
+  const restricted = await restrictedInText(gql, client.map((n) => ({ path: n.path, text: [n.summary ?? '', ...unlisted(n)].join('\n') })));
   const merged = [...new Map([...citedPaths, ...missingRows].map((r) => [r.path, r])).values()];
-  return { cited: merged, resolved, restrictedText: neighborhoods.filter((_, i) => restricted[i].length).map((n) => n.path) };
+  return { cited: merged, resolved, restrictedText: client.filter((_, i) => restricted[i].length).map((n) => n.path) };
 }
 
 /** The city-scoped read (US4) Atlas and `reads/neighborhoods.js` share: one concept's

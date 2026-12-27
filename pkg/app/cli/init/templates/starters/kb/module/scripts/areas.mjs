@@ -344,7 +344,7 @@ export async function apply(root, gql, { area, summary, findings, rewrite = fals
   draft.cited = [...new Set(Object.values(resolved).filter(Boolean))];
   const tree = core.buildTree(areas.map((a) => (a.path === area ? draft : a)));
   const checks = core.verifyFindings(draft, tree, await core.readCitedRows(gql, draft.cited));
-  const ours = current.audience === 'client' ? await core.restrictedInText(gql, area, summary) : [];
+  const ours = current.audience === 'client' ? (await core.restrictedInText(gql, [{ path: area, text: summary }]))[0] : [];
   const inSummary = ours.length ? [{ text: summary, ok: false, problems: ours.map((path) => ({ target: path, path, reason: 'restricted' })), citations: [] }] : [];
   const failing = [...checks.filter((c) => !c.ok), ...inSummary];
   if (failing.length) return { ok: false, refused: 'findings fail verification', findings: failing };

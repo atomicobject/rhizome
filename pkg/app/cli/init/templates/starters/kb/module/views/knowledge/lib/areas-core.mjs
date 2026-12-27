@@ -292,24 +292,33 @@ export function linksUnchecked(area, note) {
   if (!defined.size) return false;
   return text.replace(/\[\[[^[\]]+\]\](?!\[(?!\[))|\[[^[\]]*\]\([^)]*\)/g, ' ').includes('[') || labels(text).some((label) => defined.has(label));
 }
-/** The ways Rhizome reads a wikilink target: as written, from the note's folder, by file name. */
+/** The ways Rhizome reads a wikilink target: as a link, which follows aliases, then as a path, from the note's folder, by file name. */
 const readings = (area, target) => {
   const parts = [];
   for (const p of `${area.path}/../${target}`.split('/')) if (p === '..') parts.pop(); else if (p !== '.') parts.push(p);
-  return [target, parts.join('/'), base(target)];
+  return [`[[${target}]]`, target, parts.join('/'), base(target)];
 };
 
 /** The claims an area's summary and findings link to, from targets `resolveText` resolved. */
 const textLinks = (area) => [...new Set(linkTargets(ownText(area)).map((t) => readings(area, t).map((r) => area.resolved?.[r]).find(Boolean)).filter(Boolean))];
 
-/** `area` with every claim link in its summary and findings resolved. */
-export async function resolveText(gql, area) {
-  const targets = linkTargets(ownText(area)).flatMap((t) => readings(area, t));
-  return { ...area, resolved: { ...area.resolved, ...(await resolveTargets(gql, [{ findings: [{ targets }] }])) } };
+/** `areas` with every claim link in their summaries and findings resolved, in as few queries as they
+ * fit: code mode queues only 32 calls, fewer than a knowledge base has notes. */
+export async function resolveText(gql, areas) {
+  const targets = areas.flatMap((a) => linkTargets(ownText(a)).flatMap((t) => readings(a, t)));
+  const resolved = await resolveTargets(gql, [{ findings: [{ targets }] }]);
+  return areas.map((a) => ({ ...a, resolved: { ...a.resolved, ...resolved } }));
 }
 
+/** `areas`, with `change` applied to those that `need` it, in one call. */
+const some = async (areas, need, change) => {
+  const chosen = areas.filter(need);
+  const changed = new Map((chosen.length ? await change(chosen) : []).map((a, i) => [chosen[i], a]));
+  return areas.map((a) => changed.get(a) ?? a);
+};
+
 /** `areas`, with the text of each that links to a claim its audience may not see resolved. */
-export const resolveRestricted = (gql, areas, rows) => Promise.all(areas.map((a) => (restrictedLinks(a, rows).outside.length ? resolveText(gql, a) : a)));
+export const resolveRestricted = (gql, areas, rows) => some(areas, (a) => restrictedLinks(a, rows).outside.length, (chosen) => resolveText(gql, chosen));
 
 /** The claims a client area links to that its audience may not see: `ours` in the summary and findings,
  * which a refresh rewrites, and `outside` them, which only a person can fix. From the index, so it
@@ -322,11 +331,12 @@ export const restrictedLinks = (area, rows) => {
   return { ours: paths.filter((p) => inText.has(p)), outside: paths.filter((p) => !inText.has(p)) };
 };
 
-/** The claims a client reader may not see that `written`, in the note `path`, links to. */
-export async function restrictedInText(gql, path, written) {
-  const text = await resolveText(gql, { path, audience: 'client', summary: written, findings: [], cited: [] });
-  const links = [...new Set(Object.values(text.resolved).filter(Boolean))];
-  return restrictedLinks({ ...text, links }, await readCitedRows(gql, links)).ours;
+/** For each note, the claims a client reader may not see that its `text` links to. */
+export async function restrictedInText(gql, notes) {
+  const texts = await resolveText(gql, notes.map(({ path, text }) => ({ path, audience: 'client', summary: text, findings: [], cited: [] })));
+  const links = [...new Set(Object.values(texts[0]?.resolved ?? {}).filter(Boolean))];
+  const rows = await readCitedRows(gql, links);
+  return texts.map((t) => restrictedLinks({ ...t, links }, rows).ours);
 }
 
 /** Checks each finding's citations (US4). A problem is one of: `uncited`, `unresolved`,
@@ -483,9 +493,8 @@ export const textWithheld = (a) => (!!a.summary || a.findings.length > 0) && (a.
 export async function readAreaNotes(gql) {
   const areas = (await gql(`{ area(first: 1000) { ${AREA_SELECTION} } }`)).area.map(areaFromRow);
   // The index skips some wikilinks, such as one with code in its alias, so resolve any it left out.
-  const missing = (a) => { const known = new Set([...a.cited, ...a.links].flatMap((p) => [stem(p), base(p)])); return linkTargets(ownText(a)).some((t) => !readings(a, t).slice(0, 2).some((r) => known.has(stem(r)))); };
-  return Promise.all(areas.map(async (a) => (a.audience === 'client' && missing(a)
-    ? { ...a, links: [...new Set([...a.links, ...textLinks(await resolveText(gql, a))])] } : a)));
+  const missing = (a) => { const known = new Set([...a.cited, ...a.links].flatMap((p) => [stem(p), base(p)])); return linkTargets(ownText(a)).some((t) => !readings(a, t).slice(1, 3).some((r) => known.has(stem(r)))); };
+  return some(areas, (a) => a.audience === 'client' && missing(a), async (chosen) => (await resolveText(gql, chosen)).map((a, i) => ({ ...chosen[i], links: [...new Set([...a.links, ...textLinks(a)])] })));
 }
 
 /** The CITED_SELECTION rows for these assertion paths. */
@@ -509,7 +518,7 @@ export async function resolveTargets(gql, areas) {
   const out = {};
   for (let i = 0; i < targets.length; i += 200) {
     const chunk = targets.slice(i, i + 200);
-    const refs = chunk.map((t) => (t.includes('/') && !t.endsWith('.md') ? `${t}.md` : t));
+    const refs = chunk.map((t) => (t.includes('/') && !/\.md$|^\[\[/i.test(t) ? `${t}.md` : t));
     const data = await gql(`{ ${refs.map((r, j) => `r${j}: resolve(ref: ${JSON.stringify(r)}) { found path resolvedType candidates { notePath kind typeName } }`).join(' ')} }`);
     chunk.forEach((t, j) => {
       const r = data?.[`r${j}`];

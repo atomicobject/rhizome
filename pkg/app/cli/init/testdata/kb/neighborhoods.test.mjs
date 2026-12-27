@@ -150,7 +150,7 @@ function fixture(root, claims, { vectors = {}, groupScore = null, concepts = [CL
     if (q.includes('resolve(ref:')) {
       const out = {};
       for (const [, alias, ref] of q.matchAll(/(r\d+): resolve\(ref: "([^"]+)"\)/g)) {
-        const path = resolveRef(ref);
+        const path = ref === '[[policy/an-alias]]' ? 'assertions/a-3.md' : resolveRef(ref);
         out[alias] = path ? { found: true, path, resolvedType: 'Assertion' } : { found: false, path: '', resolvedType: '' };
       }
       return out;
@@ -312,7 +312,7 @@ test('apply writes verified text and stamps; refuses non-member and restricted c
 test('a client read withholds a saved summary that links to a restricted claim, and refreshes it', async () => {
   const files = cityFiles();
   const caret = claim('limit^2', { sensitivity: 'leadership' });
-  for (const link of ['[[assertions/a-3]]', '[a claim](../../assertions/a-3.md)', '[[assertions/limit^2]]', '[[assertions/a-3%2Emd]]', '[[a [[assertions/a-3]]']) {
+  for (const link of ['[[assertions/a-3]]', '[a claim](../../assertions/a-3.md)', '[[assertions/limit^2]]', '[[assertions/a-3%2Emd]]', '[[a [[assertions/a-3]]', '[[policy/an-alias]]']) {
     const root = vault({ ...files, [INTAKE]: files[INTAKE].replace(/## Summary\n\n/, `## Summary\n\nRests on ${link}. `) });
     try {
       const { gql } = fixture(root, [...cityClaims(), caret]);
@@ -328,6 +328,20 @@ test('a client read withholds a saved summary that links to a restricted claim, 
     } finally {
       rmSync(root, { recursive: true, force: true });
     }
+  }
+});
+
+test('a concept with more neighborhoods than code mode queues calls is read in a few queries', async () => {
+  const files = Object.fromEntries(Array.from({ length: 60 }, (_, i) => [INTAKE.replace(/\.md$/, `-${i}.md`), noteFile({ id: `nb-${i}`, title: `N ${i}`, members: ['a-1'], summarizedAt: T0, patches: 1, summary: `See [[assertions/a-${i}]].`, findings: ['Email ([[assertions/a-1]]).'] })]));
+  const root = vault(files);
+  try {
+    const { gql, calls } = fixture(root, cityClaims());
+    const { cities } = await core.readAllCities(gql);
+    const read = cities.flatMap((c) => c.neighborhoods);
+    assert.deepEqual([read.length, read.filter((n) => n.summary === core.WITHHELD).map((n) => n.title)], [60, ['N 3']]);
+    assert.ok(calls.length < 16, `${calls.length} queries`);
+  } finally {
+    rmSync(root, { recursive: true, force: true });
   }
 });
 

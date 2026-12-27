@@ -305,7 +305,7 @@ export async function apply(root, gql, { neighborhood, summary, findings, rewrit
   draft.resolved = await resolveTargets(gql, [draft]);
   draft.cited = [...new Set(Object.values(draft.resolved).filter(Boolean))];
   const checks = verifyFindings(draft, null, await readCitedRows(gql, draft.cited), undefined, { isMember: (r) => members.has(r.path) });
-  const restricted = current.audience === 'client' ? await restrictedInText(gql, neighborhood, summary) : [];
+  const restricted = current.audience === 'client' ? (await restrictedInText(gql, [{ path: neighborhood, text: summary }]))[0] : [];
   const failing = [...checks.filter((c) => !c.ok), ...(restricted.length ? [{ text: summary, ok: false, problems: restricted.map((path) => ({ target: path, path, reason: 'restricted' })), citations: [] }] : [])];
   if (failing.length) return { ok: false, refused: 'findings fail verification', findings: failing };
 
