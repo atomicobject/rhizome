@@ -73,7 +73,7 @@ func TestLinkedWorktreeUsesMainCheckoutCurrentUser(t *testing.T) {
 
 func TestResolutionForConfigRequiresPerson(t *testing.T) {
 	cfg := CurrentUser{Ref: "people/ada.md"}
-	require.Empty(t, ResolutionForConfig(cfg, true, "people/ada.md", "people/ada.md", "Colthorp", "Person").ErrorCode)
+	require.Empty(t, ResolutionForConfig(cfg, true, "people/ada.md", "people/ada.md", "Ada", "Person").ErrorCode)
 	require.Equal(t, "unresolved_current_user", ResolutionForConfig(cfg, false, "", "", "", "").ErrorCode)
 	require.Equal(t, "current_user_not_person", ResolutionForConfig(cfg, true, "projects/foo.md", "projects/foo.md", "Foo", "Project").ErrorCode)
 }

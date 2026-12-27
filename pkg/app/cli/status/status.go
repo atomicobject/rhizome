@@ -2,6 +2,7 @@
 package status
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
@@ -110,7 +111,7 @@ func searchSummary(ctx context.Context, resolved repoconfig.Resolved, index inde
 			err := embsqlite.ValidateExisting(ctx, embsqlite.File(part.cfg.IndexPath), part.domain, stored)
 			// Waiting work is why there are none yet, and a plain run finishes it.
 			if errors.Is(err, embeddings.ErrNotEmbedded) && !index.embeddingsPending {
-				unusable = "the index has no embeddings yet"
+				unusable = cmp.Or(unusable, "the index has no embeddings yet")
 			} else if err != nil && !errors.Is(err, embeddings.ErrNotEmbedded) {
 				unusable = "the index has other embeddings (" + err.Error() + ")"
 			}

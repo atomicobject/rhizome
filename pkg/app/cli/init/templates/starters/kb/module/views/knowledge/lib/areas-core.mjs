@@ -149,7 +149,7 @@ const base = (p) => stem(p).split('/').pop();
 const tagName = (t) => String(t).replace(/^#/, '');
 
 /** The distinct wikilink targets in a text. */
-export const linkTargets = (text) => [...new Set([...text.matchAll(/\[\[([^\]|#]+)/g)].map((m) => m[1].trim()))];
+export const linkTargets = (text) => [...new Set([...text.matchAll(/\[\[([^\[\]|#]+)/g)].map((m) => m[1].trim()))];
 
 /** Whether a line is a heading by the `===` or `---` under it. */
 export const isUnderlined = (lines, i) => /^[^\s>#*+-]/.test(lines[i]) && /^(?:=+|-+)\s*$/.test(lines[i + 1] ?? '');
@@ -475,6 +475,9 @@ export function computeOutline(areas, counts, cited = [], { product = '' } = {})
   });
   return { areas: rows, total, unfiled, truncated, roots: tree.roots, kinds: Object.fromEntries(kinds), confidence: Object.fromEntries(confidence) };
 }
+
+/** Whether a client reader must not see an area's text: it cites, or may cite, a restricted claim. */
+export const textWithheld = (a) => (!!a.summary || a.findings.length > 0) && (a.citable === 0 || a.citesRestricted);
 
 /** Every Area note, through `gql(query, variables) → data` (a code-mode, CLI or kit client). */
 export async function readAreaNotes(gql) {

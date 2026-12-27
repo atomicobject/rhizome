@@ -502,3 +502,24 @@ test('follow-ups sorts open commitments by the day they are owed, and keeps to t
     assert.equal(ids(await run(root, 'follow-ups.js', { today: '2026-12-09', ...scope }, rzm))[0].length, 5);
   }
 });
+
+test('areas.js shows no text of a client Area whose cited claim became restricted', async (t) => {
+  const area = { path: 'areas/a.md', title: 'A', kbId: 'a', parent: null, concepts: [{ path: 'concepts/c.md' }], domains: [], products: [], summarizedAt: '2026-11-15T00:00:00Z', content: '## Summary\n\nThe secret cap is nine.\n\n## Findings\n\n- The secret cap ([[assertions/a-1]]).\n', findingsSection: { citedAssertions: [{ path: 'assertions/a-1.md' }] } };
+  const read = async (audience, sensitivity) => {
+    const claim = { path: 'assertions/a-1.md', kbId: 'a-1', headline: 'The secret cap is nine', kind: 'fact', sensitivity, tags: [], memberConcepts: [{ path: 'concepts/c.md' }], supersededBy: [] };
+    const ontologyQuery = async ({ query }) => {
+      const data = {};
+      if (query.startsWith('{ area(')) data.area = [{ ...area, audience }];
+      else if (query.includes('resolve(ref:')) for (const [, alias] of query.matchAll(/(r\d+): resolve\(/g)) data[alias] = { found: true, path: claim.path, resolvedType: 'Assertion' };
+      else if (query.startsWith('{ r: assertion(')) data.r = [claim];
+      else for (const [, alias] of query.matchAll(/(\w+): groupCounts/g)) data[alias] = { total: 1, truncated: false, groups: alias === 'live' ? [{ values: [['areas/a.md'], ['live'], [], []], count: 1 }] : [] };
+      return { ok: true, payload: { data } };
+    };
+    return JSON.stringify(await run(vault(t), 'areas.js', { area: area.path }, { ontologyQuery }));
+  };
+  assert.match(await read('client', null), /secret cap/);
+  assert.match(await read('team', 'leadership'), /secret cap/);
+  const hidden = await read('client', 'leadership');
+  assert.doesNotMatch(hidden, /secret cap/);
+  assert.match(hidden, /claims this audience cannot see/);
+});

@@ -312,7 +312,7 @@ test('apply writes verified text and stamps; refuses non-member and restricted c
 test('a client read withholds a saved summary that links to a restricted claim, and refreshes it', async () => {
   const files = cityFiles();
   const caret = claim('limit^2', { sensitivity: 'leadership' });
-  for (const link of ['[[assertions/a-3]]', '[a claim](../../assertions/a-3.md)', '[[assertions/limit^2]]', '[[assertions/a-3%2Emd]]']) {
+  for (const link of ['[[assertions/a-3]]', '[a claim](../../assertions/a-3.md)', '[[assertions/limit^2]]', '[[assertions/a-3%2Emd]]', '[[a [[assertions/a-3]]']) {
     const root = vault({ ...files, [INTAKE]: files[INTAKE].replace(/## Summary\n\n/, `## Summary\n\nRests on ${link}. `) });
     try {
       const { gql } = fixture(root, [...cityClaims(), caret]);

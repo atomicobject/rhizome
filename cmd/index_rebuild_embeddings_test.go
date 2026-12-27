@@ -410,7 +410,10 @@ func TestStatusSaysWhenTheIndexHasNoUsableEmbeddings(t *testing.T) {
 	require.NoError(t, os.WriteFile(filepath.Join(vault, "notes", "guide.md"), []byte("# Guide\n\nEdited.\n"), 0o600))
 	rebuildTestIndex(t, vault)
 	t.Setenv("RHIZOME_OPENAI_API_KEY", "fake-test-api-key")
-	require.Contains(t, status(), "the index has other embeddings (model mismatch: have text-embedding-3-small, expected text-embedding-3-large), so run `rzm index --rebuild`")
+	mismatch := "the index has other embeddings (model mismatch: have text-embedding-3-small, expected text-embedding-3-large), so run `rzm index --rebuild`"
+	require.Contains(t, status(), mismatch)
+	execRebuildTestIndex(t, vault, `DELETE FROM code_index_meta`)
+	require.Contains(t, status(), mismatch, "code without embeddings must not hide it")
 	rebuildTestIndex(t, vault, "--rebuild")
 	require.Contains(t, status(), "Search   semantic (openai text-embedding-3-large)\n")
 }

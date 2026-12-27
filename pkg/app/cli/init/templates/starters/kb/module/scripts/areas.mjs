@@ -248,7 +248,7 @@ export async function packets(gql, { top = core.DEFAULT_TOP, area } = {}) {
     const a = byPath.get(pick.path);
     if (!a) throw new Error(`no Area note at ${pick.path}`);
     // Old text can carry a claim restricted since it was written: write it afresh, and show it to no one.
-    const withheld = (c) => a.audience === 'client' && (!!c.summary || c.findings.length > 0) && (c.citable === 0 || c.citesRestricted);
+    const withheld = (c) => a.audience === 'client' && core.textWithheld(c);
     const hideText = a.citesRestricted || withheld(a);
     if (hideText) pick.mode = 'rewrite';
     const rewrite = pick.mode === 'rewrite' || !a.summarizedAt;
