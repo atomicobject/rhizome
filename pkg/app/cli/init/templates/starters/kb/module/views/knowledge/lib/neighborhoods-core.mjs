@@ -12,7 +12,7 @@
  * unassigned. A claim in two concepts may sit in one neighborhood of each. Findings links never
  * feed membership: they are read only by the shared `verifyFindings`.
  */
-import { CITED_SELECTION, hash32, isRestricted, isSuperseded, isWithdrawn, parseAreaBody, readCitedRows, resolveTargets, restrictedInSummary, verifyFindings } from './areas-core.mjs';
+import { CITED_SELECTION, hash32, isRestricted, isSuperseded, isWithdrawn, linksUnchecked, parseAreaBody, readCitedRows, resolveTargets, restrictedInSummary, verifyFindings } from './areas-core.mjs';
 
 /** A neighborhood with more eligible members than this shows a "too big" flag (no recursive split in v1). */
 export const TOO_BIG = 35;
@@ -59,6 +59,7 @@ export function neighborhoodFromRow(row) {
     rewrittenAt: row.rewrittenAt || null,
     patches: Number.isInteger(row.patches) ? row.patches : 0,
     membershipUpdatedAt: row.membershipUpdatedAt || null,
+    unchecked: linksUnchecked({ summary, findings }, row.content ?? ''),
     summary,
     findings,
     content: typeof row.content === 'string' ? row.content : null,
@@ -158,8 +159,10 @@ export function computeCity({ concept, neighborhoods, rows, cited = [], resolved
     const findings = verifyFindings({ ...n, audience: client ? 'client' : 'team', resolved }, null, allRows, undefined, { isMember: (r) => memberPaths.has(r.path) });
     const failingFindings = findings.filter((f) => !f.ok).length;
     const restrictedFinding = (f) => f.problems.some((p) => p.reason === 'restricted');
-    const clientWithheld = teamHidden || (client && (newlyRestrictedMembers > 0 || restrictedSummaries.includes(n.path) || findings.some(restrictedFinding)));
-    const shownFindings = findings.map((f) => (teamHidden || (clientWithheld && restrictedFinding(f))
+    // A link the index does not record could lead to any claim, so a client sees none of that text.
+    const unchecked = client && n.unchecked;
+    const clientWithheld = teamHidden || unchecked || (client && (newlyRestrictedMembers > 0 || restrictedSummaries.includes(n.path) || findings.some(restrictedFinding)));
+    const shownFindings = findings.map((f) => (teamHidden || unchecked || (clientWithheld && restrictedFinding(f))
       ? { ...f, text: null, withheld: true, citations: f.citations.map((c) => ({ ...c, headline: null })) }
       : f));
     return {

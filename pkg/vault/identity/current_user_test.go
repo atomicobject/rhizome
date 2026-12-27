@@ -11,20 +11,20 @@ import (
 
 func TestCurrentUserReadWriteUsesIgnoredAgentState(t *testing.T) {
 	root := t.TempDir()
-	cfg, err := WriteCurrentUser(root, "people/colthorp.md")
+	cfg, err := WriteCurrentUser(root, "people/ada.md")
 	require.NoError(t, err)
-	require.Equal(t, "people/colthorp.md", cfg.Ref)
+	require.Equal(t, "people/ada.md", cfg.Ref)
 
 	path := CurrentUserPath(root)
 	require.Equal(t, filepath.Join(root, ".rhizome", "agent", "user.yml"), path)
 	body, err := os.ReadFile(path)
 	require.NoError(t, err)
-	require.Contains(t, string(body), "ref: people/colthorp.md")
+	require.Contains(t, string(body), "ref: people/ada.md")
 
 	loaded, ok, err := ReadCurrentUser(root)
 	require.NoError(t, err)
 	require.True(t, ok)
-	require.Equal(t, CurrentUser{Version: 1, Ref: "people/colthorp.md", Source: path}, loaded)
+	require.Equal(t, CurrentUser{Version: 1, Ref: "people/ada.md", Source: path}, loaded)
 }
 
 func TestCurrentUserReadMissingIsNotAnError(t *testing.T) {
@@ -72,8 +72,8 @@ func TestLinkedWorktreeUsesMainCheckoutCurrentUser(t *testing.T) {
 }
 
 func TestResolutionForConfigRequiresPerson(t *testing.T) {
-	cfg := CurrentUser{Ref: "people/colthorp.md"}
-	require.Empty(t, ResolutionForConfig(cfg, true, "people/colthorp.md", "people/colthorp.md", "Colthorp", "Person").ErrorCode)
+	cfg := CurrentUser{Ref: "people/ada.md"}
+	require.Empty(t, ResolutionForConfig(cfg, true, "people/ada.md", "people/ada.md", "Colthorp", "Person").ErrorCode)
 	require.Equal(t, "unresolved_current_user", ResolutionForConfig(cfg, false, "", "", "", "").ErrorCode)
 	require.Equal(t, "current_user_not_person", ResolutionForConfig(cfg, true, "projects/foo.md", "projects/foo.md", "Foo", "Project").ErrorCode)
 }

@@ -291,6 +291,13 @@ func validationProductOutput(asJSON bool) (validate.ExecutionSurface, validation
 }
 
 func executeValidationProduct(cmd *cobra.Command, runner validationProductRunner, request validationProductRequest, renderer validationProductRenderer) error {
+	for _, name := range []string{"scope-note", "scope-target", "scope-ref"} {
+		if flag := cmd.Flags().Lookup(name); flag != nil && flag.Changed {
+			if err := actions.CheckScopeOption("--"+name, flag.Value.String()); err != nil {
+				return renderValidationProductError(cmd, renderer, err)
+			}
+		}
+	}
 	result, err := runValidationProduct(cmd.Context(), runner, request)
 	if err != nil {
 		return renderValidationProductError(cmd, renderer, err)

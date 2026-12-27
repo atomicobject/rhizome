@@ -218,6 +218,14 @@ func (s CodeModeValidationService) Call(ctx context.Context, input map[string]an
 	if err != nil {
 		return codeModeValidationFailure(err)
 	}
+	for _, name := range []string{"scopeNote", "scopeTarget", "scopeRef"} {
+		if input[name] == nil {
+			continue
+		}
+		if err := CheckScopeOption(name, codeModeString(input, name)); err != nil {
+			return codeModeValidationFailure(err)
+		}
+	}
 	request := ValidationProductRequest{
 		Selectors: selectors, Paths: append(scope, paths...), Surface: validate.SurfaceAgent,
 		MaxIssues: codeModeIntDefault(input, "maxIssues", 20), SkipAnchors: codeModeBool(input, "skipAnchors"),

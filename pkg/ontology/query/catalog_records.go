@@ -8,6 +8,7 @@ import (
 	"github.com/atomicobject/rhizome/pkg/ontology/readmodel"
 	ontoschema "github.com/atomicobject/rhizome/pkg/ontology/schema"
 	semdb "github.com/atomicobject/rhizome/pkg/store"
+	"slices"
 	"strings"
 )
 
@@ -186,9 +187,19 @@ func (e *executor) noteAssessment(ctx context.Context, notePath string) *ontolog
 	return assessments[notePath]
 }
 
+// noteIssueAssessment returns nil for a note without issues. An unquoted number
+// is advice about how the note is written, so it does not count here: the note's
+// fields read as they do in a clean note.
 func (e *executor) noteIssueAssessment(ctx context.Context, notePath string) *ontology.NoteAssessment {
 	assessments, err := e.loaders.issueAssessmentsByPaths(ctx, []string{notePath})
-	if err != nil {
+	if err != nil || assessments[notePath] == nil {
+		return nil
+	}
+	counted := *assessments[notePath]
+	counted.Issues = slices.DeleteFunc(slices.Clone(counted.Issues), func(issue ontology.ValidationIssue) bool {
+		return issue.Code == ontology.IssueCodeUnquotedNumber
+	})
+	if len(counted.Issues) < len(assessments[notePath].Issues) && !ontology.AssessmentHasIssues(&counted) {
 		return nil
 	}
 	return assessments[notePath]

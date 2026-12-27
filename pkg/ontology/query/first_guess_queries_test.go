@@ -235,6 +235,11 @@ func TestFilterOperatorVariableKeepsItsValue(t *testing.T) {
 	result := Execute(t.Context(), env.deps(nil), env.schema, prepared)
 	require.Empty(t, result.Errors)
 	require.Len(t, result.Data["chore"], 1)
+
+	open := runGuess(t, env, `query($op: FieldFilterOperator!) { chore(filters: {field: "status", op: $op, value: "open"}) { path } }`, map[string]any{"op": "IN"})
+	require.Len(t, open["chore"], 1)
+	open = runGuess(t, env, `query($op: FieldFilterOperator! = in) { chore(filters: {field: "status", op: $op, value: "open"}) { path } }`, nil)
+	require.Len(t, open["chore"], 1)
 }
 
 func TestQueriesReadAFieldByItsStoredKeyAndEnumsInAnyCase(t *testing.T) {

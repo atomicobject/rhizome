@@ -154,7 +154,8 @@ class Run:
         self.calls, by_id = [], {}
         for line in (out / "trace.jsonl").read_text().splitlines():
             event = json.loads(line) if line.startswith("{") else {}
-            content = event.get("message", {}).get("content")
+            message = event.get("message")
+            content = message.get("content") if isinstance(message, dict) else None
             for block in content if isinstance(content, list) else []:
                 if block.get("type") == "tool_use":
                     call = {"tool": block["name"], "input": block["input"], "command": block["input"].get("command", ""), "output": "", "error": False}

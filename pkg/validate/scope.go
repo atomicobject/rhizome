@@ -3,10 +3,12 @@ package validate
 import (
 	"errors"
 	"fmt"
+	"path"
 	"slices"
 	"strings"
 
 	"github.com/atomicobject/rhizome/pkg/paths"
+	"github.com/atomicobject/rhizome/pkg/vault/obsidian"
 )
 
 // ResolveScope returns the vault paths a caller named, spelled as they are on
@@ -81,12 +83,20 @@ func (r RunContext) issueInScope(issue Issue) bool {
 // requireScopedNotes refuses a path no selected check reads, such as an ignored
 // note: finding nothing there would look like a clean result.
 func (r RunContext) requireScopedNotes(checks []string) error {
-	for _, check := range checks {
-		if registration, ok := lookupCheck(check); !ok || !registration.Needs.Sources {
-			return nil
-		}
+	readsNotes := func(check string) bool {
+		registration, ok := lookupCheck(check)
+		return ok && registration.Needs.Sources
 	}
+	if !slices.ContainsFunc(checks, readsNotes) {
+		return nil
+	}
+	// Another check may still read a code folder or Rhizome's own files, but not an ignored note.
+	onlyNotes := !slices.ContainsFunc(checks, func(check string) bool { return !readsNotes(check) })
 	for _, scope := range r.scopePaths {
+		isNote := slices.Contains(obsidian.DefaultNoteExtensions, strings.ToLower(path.Ext(scope))) && !strings.HasPrefix(scope, ".rhizome/")
+		if !onlyNotes && !isNote {
+			continue
+		}
 		single := RunContext{scopePaths: []string{scope}}
 		if !slices.ContainsFunc(r.sourceSnapshot.paths, func(notePath string) bool { return single.inScope(notePath) }) {
 			return fmt.Errorf("%q holds no note that Rhizome reads, so it cannot be validated; check the file type, .rhizome/ignore and the include settings", scope)

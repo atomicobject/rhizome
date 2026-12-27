@@ -311,16 +311,20 @@ test('apply writes verified text and stamps; refuses non-member and restricted c
 
 test('a client read withholds a saved summary that links to a restricted claim, and refreshes it', async () => {
   const files = cityFiles();
-  const root = vault({ ...files, [INTAKE]: files[INTAKE].replace(/## Summary\n\n/, '## Summary\n\nRests on [[assertions/a-3]]. ') });
-  try {
-    const { gql } = fixture(root, cityClaims());
-    const { cities } = await core.readAllCities(gql);
-    const intake = cities.flatMap((c) => c.neighborhoods).find((n) => n.path === INTAKE);
-    assert.equal(intake.summary, core.WITHHELD);
-    assert.equal(rank(cities)[0].path, INTAKE);
-    assert.equal(rank(cities)[0].hard, true);
-  } finally {
-    rmSync(root, { recursive: true, force: true });
+  for (const link of ['[[assertions/a-3]]', '[a claim](../../assertions/a-3.md)']) {
+    const root = vault({ ...files, [INTAKE]: files[INTAKE].replace(/## Summary\n\n/, `## Summary\n\nRests on ${link}. `) });
+    try {
+      const { gql } = fixture(root, cityClaims());
+      const { cities } = await core.readAllCities(gql);
+      const intake = cities.flatMap((c) => c.neighborhoods).find((n) => n.path === INTAKE);
+      assert.equal(intake.summary, core.WITHHELD);
+      assert.equal(rank(cities)[0].path, INTAKE);
+      assert.equal(rank(cities)[0].hard, true);
+      const refused = await apply(root, gql, { neighborhood: INTAKE, summary: `Rests on ${link}.`, findings: ['Intake is open ([[assertions/a-1]]).'] });
+      assert.equal(refused.ok, false, link);
+    } finally {
+      rmSync(root, { recursive: true, force: true });
+    }
   }
 });
 

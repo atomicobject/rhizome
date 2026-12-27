@@ -42,10 +42,19 @@ func SplitValidationArgs(args []string) (selectors, scope []string) {
 // ScopeInputs returns every path that limits the run, --scope-note included.
 func (request ValidationProductRequest) ScopeInputs() []string {
 	scope := slices.Clone(request.Paths)
-	if strings.TrimSpace(request.ScopeNote) != "" {
+	if request.ScopeNote != "" {
 		scope = append(scope, request.ScopeNote)
 	}
 	return scope
+}
+
+// CheckScopeOption refuses a scope option that was given without a value. The
+// run would otherwise cover, and repair, the whole vault.
+func CheckScopeOption(name, value string) error {
+	if strings.TrimSpace(value) == "" {
+		return fmt.Errorf("%s is empty, such as one from an unset variable; leave it out to cover the whole vault", name)
+	}
+	return nil
 }
 
 type ValidationProductRunner interface {

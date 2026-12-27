@@ -51,7 +51,7 @@ func PrepareWithOptions(execSchema *ExecutableSchema, raw string, opts PrepareOp
 		}
 		return nil, gqlErrors(gqlerror.List{gqlerror.Wrap(err)})
 	}
-	coerceInputValues(execSchema, doc)
+	coerceInputValues(execSchema, doc, opts.Variables)
 	errs := validator.ValidateWithRules(execSchema.Schema, doc, nil)
 	if len(errs) > 0 {
 		return nil, describeInputs(execSchema.Schema, gqlErrors(errs))

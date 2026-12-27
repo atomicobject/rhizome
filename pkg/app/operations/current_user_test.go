@@ -15,15 +15,15 @@ func TestCurrentUserLookupFromQueryResult(t *testing.T) {
 	lookup, err := CurrentUserLookupFromQueryResult(ontologyquery.Result{Data: map[string]any{
 		"resolve": map[string]any{
 			"found":        true,
-			"path":         "people/drew.md",
+			"path":         "people/ada.md",
 			"title":        "Drew",
 			"resolvedType": identity.CurrentUserType,
-			"ref":          map[string]any{"ref": "people/drew.md"},
+			"ref":          map[string]any{"ref": "people/ada.md"},
 		},
 	}})
 	require.NoError(t, err)
 	require.Equal(t, CurrentUserLookup{
-		Found: true, ResolvedRef: "people/drew.md", Path: "people/drew.md", Title: "Drew", TypeName: identity.CurrentUserType,
+		Found: true, ResolvedRef: "people/ada.md", Path: "people/ada.md", Title: "Drew", TypeName: identity.CurrentUserType,
 	}, lookup)
 }
 
@@ -36,9 +36,9 @@ func TestCurrentUserServiceShowAndSet(t *testing.T) {
 	require.NoError(t, err)
 	require.Equal(t, identity.MissingResolution(), missing)
 
-	set, err := service.Set(vaultRoot, "people/drew.md")
+	set, err := service.Set(vaultRoot, "people/ada.md")
 	require.NoError(t, err)
-	require.Equal(t, identity.Resolution{Configured: true, Ref: "people/drew.md", Source: identity.CurrentUserPath(vaultRoot)}, set)
+	require.Equal(t, identity.Resolution{Configured: true, Ref: "people/ada.md", Source: identity.CurrentUserPath(vaultRoot)}, set)
 
 	shown, err := service.Show(vaultRoot)
 	require.NoError(t, err)
@@ -48,11 +48,11 @@ func TestCurrentUserServiceShowAndSet(t *testing.T) {
 func TestCurrentUserServiceValidate(t *testing.T) {
 	t.Parallel()
 	vaultRoot := t.TempDir()
-	_, err := identity.WriteCurrentUser(vaultRoot, "people/drew.md")
+	_, err := identity.WriteCurrentUser(vaultRoot, "people/ada.md")
 	require.NoError(t, err)
 
 	service := CurrentUserService{Lookup: func(ctx context.Context, ref string) (CurrentUserLookup, error) {
-		require.Equal(t, "people/drew.md", ref)
+		require.Equal(t, "people/ada.md", ref)
 		return CurrentUserLookup{Found: true, ResolvedRef: ref, Path: ref, Title: "Drew", TypeName: identity.CurrentUserType}, nil
 	}}
 	result, err := service.Validate(context.Background(), vaultRoot)
@@ -64,7 +64,7 @@ func TestCurrentUserServiceValidate(t *testing.T) {
 func TestCurrentUserServiceValidatePropagatesLookupError(t *testing.T) {
 	t.Parallel()
 	vaultRoot := t.TempDir()
-	_, err := identity.WriteCurrentUser(vaultRoot, "people/drew.md")
+	_, err := identity.WriteCurrentUser(vaultRoot, "people/ada.md")
 	require.NoError(t, err)
 
 	service := CurrentUserService{Lookup: func(context.Context, string) (CurrentUserLookup, error) {

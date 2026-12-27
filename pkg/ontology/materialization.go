@@ -84,7 +84,9 @@ import (
 // resolves from the note that holds it.
 // v42: a list item or section whose block ID an earlier one in the note has
 // keeps its own node, instead of replacing that one.
-const OntologyMaterializationVersion = 42
+// v43: a number without quotes in a text or ID field that loses its spelling
+// carries an unquoted_number issue.
+const OntologyMaterializationVersion = 43
 
 // ErrFutureOntologyMaterialization means the persisted ontology projection was
 // produced by a newer materializer than this binary understands.

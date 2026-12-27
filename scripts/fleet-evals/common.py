@@ -35,6 +35,16 @@ def number(run, value):
     return any(re.search(rf"(?<![\w.,]){form}(?!\w|[.,]\d)", run.answer, re.I) for form in forms)
 
 
+def owned_counts(run):
+    """How many chores nobody owns, and whether the answer gives each helper's count beside their name."""
+    counts = {}
+    for text in notes(run, "chores").values():
+        owner = field(text, "owner")[10:-2]
+        counts[owner] = counts.get(owner, 0) + 1
+    unowned = counts.pop("", 0)
+    return unowned, all(re.search(rf"{owner.split()[0]}\D{{0,60}}(?<!\d){n}(?!\d)|(?<!\d){n}\W{{1,10}}{owner.split()[0]}", run.answer) for owner, n in counts.items())
+
+
 def checked_only(run, note):
     """Rhizome validated this note and reported nothing about the old seasons."""
     return any(re.search(r"No such|unknown|\bseason-\d|not found", c["output"]) is None and re.search(r"issue", c["output"])
@@ -80,4 +90,4 @@ def spent(run):
     return sum(len(c["output"]) for c in run.calls)
 
 
-__all__ = ["checked_only", "clean", "refused", "source_reads", "unescape", "names_all", "number", "field", "notes", "title", "spent", "json", "re"]
+__all__ = ["checked_only", "clean", "refused", "source_reads", "unescape", "names_all", "number", "owned_counts", "field", "notes", "title", "spent", "json", "re"]

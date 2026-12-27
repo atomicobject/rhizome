@@ -645,6 +645,9 @@ test('a claim restricted after it was summarized never reaches a client parent, 
   const own = await packets(fixture(AREAS, restricted).gql, { area: SYS });
   assert.deepEqual([own.selected[0].mode, own.packets[0].mode], ['rewrite', 'rewrite']);
   assert.ok(!JSON.stringify(own.packets[0]).includes('rders by email') && !JSON.stringify(own.packets[0]).includes('Orders arrive'), 'the old text is withheld from its own packet');
+  const uncited = [{ ...AREAS[0], content: SYSTEM_BODY.replace('[[a-1]]', 'no link'), findingsSection: { citedAssertions: [] } }, AREAS[1]];
+  const [closed] = (await packets(fixture(uncited, CLAIMS, { ...COUNTS, live: topicCounts([[SYS, 1, 1]]) }).gql, { area: SYS })).packets;
+  assert.deepEqual([closed.text.summary, closed.failingFindings[0].text], [null, null], 'an area with nothing to cite shows no old text at all');
   // A spelling the verifier cannot resolve still counts as a citation of the claim.
   areas[1] = { ...areas[1], content: SYSTEM_BODY.replace('[[a-1]]', '[[../assertions/a-1]]') };
   assert.equal((await childOf(restricted)).summary, null);

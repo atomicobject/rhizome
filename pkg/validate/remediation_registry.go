@@ -67,6 +67,10 @@ var issueRemediationRegistry = buildIssueRemediationRegistry([]remediationRegist
 		"note_metadata_invalid"),
 
 	agentRemediation(CheckOntology,
+		"Put the reported number in quotes in the note's frontmatter, keeping it as written, then rerun the same scoped repair command.",
+		"unquoted_number"),
+
+	agentRemediation(CheckOntology,
 		"Choose which record in the reported cycle should move, then change or clear its parent link so the chain reaches a root.",
 		IssueCodeParentCycle),
 

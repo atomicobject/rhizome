@@ -20,7 +20,7 @@ const fieldFilterInputName = "FieldFilterInput"
 // list in values, and one written in value would match nothing. A field asked
 // for by the key its notes store it under reads that field, under the name asked
 // for, and an enum value matches in any case.
-func coerceInputValues(execSchema *ExecutableSchema, doc *ast.QueryDocument) {
+func coerceInputValues(execSchema *ExecutableSchema, doc *ast.QueryDocument, variables map[string]any) {
 	for _, op := range doc.Operations {
 		renameStoredFields(execSchema, execSchema.Schema.Query, op.SelectionSet)
 	}
@@ -33,7 +33,7 @@ func coerceInputValues(execSchema *ExecutableSchema, doc *ast.QueryDocument) {
 			value.Raw = enumName(value.Definition, value.Raw)
 		}
 		if value.Kind == ast.ObjectValue && value.Definition != nil && value.Definition.Name == fieldFilterInputName {
-			moveInListToValues(value)
+			moveInListToValues(value, variables)
 		}
 		if value.ExpectedType != nil && value.ExpectedType.Elem != nil {
 			wrapSingleValue(value)
@@ -101,9 +101,20 @@ func fieldStoredAs(schema *ontoschema.Schema, typeName, key string) string {
 	return name
 }
 
-func moveInListToValues(filter *ast.Value) {
+func moveInListToValues(filter *ast.Value, variables map[string]any) {
 	op := filter.Children.ForName("op")
-	if op == nil || op.Kind == ast.Variable || op.Raw != "in" {
+	if op == nil {
+		return
+	}
+	name := op.Raw
+	if op.Kind == ast.Variable {
+		given, ok := variables[op.Raw]
+		if !ok && op.VariableDefinition != nil && op.VariableDefinition.DefaultValue != nil {
+			given = op.VariableDefinition.DefaultValue.Raw
+		}
+		name, _ = given.(string)
+	}
+	if !strings.EqualFold(name, "in") {
 		return
 	}
 	if values := filter.Children.ForName("values"); values != nil && values.Kind != ast.NullValue {

@@ -3,7 +3,7 @@
 ## [Unreleased]
 
 - `rzm validate` checks just the notes you name, and tells you more about what it leaves out:
-  - `rzm validate docs/a.md` runs the default checks and reports only that note, then says how many issues are elsewhere. It takes several notes or folders, also after a check, as in `rzm validate broken-links docs/`. `rzm agent validate`, `validate fix` and code mode's `validate` accept paths too. The exit code follows the named notes, and a path that is empty or does not exist is an error. A repair that could also change a note you did not name is reported instead of applied.
+  - `rzm validate docs/a.md` runs the default checks and reports only that note, then says how many issues are elsewhere. It takes several notes or folders, also after a check, as in `rzm validate broken-links docs/`. `rzm agent validate`, `validate fix` and code mode's `validate` accept paths too. The exit code follows the named notes, and a path that does not exist, or a path or scope option that is empty, is an error. A repair that could also change a note you did not name is reported instead of applied.
   - A list that is cut short says so, for example `Showing 20 of 26 issues; --max-issues 0 lists all`, and the JSON marks the check `truncated`. `--max-issues 0` now lists every issue. Before, it listed 20.
   - `--scope-note` limits every check. Before, all but `fragile-external` ignored it.
   - `rzm validate --json` prints the same JSON as `rzm agent validate`.
@@ -44,6 +44,7 @@
   - A query can ask for a field by the key its notes store it under, such as `sourceDate` for `recordedDate`, unless two fields share that key. Enum values match in any case, so `ASC` means `asc`.
 - When `rzm agent code execute` runs out of time, the error names the calls that finished and the ones still waiting. A longer `--timeout` now also applies to a single slow call, up to 5 minutes. Redirecting the output to a file writes the whole result there instead of a summary.
 - The `rhizome` skill's code mode guide is half as long, so agents can read it in one step. Rarely needed parts moved to `code-mode-details.md`.
+- `rzm validate` and the app's issue list report a number without quotes in a text or ID field when reading it changes how it is written. `version: 1.10` reads as `1.1`, `serial: 007` as `7`. Put the value in quotes, as in `version: "1.10"`, to keep it. A vault with such a value now fails `rzm validate` until it is fixed. The first start after this update rewrites the ontology index once; no text is sent to the embedding provider again.
 - `rzm agent next-id` reports an unknown type, unsupported identifier, or invalid path before it builds or refreshes the index. Valid requests still check the latest identifiers.
 - The index takes about a quarter less disk space, because two tables no longer give every note a page of its own that is mostly empty. An index of 5,000 notes shrinks from 151 MB to 110 MB. Existing indexes are converted once, the first time this version opens them. Nothing is sent to an embedding provider again.
 - A first `rzm index`, and one after a large change, reads and prepares several notes at once where it took them one by one. In a vault of 5,000 notes a first index takes about 3.6 s instead of 4.0 s.

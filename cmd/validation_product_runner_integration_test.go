@@ -206,7 +206,15 @@ func TestValidatePathsLimitEveryCheckToTheNamedNotes(t *testing.T) {
 		assertValidationProductIntegrationExit(t, err, actions.ValidationExitFailure)
 		assert.Contains(t, stderr, want)
 	}
-	_, stderr, err := run("broken-links", "missing")
+	_, stderr, err := run("all", "skipped/note.md")
+	assertValidationProductIntegrationExit(t, err, actions.ValidationExitFailure)
+	assert.Contains(t, stderr, `"skipped/note.md" holds no note that Rhizome reads`)
+	for _, flag := range []string{"--scope-note", "--scope-target", "--scope-ref"} {
+		_, stderr, err = run("fix", "all", "--apply", flag, " ")
+		assertValidationProductIntegrationExit(t, err, actions.ValidationExitFailure)
+		assert.Contains(t, stderr, flag+" is empty")
+	}
+	_, stderr, err = run("broken-links", "missing")
 	assertValidationProductIntegrationExit(t, err, actions.ValidationExitFailure)
 	assert.Contains(t, stderr, `no note, file or folder "missing" in the vault at`)
 }

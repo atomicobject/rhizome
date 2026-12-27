@@ -188,6 +188,10 @@ func TestCodeModeValidationServiceReadsPaths(t *testing.T) {
 		outcome := service.Call(context.Background(), map[string]any{"action": "run", "paths": paths})
 		require.Contains(t, outcome.Stderr, "paths must be a list")
 	}
+	for _, name := range []string{"scopeNote", "scopeTarget", "scopeRef"} {
+		outcome := service.Call(context.Background(), map[string]any{"action": "run", name: " "})
+		require.Contains(t, outcome.Stderr, name+" is empty")
+	}
 	require.Len(t, runner.requests, 2, "an unreadable paths value must not check the whole vault")
 }
 

@@ -259,13 +259,14 @@ export async function packets(gql, { top = core.DEFAULT_TOP, area } = {}) {
     const visibleChildren = a.children.filter((p) => a.audience !== 'client' || byPath.get(p).audience !== 'team');
     const fresh = visibleChildren.filter((p) => selected.some((s) => s.path === p)).map((p) => byPath.get(p).title);
     const withheld = (c) => a.audience === 'client' && !!c.summary && (c.citable === 0 || c.citesRestricted);
+    const hideText = a.citesRestricted || withheld(a);
     const redactFinding = (f) => {
       if (a.audience !== 'client') return f;
       const restrictedTargets = new Set(f.problems.filter((p) => p.reason === 'restricted').map((p) => p.target));
-      if (!restrictedTargets.size && !a.citesRestricted) return f;
+      if (!restrictedTargets.size && !hideText) return f;
       return {
         ...f,
-        ...(a.citesRestricted ? { text: null } : {}),
+        ...(hideText ? { text: null } : {}),
         citations: f.citations.map((c) => (restrictedTargets.has(c.target) ? { ...c, headline: null } : c)),
       };
     };
@@ -277,7 +278,7 @@ export async function packets(gql, { top = core.DEFAULT_TOP, area } = {}) {
         members: a.members, restricted: a.restricted, kinds: a.kinds, confidence: a.confidence, risks: a.risks, decisions: a.decisions,
         tooBig: a.tooBig, since: a.since, related: a.related.map((r) => ({ title: byPath.get(r.path)?.title, shared: r.shared })),
       },
-      text: a.citesRestricted || withheld(a) ? { summary: null, findings: [], withheld: 'it cites, or may cite, claims this audience cannot see; write new text from the claims here' } : { summary: a.summary, findings: a.findings.map((f) => f.text) },
+      text: hideText ? { summary: null, findings: [], withheld: 'it cites, or may cite, claims this audience cannot see; write new text from the claims here' } : { summary: a.summary, findings: a.findings.map((f) => f.text) },
       failingFindings: a.findings.filter((f) => !f.ok).map(redactFinding),
       selection,
       claims: chosen.map((r, i) => [byClaim.get(r.path), i < (selection.changed ?? 0)]).filter(([c]) => c).map(([c, changed]) => ({

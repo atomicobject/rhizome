@@ -36,7 +36,7 @@ import { dirname, join, resolve, sep } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { parseArgs } from 'node:util';
 import { claimExcerpt, rzmQuery } from './areas.mjs';
-import { DEFAULT_TOP, REWRITE_AFTER_PATCHES, SCORE_THRESHOLD, parseAreaBody, pickClaims, readCitedRows, resolveTargets, restrictedInSummary, verifyFindings } from './lib/areas-core.mjs';
+import { DEFAULT_TOP, REWRITE_AFTER_PATCHES, SCORE_THRESHOLD, linksUnchecked, parseAreaBody, pickClaims, readCitedRows, resolveTargets, restrictedInSummary, verifyFindings } from './lib/areas-core.mjs';
 import { findingFailures, judge } from './lib/baseline.mjs';
 import { askedForHelp } from './lib/help.mjs';
 import { makeModelCaller, parseBudget, resolveRzm, rzmModelClients } from './lib/model-calls.mjs';
@@ -311,6 +311,7 @@ export async function apply(root, gql, { neighborhood, summary, findings, rewrit
   text = setFrontmatter(text, rewrite ? { summarizedAt: now, rewrittenAt: now, patches: 0 } : { summarizedAt: now, patches: current.patches + 1 });
   text = setSection(text, 'Summary', summary.trim());
   text = setSection(text, 'Findings', bullets(items));
+  if (current.audience === 'client' && linksUnchecked(parseAreaBody(text), text)) return { ok: false, refused: 'findings fail verification', findings: [{ text: 'In the summary or findings', ok: false, problems: [{ target: null, reason: 'not-wikilink' }], citations: [] }] };
   writeAtomic(file, text);
   return { ok: true, neighborhood, summarizedAt: now, mode: rewrite ? 'rewrite' : 'patch', findings: items.length };
 }
