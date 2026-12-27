@@ -148,7 +148,7 @@ func (e *executor) resolveNoteBuiltinField(ctx context.Context, node *noteRecord
 	case "localGraph":
 		return e.resolveLocalGraphSelectionSet(ctx, ontology.NodeRef{NotePath: node.Path, Kind: ontology.NodeKindNote, TypeName: node.TypeName}, field, path), true
 	case "linked", "backlinked", "connected":
-		return e.resolveAmbientBuiltin(ctx, node, field, path)
+		return e.resolveNoteLinks(ctx, node, field, path)
 	}
 	e.addError(path, fmt.Sprintf("built-in field %q has no resolver", field.Name))
 	return nil, false

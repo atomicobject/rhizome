@@ -106,4 +106,7 @@ Example:
 - Generated `@neighbors` fields resolve ambient typed neighbors only.
 - `@neighbors(direction: OUTBOUND, scope: SUBTREE)` keeps body-link traversal inside a section subtree when the section contract needs to stay self-contained.
 - Inbound or `BOTH` subtree neighbors are not supported yet because sections are not directly addressable link targets.
-- `linked/backlinked/connected` are generic ambient escapes.
+- `linked` returns the notes this note points to, including links in frontmatter, lists and inline fields. For example, an `owner` link to Ann puts Ann in `linked(type: "Person")` even if the field contains a plain note path.
+- `backlinked` returns the notes that point here. `connected` combines both directions. Each list excludes the current note and returns other notes once in path order. Omit `type` to include untyped notes.
+- `first` defaults to 20 and applies after type filtering. Check `extensions.truncated` to see which lists have more matches.
+- Ask for `owner` when you need to know who owns the note. A match in `linked` alone does not tell you why the notes are related.

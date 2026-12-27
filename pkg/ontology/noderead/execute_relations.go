@@ -32,7 +32,7 @@ func (s *Scope) executeSingleRelationSelection(ctx context.Context, selection Re
 		if err != nil {
 			return NeighborhoodResult{}, err
 		}
-		selection.Sources = filterRelationSources(canonical, selection.SourceTypes)
+		selection.Sources = filterRelationSources(canonical, selection)
 		if len(selection.Sources) == 0 {
 			return emptyNeighborhood(nil), nil
 		}
@@ -110,6 +110,7 @@ func neighborhoodRequestForSelection(selection RelationSelection, limits Travers
 		boundSources:      selection.boundSources,
 		Sources:           selection.Sources,
 		Direction:         selection.Direction,
+		NoteLinks:         selection.NoteLinks,
 		RelationNames:     selection.RelationNames,
 		Provenance:        selection.Provenance,
 		IncludeStructural: selection.IncludeStructural,

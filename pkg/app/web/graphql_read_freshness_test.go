@@ -157,6 +157,31 @@ func TestGraphQLReadCacheCachesNoteRelationsTheIndexHolds(t *testing.T) {
 	require.Zero(t, stats.Mismatches, "a relation classified as indexed read the changed files")
 }
 
+func TestGraphQLReadCacheRefreshesBacklinksWhenOnlyTheSourceChanges(t *testing.T) {
+	srv, fixture := newGraphQLReadCacheServer(t)
+	const query = `{ note(path: "specs/100-demo/plan.md") {
+		backlinked(type: "Tasks") { path }
+		connected(type: "Tasks") { path }
+	} }`
+	payload := map[string]any{"query": query}
+	first := postGraphQL(t, srv, payload)
+	note := replyData(t, first)["note"].(map[string]any)
+	tasks := []any{map[string]any{"path": "specs/100-demo/tasks.md"}}
+	require.Equal(t, tasks, note["backlinked"])
+	require.Equal(t, tasks, note["connected"])
+	require.Equal(t, first.body, postGraphQL(t, srv, payload).body)
+	hash := readQueryHash("graphql", query, "")
+	require.EqualValues(t, 1, srv.reads.Metrics().Queries[hash].Hits)
+
+	path := filepath.Join(fixture.root, "specs", "100-demo", "tasks.md")
+	require.NoError(t, os.WriteFile(path, []byte("---\nsummary: No plan\n---\n# Tasks\n"), 0o644))
+	_, err := ontologytest.Publish(t.Context(), testkit.NoteMetadataIndexer(t), fixture.vaultDef, &obsidian.Note{}, fixture.intelStore)
+	require.NoError(t, err)
+	after := postGraphQL(t, srv, payload)
+	require.NotEqual(t, replyGeneration(t, first), replyGeneration(t, after))
+	require.Equal(t, map[string]any{"backlinked": []any{}, "connected": []any{}}, replyData(t, after)["note"])
+}
+
 // A note node resolves the built-in content field even when its type declares
 // one, so the classifier follows that precedence and never caches a body read
 // from disk as an indexed field.

@@ -1,7 +1,9 @@
 package noderead
 
 import (
+	"cmp"
 	"github.com/atomicobject/rhizome/pkg/ontology"
+	"slices"
 	"sort"
 	"strings"
 )
@@ -102,6 +104,14 @@ func sortNeighborhoodEdges(edges []NeighborhoodEdge) {
 		}
 		return false
 	})
+}
+
+func sortAndDedupeLinkedNotes(edges []NeighborhoodEdge) []NeighborhoodEdge {
+	compare := func(a, b NeighborhoodEdge) int {
+		return cmp.Or(strings.Compare(a.Source.NotePath, b.Source.NotePath), strings.Compare(a.Target.NotePath, b.Target.NotePath))
+	}
+	slices.SortStableFunc(edges, compare)
+	return slices.CompactFunc(edges, func(a, b NeighborhoodEdge) bool { return compare(a, b) == 0 })
 }
 
 func boolSortValue(v bool) string {

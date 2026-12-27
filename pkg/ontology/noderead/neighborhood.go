@@ -56,7 +56,7 @@ func (s *Scope) Neighborhood(ctx context.Context, req NeighborhoodRequest) (Neig
 	relationSet := stringSet(req.RelationNames)
 
 	allRows := make([]NeighborhoodEdge, 0)
-	query := readmodel.NeighborhoodQuery{Direction: string(req.Direction), Relations: req.RelationNames, IncludeStructural: req.IncludeStructural, IncludeAmbient: req.IncludeAmbient}
+	query := readmodel.NeighborhoodQuery{Direction: string(req.Direction), NoteLinks: req.NoteLinks, Relations: req.RelationNames, IncludeStructural: req.IncludeStructural, IncludeAmbient: req.IncludeAmbient}
 	for value := range req.Provenance {
 		query.Provenance = append(query.Provenance, value)
 	}
@@ -67,13 +67,14 @@ func (s *Scope) Neighborhood(ctx context.Context, req NeighborhoodRequest) (Neig
 		}
 		query.Sources = append(query.Sources, readmodel.EdgeEndpoint{Path: ref.NotePath, NodeID: nodeID})
 	}
-	if req.Direction == TraversalDirectionOutbound {
+	if req.NoteLinks || req.Direction == TraversalDirectionOutbound {
 		// Edge rows carry the outbound target's indexed type, so SQL can drop
 		// other types before Go applies the exact filter below.
 		query.DstTypes = s.indexedTargetTypes(req.TargetTypes, req.TargetInterfaces)
 	}
 	// Target filters must see every candidate before the per-source limit.
-	if len(req.TargetTypes) == 0 && len(req.TargetInterfaces) == 0 && len(req.TargetKinds) == 0 && req.Direction != TraversalDirectionBoth && req.FirstPerSource > 0 {
+	canPageInStore := req.NoteLinks || (len(req.TargetTypes) == 0 && req.Direction != TraversalDirectionBoth)
+	if canPageInStore && len(req.TargetInterfaces) == 0 && len(req.TargetKinds) == 0 && req.FirstPerSource > 0 {
 		query.PerSourceLimit = req.FirstPerSource + 1
 	}
 	rows, err := s.neighborhoodRowsLocked(ctx, query)
@@ -111,7 +112,11 @@ func (s *Scope) Neighborhood(ctx context.Context, req NeighborhoodRequest) (Neig
 	if err != nil {
 		return NeighborhoodResult{}, err
 	}
-	sortNeighborhoodEdges(allRows)
+	if req.NoteLinks {
+		allRows = sortAndDedupeLinkedNotes(allRows)
+	} else {
+		sortNeighborhoodEdges(allRows)
+	}
 	result := groupNeighborhoodEdges(sourceRefs, allRows, req.FirstPerSource, req.FirstTotal)
 	if req.Hydrate.Profile != "" {
 		targetRefs := uniqueNeighborhoodTargets(result.Edges)

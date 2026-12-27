@@ -407,11 +407,11 @@ func (l *loaders) structuralEdges(ctx context.Context, sources []string, relatio
 	return edgeRowsBySource(result), err
 }
 
-func (l *loaders) ambientEdges(ctx context.Context, sources []string, relation string, provenance map[string]struct{}, dstType string, limitPerSource int) (map[string][]semdb.OntologyEdgeRow, error) {
+func (l *loaders) ambientEdges(ctx context.Context, sources []string, relation string, provenance map[string]struct{}, dstType string) (map[string][]semdb.OntologyEdgeRow, error) {
 	result, err := l.scope.Edges(ctx, noderead.NeighborhoodRequest{
 		Sources: noteRefsForPaths(sources), Direction: noderead.TraversalDirectionOutbound,
 		RelationNames: optionalSingle(relation), IncludeAmbient: true, Provenance: provenance,
-		TargetTypes: optionalSingle(dstType), FirstPerSource: limitPerSource,
+		TargetTypes: optionalSingle(dstType),
 	})
 	return edgeRowsBySource(result), err
 }
