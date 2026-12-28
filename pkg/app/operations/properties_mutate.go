@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"os"
+	"path"
 	"path/filepath"
 	"strings"
 
@@ -64,8 +65,11 @@ func resolvePropertyNote(vaultPaths paths.VaultPaths, file string) (paths.NotePa
 		if err != nil {
 			return "", "", fmt.Errorf("cannot resolve property target %q: %w", file, err)
 		}
-		if filepath.Join(vaultPaths.Root(), physical.String()) != abs.String() || paths.EnsureNoteExtension(physical.String(), ".md") != physical {
-			return "", "", fmt.Errorf("cannot edit properties of %q: link target must have an unambiguous Markdown path", file)
+		if filepath.Join(vaultPaths.Root(), physical.String()) != abs.String() {
+			return "", "", fmt.Errorf("cannot edit properties of %q: link target normalizes to %q", file, physical)
+		}
+		if obsidian.IsDefaultNoteExtension(path.Ext(physical.String())) && paths.EnsureNoteExtension(physical.String(), ".md") != physical {
+			return "", "", fmt.Errorf("cannot edit properties of %q: link target %q is not a Markdown note", file, physical)
 		}
 	}
 	return rel, abs, nil

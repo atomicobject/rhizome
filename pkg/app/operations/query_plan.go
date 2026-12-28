@@ -2,6 +2,7 @@ package operations
 
 import (
 	"context"
+	"fmt"
 	"sort"
 	"strings"
 
@@ -194,9 +195,9 @@ func evalPlannedLeafSet(ctx context.Context, state *storePlannerState, expr *pla
 		return map[string]struct{}{}, true, nil
 	}
 	var (
-		paths []string
-		err   error
-		ok    = true
+		matched []string
+		err     error
+		ok      = true
 	)
 	switch expr.Strategy {
 	case plannedLeafUniverse:
@@ -209,14 +210,18 @@ func evalPlannedLeafSet(ctx context.Context, state *storePlannerState, expr *pla
 		}
 		return clonePathSet(universe), true, nil
 	case plannedLeafPath:
-		paths, err = state.store.CurrentNotePathsByPathPrefix(ctx, expr.Input.Value)
+		normalized := string(paths.Normalize(expr.Input.Value))
+		if strings.TrimSpace(normalized) != normalized {
+			return nil, false, fmt.Errorf("path %q requires live matching", expr.Input.Value)
+		}
+		matched, err = state.store.CurrentNotePathsByPathPrefix(ctx, normalized)
 	case plannedLeafTag:
-		paths, err = state.store.CurrentNotePathsByTag(ctx, strings.ToLower(strings.TrimSpace(strings.TrimPrefix(expr.Input.Value, "#"))))
+		matched, err = state.store.CurrentNotePathsByTag(ctx, strings.ToLower(strings.TrimSpace(strings.TrimPrefix(expr.Input.Value, "#"))))
 	case plannedLeafProperty:
-		paths, err = state.store.CurrentNotePathsByPropertyValue(ctx, strings.ToLower(strings.TrimSpace(expr.Input.Property)), notemeta.NormalizePropertyValue(expr.Input.Value), 0)
+		matched, err = state.store.CurrentNotePathsByPropertyValue(ctx, strings.ToLower(strings.TrimSpace(expr.Input.Property)), notemeta.NormalizePropertyValue(expr.Input.Value), 0)
 	case plannedLeafIndexedFind:
 		var indexed bool
-		paths, indexed, err = state.store.CurrentNotePathsByFindPattern(ctx, expr.Input.Value)
+		matched, indexed, err = state.store.CurrentNotePathsByFindPattern(ctx, expr.Input.Value)
 		ok = indexed
 	case plannedLeafFallbackFind:
 		ok = false
@@ -236,7 +241,7 @@ func evalPlannedLeafSet(ctx context.Context, state *storePlannerState, expr *pla
 		return evalFallbackFindSet(ctx, state, expr.Input, fallbackBase)
 	}
 
-	result := sliceToPathSet(paths)
+	result := sliceToPathSet(matched)
 	if candidate != nil {
 		result = intersectPathSets(result, candidate)
 	}

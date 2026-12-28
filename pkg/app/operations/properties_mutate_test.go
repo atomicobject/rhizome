@@ -86,6 +86,8 @@ func TestPropertyMutationChecksSymlinkTarget(t *testing.T) {
 	t.Parallel()
 	for _, tc := range []struct{ target, wantError string }{
 		{"allowed.md", ""},
+		{"rules/main.mdc", ""},
+		{"README", ""},
 		{"owned.md", "Managed externally."},
 		{"page.html", `"alias.md"`},
 		{" spaced.md", `"alias.md"`},

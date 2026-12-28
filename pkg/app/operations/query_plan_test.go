@@ -3,6 +3,7 @@ package operations
 import (
 	"context"
 	"fmt"
+	"os"
 	"path/filepath"
 	"testing"
 	"time"
@@ -101,5 +102,53 @@ func TestPlannedExpressionLoadsUniverseOnlyWhenNoIndexCanNarrow(t *testing.T) {
 		require.NoError(t, err, test.args)
 		require.True(t, ok, test.args)
 		require.Equal(t, pathSetToSortedSlice(intersectPathSets(full, sliceToPathSet([]string{"specs/search.md"}))), scoped, test.args)
+	}
+}
+
+func TestListFilesMixedSpacedPathWithReadyIndex(t *testing.T) {
+	t.Parallel()
+	ctx := t.Context()
+	root := t.TempDir()
+	original := map[string]string{
+		"Inbox/a.md":  "---\nold: regular\ntags: [normal]\n---\nregular sentinel\n",
+		" Inbox/a.md": "---\nold: literal\n---\nliteral sentinel\n",
+	}
+	writeVaultFiles(t, root, map[string]string{"Inbox/a.md": original["Inbox/a.md"]})
+
+	store, err := sqlitefixture.Open(filepath.Join(root, ".rhizome", "db.sqlite"))
+	require.NoError(t, err)
+	defer func() { _ = store.Close() }()
+
+	note := &obsidian.Note{}
+	vaultDef := obsidian.VaultDefinition{Path: root}
+	_, err = testkit.NoteMetadataIndexer(t).EnsureIndexed(ctx, vaultDef, note, store)
+	require.NoError(t, err)
+	require.True(t, metadataStoreReady(ctx, vaultDef, note, store))
+
+	writeVaultFiles(t, root, map[string]string{" Inbox/a.md": original[" Inbox/a.md"]})
+
+	for _, args := range [][]string{
+		{" Inbox/a.md", "tag:nomatch"},
+		{"./ Inbox/a.md", "tag:nomatch"},
+	} {
+		inputs, expr, err := ParseInputsWithExpression(args)
+		require.NoError(t, err, args)
+
+		files, err := ListFiles(stubVault{path: root}, note, ListParams{
+			Inputs:       inputs,
+			Expression:   expr,
+			SessionStore: store,
+		})
+		require.NoError(t, err, args)
+		require.Equal(t, []string{" Inbox/a.md"}, files, args)
+
+		_, err = DeletePropertiesWithWorkers(ctx, stubVault{path: root}, note, []string{"old"}, files, false, 1)
+		require.ErrorContains(t, err, `" Inbox/a.md"`, args)
+
+		for name, want := range original {
+			data, readErr := os.ReadFile(filepath.Join(root, name))
+			require.NoError(t, readErr, name)
+			require.Equal(t, want, string(data), "%v %q", args, name)
+		}
 	}
 }
