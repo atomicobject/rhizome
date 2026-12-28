@@ -21,7 +21,7 @@ func TestValidationRepairRoutesCreateGetAndApplyCanonicalReview(t *testing.T) {
 	now := time.Now().UTC()
 	review := validate.RepairReview{
 		ID: "repair-review:test", VaultIdentity: "vault", Generation: 7,
-		PlanFingerprint: "plan", SelectionFingerprint: "selection",
+		SummaryFingerprint: "summary", PlanFingerprint: "plan", SelectionFingerprint: "selection",
 		ActionIDs: []string{"safe", "confirm", "identifier"}, TransactionIDs: []string{"write", "rename", "delete", "identifier"},
 		AffectedPaths: []string{"a.md", "b.md", "c.md", "identifier.md"},
 		Preview: []validate.RepairPreviewFile{
@@ -39,17 +39,23 @@ func TestValidationRepairRoutesCreateGetAndApplyCanonicalReview(t *testing.T) {
 	srv := repairHandlerServer(authority, "vault")
 
 	create := performRepairRequest(t, srv, http.MethodPost, "/api/v1/validation/repair-reviews", ValidationRepairReviewCreateRequest{
-		Generation: 7, PlanFingerprint: "plan", ActionIDs: review.ActionIDs,
+		Generation: 7, PlanFingerprint: "summary", ActionIDs: review.ActionIDs,
 	})
 	require.Equal(t, http.StatusCreated, create.Code)
 	var created validate.RepairReview
 	require.NoError(t, json.NewDecoder(create.Body).Decode(&created))
+	require.Equal(t, "summary", created.SummaryFingerprint)
+	require.Equal(t, "plan", created.PlanFingerprint)
 	require.Equal(t, review.Preview, created.Preview)
 	require.Equal(t, review.RequiredConfirmations, created.RequiredConfirmations)
 	require.Equal(t, review.ActionIDs, authority.createdActions)
 
 	get := performRepairRequest(t, srv, http.MethodGet, "/api/v1/validation/repair-reviews/repair-review%3Atest", nil)
 	require.Equal(t, http.StatusOK, get.Code)
+	var recovered validate.RepairReview
+	require.NoError(t, json.NewDecoder(get.Body).Decode(&recovered))
+	require.Equal(t, "summary", recovered.SummaryFingerprint)
+	require.Equal(t, "plan", recovered.PlanFingerprint)
 
 	confirmation := created.RequiredConfirmations
 	authority.applyResult = validate.Result{OK: true}
@@ -65,6 +71,9 @@ func TestValidationRepairRoutesCreateGetAndApplyCanonicalReview(t *testing.T) {
 	var applied ValidationRepairApplyResponse
 	require.NoError(t, json.NewDecoder(apply.Body).Decode(&applied))
 	require.Equal(t, validate.RepairReviewApplied, applied.Review.State)
+	require.Equal(t, "summary", applied.Review.SummaryFingerprint)
+	require.Equal(t, "plan", authority.appliedRequest.PlanFingerprint)
+	require.Equal(t, "selection", authority.appliedRequest.SelectionFingerprint)
 	require.Equal(t, confirmation, authority.appliedRequest.Confirmations)
 	require.Equal(t, 4, applied.Execution.AppliedTransactions)
 }

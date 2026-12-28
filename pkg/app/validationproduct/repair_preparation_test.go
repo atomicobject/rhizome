@@ -45,15 +45,27 @@ func TestPublishedReadSummaryPreparesRepairOnlyWhenReviewIsRequested(t *testing.
 	require.Equal(t, []string{plan.Actions[0].ID}, review.ActionIDs)
 	require.Equal(t, []string{"source.md"}, review.AffectedPaths)
 	require.Len(t, review.Preview, 1)
+	require.Equal(t, plan.Fingerprint, review.SummaryFingerprint)
 	require.NotEqual(t, plan.Fingerprint, review.PlanFingerprint, "review authority binds the prepared source bytes")
 	require.True(t, published.Result.FixPlan.PreparationRequired, "review preparation must not mutate published read authority")
+	recovered, err := coordinator.GetRepairReview(review.ID)
+	require.NoError(t, err)
+	require.Equal(t, plan.Fingerprint, recovered.SummaryFingerprint)
+	require.Equal(t, review.PlanFingerprint, recovered.PlanFingerprint)
+	require.Equal(t, review.SelectionFingerprint, recovered.SelectionFingerprint)
+
+	_, _, err = coordinator.ApplyRepairReview(t.Context(), review.ID, validate.RepairReviewApplyRequest{
+		Generation: review.Generation, PlanFingerprint: plan.Fingerprint, SelectionFingerprint: review.SelectionFingerprint,
+	})
+	var reviewError *validate.RepairReviewError
+	require.ErrorAs(t, err, &reviewError)
+	require.Equal(t, validate.RepairReviewErrorPlanFingerprintMismatch, reviewError.Code)
 	unchanged, err := os.ReadFile(filepath.Join(root, "source.md"))
 	require.NoError(t, err)
 	require.Equal(t, "See [[target.md]].\n", string(unchanged))
 
 	require.NoError(t, os.WriteFile(filepath.Join(root, "source.md"), []byte("User changed [[target.md]].\n"), 0o644))
 	_, err = coordinator.CreateRepairReview(t.Context(), state.PublishedGeneration, plan.Fingerprint, []string{plan.Actions[0].ID})
-	var reviewError *validate.RepairReviewError
 	require.ErrorAs(t, err, &reviewError)
 	require.Equal(t, validate.RepairReviewErrorRevalidationRequired, reviewError.Code)
 }

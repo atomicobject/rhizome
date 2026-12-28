@@ -46,11 +46,12 @@ import {
   useValidationQuery,
   useViewCatalogQuery,
 } from "./useNotesQueries";
-import { useValidationRepair } from "./useValidationRepair";
+import type { ValidationRepairController } from "./useValidationRepair";
 import { useValidationScopeSummaries, validationScopeKey } from "./useValidationScopeSummaries";
 
 type Props = {
   active?: boolean;
+  repairController?: ValidationRepairController;
   summary: OntologySummaryResponse | null;
   selection: NotesLocation["selection"];
   selectedType: string | null;
@@ -93,6 +94,7 @@ const RENDERERS = { home: WorkspaceHome, overview: BuiltinOverview };
 
 export const HomeTab = memo(function HomeTab({
   active = true,
+  repairController,
   summary: providedSummary,
   selectedType,
   selection,
@@ -200,11 +202,6 @@ export const HomeTab = memo(function HomeTab({
   const validationQuery = useValidationQuery(active);
   const validation = validationQuery.data ?? null;
 
-  const repair = useValidationRepair(
-    validation?.snapshot?.generation ?? null,
-    validation?.snapshot?.repairPlanFingerprint,
-  );
-
   const openIssues = onOpenIssues ?? (() => onSelectCollection(PSEUDO_TYPE_ISSUES));
 
   const scopes = useMemo(
@@ -239,7 +236,7 @@ export const HomeTab = memo(function HomeTab({
         initialKind={location.issueScope?.kind === "group" ? location.issueScope : null}
         selectedIssueKey={location.issueKey}
         onSelectIssue={onSelectIssue}
-        repairController={repair}
+        repairController={repairController}
       />
     );
 

@@ -24,8 +24,8 @@ export function FindingLeaf({
   diagnostic,
   actions,
   updating,
-  canReview,
-  staging,
+  hasPlan,
+  canStage,
   selectedActions,
   onToggleAction,
   onReview,
@@ -41,8 +41,8 @@ export function FindingLeaf({
   /** A newer result is loading or could not be read, so this finding's repairs may be gone. */
   updating: boolean;
   /** The browser can review repairs; without a repair plan it only lists them. */
-  canReview: boolean;
-  staging: boolean;
+  hasPlan: boolean;
+  canStage: boolean;
   selectedActions: ReadonlySet<string>;
   onToggleAction: (id: string) => void;
   onReview: (actionIds: string[]) => void;
@@ -139,11 +139,11 @@ export function FindingLeaf({
               {target.includes("#issue:") ? "Open at issue" : "Open"}
             </LeafAction>
           )}
-          {canReview && !updating && stageable.length > 0 && (
+          {hasPlan && !updating && stageable.length > 0 && (
             <LeafAction
               icon={<Wrench {...ICON} />}
               shortcut="F"
-              disabled={staging}
+              disabled={!canStage}
               onClick={() => onReview(stageable.map((action) => action.id))}
             >
               Review fix

@@ -2535,7 +2535,9 @@ components:
       required: [generation, planFingerprint, actionIds]
       properties:
         generation: { type: integer, format: int64, minimum: 1 }
-        planFingerprint: { type: string }
+        planFingerprint:
+          type: string
+          description: Published snapshot's repairPlanFingerprint.
         actionIds:
           type: array
           minItems: 1
@@ -2545,7 +2547,9 @@ components:
       required: [generation, planFingerprint, selectionFingerprint]
       properties:
         generation: { type: integer, format: int64, minimum: 1 }
-        planFingerprint: { type: string }
+        planFingerprint:
+          type: string
+          description: Prepared planFingerprint returned by the review.
         selectionFingerprint: { type: string }
         confirmations:
           type: array
@@ -2573,12 +2577,17 @@ components:
         diff: { type: string }
     RepairReview:
       type: object
-      required: [id, vaultIdentity, generation, planFingerprint, selectionFingerprint, actionIds, transactionIds, affectedPaths, preview, state, createdAt, lastAccessedAt, expiresAt]
+      required: [id, vaultIdentity, generation, summaryFingerprint, planFingerprint, selectionFingerprint, actionIds, transactionIds, affectedPaths, preview, state, createdAt, lastAccessedAt, expiresAt]
       properties:
         id: { type: string }
         vaultIdentity: { type: string }
         generation: { type: integer, format: int64 }
-        planFingerprint: { type: string }
+        summaryFingerprint:
+          type: string
+          description: Published validation snapshot's repairPlanFingerprint used to stage this review.
+        planFingerprint:
+          type: string
+          description: Prepared plan bound to the reviewed source bytes. Use this value to apply.
         selectionFingerprint: { type: string }
         actionIds:
           type: array

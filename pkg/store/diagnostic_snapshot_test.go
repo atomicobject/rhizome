@@ -22,6 +22,7 @@ func TestValidationDiagnosticSnapshotPublishesAtomicallyAndPagesPastFiveHundred(
 	generation, err := store.SetValidationRunning(ctx)
 	require.NoError(t, err)
 	snapshot := validationStoreFixture(generation, 503)
+	snapshot.RepairPlanFingerprint = "published-summary"
 	published, err := store.PublishValidationSnapshot(ctx, snapshot)
 	require.NoError(t, err)
 	require.True(t, published)
@@ -33,6 +34,10 @@ func TestValidationDiagnosticSnapshotPublishesAtomicallyAndPagesPastFiveHundred(
 	require.Equal(t, 503, summary.IssueCount)
 	require.Equal(t, 503, summary.AffectedFileCount)
 	require.Equal(t, 1, summary.ErrorCount)
+	fingerprint, current, err := store.CurrentValidationRepairFingerprint(ctx, generation)
+	require.NoError(t, err)
+	require.True(t, current)
+	require.Equal(t, "published-summary", fingerprint)
 
 	first, err := store.GetValidationDiagnosticsPage(ctx, ValidationDiagnosticPageRequest{Generation: generation, Limit: 200})
 	require.NoError(t, err)
@@ -63,6 +68,9 @@ func TestValidationDiagnosticSnapshotPublishesAtomicallyAndPagesPastFiveHundred(
 	require.NoError(t, err)
 	require.Equal(t, ValidationStatusRunning, state.Status)
 	require.Equal(t, generation, state.PublishedGeneration)
+	_, current, err = store.CurrentValidationRepairFingerprint(ctx, generation)
+	require.NoError(t, err)
+	require.False(t, current, "the retained snapshot no longer grants repair authority")
 	_, ok, err = store.GetPublishedValidationSnapshot(ctx)
 	require.NoError(t, err)
 	require.True(t, ok)

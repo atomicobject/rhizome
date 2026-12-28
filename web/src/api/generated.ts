@@ -1500,12 +1500,14 @@ export interface components {
     ValidationRepairReviewCreateRequest: {
       /** Format: int64 */
       generation: number;
+      /** @description Published snapshot's repairPlanFingerprint. */
       planFingerprint: string;
       actionIds: string[];
     };
     ValidationRepairReviewApplyRequest: {
       /** Format: int64 */
       generation: number;
+      /** @description Prepared planFingerprint returned by the review. */
       planFingerprint: string;
       selectionFingerprint: string;
       confirmations?: components["schemas"]["RepairReviewConfirmation"][];
@@ -1530,6 +1532,9 @@ export interface components {
       vaultIdentity: string;
       /** Format: int64 */
       generation: number;
+      /** @description Published validation snapshot's repairPlanFingerprint used to stage this review. */
+      summaryFingerprint: string;
+      /** @description Prepared plan bound to the reviewed source bytes. Use this value to apply. */
       planFingerprint: string;
       selectionFingerprint: string;
       actionIds: string[];

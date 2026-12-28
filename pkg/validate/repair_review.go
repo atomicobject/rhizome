@@ -75,12 +75,13 @@ type RepairReviewStoreOptions struct {
 }
 
 type RepairReviewCreateRequest struct {
-	VaultIdentity   string
-	Generation      int64
-	PlanFingerprint string
-	ActionIDs       []string
-	Result          Result
-	RunContext      RunContext
+	VaultIdentity      string
+	Generation         int64
+	SummaryFingerprint string
+	PlanFingerprint    string
+	ActionIDs          []string
+	Result             Result
+	RunContext         RunContext
 }
 
 type RepairReviewApplyRequest struct {
@@ -105,6 +106,7 @@ type RepairReview struct {
 	ID                    string                     `json:"id"`
 	VaultIdentity         string                     `json:"vaultIdentity"`
 	Generation            int64                      `json:"generation"`
+	SummaryFingerprint    string                     `json:"summaryFingerprint"`
 	PlanFingerprint       string                     `json:"planFingerprint"`
 	SelectionFingerprint  string                     `json:"selectionFingerprint"`
 	ActionIDs             []string                   `json:"actionIds"`
@@ -180,6 +182,7 @@ func (s *RepairReviewStore) Create(ctx context.Context, request RepairReviewCrea
 	now := s.now().UTC()
 	review := RepairReview{
 		ID: id, VaultIdentity: vault, Generation: request.Generation,
+		SummaryFingerprint:   request.SummaryFingerprint,
 		PlanFingerprint:      strings.TrimSpace(request.PlanFingerprint),
 		SelectionFingerprint: selection.selectionFingerprint,
 		ActionIDs:            selection.actionIDs, TransactionIDs: selection.transactionIDs,

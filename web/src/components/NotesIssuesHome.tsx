@@ -8,7 +8,10 @@ import { HeaderTabs } from "./HeaderTabs";
 import { Empty, Ledger, sectionStatus, useLedgerSelection } from "./ledger";
 import { useValidationDiagnostics, type DiagnosticFilters } from "./useValidationDiagnostics";
 import { useValidationRefresh } from "./useValidationRefresh";
-import { useValidationRepair, type ValidationRepairController } from "./useValidationRepair";
+import {
+  usePublishedValidationRepair,
+  type ValidationRepairController,
+} from "./useValidationRepair";
 import {
   useValidationIssueGroups,
   useValidationScopeSummaries,
@@ -72,9 +75,8 @@ export function NotesIssuesHome(props: Props) {
 }
 
 function StandaloneNotesIssuesHome(props: Props) {
-  const repairController = useValidationRepair(
-    props.validationEnvelope?.snapshot?.generation ?? null,
-    props.validationEnvelope?.snapshot?.repairPlanFingerprint,
+  const repairController = usePublishedValidationRepair(
+    props.error ? null : props.validationEnvelope,
   );
 
   return <NotesIssuesHomeContent {...props} repairController={repairController} />;
@@ -338,11 +340,16 @@ function NotesIssuesHomeContent({
     void stageActions(actionIds);
   };
 
+  const refreshing =
+    refresh.busy || Boolean(envelope?.refreshPending) || envelope?.status === "running";
+
   if (repair.review) {
     return (
       <ValidationRepairReviewPanel
         review={repair.review}
-        requestedActionCount={reviewedSelectionCount}
+        canApply={repair.canApply}
+        validationPending={!error && (loading || refreshing)}
+        requestedActionCount={reviewedSelectionCount || repair.review.actionIds.length}
         applying={repair.busy === "apply"}
         restoring={repair.busy === "restore"}
         onRetryRecovery={repair.recoveryFailed ? repair.retryRecovery : undefined}
@@ -374,6 +381,7 @@ function NotesIssuesHomeContent({
   };
 
   const staging = repair.busy === "stage";
+  const canStage = repair.canStage && !staging;
   const filtered = filtersActive || (tab === "file" && kindApplied !== null);
   const counted = (tab === "file" ? filterRow : undefined) ?? kinds[0];
 
@@ -404,9 +412,7 @@ function NotesIssuesHomeContent({
         onClearFilters={clearFilters}
         onShowAll={onShowAll}
         onRefresh={refresh.refresh}
-        refreshing={
-          refresh.busy || Boolean(envelope?.refreshPending) || envelope?.status === "running"
-        }
+        refreshing={refreshing}
         refreshError={refresh.error ?? (validationEnvelope ? error : null)}
       >
         {/* These fixes are the whole vault's, so a page of one scope leaves them out. */}
@@ -414,7 +420,7 @@ function NotesIssuesHomeContent({
           <button
             type="button"
             className="rz-text-button"
-            disabled={staging || Boolean(error)}
+            disabled={!canStage || Boolean(error)}
             title="Review every safe repair in this validation result"
             onClick={() => requestStage(safeActionIds)}
           >
@@ -586,8 +592,8 @@ function NotesIssuesHomeContent({
                 updating ? [] : (open.actionIds?.flatMap((id) => actionMap.get(id) ?? []) ?? [])
               }
               updating={unsure}
-              canReview={planFingerprint !== undefined}
-              staging={staging}
+              hasPlan={Boolean(planFingerprint)}
+              canStage={canStage}
               selectedActions={selectedActions}
               onToggleAction={(id) => selectActions(toggled(selectedActions, id))}
               onReview={requestStage}
@@ -712,7 +718,8 @@ function NotesIssuesHomeContent({
       </div>
       <RepairActionBar
         selectedCount={stale || error ? 0 : selectedActions.size}
-        canReview={planFingerprint !== undefined}
+        hasPlan={Boolean(planFingerprint)}
+        canStage={canStage}
         staging={staging}
         onClear={() => selectActions(NO_ACTIONS)}
         onStage={() => requestStage([...selectedActions])}
