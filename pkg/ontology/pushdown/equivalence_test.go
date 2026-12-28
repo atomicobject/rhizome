@@ -103,5 +103,20 @@ func TestPlannerSQLAndMaterializedEvaluationAgree(t *testing.T) {
 		blankList := planner.Plan(ctx, []FilterInput{{Field: "label", Op: "in", Values: []string{"", " "}}}, nil)
 		require.Empty(t, blankList.Pushed.Predicates)
 		require.Len(t, blankList.Residual, 1)
+
+		// Presence-only empty rows (SourcePresence == "") participate in sort
+		// above, but must not match scalar range, equality, or contains checks.
+		for _, pred := range []readmodel.FieldPredicate{
+			{FieldName: "label", Op: readmodel.FieldOpLT, Values: []readmodel.FieldValueRow{ontology.FieldValueRow(label, "[[Q1 Plan#Nope]]")}},
+			{FieldName: "label", Op: readmodel.FieldOpLTE, Values: []readmodel.FieldValueRow{ontology.FieldValueRow(label, "z")}},
+			{FieldName: "label", Op: readmodel.FieldOpEq, Values: []readmodel.FieldValueRow{ontology.FieldValueRow(label, "")}},
+			{FieldName: "label", Op: readmodel.FieldOperator("contains"), Values: []readmodel.FieldValueRow{ontology.FieldValueRow(label, "")}},
+		} {
+			require.False(t, Match(pred, rows["d"]["label"]), "presence-only empty row must not match %+v", pred)
+		}
+		recordEmpty := []readmodel.FieldValueRow{{ValueText: "", ValueNorm: "", ValueKind: "string", SourcePresence: "value"}}
+		require.True(t, Match(readmodel.FieldPredicate{FieldName: "label", Op: readmodel.FieldOpEq, Values: []readmodel.FieldValueRow{ontology.FieldValueRow(label, "")}}, recordEmpty))
+		require.True(t, Match(readmodel.FieldPredicate{FieldName: "label", Op: readmodel.FieldOpLT, Values: []readmodel.FieldValueRow{ontology.FieldValueRow(label, "a")}}, recordEmpty))
+		require.True(t, Match(readmodel.FieldPredicate{FieldName: "label", Op: readmodel.FieldOpExists}, recordEmpty))
 	}
 }

@@ -62,6 +62,9 @@ func rootFilterMatches(values []string, filter pushdown.FilterInput, kind string
 	pathMembership := pushdown.IsBuiltinFieldKey(predicate.FieldName) && (op == "eq" || op == "in")
 	for _, value := range values {
 		row := ontology.FieldValueRow(field, value)
+		if field != nil && field.Record != nil {
+			row.SourcePresence = string(ontology.SourcePresent)
+		}
 		if pathMembership {
 			row.ValueNorm = value
 		}
