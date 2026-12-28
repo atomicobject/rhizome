@@ -3391,8 +3391,17 @@ export interface components {
     };
   };
   responses: {
-    /** @description The edit journal needs recovery before the server can confirm which changes were written. Error code EDIT_RECOVERY_REQUIRED. */
-    EditRecoveryRequired: {
+    /** @description A validation repair holds the paths in details.overlappingPaths. Keep the draft and retry after the repair finishes. Error code REPAIR_MANUAL_OVERLAP. */
+    EditRepairInProgress: {
+      headers: {
+        [name: string]: unknown;
+      };
+      content: {
+        "application/json": components["schemas"]["ErrorResponse"];
+      };
+    };
+    /** @description REPAIR_MANUAL_OVERLAP means a validation repair holds the paths in details.overlappingPaths. EDIT_RECOVERY_REQUIRED means the edit journal needs recovery before the server can confirm which changes were written. */
+    EditCommitUnavailable: {
       headers: {
         [name: string]: unknown;
       };
@@ -5428,7 +5437,7 @@ export interface operations {
           "application/json": components["schemas"]["ErrorResponse"];
         };
       };
-      503: components["responses"]["EditRecoveryRequired"];
+      503: components["responses"]["EditCommitUnavailable"];
     };
   };
   createPublicEditSession: {
@@ -5462,6 +5471,7 @@ export interface operations {
           "application/json": components["schemas"]["ErrorResponse"];
         };
       };
+      503: components["responses"]["EditRepairInProgress"];
     };
   };
   getPublicEditSession: {
@@ -5561,6 +5571,7 @@ export interface operations {
           "application/json": components["schemas"]["OntologyEditSessionResponse"];
         };
       };
+      503: components["responses"]["EditRepairInProgress"];
     };
   };
   previewPublicEditSession: {
@@ -5596,6 +5607,7 @@ export interface operations {
           "application/json": components["schemas"]["OntologyEditSessionResponse"];
         };
       };
+      503: components["responses"]["EditRepairInProgress"];
     };
   };
   diffPublicEditSession: {
@@ -5622,6 +5634,7 @@ export interface operations {
           "application/json": components["schemas"]["ModifiedNotesResponse"];
         };
       };
+      503: components["responses"]["EditRepairInProgress"];
     };
   };
   commitPublicEditSession: {
@@ -5666,7 +5679,7 @@ export interface operations {
           "application/json": components["schemas"]["OntologyEditSessionResponse"];
         };
       };
-      503: components["responses"]["EditRecoveryRequired"];
+      503: components["responses"]["EditCommitUnavailable"];
     };
   };
 }

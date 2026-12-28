@@ -2,8 +2,11 @@ package web
 
 import (
 	"context"
+	"net/http"
+	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"strings"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -116,6 +119,176 @@ func TestRepairReservationBlocksManualCreateAndStageWithoutLosingDraft(t *testin
 	}}})
 	require.NoError(t, err)
 	require.Equal(t, OntologyEditSessionStatusDirty, staged.Status)
+}
+
+func TestEditSessionHTTPRepairReservationKeepsSourceDraftRetryable(t *testing.T) {
+	fixture := prepareOntologyFixtureVault(t)
+	srv := newFixtureServer(t, fixture, nil)
+	paths := validate.NewRepairPathCoordinator()
+	srv.runtime.SetRepairPathCoordinator(paths)
+	server := httptest.NewServer(srv.Handler())
+	defer server.Close()
+	sessions := server.URL + "/api/v1/edit-sessions"
+	const note = "specs/100-demo/plan.md"
+	file := filepath.Join(fixture.root, note)
+	source, err := os.ReadFile(file)
+	require.NoError(t, err)
+	base, err := ontology.BuildDocumentSnapshot(note, string(source), time.Time{})
+	require.NoError(t, err)
+	ops := []OntologyEditOp{{
+		ID: "source:plan", Kind: "setSource", Path: note,
+		Markdown: string(source) + "\nTyped during repair.\n", PreviousMarkdown: string(source),
+		Expected: &OntologyEditExpected{SourceHash: base.ContentFingerprint, SourceContent: string(source)},
+	}}
+	snapshot := &OntologyEditSessionSnapshot{
+		Version: 3, SessionID: "local-draft", Ops: ops,
+		BaseDocuments: []ontology.EditBaseDocument{{
+			NotePath: note, Fingerprint: base.ContentFingerprint, Content: string(source),
+		}},
+	}
+	draft := sessions + "/" + snapshot.SessionID
+	retry := OntologyEditSessionStageRequest{RequestID: "retry", Ops: ops, Replace: true, Snapshot: snapshot}
+	var existing OntologyEditSessionResponse
+	postJSON(t, sessions, OntologyEditSessionCreateRequest{}, &existing)
+	reservation, err := paths.ReserveRepairPaths(t.Context(), srv.validationVaultIdentity(), []string{note})
+	require.NoError(t, err)
+	defer reservation.Release()
+
+	for _, tc := range []struct {
+		name, url string
+		body      any
+	}{
+		{"create", sessions, OntologyEditSessionCreateRequest{SessionID: snapshot.SessionID, Ops: ops}},
+		{"stage", sessions + "/" + existing.SessionID + "/stage", OntologyEditSessionStageRequest{Ops: ops, ExpectedRevision: existing.Revision}},
+		{"reload", draft + "/preview", OntologyEditSessionPreviewRequest{Snapshot: snapshot}},
+		{"diff", draft + "/diff", OntologyEditSessionPreviewRequest{Snapshot: snapshot}},
+		{"commit", draft + "/commit", OntologyEditSessionCommitRequest{Snapshot: snapshot}},
+		{"immediate", server.URL + "/api/v1/edits", OntologyEditSessionCreateRequest{Ops: ops}},
+		{"stage from backup", draft + "/stage", retry},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			var failure struct {
+				Code    string                     `json:"code"`
+				Details validate.RepairReviewError `json:"details"`
+			}
+			postJSONWithStatus(t, tc.url, tc.body, http.StatusServiceUnavailable, &failure)
+			require.Equal(t, "REPAIR_MANUAL_OVERLAP", failure.Code)
+			require.Equal(t, []string{note}, failure.Details.OverlappingPaths)
+		})
+	}
+	var invalid ErrorResponse
+	postJSONWithStatus(t, sessions, OntologyEditSessionCreateRequest{Ops: []OntologyEditOp{{
+		Kind: "setSource", Path: note, Markdown: "missing source witness",
+	}}}, http.StatusBadRequest, &invalid)
+	require.Equal(t, PublicErrorBadRequest, invalid.Code)
+	var current OntologyEditSessionResponse
+	getJSON(t, sessions+"/"+existing.SessionID, &current)
+	require.Equal(t, existing.Revision, current.Revision)
+	require.Empty(t, current.Ops)
+	unchanged, err := os.ReadFile(file)
+	require.NoError(t, err)
+	require.Equal(t, source, unchanged)
+
+	reservation.Release()
+	var staged, saved OntologyEditSessionResponse
+	postJSON(t, draft+"/stage", retry, &staged)
+	require.Equal(t, OntologyEditSessionStatusDirty, staged.Status)
+	postJSON(t, draft+"/commit", OntologyEditSessionCommitRequest{RequestID: "save", ExpectedRevision: staged.Revision}, &saved)
+	require.Equal(t, ontology.CommitOutcomeCommitted, saved.Outcome)
+	written, err := os.ReadFile(file)
+	require.NoError(t, err)
+	require.Equal(t, ops[0].Markdown, string(written))
+
+	ops[0].Markdown = string(source) + "\nLater patch against the old source.\n"
+	live := sessions + "/" + existing.SessionID
+	postJSON(t, live+"/stage", OntologyEditSessionStageRequest{Ops: ops, ExpectedRevision: existing.Revision}, &staged)
+	require.Equal(t, snapshot.BaseDocuments, staged.BaseDocuments)
+	var conflict OntologyEditSessionResponse
+	postJSONWithStatus(t, live+"/commit", OntologyEditSessionCommitRequest{
+		RequestID: "save-later", ExpectedRevision: staged.Revision,
+	}, http.StatusConflict, &conflict)
+	require.Equal(t, ontology.CommitOutcomeConflicted, conflict.Outcome)
+	require.Equal(t, ops[0].Markdown, conflict.Ops[0].Markdown)
+	after, err := os.ReadFile(file)
+	require.NoError(t, err)
+	require.Equal(t, written, after)
+
+	const (
+		otherNote = "specs/100-demo/tasks.md"
+		specNote  = "specs/100-demo/spec.md"
+	)
+	specFile := filepath.Join(fixture.root, specNote)
+	specSource, err := os.ReadFile(specFile)
+	require.NoError(t, err)
+	specBase, err := ontology.BuildDocumentSnapshot(specNote, string(specSource), time.Time{})
+	require.NoError(t, err)
+	defs, err := srv.requireOntologyDefinitions()
+	require.NoError(t, err)
+	specProj, err := ontology.ProjectNodeFromSnapshot(specBase, defs.schema, ontology.NodeRef{NotePath: specNote, Kind: ontology.NodeKindNote})
+	require.NoError(t, err)
+	reqRef := specProj.Fields["requirements"].ChildRefs[0]
+	reqProj, err := ontology.ProjectNodeFromSnapshot(specBase, defs.schema, reqRef)
+	require.NoError(t, err)
+	blocks := ontology.BuildNodeBody(reqProj, defs.schema)
+	require.NotEmpty(t, blocks)
+	require.Equal(t, ontology.NodeBodyBlockKindNarrative, blocks[0].Kind)
+
+	tasksOp := OntologyEditOp{
+		ID: "field:tasks:summary", Kind: "setField", Path: otherNote, Field: "summary", Value: "Kept edit",
+	}
+	narrativeOp := OntologyEditOp{
+		ID:               "narrative:spec:requirements",
+		Kind:             "setNarrative",
+		Path:             reqRef.String(),
+		NodeID:           reqRef.NodeID,
+		RangeStart:       blocks[0].Range.Start,
+		RangeEnd:         blocks[0].Range.End,
+		PreviousMarkdown: blocks[0].Markdown,
+		Markdown:         "- Must support ontology browsing while repair runs.\n- See [[plan]] for execution.\n- ![[quickstart]]",
+		Expected:         &OntologyEditExpected{SourceHash: specBase.ContentFingerprint, SourceContent: string(specSource)},
+	}
+	var narrativeSession OntologyEditSessionResponse
+	postJSON(t, sessions, OntologyEditSessionCreateRequest{Ops: []OntologyEditOp{tasksOp}}, &narrativeSession)
+	specReservation, err := paths.ReserveRepairPaths(t.Context(), srv.validationVaultIdentity(), []string{specNote})
+	require.NoError(t, err)
+	defer specReservation.Release()
+
+	narrativeURL := sessions + "/" + narrativeSession.SessionID
+	var blocked struct {
+		Code    string                     `json:"code"`
+		Details validate.RepairReviewError `json:"details"`
+	}
+	postJSONWithStatus(t, narrativeURL+"/stage", OntologyEditSessionStageRequest{
+		Ops:              []OntologyEditOp{narrativeOp},
+		ExpectedRevision: narrativeSession.Revision,
+	}, http.StatusServiceUnavailable, &blocked)
+	require.Equal(t, "REPAIR_MANUAL_OVERLAP", blocked.Code)
+	require.Equal(t, []string{specNote}, blocked.Details.OverlappingPaths)
+
+	repairedSpec := strings.Replace(string(specSource), strings.TrimRight(blocks[0].Markdown, "\n"), "- Repaired requirement prose.\n- See [[plan]] for execution.\n- ![[quickstart]]", 1)
+	require.NotEqual(t, string(specSource), repairedSpec)
+	require.NoError(t, os.WriteFile(specFile, []byte(repairedSpec), 0o644))
+	specReservation.Release()
+
+	var narrativeStaged OntologyEditSessionResponse
+	postJSON(t, narrativeURL+"/stage", OntologyEditSessionStageRequest{
+		Ops:              []OntologyEditOp{tasksOp, narrativeOp},
+		ExpectedRevision: narrativeSession.Revision,
+		Replace:          true,
+	}, &narrativeStaged)
+	require.Contains(t, narrativeStaged.BaseDocuments, ontology.EditBaseDocument{
+		NotePath: specNote, Fingerprint: specBase.ContentFingerprint, Content: string(specSource),
+	})
+	var narrativeConflict OntologyEditSessionResponse
+	postJSONWithStatus(t, narrativeURL+"/commit", OntologyEditSessionCommitRequest{
+		RequestID: "save-narrative", ExpectedRevision: narrativeStaged.Revision,
+	}, http.StatusConflict, &narrativeConflict)
+	require.Equal(t, ontology.CommitOutcomeConflicted, narrativeConflict.Outcome)
+	require.Len(t, narrativeConflict.Ops, 2)
+	require.Equal(t, narrativeOp.Markdown, narrativeConflict.Ops[1].Markdown)
+	specAfter, err := os.ReadFile(specFile)
+	require.NoError(t, err)
+	require.Equal(t, repairedSpec, string(specAfter))
 }
 
 func TestDeletingEditSessionRejectsAnOperationWaitingOnItsOldPointer(t *testing.T) {

@@ -6,9 +6,16 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { OntologyEditOp, OntologyEditSessionResponse } from "../api/types";
 import { deferredReply, jsonReply, withFakeFetch } from "../test/fakeFetch";
 import { OntologyEditSessionProvider, useOntologyEditSession } from "./useOntologyEditSession";
-import { remapCommittedEditOps } from "./editing/editSessionState";
+import { readPersistedEditorDraft, writePersistedEditorDraft } from "./editing/draftStorage";
+import { readStoredSnapshot, remapCommittedEditOps } from "./editing/editSessionState";
 
 const http = withFakeFetch();
+
+const repairOverlap = {
+  error: "A repair is applying to this note. Retry after it completes.",
+  code: "REPAIR_MANUAL_OVERLAP",
+  details: { code: "repair_manual_overlap", overlappingPaths: ["notes/a.md"] },
+};
 
 function setField(value: string): OntologyEditOp {
   return { kind: "setField", path: "notes/a.md", field: "x", value };
@@ -389,6 +396,1175 @@ describe("useOntologyEditSession", () => {
     expect(result.current.session).toBeNull();
   });
 
+  it("saves the first source draft after repair blocks both creation and reload", async () => {
+    const api = "/api/v1/edit-sessions";
+    const vault = "/test-vault";
+
+    const draft = {
+      id: "source:notes%2Fa.md",
+      kind: "setSource",
+      path: "notes/a.md",
+      markdown: "# Note\n\nTyped during repair.\n",
+      previousMarkdown: "# Note\n",
+      expected: { sourceHash: "original", sourceContent: "# Note\n" },
+    } satisfies OntologyEditOp;
+
+    http.json("POST", api, repairOverlap, 503);
+    const first = renderHook(() => useOntologyEditSession(), { wrapper });
+    writePersistedEditorDraft(vault, draft.id, draft.markdown, draft.expected);
+    await act(async () => {
+      await expect(first.result.current.stageOps([draft])).rejects.toMatchObject({
+        code: repairOverlap.code,
+        details: repairOverlap.details,
+      });
+    });
+    expect(first.result.current.unacknowledged).toBe(true);
+    expect(readPersistedEditorDraft(vault, draft.id)).toBe(draft.markdown);
+    const { sessionId } = JSON.parse(http.requests("POST", api)[0].body || "{}");
+    const path = api + "/" + sessionId;
+    const baseDocuments = [{ notePath: draft.path, fingerprint: "original", content: "# Note\n" }];
+    expect(readStoredSnapshot(vault)).toMatchObject({ sessionId, ops: [draft], baseDocuments });
+    first.unmount();
+
+    http.json("POST", path + "/preview", repairOverlap, 503);
+    const { result } = renderHook(() => useOntologyEditSession(), { wrapper });
+    await waitFor(() => expect(result.current.busy).toBe(false));
+    expect(result.current.error).toContain("repair");
+    expect(result.current.session?.ops).toEqual([draft]);
+    expect(result.current.unacknowledged).toBe(true);
+    expect(readStoredSnapshot(vault)?.ops).toEqual([draft]);
+
+    http.json("POST", path + "/preview", {
+      ...sessionResponse(),
+      sessionId,
+      revision: 1,
+      status: "clean",
+      ops: [],
+      hasUncommittedChanges: false,
+    });
+    http.on("POST", path + "/stage", ({ body }) =>
+      jsonReply({
+        ...sessionResponse(),
+        sessionId,
+        revision: 2,
+        ops: JSON.parse(body || "{}").ops,
+        baseDocuments,
+      }),
+    );
+    http.json("POST", path + "/commit", {
+      ...sessionResponse(),
+      sessionId,
+      revision: 3,
+      outcome: "committed",
+      hasUncommittedChanges: false,
+    });
+    await act(async () => {
+      await result.current.commit();
+    });
+    const retry = http.requests("POST", path + "/stage").at(-1);
+    expect(JSON.parse(retry?.body || "null")).toMatchObject({
+      ops: [draft],
+      replace: true,
+    });
+    const saved = http.requests("POST", path + "/commit")[0];
+    expect(JSON.parse(saved.body || "{}").snapshot).toMatchObject({
+      sessionId,
+      ops: [draft],
+      baseDocuments,
+    });
+    expect(result.current.session).toBeNull();
+    expect(readStoredSnapshot(vault)).toBeNull();
+  });
+
+  it("keeps newer typing and an earlier accepted edit when repair blocks staging", async () => {
+    const api = "/api/v1/edit-sessions";
+    const stage = api + "/edit-1/stage";
+    const kept = { ...setField("kept"), id: "other", path: "notes/b.md" };
+    const first = { ...setField("dra"), id: "field-x" };
+    const latest = { ...first, value: "draft" };
+    const held = deferredReply<typeof repairOverlap>();
+    http.json("POST", api, { ...sessionResponse(), revision: 1, ops: [kept] });
+    http.on("POST", stage, () =>
+      http.count("POST", stage) === 1 ? held.promise : jsonReply(repairOverlap, 503),
+    );
+    const { result } = renderHook(() => useOntologyEditSession(), { wrapper });
+    await act(async () => {
+      await result.current.stageOps([kept]);
+    });
+
+    let pending!: Promise<OntologyEditSessionResponse | null>;
+    act(() => {
+      pending = result.current.stageOps([first]);
+    });
+    await waitFor(() => expect(http.count("POST", stage)).toBe(1));
+    await act(async () => {
+      const newer = result.current.stageOps([latest]);
+      held.resolve(repairOverlap, 503);
+      await expect(pending).rejects.toMatchObject({ code: repairOverlap.code });
+      await expect(newer).rejects.toMatchObject({ code: repairOverlap.code });
+    });
+    expect(http.count("POST", stage)).toBe(2);
+    expect(result.current.session?.ops).toEqual([kept, latest]);
+    expect(readStoredSnapshot("/test-vault")?.ops).toEqual([kept, latest]);
+
+    http.on("POST", stage, ({ body }) =>
+      jsonReply({ ...sessionResponse(), revision: 2, ops: JSON.parse(body || "{}").ops }),
+    );
+    http.json("POST", api + "/edit-1/commit", {
+      ...sessionResponse(),
+      revision: 3,
+      outcome: "committed",
+      hasUncommittedChanges: false,
+    });
+    await act(async () => {
+      await result.current.commit();
+    });
+    const retry = http.requests("POST", stage).at(-1);
+    expect(JSON.parse(retry?.body || "null")).toMatchObject({
+      expectedRevision: 1,
+      replace: true,
+      ops: [kept, latest],
+    });
+    const saved = http.requests("POST", api + "/edit-1/commit")[0];
+    expect(JSON.parse(saved.body || "{}").snapshot.ops).toEqual([kept, latest]);
+    expect(result.current.session).toBeNull();
+  });
+
+  it("retains a blocked draft and its source when the live session still previews as clean", async () => {
+    const api = "/api/v1/edit-sessions";
+
+    const clean = {
+      ...sessionResponse(),
+      revision: 1,
+      status: "clean",
+      hasUncommittedChanges: false,
+    };
+
+    const draft = {
+      ...setField("draft"),
+      expected: { sourceHash: "original", sourceContent: "# Original" },
+    };
+
+    http.json("POST", api, clean);
+    http.json("POST", api + "/edit-1/stage", repairOverlap, 503);
+    http.json("POST", api + "/edit-1/preview", clean);
+    const { result } = renderHook(() => useOntologyEditSession(), { wrapper });
+    await act(async () => {
+      await result.current.stageOps([setField("unchanged")]);
+      await expect(result.current.stageOps([draft])).rejects.toMatchObject({
+        code: repairOverlap.code,
+      });
+      await result.current.preview();
+    });
+    expect(result.current.unacknowledged).toBe(true);
+    expect(result.current.session?.status).toBe("dirty");
+    expect(readStoredSnapshot("/test-vault")).toMatchObject({
+      ops: [draft],
+      baseDocuments: [{ notePath: draft.path, fingerprint: "original", content: "# Original" }],
+    });
+  });
+
+  it("keeps a blocked table-cell field edit across reload and saves via create after release", async () => {
+    const api = "/api/v1/edit-sessions";
+    const vault = "/test-vault";
+
+    const cellEdit = {
+      id: "field:notes/a.md:summary",
+      kind: "setField",
+      path: "notes/a.md",
+      field: "summary",
+      value: "Long typed summary",
+      fieldValue: { kind: "scalar", scalar: "Long typed summary" },
+      expected: { field: { kind: "scalar", scalar: "Original" } },
+    } satisfies OntologyEditOp;
+
+    http.json("POST", api, repairOverlap, 503);
+    const first = renderHook(() => useOntologyEditSession(), { wrapper });
+    writePersistedEditorDraft(vault, cellEdit.id, cellEdit.value);
+    await act(async () => {
+      await expect(first.result.current.stageOps([cellEdit])).rejects.toMatchObject({
+        code: repairOverlap.code,
+      });
+    });
+
+    expect(first.result.current.session?.ops).toEqual([cellEdit]);
+    expect(first.result.current.unacknowledged).toBe(true);
+    expect(readPersistedEditorDraft(vault, cellEdit.id)).toBe(cellEdit.value);
+    const { sessionId } = JSON.parse(http.requests("POST", api)[0].body || "{}");
+    const path = api + "/" + sessionId;
+    expect(readStoredSnapshot(vault)).toMatchObject({ sessionId, ops: [cellEdit] });
+    first.unmount();
+
+    http.on("POST", path + "/preview", ({ body }) => {
+      expect(JSON.parse(body || "{}").snapshot.ops).toEqual([]);
+
+      return jsonReply({
+        ...sessionResponse(),
+        sessionId,
+        revision: 1,
+        status: "clean",
+        ops: [],
+        hasUncommittedChanges: false,
+      });
+    });
+    const { result } = renderHook(() => useOntologyEditSession(), { wrapper });
+    await waitFor(() => expect(result.current.busy).toBe(false));
+    expect(result.current.session?.ops).toEqual([cellEdit]);
+    expect(result.current.unacknowledged).toBe(true);
+    expect(readPersistedEditorDraft(vault, cellEdit.id)).toBe(cellEdit.value);
+
+    http.json("POST", path + "/stage", repairOverlap, 503);
+    await act(async () => {
+      await result.current.commit();
+    });
+    expect(result.current.error).toContain("repair");
+    expect(result.current.session?.ops).toEqual([cellEdit]);
+
+    const baseDocuments = [{ notePath: cellEdit.path, fingerprint: "fresh", content: "# Fresh\n" }];
+    http.on("POST", path + "/stage", ({ body }) =>
+      jsonReply({
+        ...sessionResponse(),
+        sessionId,
+        revision: 2,
+        ops: JSON.parse(body || "{}").ops,
+        baseDocuments,
+      }),
+    );
+    http.json("POST", path + "/commit", {
+      ...sessionResponse(),
+      sessionId,
+      revision: 3,
+      outcome: "committed",
+      hasUncommittedChanges: false,
+    });
+    await act(async () => {
+      await result.current.commit();
+    });
+
+    expect(JSON.parse(http.requests("POST", path + "/stage").at(-1)?.body || "{}")).toMatchObject({
+      ops: [cellEdit],
+      replace: true,
+    });
+    const saved = http.requests("POST", path + "/commit")[0];
+    expect(JSON.parse(saved.body || "{}").snapshot).toMatchObject({
+      sessionId,
+      ops: [cellEdit],
+      baseDocuments,
+    });
+    expect(result.current.session).toBeNull();
+    expect(readStoredSnapshot(vault)).toBeNull();
+  });
+
+  it("keeps a blocked setFrontmatter create and saves it once repair releases", async () => {
+    const api = "/api/v1/edit-sessions";
+
+    const typeChoice = {
+      id: "frontmatter:notes/a.md:type",
+      kind: "setFrontmatter",
+      path: "notes/a.md",
+      property: "type",
+      value: "Spec",
+    } satisfies OntologyEditOp;
+
+    const later = { ...setField("later"), id: "other", path: "notes/b.md" };
+
+    http.json("POST", api, repairOverlap, 503);
+    const { result } = renderHook(() => useOntologyEditSession(), { wrapper });
+    await act(async () => {
+      await expect(result.current.stageOps([typeChoice])).rejects.toMatchObject({
+        code: repairOverlap.code,
+      });
+    });
+
+    expect(result.current.session?.ops).toEqual([typeChoice]);
+    expect(result.current.unacknowledged).toBe(true);
+    expect(readStoredSnapshot("/test-vault")?.ops).toEqual([typeChoice]);
+    expect(result.current.error).toContain("repair");
+
+    const { sessionId } = JSON.parse(http.requests("POST", api)[0].body || "{}");
+    const path = api + "/" + sessionId;
+
+    const baseDocuments = [
+      { notePath: typeChoice.path, fingerprint: "fresh-a", content: "# A\n" },
+      { notePath: later.path, fingerprint: "fresh-b", content: "# B\n" },
+    ];
+
+    let revision = 1;
+    let serverOps: OntologyEditOp[] = [];
+    http.json("POST", path + "/preview", {
+      ...sessionResponse(),
+      sessionId,
+      revision,
+      status: "clean",
+      ops: serverOps,
+      hasUncommittedChanges: false,
+    });
+    http.on("POST", path + "/stage", ({ body }) => {
+      const parsed = JSON.parse(body || "{}");
+      serverOps = parsed.replace ? parsed.ops : [...serverOps, ...parsed.ops];
+      revision += 1;
+
+      return jsonReply({
+        ...sessionResponse(),
+        sessionId,
+        revision,
+        ops: serverOps,
+        baseDocuments,
+      });
+    });
+    http.json("POST", path + "/commit", {
+      ...sessionResponse(),
+      sessionId,
+      revision: 4,
+      outcome: "committed",
+      hasUncommittedChanges: false,
+    });
+    await act(async () => {
+      await result.current.stageOps([later]);
+      await result.current.commit();
+    });
+
+    const saved = JSON.parse(http.requests("POST", path + "/commit")[0].body || "{}");
+    expect(saved.snapshot.ops).toEqual([typeChoice, later]);
+    expect(http.count("POST", path + "/commit")).toBe(1);
+    expect(result.current.session).toBeNull();
+    expect(readStoredSnapshot("/test-vault")).toBeNull();
+  });
+
+  it("does not resend a refused unbacked create when a witnessed edit is queued behind it", async () => {
+    const api = "/api/v1/edit-sessions";
+    const bad = { ...setField("bad"), id: "bad-cell", path: "notes/bad.md" };
+
+    const good = {
+      id: "narrative:notes/good.md",
+      kind: "setNarrative",
+      path: "notes/good.md",
+      rangeStart: 0,
+      rangeEnd: 8,
+      previousMarkdown: "Original",
+      markdown: "Queued narrative draft",
+      expected: { sourceHash: "good-hash", sourceContent: "Original" },
+    } satisfies OntologyEditOp;
+
+    const firstReply = deferredReply<{ error: string; code: string }>();
+    http.on("POST", api, ({ body }) => {
+      if (http.count("POST", api) === 1) return firstReply.promise;
+      const parsed = JSON.parse(body || "{}");
+
+      if (parsed.ops.some((op: OntologyEditOp) => op.id === bad.id)) {
+        return jsonReply({ error: "invalid bad edit", code: "BAD_REQUEST" }, 400);
+      }
+
+      return jsonReply({
+        ...sessionResponse(),
+        sessionId: parsed.sessionId,
+        revision: 1,
+        ops: parsed.ops,
+        baseDocuments: [{ notePath: good.path, fingerprint: "good-hash", content: "Original" }],
+      });
+    });
+    const { result } = renderHook(() => useOntologyEditSession(), { wrapper });
+    let badPending!: Promise<OntologyEditSessionResponse | null>;
+    let goodPending!: Promise<OntologyEditSessionResponse | null>;
+
+    act(() => {
+      badPending = result.current.stageOps([bad]);
+    });
+    await waitFor(() => expect(http.count("POST", api)).toBe(1));
+
+    await act(async () => {
+      goodPending = result.current.stageOps([good]);
+      firstReply.resolve({ error: "invalid bad edit", code: "BAD_REQUEST" }, 400);
+      await expect(badPending).rejects.toThrow("invalid bad edit");
+      await goodPending;
+    });
+
+    expect(http.count("POST", api)).toBe(2);
+    expect(JSON.parse(http.requests("POST", api)[1].body || "{}").ops).toEqual([good]);
+    expect(result.current.session?.ops).toEqual([good]);
+    expect(readStoredSnapshot("/test-vault")?.ops).toEqual([good]);
+  });
+
+  it("drops a refused edit before recreating an unaccepted repair-held session for a queued edit", async () => {
+    const api = "/api/v1/edit-sessions";
+    const held = { ...setField("held"), id: "held-cell", path: "notes/a.md" };
+    const bad = { ...setField("bad"), id: "bad-cell", path: "notes/bad.md" };
+    const good = { ...setField("good"), id: "good-cell", path: "notes/c.md" };
+
+    http.on("POST", api, ({ body }) => {
+      const parsed = JSON.parse(body || "{}");
+
+      if (parsed.ops.some((op: OntologyEditOp) => op.id === bad.id)) {
+        return jsonReply({ error: "invalid bad edit", code: "BAD_REQUEST" }, 400);
+      }
+
+      return jsonReply(repairOverlap, 503);
+    });
+
+    const { result } = renderHook(() => useOntologyEditSession(), { wrapper });
+    await act(async () => {
+      await expect(result.current.stageOps([held])).rejects.toMatchObject({
+        code: repairOverlap.code,
+      });
+    });
+
+    const { sessionId } = JSON.parse(http.requests("POST", api)[0].body || "{}");
+    const path = api + "/" + sessionId;
+    let revision = 1;
+    let serverOps: OntologyEditOp[] = [];
+    http.json("POST", path + "/preview", {
+      ...sessionResponse(),
+      sessionId,
+      revision,
+      status: "clean",
+      ops: serverOps,
+      hasUncommittedChanges: false,
+    });
+    http.on("POST", path + "/stage", ({ body }) => {
+      const parsed = JSON.parse(body || "{}");
+
+      if (parsed.ops.some((op: OntologyEditOp) => op.id === bad.id)) {
+        return jsonReply({ error: "invalid bad edit", code: "BAD_REQUEST" }, 400);
+      }
+
+      serverOps = parsed.replace ? parsed.ops : [...serverOps, ...parsed.ops];
+      revision += 1;
+
+      return jsonReply({ ...sessionResponse(), sessionId, revision, ops: serverOps });
+    });
+
+    await act(async () => {
+      const badPending = result.current.stageOps([bad]);
+      const goodPending = result.current.stageOps([good]);
+      await expect(badPending).rejects.toThrow("invalid bad edit");
+      await goodPending;
+    });
+
+    expect(result.current.session?.ops).toEqual([held, good]);
+    expect(readStoredSnapshot("/test-vault")?.ops).toEqual([held, good]);
+  });
+
+  it("restores the held field value instead of resending a refused same-field replacement", async () => {
+    const api = "/api/v1/edit-sessions";
+    const held = { ...setField("held"), id: "cell-a", path: "notes/a.md" };
+    const bad = { ...held, value: "bad" };
+    const good = { ...setField("good"), id: "cell-c", path: "notes/c.md" };
+
+    http.json("POST", api, repairOverlap, 503);
+    const { result } = renderHook(() => useOntologyEditSession(), { wrapper });
+    await act(async () => {
+      await expect(result.current.stageOps([held])).rejects.toMatchObject({
+        code: repairOverlap.code,
+      });
+    });
+
+    const { sessionId } = JSON.parse(http.requests("POST", api)[0].body || "{}");
+    const path = api + "/" + sessionId;
+    let revision = 1;
+    let serverOps: OntologyEditOp[] = [];
+    http.json("POST", path + "/preview", {
+      ...sessionResponse(),
+      sessionId,
+      revision,
+      status: "clean",
+      ops: serverOps,
+      hasUncommittedChanges: false,
+    });
+    http.on("POST", path + "/stage", ({ body }) => {
+      const parsed = JSON.parse(body || "{}");
+
+      if (parsed.ops.some((op: OntologyEditOp) => op.value === "bad")) {
+        return jsonReply({ error: "invalid bad edit", code: "BAD_REQUEST" }, 400);
+      }
+
+      serverOps = parsed.replace ? parsed.ops : [...serverOps, ...parsed.ops];
+      revision += 1;
+
+      return jsonReply({ ...sessionResponse(), sessionId, revision, ops: serverOps });
+    });
+
+    await act(async () => {
+      const badPending = result.current.stageOps([bad]);
+      const goodPending = result.current.stageOps([good]);
+      await expect(badPending).rejects.toThrow("invalid bad edit");
+      await goodPending;
+    });
+
+    expect(result.current.session?.ops).toEqual([held, good]);
+    expect(readStoredSnapshot("/test-vault")?.ops).toEqual([held, good]);
+  });
+
+  it("keeps a queued edit when a newer edit to the refused field is also queued behind it", async () => {
+    const api = "/api/v1/edit-sessions";
+    const held = { ...setField("held"), id: "cell-a", path: "notes/a.md" };
+    const bad = { ...held, value: "bad" };
+    const newer = { ...held, value: "newer" };
+    const good = { ...setField("good"), id: "cell-c", path: "notes/c.md" };
+
+    http.json("POST", api, repairOverlap, 503);
+    const { result } = renderHook(() => useOntologyEditSession(), { wrapper });
+    await act(async () => {
+      await expect(result.current.stageOps([held])).rejects.toMatchObject({
+        code: repairOverlap.code,
+      });
+    });
+
+    const { sessionId } = JSON.parse(http.requests("POST", api)[0].body || "{}");
+    const path = api + "/" + sessionId;
+    let revision = 1;
+    let liveOps: OntologyEditOp[] = [];
+    http.json("POST", path + "/preview", {
+      ...sessionResponse(),
+      sessionId,
+      revision,
+      status: "clean",
+      ops: liveOps,
+      hasUncommittedChanges: false,
+    });
+    http.on("POST", path + "/stage", ({ body }) => {
+      const parsed = JSON.parse(body || "{}");
+
+      if (parsed.ops.some((op: OntologyEditOp) => op.value === "bad")) {
+        return jsonReply({ error: "invalid bad edit", code: "BAD_REQUEST" }, 400);
+      }
+
+      const merged = new Map(liveOps.map((op) => [op.id, op]));
+
+      for (const op of parsed.ops) merged.set(op.id, op);
+      liveOps = [...merged.values()];
+      revision += 1;
+
+      return jsonReply({ ...sessionResponse(), sessionId, revision, ops: liveOps });
+    });
+
+    await act(async () => {
+      const badPending = result.current.stageOps([bad]);
+      const goodPending = result.current.stageOps([good]);
+      const newerPending = result.current.stageOps([newer]);
+      await expect(badPending).rejects.toThrow("invalid bad edit");
+      await goodPending;
+      await newerPending;
+    });
+
+    expect(result.current.session?.ops).toEqual([newer, good]);
+    expect(readStoredSnapshot("/test-vault")?.ops).toEqual([newer, good]);
+  });
+
+  it("keeps the held draft and a later edit after two consecutive refusals on the same field", async () => {
+    const api = "/api/v1/edit-sessions";
+    const held = { ...setField("held"), id: "cell-a", path: "notes/a.md" };
+    const bad = { ...held, value: "bad" };
+    const good = { ...setField("good"), id: "cell-c", path: "notes/c.md" };
+
+    http.json("POST", api, repairOverlap, 503);
+    const { result } = renderHook(() => useOntologyEditSession(), { wrapper });
+    await act(async () => {
+      await expect(result.current.stageOps([held])).rejects.toMatchObject({
+        code: repairOverlap.code,
+      });
+    });
+
+    const { sessionId } = JSON.parse(http.requests("POST", api)[0].body || "{}");
+    const path = api + "/" + sessionId;
+    let revision = 1;
+    let serverOps: OntologyEditOp[] = [];
+    http.json("POST", path + "/preview", {
+      ...sessionResponse(),
+      sessionId,
+      revision,
+      status: "clean",
+      ops: serverOps,
+      hasUncommittedChanges: false,
+    });
+    http.on("POST", path + "/stage", ({ body }) => {
+      const parsed = JSON.parse(body || "{}");
+
+      if (parsed.ops.some((op: OntologyEditOp) => op.value === "bad")) {
+        return jsonReply({ error: "invalid bad edit", code: "BAD_REQUEST" }, 400);
+      }
+
+      serverOps = parsed.replace ? parsed.ops : [...serverOps, ...parsed.ops];
+      revision += 1;
+
+      return jsonReply({ ...sessionResponse(), sessionId, revision, ops: serverOps });
+    });
+
+    await act(async () => {
+      const firstBad = result.current.stageOps([bad]);
+      const secondBad = result.current.stageOps([bad]);
+      const goodPending = result.current.stageOps([good]);
+      await expect(firstBad).rejects.toThrow("invalid bad edit");
+      await expect(secondBad).rejects.toThrow("invalid bad edit");
+      await goodPending;
+    });
+
+    expect(result.current.session?.ops).toEqual([held, good]);
+    expect(readStoredSnapshot("/test-vault")?.ops).toEqual([held, good]);
+  });
+
+  it("stages a second field edit on the same note after repair updates its source hash", async () => {
+    const api = "/api/v1/edit-sessions";
+    const vault = "/test-vault";
+
+    const held = {
+      ...setField("held-x"),
+      id: "field-x",
+      expected: { sourceHash: "H0", sourceContent: "# Before repair\n" },
+    } satisfies OntologyEditOp;
+
+    const afterRepair = {
+      ...setField("new-y"),
+      id: "field-y",
+      field: "y",
+      expected: { sourceHash: "H1", sourceContent: "# After repair\n" },
+    } satisfies OntologyEditOp;
+
+    http.json("POST", api, repairOverlap, 503);
+    const { result } = renderHook(() => useOntologyEditSession(), { wrapper });
+    writePersistedEditorDraft(vault, afterRepair.id, "new-y");
+    await act(async () => {
+      await expect(result.current.stageOps([held])).rejects.toMatchObject({
+        code: repairOverlap.code,
+      });
+    });
+
+    const { sessionId } = JSON.parse(http.requests("POST", api)[0].body || "{}");
+    const path = api + "/" + sessionId;
+    let revision = 1;
+    let serverOps: OntologyEditOp[] = [];
+    http.json("POST", path + "/preview", {
+      ...sessionResponse(),
+      sessionId,
+      revision,
+      status: "clean",
+      ops: serverOps,
+      hasUncommittedChanges: false,
+    });
+    http.on("POST", path + "/stage", ({ body }) => {
+      const parsed = JSON.parse(body || "{}");
+
+      const hashes = new Set(
+        parsed.ops
+          .map((op: OntologyEditOp) => op.expected?.sourceHash)
+          .filter((hash: string | undefined): hash is string => Boolean(hash)),
+      );
+
+      if (!parsed.replace && hashes.size > 1) {
+        return jsonReply(
+          { error: "multiple source revisions supplied for notes/a.md", code: "BAD_REQUEST" },
+          400,
+        );
+      }
+
+      serverOps = parsed.replace ? parsed.ops : [...serverOps, ...parsed.ops];
+      revision += 1;
+
+      return jsonReply({
+        ...sessionResponse(),
+        sessionId,
+        revision,
+        ops: serverOps,
+        baseDocuments: [{ notePath: held.path, fingerprint: "H0", content: "# Before repair\n" }],
+      });
+    });
+
+    await act(async () => {
+      await result.current.stageOps([afterRepair]);
+    });
+
+    expect(http.count("POST", api)).toBe(1);
+    expect(result.current.session?.ops).toEqual([held, afterRepair]);
+    expect(readPersistedEditorDraft(vault, afterRepair.id)).toBe("new-y");
+    expect(readStoredSnapshot(vault)?.ops).toEqual([held, afterRepair]);
+  });
+
+  it("reconciles before staging a newer same-note edit when Save hits repair overlap on create", async () => {
+    const api = "/api/v1/edit-sessions";
+    const vault = "/test-vault";
+    const earlier = { ...setField("earlier"), id: "field-earlier", path: "notes/other.md" };
+
+    const held = {
+      ...setField("held-x"),
+      id: "field-x",
+      expected: { sourceHash: "H0", sourceContent: "# Before repair\n" },
+    } satisfies OntologyEditOp;
+
+    const afterRepair = {
+      ...setField("new-y"),
+      id: "field-y",
+      field: "y",
+      expected: { sourceHash: "H1", sourceContent: "# After repair\n" },
+    } satisfies OntologyEditOp;
+
+    const lostCommit = deferredReply<OntologyEditSessionResponse>();
+    http.json("POST", api, {
+      ...sessionResponse(),
+      revision: 1,
+      ops: [earlier],
+      baseDocuments: [{ notePath: earlier.path, fingerprint: "other-h", content: "# Other\n" }],
+    });
+    http.on("POST", api + "/edit-1/commit", () => lostCommit.promise);
+
+    const first = renderHook(() => useOntologyEditSession(), { wrapper });
+    await act(async () => {
+      await first.result.current.stageOps([earlier]);
+    });
+
+    act(() => {
+      void first.result.current.commit();
+      void first.result.current.stageOps([held]);
+    });
+    await waitFor(() => expect(http.count("POST", api + "/edit-1/commit")).toBe(1));
+    first.unmount();
+
+    http.json("POST", api + "/edit-1/commit", {
+      ...sessionResponse(),
+      revision: 2,
+      outcome: "committed",
+      hasUncommittedChanges: false,
+    });
+    http.on("POST", api, ({ body }) => {
+      const parsed = JSON.parse(body || "{}");
+
+      const hashes = new Set(
+        parsed.ops
+          .map((op: OntologyEditOp) => op.expected?.sourceHash)
+          .filter((hash: string | undefined): hash is string => Boolean(hash)),
+      );
+
+      if (hashes.size > 1) {
+        return jsonReply(
+          { error: "multiple source revisions supplied for notes/a.md", code: "BAD_REQUEST" },
+          400,
+        );
+      }
+
+      return jsonReply(repairOverlap, 503);
+    });
+
+    const { result } = renderHook(() => useOntologyEditSession(), { wrapper });
+    await waitFor(() => expect(result.current.busy).toBe(false));
+    expect(result.current.session?.ops).toEqual([held]);
+    const sessionId = result.current.session?.sessionId;
+    expect(sessionId).toBeTruthy();
+
+    await act(async () => {
+      await result.current.commit();
+    });
+    expect(result.current.error).toContain("repair");
+
+    const path = api + "/" + sessionId;
+    http.json("POST", path + "/preview", {
+      ...sessionResponse(),
+      sessionId,
+      revision: 1,
+      status: "clean",
+      ops: [],
+      hasUncommittedChanges: false,
+    });
+    http.on("POST", path + "/stage", ({ body }) => {
+      const parsed = JSON.parse(body || "{}");
+
+      return jsonReply({
+        ...sessionResponse(),
+        sessionId,
+        revision: 2,
+        ops: parsed.ops,
+        baseDocuments: [
+          { notePath: afterRepair.path, fingerprint: "H1", content: "# After repair\n" },
+        ],
+      });
+    });
+
+    writePersistedEditorDraft(vault, afterRepair.id, "new-y");
+    await act(async () => {
+      await result.current.stageOps([afterRepair]);
+    });
+
+    expect(http.count("POST", path + "/preview")).toBe(1);
+    expect(result.current.session?.ops).toEqual([held, afterRepair]);
+    expect(readPersistedEditorDraft(vault, afterRepair.id)).toBe("new-y");
+    expect(readStoredSnapshot(vault)?.ops).toEqual([held, afterRepair]);
+  });
+
+  it("keeps an edit in another note when an earlier repair-held list-item click became stale", async () => {
+    const api = "/api/v1/edit-sessions";
+    const vault = "/test-vault";
+
+    const staleClick = {
+      ...setField("true"),
+      id: "click-item",
+      field: "done",
+      path: "notes/a.md#item-12",
+      nodeId: "notes/a.md#item-12",
+    } satisfies OntologyEditOp;
+
+    const otherNoteEdit = {
+      ...setField("fresh-draft"),
+      id: "field-other",
+      path: "notes/b.md",
+    } satisfies OntologyEditOp;
+
+    http.json("POST", api, repairOverlap, 503);
+    const { result } = renderHook(() => useOntologyEditSession(), { wrapper });
+    writePersistedEditorDraft(vault, otherNoteEdit.id, "fresh-draft");
+    await act(async () => {
+      await expect(result.current.stageOps([staleClick])).rejects.toMatchObject({
+        code: repairOverlap.code,
+      });
+    });
+
+    const { sessionId } = JSON.parse(http.requests("POST", api)[0].body || "{}");
+    const path = api + "/" + sessionId;
+    http.json("POST", path + "/preview", {
+      ...sessionResponse(),
+      sessionId,
+      revision: 1,
+      status: "clean",
+      ops: [],
+      hasUncommittedChanges: false,
+    });
+    http.on("POST", path + "/stage", ({ body }) => {
+      const parsed = JSON.parse(body || "{}");
+
+      if (parsed.ops.some((op: OntologyEditOp) => op.id === staleClick.id)) {
+        return jsonReply(
+          { error: "This note changed. Please reload it and try again.", code: "BAD_REQUEST" },
+          400,
+        );
+      }
+
+      return jsonReply({
+        ...sessionResponse(),
+        sessionId,
+        revision: 2,
+        ops: parsed.ops,
+        baseDocuments: [{ notePath: otherNoteEdit.path, fingerprint: "b", content: "# B\n" }],
+      });
+    });
+
+    await act(async () => {
+      await result.current.stageOps([otherNoteEdit]);
+    });
+
+    expect(http.count("POST", api)).toBe(1);
+    expect(result.current.session?.ops).toEqual([staleClick, otherNoteEdit]);
+    expect(readPersistedEditorDraft(vault, otherNoteEdit.id)).toBe("fresh-draft");
+    expect(readStoredSnapshot(vault)?.ops).toEqual([staleClick, otherNoteEdit]);
+  });
+
+  it("keeps a repair-held draft when a refusal, an accepted edit, and a second refusal queue together", async () => {
+    const api = "/api/v1/edit-sessions";
+    const seed = { ...setField("seed"), id: "cell-seed", path: "notes/seed.md" };
+    const held = { ...setField("held"), id: "cell-a", path: "notes/a.md" };
+    const badC = { ...setField("bad-c"), id: "cell-c", path: "notes/c.md" };
+    const goodC = { ...setField("good-c"), id: "cell-c", path: "notes/c.md" };
+    const badA = { ...held, value: "bad-a" };
+    let revision = 1;
+    let serverOps: OntologyEditOp[] = [seed];
+
+    http.json("POST", api, {
+      ...sessionResponse(),
+      sessionId: "edit-1",
+      revision,
+      ops: serverOps,
+      baseDocuments: [{ notePath: seed.path, fingerprint: "seed", content: "# Seed\n" }],
+    });
+    http.on("POST", api + "/edit-1/stage", ({ body }) => {
+      const parsed = JSON.parse(body || "{}");
+
+      if (parsed.ops.some((op: OntologyEditOp) => op.value === "held")) {
+        return jsonReply(repairOverlap, 503);
+      }
+
+      if (parsed.ops.some((op: OntologyEditOp) => String(op.value || "").startsWith("bad"))) {
+        return jsonReply({ error: "invalid edit", code: "BAD_REQUEST" }, 400);
+      }
+
+      const merged = new Map(serverOps.map((op) => [op.id, op]));
+
+      for (const op of parsed.ops) merged.set(op.id, op);
+      serverOps = [...merged.values()];
+      revision += 1;
+
+      return jsonReply({
+        ...sessionResponse(),
+        sessionId: "edit-1",
+        revision,
+        ops: serverOps,
+        baseDocuments: [
+          { notePath: seed.path, fingerprint: "seed", content: "# Seed\n" },
+          { notePath: goodC.path, fingerprint: "c", content: "# C\n" },
+        ],
+      });
+    });
+
+    const { result } = renderHook(() => useOntologyEditSession(), { wrapper });
+    await act(async () => {
+      await result.current.stageOps([seed]);
+      await expect(result.current.stageOps([held])).rejects.toMatchObject({
+        code: repairOverlap.code,
+      });
+    });
+
+    await act(async () => {
+      const firstBad = result.current.stageOps([badC]);
+      const accepted = result.current.stageOps([goodC]);
+      const secondBad = result.current.stageOps([badA]);
+      await expect(firstBad).rejects.toThrow("invalid edit");
+      await accepted;
+      await expect(secondBad).rejects.toThrow("invalid edit");
+    });
+
+    expect(result.current.session?.ops).toEqual([seed, goodC, held]);
+    expect(readStoredSnapshot("/test-vault")?.ops).toEqual([seed, goodC, held]);
+  });
+
+  it("does not overwrite a retargeted untick with an earlier accepted tick when a source edit follows a refusal", async () => {
+    const api = "/api/v1/edit-sessions";
+    const seed = { ...setField("seed"), id: "seed", path: "notes/seed.md" };
+    const item = { ...setField("true"), field: "done", nodeId: "notes/a.md#item-73", id: "item" };
+    const badC = { ...setField("bad"), id: "c", path: "notes/c.md" };
+    const untick = { ...item, id: "item-moved", nodeId: "notes/a.md#item-91", value: "false" };
+
+    const sourceEdit = {
+      id: "source:notes/s.md",
+      kind: "setSource",
+      path: "notes/s.md",
+      markdown: "# Updated\n",
+      previousMarkdown: "# Original\n",
+      expected: { sourceHash: "s-hash", sourceContent: "# Original\n" },
+    } satisfies OntologyEditOp;
+
+    let revision = 1;
+    let ops: OntologyEditOp[] = [seed];
+
+    http.json("POST", api, { ...sessionResponse(), revision, ops });
+    http.on("POST", api + "/edit-1/stage", ({ body }) => {
+      const parsed = JSON.parse(body || "{}");
+
+      if (parsed.ops.some((op: OntologyEditOp) => op.value === "bad")) {
+        return jsonReply({ error: "invalid", code: "BAD_REQUEST" }, 400);
+      }
+
+      const merged = new Map((parsed.replace ? [] : ops).map((op) => [op.id, op]));
+
+      for (const op of parsed.ops) {
+        const canonical =
+          op.field === "done"
+            ? { ...op, id: "item", nodeId: item.nodeId, structuralFingerprint: "fp" }
+            : op;
+
+        merged.set(canonical.id, canonical);
+      }
+
+      ops = [...merged.values()];
+      revision += 1;
+
+      return jsonReply({ ...sessionResponse(), revision, ops });
+    });
+
+    const { result } = renderHook(() => useOntologyEditSession(), { wrapper });
+    await act(async () => {
+      await result.current.stageOps([seed]);
+    });
+
+    await act(async () => {
+      await Promise.allSettled(
+        [[item], [badC], [untick], [sourceEdit]].map((batch) => result.current.stageOps(batch)),
+      );
+    });
+
+    const last = JSON.parse(http.requests("POST", api + "/edit-1/stage").at(-1)?.body || "{}");
+
+    expect(last.ops.map((op: OntologyEditOp) => [op.id, op.value ?? op.markdown])).toEqual([
+      ["seed", "seed"],
+      ["item", "false"],
+      ["source:notes/s.md", "# Updated\n"],
+    ]);
+  });
+
+  it("does not overwrite a retargeted untick after reload when a source edit follows a refusal", async () => {
+    const api = "/api/v1/edit-sessions";
+    const seed = { ...setField("seed"), id: "seed", path: "notes/seed.md" };
+    const item = { ...setField("true"), field: "done", nodeId: "notes/a.md#item-73", id: "item" };
+    const badC = { ...setField("bad"), id: "c", path: "notes/c.md" };
+    const untick = { ...item, id: "item-moved", nodeId: "notes/a.md#item-91", value: "false" };
+
+    const sourceEdit = {
+      id: "source:notes/s.md",
+      kind: "setSource",
+      path: "notes/s.md",
+      markdown: "# Updated\n",
+      previousMarkdown: "# Original\n",
+      expected: { sourceHash: "s-hash", sourceContent: "# Original\n" },
+    } satisfies OntologyEditOp;
+
+    let revision = 1;
+    let ops: OntologyEditOp[] = [seed];
+
+    http.json("POST", api, { ...sessionResponse(), revision, ops });
+    http.on("POST", api + "/edit-1/stage", ({ body }) => {
+      const parsed = JSON.parse(body || "{}");
+
+      if (parsed.ops.some((op: OntologyEditOp) => op.value === "bad")) {
+        return jsonReply({ error: "invalid", code: "BAD_REQUEST" }, 400);
+      }
+
+      const merged = new Map((parsed.replace ? [] : ops).map((op) => [op.id, op]));
+
+      for (const op of parsed.ops) {
+        const canonical =
+          op.field === "done"
+            ? { ...op, id: "item", nodeId: item.nodeId, structuralFingerprint: "fp" }
+            : op;
+
+        merged.set(canonical.id, canonical);
+      }
+
+      ops = [...merged.values()];
+      revision += 1;
+
+      return jsonReply({ ...sessionResponse(), revision, ops });
+    });
+
+    const first = renderHook(() => useOntologyEditSession(), { wrapper });
+    await act(async () => {
+      await first.result.current.stageOps([seed]);
+      await first.result.current.stageOps([item]);
+    });
+    first.unmount();
+
+    http.on("POST", api + "/edit-1/preview", () =>
+      jsonReply({ ...sessionResponse(), revision, ops }),
+    );
+    const { result } = renderHook(() => useOntologyEditSession(), { wrapper });
+    await waitFor(() => expect(result.current.busy).toBe(false));
+
+    await act(async () => {
+      await Promise.allSettled(
+        [[badC], [untick], [sourceEdit]].map((batch) => result.current.stageOps(batch)),
+      );
+    });
+
+    const last = JSON.parse(http.requests("POST", api + "/edit-1/stage").at(-1)?.body || "{}");
+
+    expect(last.ops.map((op: OntologyEditOp) => [op.id, op.value ?? op.markdown])).toEqual([
+      ["seed", "seed"],
+      ["item", "false"],
+      ["source:notes/s.md", "# Updated\n"],
+    ]);
+  });
+
+  it("recovers a mixed accepted and repair-held session across reload after a server restart", async () => {
+    const api = "/api/v1/edit-sessions";
+    const vault = "/test-vault";
+    const opA = { ...setField("accepted"), id: "field-a", path: "notes/a.md" };
+
+    const opB = {
+      ...setField("held-cell"),
+      id: "field-b",
+      path: "notes/b.md",
+      expected: { field: { kind: "scalar", scalar: "Original B" } },
+    } satisfies OntologyEditOp;
+
+    const baseA = { notePath: opA.path, fingerprint: "base-a", content: "# A\n" };
+    const baseB = { notePath: opB.path, fingerprint: "base-b", content: "# B\n" };
+
+    http.json("POST", api, {
+      ...sessionResponse(),
+      revision: 1,
+      ops: [opA],
+      baseDocuments: [baseA],
+    });
+    http.json("POST", api + "/edit-1/stage", repairOverlap, 503);
+
+    const first = renderHook(() => useOntologyEditSession(), { wrapper });
+    await act(async () => {
+      await first.result.current.stageOps([opA]);
+      await expect(first.result.current.stageOps([opB])).rejects.toMatchObject({
+        code: repairOverlap.code,
+      });
+    });
+    expect(readStoredSnapshot(vault)).toMatchObject({
+      sessionId: "edit-1",
+      revision: 1,
+      ops: [opA, opB],
+      baseDocuments: [baseA],
+    });
+    first.unmount();
+
+    // Server restarted: full snapshot lacks base for notes/b.md, backed snapshot restores opA with baseA.
+    let restoredLive = false;
+    http.on("POST", api + "/edit-1/preview", ({ body }) => {
+      const { snapshot } = JSON.parse(body || "{}");
+
+      const basePaths = new Set(
+        (snapshot?.baseDocuments || []).map((doc: { notePath: string }) => doc.notePath),
+      );
+
+      const missing = (snapshot?.ops || []).find((op: OntologyEditOp) => !basePaths.has(op.path));
+
+      if (missing) {
+        return jsonReply(
+          {
+            error: `snapshot is missing the verified base for ${missing.path}`,
+            code: "BAD_REQUEST",
+          },
+          400,
+        );
+      }
+
+      restoredLive = true;
+
+      return jsonReply({
+        ...sessionResponse(),
+        revision: 1,
+        ops: snapshot.ops,
+        baseDocuments: snapshot.baseDocuments,
+      });
+    });
+
+    const { result } = renderHook(() => useOntologyEditSession(), { wrapper });
+    await waitFor(() => expect(result.current.busy).toBe(false));
+    expect(restoredLive).toBe(true);
+    expect(result.current.error).toBeNull();
+    expect(result.current.unacknowledged).toBe(true);
+    expect(result.current.session?.ops).toEqual([opA, opB]);
+    expect(result.current.session?.baseDocuments).toEqual([baseA]);
+
+    http.on("POST", api + "/edit-1/stage", ({ body }) => {
+      const parsed = JSON.parse(body || "{}");
+      expect(restoredLive).toBe(true);
+
+      return jsonReply({
+        ...sessionResponse(),
+        revision: 2,
+        ops: parsed.ops,
+        baseDocuments: [baseA, baseB],
+      });
+    });
+    http.json("POST", api + "/edit-1/commit", {
+      ...sessionResponse(),
+      revision: 3,
+      outcome: "committed",
+      hasUncommittedChanges: false,
+    });
+
+    await act(async () => {
+      await result.current.commit();
+    });
+
+    const saved = JSON.parse(http.requests("POST", api + "/edit-1/commit")[0].body || "{}");
+    expect(saved.snapshot).toMatchObject({
+      sessionId: "edit-1",
+      ops: [opA, opB],
+      baseDocuments: [baseA, baseB],
+    });
+    expect(result.current.session).toBeNull();
+    expect(readStoredSnapshot(vault)).toBeNull();
+  });
+
   it("keeps edits typed while Save is in flight", async () => {
     http.json("POST", "/api/v1/edit-sessions", {
       ...sessionResponse(),
@@ -534,12 +1710,15 @@ describe("useOntologyEditSession", () => {
     );
     const { result } = renderHook(() => useOntologyEditSession(), { wrapper });
 
+    writePersistedEditorDraft("/test-vault", refused.id, "refused");
     await act(async () => {
       await result.current.stageOps([kept]);
       await expect(result.current.stageOps([refused])).rejects.toThrow("structure changed");
     });
 
     expect(result.current.session?.ops).toEqual([kept]);
+    expect(readPersistedEditorDraft("/test-vault", refused.id)).toBeNull();
+    expect(readStoredSnapshot("/test-vault")?.ops).toEqual([kept]);
     expect(result.current.error).toBe(
       "Couldn't stage the change to y: missing node: structure changed",
     );
