@@ -342,6 +342,27 @@ func TestScopeReadOverlayTypeInstancesMatchesCommitted(t *testing.T) {
 			request: TypeInstancesRequest{Limit: 10, Predicates: []readmodel.FieldPredicate{{FieldName: "ready", Op: readmodel.FieldOpExists}}},
 			paths:   []string{"specs/b.md"},
 		},
+		{
+			name:   "nested path malformed mapping and blank excluded from string range",
+			schema: `type ProductSpec @node(paths: ["specs/*.md"]) { deep: String @field(path: "meta.deep") }`,
+			before: map[string]string{
+				"specs/a.md": "---\nmeta: {deep: {er: 1}}\n---\n# A\n",
+				"specs/b.md": "---\nmeta: {deep: ['123', {er: 1}]}\n---\n# B\n",
+				"specs/c.md": "---\nmeta: {deep: ''}\n---\n# C\n",
+				"specs/d.md": "---\nmeta: {deep: null}\n---\n# D\n",
+				"specs/e.md": "---\nmeta: {}\n---\n# E\n",
+				"specs/f.md": "---\nmeta: {deep: '123'}\n---\n# F\n",
+			},
+			updates: map[string]string{
+				"specs/a.md": "---\nmeta: {deep: {er: 2}}\n---\n# A\n",
+				"specs/c.md": "---\nmeta: {deep: '   '}\n---\n# C\n",
+			},
+			request: TypeInstancesRequest{Limit: 10, Predicates: []readmodel.FieldPredicate{{
+				FieldName: "deep", Op: readmodel.FieldOpLT,
+				Values: []readmodel.FieldValueRow{{ValueText: "[[Q1 Plan#Nope]]", ValueNorm: "[[q1 plan#nope]]", ValueKind: "string"}},
+			}}},
+			paths: []string{"specs/f.md"},
+		},
 	} {
 		t.Run(test.name, func(t *testing.T) {
 			after := maps.Clone(test.before)

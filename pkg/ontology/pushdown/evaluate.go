@@ -24,7 +24,7 @@ func Match(predicate readmodel.FieldPredicate, rows []readmodel.FieldValueRow) b
 		kind := PredicateValueKind(operand)
 		right := ScalarFromRow(operand, kind)
 		for _, row := range rows {
-			if row.SourcePresence == "null" || (row.ValueKind == "array") || row.ValueKind == "object" {
+			if !rowHasScalarValue(row) {
 				continue
 			}
 			matched := false
@@ -53,6 +53,21 @@ func Match(predicate readmodel.FieldPredicate, rows []readmodel.FieldValueRow) b
 		}
 	}
 	return op == "neq"
+}
+
+func rowHasScalarValue(row readmodel.FieldValueRow) bool {
+	if row.SourcePresence == "null" || row.ValueKind == "null" || row.ValueKind == "array" || row.ValueKind == "object" {
+		return false
+	}
+	return row.ValueNorm != "" ||
+		row.SourcePresence == "value" ||
+		row.ValueBool != nil ||
+		row.ValueInt != nil ||
+		row.ValueReal != nil ||
+		row.ValueDate != nil ||
+		row.ValueDateTime != nil ||
+		row.TargetNodeID != "" ||
+		row.TargetNotePath != ""
 }
 
 // SortItems prepares each key once, then applies SQL's null and stable ordering.

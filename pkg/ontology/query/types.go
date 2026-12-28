@@ -579,17 +579,7 @@ func (s *sectionRecord) fieldValues(field *ontoschema.Field, propertyCase ontosc
 	}
 	if s.indexedFieldsLoaded || len(s.indexedFields) > 0 {
 		if rows := s.indexedFields[strings.ToLower(strings.TrimSpace(field.Name))]; len(rows) > 0 {
-			out := make([]string, 0, len(rows))
-			for _, row := range rows {
-				if field.Record != nil && (row.SourcePresence == "null" || row.ValueKind == "null" || row.ValueKind == "array" || row.ValueKind == "object") {
-					continue
-				}
-				out = append(out, row.ValueText)
-			}
-			if field.Record != nil {
-				return out
-			}
-			return normalizeStrings(out)
+			return indexedFieldTextValues(rows, field.Record != nil)
 		}
 		if s.indexedFieldsLoaded {
 			return nil
@@ -698,11 +688,7 @@ func (n *noteRecord) fieldValues(field *ontoschema.Field) []string {
 	}
 	if field.SourcePath != "" {
 		if rows := n.IndexedFields[strings.ToLower(field.Name)]; len(rows) > 0 {
-			values := make([]string, len(rows))
-			for i, row := range rows {
-				values[i] = row.ValueText
-			}
-			return values
+			return indexedFieldTextValues(rows, false)
 		}
 		value, _ := ontoschema.FrontmatterPathValue(n.Frontmatter, field.SourcePath)
 		return ontology.FieldTextValues(field, value)
@@ -739,4 +725,18 @@ func caseInsensitiveLookup[T any](values map[string]T, key string) (T, bool) {
 	}
 	var zero T
 	return zero, false
+}
+
+func indexedFieldTextValues(rows []readmodel.FieldValueRow, keepBlank bool) []string {
+	out := make([]string, 0, len(rows))
+	for _, row := range rows {
+		if row.SourcePresence == "null" || row.ValueKind == "null" || row.ValueKind == "array" || row.ValueKind == "object" {
+			continue
+		}
+		out = append(out, row.ValueText)
+	}
+	if keepBlank {
+		return out
+	}
+	return normalizeStrings(out)
 }
