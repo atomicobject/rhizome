@@ -80,7 +80,7 @@ def count_fields(cells, metric):
     headings = {}
     for i, name in enumerate(cells):
         name = re.sub(r"^(?:(?:number|count) of |# (?:of )?)", "", name)
-        measure = re.split(r"\s+(?:in|across|within|from|under)\s+", name, maxsplit=1)[0]
+        measure = re.split(r"\s+(?:in|across|within|from|under|to)\s+|\s*\(", name, maxsplit=1)[0]
         if measure and not re.search(r"\b(?:files?|notes?)\b", measure):
             headings[i] = measure
     for pattern in (metric, rf"(?:{metric})\b.*"):

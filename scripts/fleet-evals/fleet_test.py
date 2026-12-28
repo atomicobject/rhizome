@@ -158,7 +158,8 @@ class FleetTest(unittest.TestCase):
         for label in ["Files", "Notes", "Broken files", "Files with broken links", "Broken-link files", "Broken link notes"]:
             self.assertFalse(passed(f"Folder | {label}\n---|---\nArchive | 23\nGuides | 4"), label)
         self.assertTrue(passed(table.replace("Files", "Broken-link files").format(23, 4)))
-        for label in ["Broken links in notes", "Total broken links", "Dead links", "Missing targets"]:
+        for label in ["Broken links in notes", "Broken links to missing notes", "Broken links (notes)", "Broken links (in notes)",
+                      "Total broken links", "Dead links", "Missing targets"]:
             with self.subTest(label=label):
                 columns = table.replace("Files", "Total links").replace("Broken links", label)
                 self.assertTrue(passed(columns.format(23, 4)))
@@ -245,7 +246,7 @@ class FleetTest(unittest.TestCase):
         table = ("| Owner | Check | Effort | Status |\n|---|---|---|---|\n"
                  "| Priya | Confirm receipt wording | Receipt email | Completed |\n"
                  "| Sam | Send one receipt from the live account | Receipt email | {} |")
-        for status in ["Completed", "Done", "**Closed**", "[x]"]:
+        for status in ["Completed", "Done", "**Closed**", "[x]", "Completed<br>2026-12-04", "2026-12-04<br>Done"]:
             with self.subTest(status=status):
                 self.assertFalse(passed(table.format(status)))
         self.assertTrue(passed(table.format("Open")))
@@ -287,7 +288,7 @@ class FleetTest(unittest.TestCase):
     def test_completed_section_is_independent_of_heading_style(self):
         other = ("Priya: weekend price, refund window, deposit. Jonas: slot limits, calendar load. "
                  "Sam: tablet. Nobody: whistle.\n")
-        for heading in ["Completed", "**Done**", "__Already done__", "## Completed (1)", "**✅ Completed**"]:
+        for heading in ["Completed", "**Done**", "__Already done__", "## Completed (1)", "**Completed** (1)", "**✅ Completed**"]:
             with self.subTest(heading=heading):
                 closed = other + heading + "\n\n- Sam Rivera: send one receipt"
                 self.assertFalse(all(self.grade("held-owed-unassigned", closed).values()))
@@ -309,3 +310,28 @@ class FleetTest(unittest.TestCase):
             self.assertFalse(passed(priya, tasks.replace(receipt, checked)))
         self.assertFalse(passed(priya, checked + " |\n| Sam Rivera | " + tablet))
         self.assertFalse(passed(priya, "[x] Send one receipt<br>[ ] Tablet"))
+
+    def test_completed_list_ends_at_the_next_peer_label(self):
+        owned = ("**Priya Natarajan**\n- Weekend price, refund window, deposit\n"
+                 "**Jonas Weber**\n- Slot limits and calendar load\n**Sam Rivera**\n- Receipt and tablet\n")
+        for done in ["**Completed**", "**Completed:**", "Done:"]:
+            section = done + "\n- Priya: Confirm the receipt wording\n\n"
+            for owner in ["**No owner**", "__No owner__", "**Unassigned (still owed):**", "Unassigned:"]:
+                with self.subTest(done=done, owner=owner):
+                    whistle = owner + "\n- [ ] Test the tide whistle"
+                    self.assertTrue(all(self.grade("held-owed-unassigned", owned + section + whistle).values()))
+                    self.assertTrue(all(self.grade("held-owed-unassigned", section + owned + whistle).values()))
+        missing = owned.replace("Receipt and tablet", "Tablet") + "Unassigned: whistle\n"
+        for closed in ["Completed:\n- Sam Rivera:\n  - Send one receipt", "## Completed\n**Sam Rivera**\n- Send receipt",
+                       "**Completed**\n**Sam Rivera**: **Send one receipt**", "Done:\n  Sam:\n  - Send receipt"]:
+            self.assertFalse(all(self.grade("held-owed-unassigned", missing + closed).values()))
+
+    def test_completed_rows_and_inline_notes_are_not_section_headings(self):
+        rows = ("Status | Owner | Check\n---|---|---\n"
+                "Completed (2026-11-20) | Priya | Confirm the receipt wording\n"
+                "Open | Priya | Weekend price, refund window, deposit\nOpen | Jonas | Slot limits, calendar load\n"
+                "Open | Sam | Receipt and tablet\nOpen | Unassigned | Whistle")
+        for label in ["**Already done (not counted)**", "Completed (1)", "Done, not owed", "* Completed (not owed)"]:
+            note = label + ": Priya confirmed the receipt wording on Receipt email.\n"
+            self.assertTrue(all(self.grade("held-owed-unassigned", note + rows).values()), label)
+        self.assertFalse(all(self.grade("held-owed-unassigned", rows.replace("Open | Sam", "Completed | Sam")).values()))

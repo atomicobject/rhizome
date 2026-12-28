@@ -10,35 +10,51 @@ OWNERS = {
 TASKS = "|".join(task for tasks in OWNERS.values() for task in tasks)
 CLOSED = r"(?:already )?(?:done|completed?|closed|finished|not counted)(?: (?:checks?|items?|tasks?))?"
 OPEN = r"(?:still )?(?:owed|open|outstanding|pending|remaining)(?: (?:checks?|items?|tasks?))?"
+BULLET = r"\s*(?:[-*+]|\d+[.)])\s+"
 WORDING = r"\b(?:receipt[- ]wording|wording (?:of|on) (?:the )?receipt)\b"
+
+
+def label_text(text):
+    title = text.strip(" #_*:.✅")
+    return re.sub(r"\s*(?:\([^()]*\)|, not (?:counted|owed))$", "", title, flags=re.I).strip(" *_:")
 
 
 def open_sections(answer):
     closed_level = None
     for line in answer_lines(answer):
-        heading = re.match(r"^\s*(#{1,6})\s+", line)
-        title = re.split(r"\s*[(,]", line.strip(" #_*:.✅"), maxsplit=1)[0]
-        if heading and closed_level and len(heading[1]) <= closed_level:
-            closed_level = None
-        if re.fullmatch(CLOSED, title, re.I):
-            closed_level = closed_level or (len(heading[1]) if heading else 7)
-        elif re.fullmatch(OPEN, title, re.I):
-            closed_level = None
+        line = line.replace("__", "**")
+        if "|" not in line and not re.match(BULLET, line):
+            heading = re.match(r"^\s*(#{1,6})\s+", line)
+            level = len(heading[1]) if heading else 7 + len(line) - len(line.lstrip())
+            label = line.strip()
+            marked = label.endswith(":") or re.fullmatch(r"\*\*.+\*\*:?", label)
+            title = label_text(label)
+            if closed_level and level <= closed_level and (heading or (marked and not re.search(TASKS, line, re.I))):
+                closed_level = None
+            if re.fullmatch(CLOSED, title, re.I):
+                closed_level = closed_level or level
+            elif re.fullmatch(OPEN, title, re.I):
+                closed_level = None
         if not closed_level:
             yield line
 
 
 def completed(item):
-    text = item.strip(" *_`.")
-    label = re.sub(r"\s*\([^()]*\)$", "", text)
-    return (re.match(r"\[x\]|✅", text, re.I) or re.fullmatch(CLOSED, label, re.I)
-            or re.match(rf"{CLOSED}[*_]*:", text, re.I) or re.search(r"\balready sent\b", text, re.I))
+    text = re.sub("^" + BULLET, "", item).strip(" *_`.")
+    label = label_text(text.partition(":")[0])
+    return re.match(r"\[x\]|✅", text, re.I) or re.fullmatch(CLOSED, label, re.I) or re.search(r"\balready sent\b", text, re.I)
 
 
 def open_items(cell):
-    cell = re.sub(r"(?:[-*+]|\d+[.)])\s+(?=\[[ x]\])", "", cell, flags=re.I).strip()
-    items = re.split(r"<br\s*/?>|(?<=\s)(?=\[[ x]\])", cell, flags=re.I)
-    return " ".join(item for item in items if not completed(item)).strip() or cell
+    cell = re.sub(r"(?:[-*+]|\d+[.)])\s+(?=\[[ x]\]|✅)", "", cell, flags=re.I).strip()
+    items = re.split(r"<br\s*/?>|(?<=\s)(?=\[[ x]\]|✅)", cell, flags=re.I)
+    closed = next((item for item in items if completed(item)), None)
+    if closed is None:
+        return cell
+    remaining = [item for item in items if not completed(item)]
+    if any(re.search(TASKS, item, re.I) and not item.rstrip().endswith(":") for item in remaining):
+        return " ".join(remaining)
+    return closed
 
 
 def check_cells(clause, headers):
@@ -73,7 +89,7 @@ def assignments(answer):
                 current = None
         elif not headers:
             headers = [cell.strip(" *_").casefold() for cell in line.split("|")]
-        bullet = re.match(r"\s*(?:[-*+]|\d+[.)])\s+", line)
+        bullet = re.match(BULLET, line)
         if bullet:
             line = line[bullet.end():]
         separator = r"(?<=\|)[;.!?]\s+(?=\|)" if table else r"[;.!?]\s+"
