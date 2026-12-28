@@ -59,10 +59,6 @@ func TestValidateFixLinkHygieneApplyRunsProductionSessionAndReturnsClearedPostch
 func TestValidationProductReadOnlySurfacesLeaveNotesAndRepairJournalUntouched(t *testing.T) {
 	commandOptions := newRuntimeOptionsForTest(t)
 
-	originalVaultName := commandOptions.vaultName
-	commandOptions.vaultName = ""
-	t.Cleanup(func() { commandOptions.vaultName = originalVaultName })
-
 	tests := []struct {
 		name       string
 		newCommand func(validationProductRunner) *cobra.Command

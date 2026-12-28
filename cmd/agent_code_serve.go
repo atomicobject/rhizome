@@ -171,13 +171,13 @@ func (commandOptions *vaultCommandOptions) newAgentCodeInvoker(ctx context.Conte
 			return result, nil
 		}
 		if descriptor, ok := agentapi.CodeOperationDescriptor(name); ok && descriptor.CodeAccess == agentapi.CodeIndependent {
-			return commandOptions.callAgentCodeOperation(ctx, name, input, readWrite), nil
+			return commandOptions.callAgentCodeOperation(ctx, name, input), nil
 		}
 		if outcome, handled := forwarder.call(ctx, name, input, readWrite); handled {
 			forwarded = true
 			return outcome, nil
 		}
-		return commandOptions.callAgentCodeOperation(ctx, name, input, readWrite), nil
+		return commandOptions.callAgentCodeOperation(ctx, name, input), nil
 	}, nil
 }
 
@@ -246,7 +246,7 @@ func (f *agentOpForwarder) call(ctx context.Context, name string, input map[stri
 		return agentcode.CallOutcome{}, false
 	}
 	outcome, generation, err := postAgentOp(ctx, client, name, appruntime.AgentOpRequest{
-		Input: input, ReadWrite: readWrite, SessionID: codeModeString(input, "sessionId"),
+		Input: input, ReadWrite: readWrite, SessionID: actions.CodeModeString(input, "sessionId"),
 	})
 	if err != nil {
 		if ctx.Err() != nil {
@@ -402,10 +402,7 @@ func readCodeModeConfig(path string) ([]byte, error) {
 	return data, err
 }
 
-func (commandOptions *vaultCommandOptions) callAgentCodeOperation(ctx context.Context, name string, input map[string]any, readWrite bool) agentcode.CallOutcome {
-	if result, handled := commandOptions.callAgentCodeLocal(ctx, name, input, readWrite); handled {
-		return result
-	}
+func (commandOptions *vaultCommandOptions) callAgentCodeOperation(ctx context.Context, name string, input map[string]any) agentcode.CallOutcome {
 	descriptor, ok := agentapi.CodeOperationDescriptor(name)
 	if !ok || descriptor.Handler == nil {
 		return codeModeFailure(fmt.Errorf("code operation %q has no application handler", name))

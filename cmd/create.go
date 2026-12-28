@@ -24,11 +24,7 @@ func (commandOptions *noteInvocationOptions) makeCreateNoteCmd() *cobra.Command 
 				ShouldOverwrite: commandOptions.shouldOverwrite,
 				ShouldOpen:      commandOptions.shouldOpen,
 			}
-			err := actions.CreateNote(&vault, &uri, params)
-			if err != nil {
-				return err
-			}
-			return nil
+			return actions.CreateNote(&vault, &uri, params)
 		},
 	}
 }

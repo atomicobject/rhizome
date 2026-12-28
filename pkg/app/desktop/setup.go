@@ -222,12 +222,10 @@ func (s *Service) Initialize(ctx context.Context, req Request) (InitializeResult
 	// binary, record a local dev-app override so Desktop and terminal stay
 	// aligned without writing a release pin into .rhizome/config.yml.
 	if err == nil && folder.Configured && version.Development() && folder.Authority == "global" {
-		if own, ownErr := desktopExecutable(); ownErr == nil {
-			if bundled, bErr := bundledExecutable(own); bErr == nil && bundled != "" && repoexec.SameExecutablePath(target, bundled) {
-				if ovErr := s.saveRunningDevAppOverride(folder.Path); ovErr == nil {
-					if refreshed, rErr := s.Inspect(folder.Path); rErr == nil {
-						folder = refreshed
-					}
+		if bundled := ownBundledExecutable(); bundled != "" && repoexec.SameExecutablePath(target, bundled) {
+			if ovErr := s.saveRunningDevAppOverride(folder.Path); ovErr == nil {
+				if refreshed, rErr := s.Inspect(folder.Path); rErr == nil {
+					folder = refreshed
 				}
 			}
 		}
@@ -319,12 +317,10 @@ func (s *Service) Settings(ctx context.Context, req Request) (json.RawMessage, e
 }
 
 func (s *Service) resolveTargetIdentity(ctx context.Context, target, folder string) (version.BuildIdentity, bool) {
-	if own, err := desktopExecutable(); err == nil {
-		if bundled, bErr := bundledExecutable(own); bErr == nil && bundled != "" && repoexec.SameExecutablePath(target, bundled) {
-			id := version.Current()
-			id.BuildID = appruntime.BuildID(id.Version, bundled)
-			return id, true
-		}
+	if bundled := ownBundledExecutable(); bundled != "" && repoexec.SameExecutablePath(target, bundled) {
+		id := version.Current()
+		id.BuildID = appruntime.BuildID(id.Version, bundled)
+		return id, true
 	}
 	id, err := repoexec.ProbeIdentity(ctx, target, folder)
 	if err != nil {

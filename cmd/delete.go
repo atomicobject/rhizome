@@ -16,8 +16,7 @@ func (commandOptions *noteInvocationOptions) makeDeleteCmd() *cobra.Command {
 			vault := repoconfig.Vault{Env: commandEnvFromContext(cmd.Context()).Config, Name: commandOptions.vaultName}
 			notePath := args[0]
 			params := actions.DeleteParams{Context: cmd.Context(), NotePath: notePath}
-			err := actions.DeleteNote(&vault, params)
-			return err
+			return actions.DeleteNote(&vault, params)
 		},
 	}
 }

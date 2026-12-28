@@ -86,7 +86,3 @@ type liveRuntimePlanAdapter struct {
 func (a *liveRuntimePlanAdapter) Close() {
 	_ = a.LiveRuntime.Close()
 }
-
-func (a *liveRuntimePlanAdapter) WaitForSession(ctx context.Context) error {
-	return a.LiveRuntime.WaitForSession(ctx)
-}

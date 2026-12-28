@@ -112,19 +112,14 @@ func TestPinAdvanceRejectsUnmanagedAndSourceCheckouts(t *testing.T) {
 
 func TestAvailableVersionUsesBridgeBuildWhenBundled(t *testing.T) {
 	s := testService(t)
-	executable := workingScript(t, filepath.Join(t.TempDir(), "Rhizome.app", "Contents", "MacOS", "rzm"))
-	plist := `<?xml version="1.0"?><plist version="1.0"><dict><key>CFBundleIdentifier</key><string>com.atomicobject.rhizome</string><key>CFBundleShortVersionString</key><string>9.0.0</string></dict></plist>`
-	require.NoError(t, os.WriteFile(filepath.Join(filepath.Dir(filepath.Dir(executable)), "Info.plist"), []byte(plist), 0o644))
-	previous := desktopExecutable
-	desktopExecutable = func() (string, error) { return executable, nil }
-	t.Cleanup(func() { desktopExecutable = previous })
+	setTestVersion(t, "v0.56.0", "dev")
+	bundledAppScript(t, "Rhizome.app", "com.atomicobject.rhizome", `[ "$1" = "--version" ] && echo 'rzm version v9.0.0'`)
 	available, own := s.availableVersion()
 	require.Equal(t, version.Version, available)
 	require.False(t, own, "a development build reads newer indexes than the release a pin advance installs")
-	previousChannel := version.Channel
 	version.Channel = "release"
-	t.Cleanup(func() { version.Channel = previousChannel })
-	_, own = s.availableVersion()
+	available, own = s.availableVersion()
+	require.Equal(t, version.Version, available)
 	require.True(t, own, "a bundled release build is the release a pin advance installs, so the app can check it")
 }
 

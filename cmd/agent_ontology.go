@@ -43,10 +43,7 @@ func (commandOptions *vaultCommandOptions) newAgentOntologyQuerySchemaCmd() *cob
 				writeAgentError(err)
 				return silentExitError{code: 1}
 			}
-			if err := writeJSON(cmd.OutOrStdout(), payload); err != nil {
-				return err
-			}
-			return nil
+			return writeJSON(cmd.OutOrStdout(), payload)
 		},
 	}
 	cmd.Flags().StringVar(&options.Type, "type", "", "return a selected executable type fragment and its root arguments")
@@ -88,10 +85,7 @@ func (commandOptions *vaultCommandOptions) newAgentOntologyQueryCmd() *cobra.Com
 				writeAgentQueryResult(result)
 				return silentExitError{code: 1}
 			}
-			if err := writeJSON(cmd.OutOrStdout(), result); err != nil {
-				return err
-			}
-			return nil
+			return writeJSON(cmd.OutOrStdout(), result)
 		},
 	}
 	cmd.Flags().StringVar(&queryText, "query", "", "inline GraphQL query text")

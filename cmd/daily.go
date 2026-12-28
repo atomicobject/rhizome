@@ -15,11 +15,7 @@ func (commandOptions *noteInvocationOptions) makeNoteDailyCmd() *cobra.Command {
 		RunE: func(cmd *cobra.Command, args []string) error {
 			vault := repoconfig.Vault{Env: commandEnvFromContext(cmd.Context()).Config, Name: commandOptions.vaultName}
 			uri := obsidian.Uri{}
-			err := actions.DailyNote(&vault, &uri)
-			if err != nil {
-				return err
-			}
-			return nil
+			return actions.DailyNote(&vault, &uri)
 		},
 	}
 }

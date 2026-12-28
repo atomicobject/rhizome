@@ -27,7 +27,3 @@ func (commandOptions *vaultInvocationOptions) makeRemoveVaultCmd() *cobra.Comman
 		},
 	}
 }
-
-func (commandOptions *vaultInvocationOptions) registerRemoveVaultCommands(vaultCmd, removeVaultCmd *cobra.Command) {
-	vaultCmd.AddCommand(removeVaultCmd)
-}

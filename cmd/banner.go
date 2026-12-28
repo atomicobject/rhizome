@@ -8,7 +8,6 @@ import (
 	"golang.org/x/term"
 )
 
-// ANSI color codes
 const (
 	reset      = "\033[0m"
 	darkGreen  = "\033[38;5;22m"  // dark forest green
@@ -19,20 +18,13 @@ const (
 	dimWhite   = "\033[38;5;250m" // dim white for symbols
 )
 
-// colorEnabled returns true if colors should be used
 func colorEnabled() bool {
 	// Respect NO_COLOR convention (https://no-color.org/)
 	if _, exists := os.LookupEnv("NO_COLOR"); exists {
 		return false
 	}
-	// Check if stdout is a terminal
-	if !term.IsTerminal(int(os.Stdout.Fd())) {
-		return false
-	}
-	return true
+	return term.IsTerminal(int(os.Stdout.Fd()))
 }
-
-// NOTE: getTerminalWidth is defined in cmd/semantic.go
 
 // logoLines returns the ASCII logo lines (colorized if enabled)
 func logoLines(useColor bool) []string {
@@ -50,7 +42,6 @@ func logoLines(useColor bool) []string {
 		}
 	}
 
-	// Colored version
 	return []string{
 		"    " + darkGreen + "|" + green + "|" + lightGreen + "||" + green + "|" + darkGreen + "|" + reset + "    ",
 		" " + dimWhite + "#" + reset + "  " + darkGreen + "/" + green + "|" + lightGreen + "||" + green + "|" + teal + "\\" + reset + " " + dimWhite + "[]" + reset + " ",
@@ -74,7 +65,6 @@ var synopsis = []string{
 	"analysis and semantic search.",
 }
 
-// wrapText wraps text to fit within the given width
 func wrapText(text string, width int) []string {
 	if width <= 0 {
 		return []string{text}
@@ -114,13 +104,11 @@ func renderBanner() string {
 	logoWidth := 14 // visual width of longest logo line (without ANSI codes)
 	gap := 4        // space between logo and synopsis
 
-	// Calculate available width for synopsis
 	synopsisWidth := termWidth - logoWidth - gap - 2
 	if synopsisWidth < 20 {
 		synopsisWidth = 20
 	}
 
-	// Wrap synopsis lines
 	var wrappedSynopsis []string
 	for _, line := range synopsis {
 		if line == "" {
@@ -130,7 +118,6 @@ func renderBanner() string {
 		}
 	}
 
-	// Combine logo and synopsis
 	maxLines := len(logo)
 	if len(wrappedSynopsis) > maxLines {
 		maxLines = len(wrappedSynopsis)
@@ -173,7 +160,6 @@ func renderBanner() string {
 
 // visualLen returns the visual length of a string, excluding ANSI codes
 func visualLen(s string) int {
-	// Remove ANSI escape sequences
 	inEscape := false
 	length := 0
 	for _, r := range s {

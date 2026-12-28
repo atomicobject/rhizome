@@ -371,11 +371,7 @@ func TestAgentFilesSkipLinkFlags(t *testing.T) {
 }
 
 func TestAgentListPropertiesValueCountsFlag(t *testing.T) {
-	rootCmd := newRootCommand(commandEnv{Getwd: os.Getwd, Config: testkit.Env(t)})
-	indexCmd, _, _ := rootCmd.Find([]string{"index"})
-
 	vault := setupAgentTestVault(t, map[string]string{"Alpha.md": "---\nstatus: active\n---\n# Alpha\n"})
-	t.Cleanup(func() { indexCmd.SetErr(nil) })
 	_, indexStderr, indexErr := runRootCLI(t, vaultconfig.WithEnv(context.Background(), vault.env), []string{"index", "--vault", vault.name})
 	require.NoError(t, indexErr, indexStderr)
 	for _, tc := range []struct {
@@ -401,16 +397,12 @@ func TestAgentListPropertiesValueCountsFlag(t *testing.T) {
 }
 
 func TestAgentReportIncludeTestsFlag(t *testing.T) {
-	rootCmd := newRootCommand(commandEnv{Getwd: os.Getwd, Config: testkit.Env(t)})
-	indexCmd, _, _ := rootCmd.Find([]string{"index"})
-
 	vault := setupAgentTestVault(t, map[string]string{
 		"go.mod":              "module example.com/fixture\n\ngo 1.24\n",
 		"pkg/service.go":      "package pkg\nfunc Service() {}\n",
 		"pkg/service_test.go": "package pkg\nfunc TestService() {}\n",
 	})
 	require.NoError(t, os.WriteFile(filepath.Join(vault.path, ".rhizome", "config.yml"), []byte("notes: {}\ncode:\n  enabled: true\n"), 0o644))
-	t.Cleanup(func() { indexCmd.SetErr(nil) })
 	_, indexStderr, indexErr := runRootCLI(t, vaultconfig.WithEnv(context.Background(), vault.env), []string{"index", "--vault", vault.name})
 	require.NoError(t, indexErr, indexStderr)
 	for _, tc := range []struct {
@@ -437,9 +429,6 @@ func TestAgentReportIncludeTestsFlag(t *testing.T) {
 }
 
 func TestAgentGraphSummaryFlag(t *testing.T) {
-	rootCmd := newRootCommand(commandEnv{Getwd: os.Getwd, Config: testkit.Env(t)})
-	indexCmd, _, _ := rootCmd.Find([]string{"index"})
-
 	vault := setupAgentTestVault(t, map[string]string{
 		".rhizome/ontology/schema.graphql": "type Project @node(paths: [\"notes/projects/*.md\"]) {\n  name: String!\n}\n",
 		"notes/projects/A.md":              "---\ntype: Project\nname: A\n---\n[[notes/projects/B]]\n",
@@ -447,7 +436,6 @@ func TestAgentGraphSummaryFlag(t *testing.T) {
 		"notes/projects/C.md":              "---\ntype: Project\nname: C\n---\n[[notes/projects/A]]\n",
 	})
 	require.NoError(t, os.WriteFile(filepath.Join(vault.path, ".rhizome", "config.yml"), []byte("notes:\n  includes: [\"**/*.md\"]\n"), 0o644))
-	t.Cleanup(func() { indexCmd.SetErr(nil) })
 	_, indexStderr, indexErr := runRootCLI(t, vaultconfig.WithEnv(context.Background(), vault.env), []string{"index", "--vault", vault.name})
 	require.NoError(t, indexErr, indexStderr)
 	for _, tc := range []struct {
@@ -557,9 +545,6 @@ func TestAgentStartCommandTimingsExposeStableDiagnostics(t *testing.T) {
 }
 
 func TestAgentStartExactRichDirectoryUsesIndexedFailSoftPathWithZeroLiveWork(t *testing.T) {
-	rootCmd := newRootCommand(commandEnv{Getwd: os.Getwd, Config: testkit.Env(t)})
-	indexCmd, _, _ := rootCmd.Find([]string{"index"})
-
 	vault := setupAgentTestVault(t, map[string]string{
 		"docs/specs/example.md": "# Example\n",
 		"pkg/example.go":        "package example\n",
@@ -616,7 +601,6 @@ func TestAgentStartExactRichDirectoryUsesIndexedFailSoftPathWithZeroLiveWork(t *
 	require.True(t, present)
 	require.Equal(t, int64(1), counts[indexingperf.AgentStartOpIndexedStatusMissing])
 
-	t.Cleanup(func() { indexCmd.SetErr(nil) })
 	_, indexStderr, indexErr := runRootCLI(t, vaultconfig.WithEnv(context.Background(), vault.env), []string{"index", "--vault", vault.name})
 	require.NoError(t, indexErr, indexStderr)
 	currentStdout, currentStderr, currentErr := runRootCLI(t, vaultconfig.WithEnv(context.Background(), vault.env), []string{
@@ -801,10 +785,7 @@ func TestAgentFilesDepthZeroCodePathQueryIncludesIndexedCode(t *testing.T) {
 			store, err := semdb.Open(filepath.Join(vault.path, ".rhizome", "db.sqlite"))
 			require.NoError(t, err)
 			require.NoError(t, store.ReplaceFileSummary(vaultconfig.WithEnv(context.Background(), vault.env), codeanchor.FileSummary{FilePath: tc.path, Lang: codeanchor.LangGo, Hash: tc.name}))
-			config, err := repoconfig.LoadLocalConfig(vault.path)
-			require.NoError(t, err)
-			require.NoError(t, store.SetIndexerVersion(vaultconfig.WithEnv(context.Background(), vault.env), codeanchor.IndexerVersion))
-			require.NoError(t, store.SetScopeConfigHash(vaultconfig.WithEnv(context.Background(), vault.env), config.ScopeConfigHash()))
+			stampAgentTestIndex(t, vault, store)
 			require.NoError(t, store.Close())
 			stdout, stderr, err := runRootCLI(t, vaultconfig.WithEnv(context.Background(), vault.env), []string{"agent", "files", "--vault", vault.name, "--input", tc.input, "--include-content", "false"})
 			require.NoError(t, err, "stderr=%s", stderr)
@@ -987,13 +968,7 @@ code:
 	)
 	require.NoError(t, err)
 	require.NoError(t, noteStore.Close())
-	localCfg, err := repoconfig.LoadLocalConfig(vault.path)
-	require.NoError(t, err)
-	store, err = semdb.Open(filepath.Join(vault.path, ".rhizome", "db.sqlite"))
-	require.NoError(t, err)
-	require.NoError(t, store.SetIndexerVersion(vaultconfig.WithEnv(context.Background(), vault.env), codeanchor.IndexerVersion))
-	require.NoError(t, store.SetScopeConfigHash(vaultconfig.WithEnv(context.Background(), vault.env), localCfg.ScopeConfigHash()))
-	require.NoError(t, store.Close())
+	markAgentTestIndexCurrent(t, vault)
 
 	args := []string{
 		"agent", "semantic-query", "--vault", vault.name,
@@ -1266,9 +1241,6 @@ func TestAgentInventoriesReadIndexedNotesWithinMatch(t *testing.T) {
 }
 
 func TestPlannedReadOnlyActionsDoNotMutateSQLite(t *testing.T) {
-	rootCmd := newRootCommand(commandEnv{Getwd: os.Getwd, Config: testkit.Env(t)})
-	indexCmd, _, _ := rootCmd.Find([]string{"index"})
-
 	tests := []struct {
 		name string
 		args []string
@@ -1286,7 +1258,6 @@ func TestPlannedReadOnlyActionsDoNotMutateSQLite(t *testing.T) {
 				"Beta.md":  "# Beta\n",
 			})
 			if tt.name == "files graph enrichment" {
-				t.Cleanup(func() { indexCmd.SetErr(nil) })
 				_, stderr, err := runRootCLI(t, vaultconfig.WithEnv(context.Background(), vault.env), []string{"index", "--vault", vault.name})
 				require.NoError(t, err, stderr)
 			}
@@ -1299,10 +1270,7 @@ func TestPlannedReadOnlyActionsDoNotMutateSQLite(t *testing.T) {
 					SchemaState: semdb.OntologySchemaState{SchemaHash: "schema", NotesHash: "notes", LoadedAt: 1, Ready: true},
 				}))
 			}
-			cfg, err := repoconfig.LoadLocalConfig(vault.path)
-			require.NoError(t, err)
-			require.NoError(t, store.SetIndexerVersion(vaultconfig.WithEnv(context.Background(), vault.env), codeanchor.IndexerVersion))
-			require.NoError(t, store.SetScopeConfigHash(vaultconfig.WithEnv(context.Background(), vault.env), cfg.ScopeConfigHash()))
+			stampAgentTestIndex(t, vault, store)
 			require.NoError(t, store.Close())
 			for _, path := range []string{indexPath + "-wal", indexPath + "-shm"} {
 				if err := os.Remove(path); err != nil && !errors.Is(err, os.ErrNotExist) {
@@ -1451,13 +1419,7 @@ func TestBuildAgentConfigSemanticQueryWaitsForIndexedRuntimeWithoutCache(t *test
 	vault := setupAgentTestVault(t, map[string]string{
 		"Alpha.md": "# Alpha\n\nhello world\n",
 	})
-	localCfg, err := repoconfig.LoadLocalConfig(vault.path)
-	require.NoError(t, err)
-	store, err := semdb.Open(filepath.Join(vault.path, ".rhizome", "db.sqlite"))
-	require.NoError(t, err)
-	require.NoError(t, store.SetIndexerVersion(vaultconfig.WithEnv(context.Background(), vault.env), codeanchor.IndexerVersion))
-	require.NoError(t, store.SetScopeConfigHash(vaultconfig.WithEnv(context.Background(), vault.env), localCfg.ScopeConfigHash()))
-	require.NoError(t, store.Close())
+	markAgentTestIndexCurrent(t, vault)
 
 	commandOptions.vaultName = vault.name
 	plan, err := oneshotruntime.RequestPlan("agent.semantic-query", map[string]any{"sessionId": "query-session"})
@@ -1701,13 +1663,18 @@ func writeAgentTestDB(t *testing.T, target string) {
 
 func markAgentTestIndexCurrent(t *testing.T, vault agentTestVault) {
 	t.Helper()
-	localCfg, err := repoconfig.LoadLocalConfig(vault.path)
-	require.NoError(t, err)
 	store, err := semdb.Open(filepath.Join(vault.path, ".rhizome", "db.sqlite"))
+	require.NoError(t, err)
+	defer func() { require.NoError(t, store.Close()) }()
+	stampAgentTestIndex(t, vault, store)
+}
+
+func stampAgentTestIndex(t *testing.T, vault agentTestVault, store *semdb.Store) {
+	t.Helper()
+	localCfg, err := repoconfig.LoadLocalConfig(vault.path)
 	require.NoError(t, err)
 	require.NoError(t, store.SetIndexerVersion(context.Background(), codeanchor.IndexerVersion))
 	require.NoError(t, store.SetScopeConfigHash(context.Background(), localCfg.ScopeConfigHash()))
-	require.NoError(t, store.Close())
 }
 
 func setupAgentTestVault(t *testing.T, files map[string]string) agentTestVault {

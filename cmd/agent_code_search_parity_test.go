@@ -1,7 +1,5 @@
 package cmd
 
-import "github.com/atomicobject/rhizome/internal/testkit"
-
 import (
 	"context"
 	"encoding/json"
@@ -48,15 +46,9 @@ func TestMain(m *testing.M) {
 }
 
 func TestAgentCodeSemanticQueryMatchesAgentCLIContract(t *testing.T) {
-	rootCmd := newRootCommand(commandEnv{Getwd: os.Getwd, Config: testkit.Env(t)})
-	indexCmd, _, _ := rootCmd.Find([]string{"index"})
-
 	if _, err := exec.LookPath("node"); err != nil {
 		t.Skip("Node.js is required for JavaScript execution")
 	}
-	t.Cleanup(func() {
-		indexCmd.SetErr(nil)
-	})
 	vault := setupAgentTestVault(t, map[string]string{
 		".rhizome/config.yml": `
 notes: {}

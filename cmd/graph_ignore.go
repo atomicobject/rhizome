@@ -29,14 +29,13 @@ func (commandOptions *graphInvocationOptions) makeGraphIgnoreCmd() *cobra.Comman
 			if err != nil {
 				return err
 			}
-			resolvedConfig1, configErr1 := repoconfig.Load(vaultPath)
-			cfg, err := resolvedConfig1.Graph, configErr1
+			cfg, err := repoconfig.Load(vaultPath)
 			if err != nil {
 				return err
 			}
-			cfg.Ignore = args
+			cfg.Graph.Ignore = args
 
-			if err := repoconfig.SaveGraphConfig(vaultPath, cfg); err != nil {
+			if err := repoconfig.SaveGraphConfig(vaultPath, cfg.Graph); err != nil {
 				return err
 			}
 

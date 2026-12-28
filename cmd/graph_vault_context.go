@@ -28,7 +28,6 @@ func (commandOptions *graphInvocationOptions) makeGraphVaultContextCmd() *cobra.
 
 			vault := repoconfig.Vault{Env: commandEnvFromContext(cmd.Context()).Config, Name: selectedVault}
 
-			// Get vault path to load compression config
 			vaultDef, err := vault.Definition()
 			if err != nil {
 				return err
@@ -53,8 +52,6 @@ func (commandOptions *graphInvocationOptions) makeGraphVaultContextCmd() *cobra.
 				NoteMetadata: noteMetadata,
 				BudgetChars:  commandOptions.vaultContextBudgetChars,
 				Profile:      actions.ContextProfile(commandOptions.vaultContextProfile),
-				SkipAnchors:  commandOptions.graphSkipAnchors,
-				SkipEmbeds:   commandOptions.graphSkipEmbeds,
 				GraphSummary: commandOptions.vaultContextGraphSummary,
 				Compressor:   compressor,
 				// Intent is set automatically for code profile in BuildVaultContextText

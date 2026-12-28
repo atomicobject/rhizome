@@ -70,27 +70,25 @@ This command is designed to support "agent task context" style workflows:
 				MaxPerOwner:        commandOptions.unifiedMaxPerOwner,
 				Continuation:       commandOptions.unifiedContinuation,
 				Runtime: unifiedsearch.Options{
-					NoteFormats:    noteFormats,
-					Config:         &resolved,
-					Query:          strings.TrimSpace(strings.Join(args, " ")),
-					Queries:        commandOptions.unifiedQueries,
-					Seeds:          commandOptions.unifiedSeeds,
-					Files:          commandOptions.unifiedFiles,
-					IntentInput:    commandOptions.unifiedIntent,
-					Limit:          commandOptions.unifiedLimit,
-					Pack:           commandOptions.unifiedPack,
-					BudgetChars:    commandOptions.unifiedBudgetChars,
-					MaxPerOwner:    commandOptions.unifiedMaxPerOwner,
-					SeedLimit:      commandOptions.unifiedSeedLimit,
-					UseVector:      !commandOptions.unifiedFast,
-					UseIntel:       true,
-					UseGraph:       !commandOptions.unifiedFast,
-					UseRefs:        !commandOptions.unifiedFast,
-					UseFTSBody:     false,
-					VaultPath:      vaultPath,
-					VaultDef:       vaultDef,
-					EmbCfg:         resolved.NoteEmbeddings,
-					ProviderAPIKey: "",
+					NoteFormats: noteFormats,
+					Config:      &resolved,
+					Query:       strings.TrimSpace(strings.Join(args, " ")),
+					Queries:     commandOptions.unifiedQueries,
+					Seeds:       commandOptions.unifiedSeeds,
+					Files:       commandOptions.unifiedFiles,
+					IntentInput: commandOptions.unifiedIntent,
+					Limit:       commandOptions.unifiedLimit,
+					Pack:        commandOptions.unifiedPack,
+					BudgetChars: commandOptions.unifiedBudgetChars,
+					MaxPerOwner: commandOptions.unifiedMaxPerOwner,
+					SeedLimit:   commandOptions.unifiedSeedLimit,
+					UseVector:   !commandOptions.unifiedFast,
+					UseIntel:    true,
+					UseGraph:    !commandOptions.unifiedFast,
+					UseRefs:     !commandOptions.unifiedFast,
+					VaultPath:   vaultPath,
+					VaultDef:    vaultDef,
+					EmbCfg:      resolved.NoteEmbeddings,
 				},
 			})
 			if err != nil {
@@ -100,10 +98,8 @@ This command is designed to support "agent task context" style workflows:
 				}
 				return err
 			}
-			if len(result.Warnings) > 0 {
-				for _, w := range result.Warnings {
-					fmt.Fprintf(cmd.ErrOrStderr(), "Warning (%s): %s\n", w.Code, w.Message)
-				}
+			for _, w := range result.Warnings {
+				fmt.Fprintf(cmd.ErrOrStderr(), "Warning (%s): %s\n", w.Code, w.Message)
 			}
 			if commandOptions.unifiedJSON {
 				return json.NewEncoder(cmd.OutOrStdout()).Encode(result)

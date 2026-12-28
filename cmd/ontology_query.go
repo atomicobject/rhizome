@@ -147,10 +147,6 @@ func singleOntologyTypeFilter(types []string) (string, error) {
 	cleaned := make([]string, 0, len(types))
 	seen := make(map[string]struct{}, len(types))
 	for _, typeName := range types {
-		typeName = strings.TrimSpace(typeName)
-		if typeName == "" {
-			continue
-		}
 		if _, ok := seen[typeName]; ok {
 			continue
 		}
@@ -188,10 +184,8 @@ func writeJSON(w io.Writer, v any) error {
 	if err != nil {
 		return err
 	}
-	if _, err := fmt.Fprintf(w, "%s\n", data); err != nil {
-		return err
-	}
-	return nil
+	_, err = fmt.Fprintf(w, "%s\n", data)
+	return err
 }
 
 func writeOntologyQueryFailure(w io.Writer, err error) error {

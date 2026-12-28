@@ -298,13 +298,8 @@ func (commandOptions *vaultCommandOptions) runListProperties(cmd *cobra.Command,
 		return fmt.Errorf("invalid --source value %q: must be all, frontmatter, or inline", sourceFlag)
 	}
 
-	if commandOptions.vaultName == "" {
-		vault := &repoconfig.Vault{Env: commandEnvFromContext(cmd.Context()).Config}
-		defaultName, err := vault.DefaultName()
-		if err != nil {
-			return fmt.Errorf("failed to get default vault name: %w", err)
-		}
-		commandOptions.vaultName = defaultName
+	if err := commandOptions.ensureVaultName(cmd.Context()); err != nil {
+		return err
 	}
 
 	vault := repoconfig.Vault{Env: commandEnvFromContext(cmd.Context()).Config, Name: commandOptions.vaultName}
@@ -442,8 +437,4 @@ Tags are included by default; use --exclude-tags to skip them.`,
 	cmd.AddCommand(deleteCmd)
 	cmd.AddCommand(renameCmd)
 	return cmd
-}
-
-func (commandOptions *noteInvocationOptions) registerPropertiesCommands(noteCmd *cobra.Command) {
-	noteCmd.AddCommand(commandOptions.newPropertiesCommand())
 }

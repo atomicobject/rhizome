@@ -167,9 +167,6 @@ func spillContent(result agentcode.ExecuteResult) ([]byte, error) {
 // keeping compact JSON when nesting or indentation would bloat the file.
 func formatSpillJSON(raw []byte) ([]byte, error) {
 	raw = bytes.TrimSpace(raw)
-	if len(raw) == 0 {
-		raw = []byte("null")
-	}
 	var compact bytes.Buffer
 	if err := json.Compact(&compact, raw); err != nil {
 		return nil, fmt.Errorf("format result: %w", err)

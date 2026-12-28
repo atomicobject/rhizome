@@ -31,7 +31,7 @@ func TestHookSelectionNeverPromptsProbesOrInstalls(t *testing.T) {
 
 	// A pinned binary without a version marker is not probed.
 	sentinel := filepath.Join(t.TempDir(), "probed")
-	target := filepath.Join(repo, ".rhizome", "bin", repoPlatformDir(), repoExecutableName())
+	target := filepath.Join(repo, ".rhizome", "bin", repoexec.PlatformDir(), repoexec.ExecutableName())
 	require.NoError(t, os.MkdirAll(filepath.Dir(target), 0o755))
 	require.NoError(t, os.WriteFile(target, []byte("#!/bin/sh\ntouch \""+sentinel+"\"\necho 'rzm version v1.2.3'\n"), 0o755))
 	_, err := store.Trust(repo)

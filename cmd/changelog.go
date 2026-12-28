@@ -17,7 +17,3 @@ func (commandOptions *vaultCommandOptions) makeChangelogCmd() *cobra.Command {
 		},
 	}
 }
-
-func (commandOptions *vaultCommandOptions) registerChangelogCommands(rootCmd, changelogCmd *cobra.Command) {
-	rootCmd.AddCommand(changelogCmd)
-}

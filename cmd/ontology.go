@@ -50,7 +50,8 @@ func (commandOptions *ontologyInvocationOptions) makeOntologyValidateCmd() *cobr
 
 			if runtime == nil || runtime.Schema == nil {
 				if runtime != nil && len(runtime.Issues) > 0 {
-					return printOntologyRuntimeError(cmd, runtime, fmt.Errorf("ontology validation failed with %d issue(s)", len(runtime.Issues)))
+					printOntologyIssues(cmd, runtime.Issues)
+					return fmt.Errorf("ontology validation failed with %d issue(s)", len(runtime.Issues))
 				}
 				fmt.Fprintln(cmd.OutOrStdout(), "No ontology files found.")
 				return nil
@@ -168,13 +169,6 @@ func printOntologyIssues(cmd *cobra.Command, issues []ontology.ValidationIssue) 
 		}
 		fmt.Fprintf(cmd.OutOrStdout(), "- [%s] %s%s%s: %s\n", issue.Code, location, field, line, issue.Message)
 	}
-}
-
-func printOntologyRuntimeError(cmd *cobra.Command, runtime *ontology.Runtime, err error) error {
-	if runtime != nil {
-		printOntologyIssues(cmd, runtime.Issues)
-	}
-	return err
 }
 
 // ontologyFileLabel names a schema file by its repository-relative path, so

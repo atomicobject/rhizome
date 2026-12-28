@@ -42,6 +42,19 @@ func setTestVersion(t *testing.T, v, channel string) {
 	})
 }
 
+func recordRuntimeStart(s *Service, folder, version string) *appruntime.EnsureOptions {
+	var opened appruntime.EnsureOptions
+	s.ensure = func(_ context.Context, opts appruntime.EnsureOptions) (appruntime.EnsureResult, error) {
+		opened = opts
+		return appruntime.EnsureResult{
+			Spawned: true,
+			Client:  &appruntime.Client{Manifest: appruntime.InstanceManifest{HTTPURL: "http://127.0.0.1:4567"}},
+			Health:  appruntime.Health{VaultPath: folder, Version: version, BuildID: opts.BuildID, PID: 123, Mode: appruntime.ModeHeadless},
+		}, nil
+	}
+	return &opened
+}
+
 func TestExactBundledPinMatchUsesReleaseAppWithoutDownloadAcrossCallers(t *testing.T) {
 	setTestVersion(t, "v1.2.3", "release")
 	argsLog := filepath.Join(t.TempDir(), "invocations.log")
@@ -73,25 +86,17 @@ esac`, argsLog, argsLog, argsLog))
 
 	// Open runs the bundled executable directly even when a global override exists.
 	globalOverride := workingScript(t, filepath.Join(t.TempDir(), "global-override-rzm"))
-	var openedExecutable, openedBuild string
-	s.ensure = func(_ context.Context, opts appruntime.EnsureOptions) (appruntime.EnsureResult, error) {
-		openedExecutable, openedBuild = opts.Executable, opts.BuildID
-		return appruntime.EnsureResult{
-			Spawned: true,
-			Client:  &appruntime.Client{Manifest: appruntime.InstanceManifest{HTTPURL: "http://127.0.0.1:4567"}},
-			Health:  appruntime.Health{VaultPath: folder, Version: "v1.2.3", BuildID: opts.BuildID, PID: 123, Mode: appruntime.ModeHeadless},
-		}, nil
-	}
+	opened := recordRuntimeStart(s, folder, "v1.2.3")
 	res, err := s.Open(context.Background(), Request{Folder: folder, GlobalExecutable: globalOverride})
 	require.NoError(t, err)
-	require.Equal(t, bundled, openedExecutable)
-	require.Equal(t, appruntime.BuildID("v1.2.3", bundled), openedBuild)
+	require.Equal(t, bundled, opened.Executable)
+	require.Equal(t, appruntime.BuildID("v1.2.3", bundled), opened.BuildID)
 	require.Equal(t, "v1.2.3", res.Version)
 
 	_, err = s.Open(context.Background(), Request{Folder: folder, Executable: bundled})
 	require.NoError(t, err)
-	require.Equal(t, bundled, openedExecutable)
-	require.Equal(t, appruntime.BuildID("v1.2.3", bundled), openedBuild, "selecting the app uses its exact build")
+	require.Equal(t, bundled, opened.Executable)
+	require.Equal(t, appruntime.BuildID("v1.2.3", bundled), opened.BuildID, "selecting the app uses its exact build")
 
 	// Scope and Settings also use the bundled executable without downloading.
 	_, err = s.Scope(context.Background(), Request{Operation: "scope", Folder: folder, GlobalExecutable: globalOverride})
@@ -116,8 +121,8 @@ esac`, argsLog, argsLog, argsLog))
 	chosen := workingScript(t, filepath.Join(t.TempDir(), "chosen-rzm"))
 	_, err = s.Open(context.Background(), Request{Folder: folder, Executable: chosen})
 	require.NoError(t, err)
-	require.Equal(t, chosen, openedExecutable)
-	require.Empty(t, openedBuild, "explicit per-worktree choice may be a shim")
+	require.Equal(t, chosen, opened.Executable)
+	require.Empty(t, opened.BuildID, "explicit per-worktree choice may be a shim")
 
 	// Shared pin stays untouched.
 	_, cfg, err := repoconfig.FindLocalConfigForDelegation(folder)
@@ -154,18 +159,10 @@ func TestBundledVersionMismatchUsesManagedPinAndDistinguishesErrors(t *testing.T
 		workingScript(t, pinned)
 		return nil
 	}
-	var openedExecutable string
-	s.ensure = func(_ context.Context, opts appruntime.EnsureOptions) (appruntime.EnsureResult, error) {
-		openedExecutable = opts.Executable
-		return appruntime.EnsureResult{
-			Spawned: true,
-			Client:  &appruntime.Client{Manifest: appruntime.InstanceManifest{HTTPURL: "http://127.0.0.1:4567"}},
-			Health:  appruntime.Health{VaultPath: folder, Version: "v1.2.3", BuildID: opts.BuildID, PID: 123, Mode: appruntime.ModeHeadless},
-		}, nil
-	}
+	opened := recordRuntimeStart(s, folder, "v1.2.3")
 	_, err = s.Open(context.Background(), Request{Folder: folder})
 	require.NoError(t, err)
-	require.Equal(t, pinned, openedExecutable)
+	require.Equal(t, pinned, opened.Executable)
 }
 
 func TestExactBundledMatchPrefersCurrentRepoBinaryInReleaseAndNeverSubstitutesDev(t *testing.T) {
@@ -178,20 +175,12 @@ func TestExactBundledMatchPrefersCurrentRepoBinaryInReleaseAndNeverSubstitutesDe
 		_, err := s.Trust(folder)
 		require.NoError(t, err)
 
-		var openedExecutable string
-		s.ensure = func(_ context.Context, opts appruntime.EnsureOptions) (appruntime.EnsureResult, error) {
-			openedExecutable = opts.Executable
-			return appruntime.EnsureResult{
-				Spawned: true,
-				Client:  &appruntime.Client{Manifest: appruntime.InstanceManifest{HTTPURL: "http://127.0.0.1:4567"}},
-				Health:  appruntime.Health{VaultPath: folder, Version: "v1.2.3", BuildID: opts.BuildID, PID: 123, Mode: appruntime.ModeHeadless},
-			}, nil
-		}
+		opened := recordRuntimeStart(s, folder, "v1.2.3")
 
 		// Without a repo-local binary, a release app uses its bundled matching binary without downloading.
 		_, err = s.Open(context.Background(), Request{Folder: folder})
 		require.NoError(t, err)
-		require.Equal(t, bundled, openedExecutable)
+		require.Equal(t, bundled, opened.Executable)
 
 		// Once a current repo-local binary exists, desktop keeps using it so it can attach to a terminal runtime.
 		pinned := filepath.Join(folder, ".rhizome", "bin", repoexec.PlatformDir(), repoexec.ExecutableName())
@@ -204,7 +193,7 @@ func TestExactBundledMatchPrefersCurrentRepoBinaryInReleaseAndNeverSubstitutesDe
 		}
 		_, err = s.Open(context.Background(), Request{Folder: folder})
 		require.NoError(t, err)
-		require.Equal(t, pinned, openedExecutable)
+		require.Equal(t, pinned, opened.Executable)
 		require.Equal(t, 1, ensureCalled)
 	})
 
@@ -225,20 +214,12 @@ func TestExactBundledMatchPrefersCurrentRepoBinaryInReleaseAndNeverSubstitutesDe
 			require.NoError(t, appupdate.WriteVersionMarker(pinned, "v1.2.3"))
 			return nil
 		}
-		var openedExecutable string
-		s.ensure = func(_ context.Context, opts appruntime.EnsureOptions) (appruntime.EnsureResult, error) {
-			openedExecutable = opts.Executable
-			return appruntime.EnsureResult{
-				Spawned: true,
-				Client:  &appruntime.Client{Manifest: appruntime.InstanceManifest{HTTPURL: "http://127.0.0.1:4567"}},
-				Health:  appruntime.Health{VaultPath: folder, Version: "v1.2.3", BuildID: opts.BuildID, PID: 123, Mode: appruntime.ModeHeadless},
-			}, nil
-		}
+		opened := recordRuntimeStart(s, folder, "v1.2.3")
 
 		// Without an explicit local override, Rhizome Dev installs/runs the pinned release.
 		_, err = s.Open(context.Background(), Request{Folder: folder})
 		require.NoError(t, err)
 		require.Equal(t, 1, ensureCalled)
-		require.Equal(t, pinned, openedExecutable)
+		require.Equal(t, pinned, opened.Executable)
 	})
 }

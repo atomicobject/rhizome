@@ -27,10 +27,6 @@ func (commandOptions *vaultCommandOptions) makeHarnessCmd() *cobra.Command {
 	return newAgentHarnessCmdWithRegistry(registeredHarnesses)
 }
 
-func (commandOptions *vaultCommandOptions) registerHarnessCommands(rootCmd, harnessCmd *cobra.Command) {
-	rootCmd.AddCommand(harnessCmd)
-}
-
 func newAgentHarnessCmdWithRegistry(registry harnessRegistry) *cobra.Command {
 	cmd := &cobra.Command{
 		Use:   "harness",

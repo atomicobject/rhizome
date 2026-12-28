@@ -1,15 +1,10 @@
 package cmd
 
 import (
-	"context"
 	"fmt"
 	"strings"
 
-	"github.com/atomicobject/rhizome/pkg/app/graphpresentation"
-	"github.com/atomicobject/rhizome/pkg/graph/algorithms"
-	"github.com/atomicobject/rhizome/pkg/ontology/noderead"
-	semdb "github.com/atomicobject/rhizome/pkg/store"
-	"github.com/atomicobject/rhizome/pkg/vault/obsidian"
+	"github.com/atomicobject/rhizome/pkg/app/operations"
 	"github.com/atomicobject/rhizome/pkg/vault/repoconfig"
 	"github.com/spf13/cobra"
 )
@@ -62,7 +57,7 @@ func (commandOptions *graphInvocationOptions) runGraphSurprises(cmd *cobra.Comma
 		return fmt.Errorf("no code index found for vault %q; run `rzm index` first", selectedVault)
 	}
 
-	conns, err := loadGraphSurprises(cmd.Context(), intelStore, commandOptions.graphSurprisesLimit, commandOptions.graphSurprisesMinScore)
+	conns, err := operations.LoadSurprisingConnections(cmd.Context(), intelStore, commandOptions.graphSurprisesLimit, commandOptions.graphSurprisesMinScore)
 	if err != nil {
 		return fmt.Errorf("loading graph surprises: %w", err)
 	}
@@ -82,62 +77,4 @@ func (commandOptions *graphInvocationOptions) runGraphSurprises(cmd *cobra.Comma
 	}
 	fmt.Fprintln(cmd.OutOrStdout())
 	return nil
-}
-
-// loadGraphSurprises loads edges and scores from the store and runs surprise scoring.
-func loadGraphSurprises(ctx context.Context, store *semdb.Store, topN int, minScore float64) ([]algorithms.SurprisingConnection, error) {
-	facts, err := noderead.NewService(obsidian.VaultDefinition{}, &obsidian.Note{}, store, nil).
-		NewScope(noderead.ScopeOptions{}).
-		GraphFacts(ctx, noderead.GraphFactsRequest{
-			NodeLimit:       1_000_000,
-			EdgeLimit:       1_000_000,
-			IncludeOntology: true,
-			IncludeDocLinks: true,
-			IncludeCode:     true,
-			IncludeEmbedded: true,
-		})
-	if err != nil {
-		return nil, err
-	}
-
-	docScores, err := store.GraphDocScores(ctx)
-	if err != nil {
-		return nil, err
-	}
-
-	edges := make([]algorithms.GraphDocEdgeForSurprise, 0, len(facts.Edges))
-	for _, e := range facts.Edges {
-		src := e.SourcePath
-		dst := e.TargetPath
-		if src == "" {
-			src = e.SourceRef.NotePath
-		}
-		if dst == "" {
-			dst = e.TargetRef.NotePath
-		}
-		if src == "" || dst == "" || src == dst {
-			continue
-		}
-		edges = append(edges, algorithms.GraphDocEdgeForSurprise{
-			SrcPath:         src,
-			DstPath:         dst,
-			Kind:            graphpresentation.FactEdgeKind(e),
-			Confidence:      graphpresentation.FactConfidenceLabel(e),
-			ConfidenceScore: e.Confidence,
-		})
-	}
-
-	scores := make(map[string]algorithms.GraphDocScoreMinimal, len(docScores))
-	for _, sc := range docScores {
-		scores[sc.DocPath] = algorithms.GraphDocScoreMinimal{
-			DocPath:   sc.DocPath,
-			DocType:   sc.DocType,
-			Community: sc.Community,
-			Inbound:   sc.Inbound,
-			Outbound:  sc.Outbound,
-			Authority: sc.Authority,
-		}
-	}
-
-	return algorithms.FindSurprisingConnections(edges, scores, topN, minScore), nil
 }

@@ -204,9 +204,6 @@ func TestRunNewWorktreeCopiesThenIndexesTarget(t *testing.T) {
 	preferences, err := sourceState.Patch(context.Background(), scope, 0, map[string]json.RawMessage{"collapsed": json.RawMessage(`true`)}, nil)
 	require.NoError(t, err)
 
-	origRunIndex := commandOptions.newWorktreeRunIndex
-	defer func() { commandOptions.newWorktreeRunIndex = origRunIndex }()
-
 	var indexedPath string
 	commandOptions.newWorktreeRunIndex = func(_ *cobra.Command, vaultPath string, _ obsidian.VaultDefinition) error {
 		indexedPath = vaultPath

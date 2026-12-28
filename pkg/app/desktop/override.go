@@ -94,11 +94,6 @@ func (s *Service) LocalOverrideSet(ctx context.Context, req Request) (LocalOverr
 			}
 			return LocalOverrideResult{}, err
 		}
-		updated, err := s.Inspect(info.Path)
-		if err != nil {
-			return LocalOverrideResult{}, err
-		}
-		return LocalOverrideResult{Folder: updated}, nil
 
 	case repoexec.OverrideModeExecutable:
 		target := strings.TrimSpace(req.Override.Executable)
@@ -108,15 +103,15 @@ func (s *Service) LocalOverrideSet(ctx context.Context, req Request) (LocalOverr
 		if _, err := repoexec.SetExecutableOverride(ctx, info.Path, info.Path, target, false); err != nil {
 			return LocalOverrideResult{}, err
 		}
-		updated, err := s.Inspect(info.Path)
-		if err != nil {
-			return LocalOverrideResult{}, err
-		}
-		return LocalOverrideResult{Folder: updated}, nil
 
 	default:
 		return LocalOverrideResult{}, problem("invalid_request", fmt.Sprintf("Unsupported override mode %q.", mode))
 	}
+	updated, err := s.Inspect(info.Path)
+	if err != nil {
+		return LocalOverrideResult{}, err
+	}
+	return LocalOverrideResult{Folder: updated}, nil
 }
 
 // LocalOverrideMigrateResult lists legacy entry folders now confirmed present

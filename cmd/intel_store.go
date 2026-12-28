@@ -36,12 +36,11 @@ func openOptionalIntelStoreForAnalysis(vaultPath string) (*semdb.Store, func(), 
 	if err != nil || !info.IsDir() {
 		return nil, nil, nil
 	}
-	resolvedConfig1, configErr1 := repoconfig.Load(basePath)
-	codeCfg, err := resolvedConfig1.Code, configErr1
+	cfg, err := repoconfig.Load(basePath)
 	if err != nil {
 		return nil, nil, err
 	}
-	return indexstore.Open(basePath, indexstore.Options{Access: indexstore.ReadOnly, Config: &codeCfg, RequireEnabled: false})
+	return indexstore.Open(basePath, indexstore.Options{Access: indexstore.ReadOnly, Config: &cfg.Code, RequireEnabled: false})
 }
 
 func openOptionalIntelStoreForPlan(vaultPath string, plan oneshotruntime.Plan) (*semdb.Store, func(), error) {

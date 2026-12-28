@@ -79,7 +79,7 @@ func renderTaskStatus(w io.Writer, r tasks.Report) {
 		default:
 			fmt.Fprintf(w, "  next due %s\n", slotText(t.NextAt, t.Timezone))
 		}
-		if reason := blockedText[t.BlockedBy]; reason != "" && !shownAbove[t.BlockedBy] {
+		if reason := blockedText[t.BlockedBy]; reason != "" {
 			fmt.Fprintf(w, "  not running: %s\n", reason)
 		}
 		if t.Tokens > 0 {
@@ -91,24 +91,14 @@ func renderTaskStatus(w io.Writer, r tasks.Report) {
 	}
 }
 
-// blockedText explains each status code; repository-wide codes are
-// printed once above the tasks.
+// Omit reasons already shown in the repository summary or waiting line.
 var blockedText = map[string]string{
-	tasks.BlockedNotRunHere:  "tasks do not run on this machine",
 	tasks.BlockedNoHost:      "no Rhizome Desktop host is running",
-	tasks.BlockedUntrusted:   "the repository is not trusted",
-	tasks.BlockedPaused:      "background work is paused",
 	tasks.BlockedOff:         "the task is off",
-	tasks.BlockedOpenItem:    "an open item is waiting for you",
 	tasks.BlockedWrongBranch: "the checkout is not on the primary branch",
 	tasks.BlockedRequires:    "a requirement is missing",
 	tasks.BlockedFetchFailed: "the primary ref could not be fetched",
-	tasks.BlockedTokenCap:    "today's token cap is reached",
 }
-
-// shownAbove are codes the repository lines or the waiting line already
-// explain.
-var shownAbove = map[string]bool{tasks.BlockedNotRunHere: true, tasks.BlockedUntrusted: true, tasks.BlockedPaused: true, tasks.BlockedOpenItem: true, tasks.BlockedTokenCap: true}
 
 // slotText formats a due time in the task's zone, naming the zone when it
 // is not this machine's.

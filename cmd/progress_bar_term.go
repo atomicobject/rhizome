@@ -11,9 +11,6 @@ func isTerminalWriter(w io.Writer) bool {
 	if hint, ok := w.(terminalHint); ok {
 		return hint.IsTerminal()
 	}
-	if f, ok := w.(*os.File); ok {
-		return term.IsTerminal(int(f.Fd()))
-	}
 	if fd, ok := w.(interface{ Fd() uintptr }); ok {
 		return term.IsTerminal(int(fd.Fd()))
 	}

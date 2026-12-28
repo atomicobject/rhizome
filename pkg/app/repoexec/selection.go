@@ -41,9 +41,8 @@ func DecisionFor(args []string, cwd, exe string) Decision {
 		return Decision{Err: err}
 	}
 	cfgDir, cfg := plan.ConfigDir, plan.Config
-	hasConfig := cfg != nil
 	warning := ""
-	if hasConfig {
+	if cfg != nil {
 		loaded, validationErr := repoconfig.LoadLocalConfig(cfgDir)
 		if validationErr != nil {
 			warning = fmt.Sprintf("global Rhizome could not validate repo config while selecting the repo binary: %v; the selected binary will validate the config", validationErr)
@@ -74,63 +73,23 @@ func DecisionFor(args []string, cwd, exe string) Decision {
 			return Decision{Warning: warning}
 		}
 		if plan.OverrideMissing && plan.Override != nil {
-			return Decision{
-				Warning: warning,
-				Err: &OverrideMissingError{
-					Checkout: plan.Override.Checkout,
-					Override: *plan.Override,
-					Target:   plan.OverrideTarget,
-				},
-			}
+			return Decision{Warning: warning, Err: plan.missingOverrideError()}
 		}
-		targetAbs, err := filepath.Abs(plan.Target)
-		if err != nil {
-			return Decision{Err: err}
-		}
-		exeAbs, err := filepath.Abs(exe)
-		if err != nil {
-			return Decision{Err: err}
-		}
-		if SameExecutablePath(exeAbs, targetAbs) {
-			return Decision{Warning: warning}
-		}
-		return Decision{Delegate: true, Target: targetAbs, Warning: warning}
+		return delegationDecision(plan.Target, exe, warning)
 	}
-	if hasConfig {
-		externallyManaged, err := cfg.Rhizome.UsesExternalBinaryManager()
-		if err != nil {
-			return Decision{Err: err}
-		}
-		if externallyManaged {
-			// WHY: the external manager selected the executable that is already
-			// running; probing source builds or repo caches would add a second owner.
-			return Decision{Warning: warning}
-		}
-	}
-
 	if plan.Authority == "development" {
 		if plan.DevApp && isUpdateControlPlaneInvocation(args) {
 			// WHY: update replaces its own executable; the Dev app's rzm
 			// belongs to that app's install and must not become a target.
 			return Decision{Warning: warning}
 		}
-		targetAbs, err := filepath.Abs(plan.Target)
-		if err != nil {
-			return Decision{Err: err}
-		}
-		exeAbs, err := filepath.Abs(exe)
-		if err != nil {
-			return Decision{Err: err}
-		}
-		if SameExecutablePath(exeAbs, targetAbs) {
-			return Decision{Warning: warning}
-		}
-		if plan.ConfiguredDevelopment {
-			if err := requireConfiguredDevBinary(targetAbs); err != nil {
+		decision := delegationDecision(plan.Target, exe, warning)
+		if decision.Delegate && plan.ConfiguredDevelopment {
+			if err := requireConfiguredDevBinary(decision.Target); err != nil {
 				return Decision{Err: err}
 			}
 		}
-		return Decision{Delegate: true, Target: targetAbs, Warning: warning}
+		return decision
 	}
 	if plan.PreferDevelopment && isRepoDelegateBypassInvocation(args) {
 		return Decision{Warning: warning}
@@ -139,14 +98,13 @@ func DecisionFor(args []string, cwd, exe string) Decision {
 		return Decision{Warning: warning}
 	}
 	if plan.Authority != "managed" {
+		// WHY: in external checkouts the manager already chose the running
+		// executable. Probing source builds or repo caches adds a second owner.
 		return Decision{Warning: warning}
 	}
 	invocation, err := appupdate.ResolveInvocation(exe, cfgDir, cfg)
 	if err != nil {
 		return Decision{Err: err}
-	}
-	if !invocation.RepoPinned {
-		return Decision{Warning: warning}
 	}
 	if invocation.RepoScoped {
 		return Decision{Warning: warning}
@@ -183,6 +141,21 @@ func DecisionFor(args []string, cwd, exe string) Decision {
 	}
 	if installed != pin {
 		return bootstrap(BootstrapReasonMismatch)
+	}
+	return Decision{Delegate: true, Target: targetAbs, Warning: warning}
+}
+
+func delegationDecision(target, exe, warning string) Decision {
+	targetAbs, err := filepath.Abs(target)
+	if err != nil {
+		return Decision{Err: err}
+	}
+	exeAbs, err := filepath.Abs(exe)
+	if err != nil {
+		return Decision{Err: err}
+	}
+	if SameExecutablePath(exeAbs, targetAbs) {
+		return Decision{Warning: warning}
 	}
 	return Decision{Delegate: true, Target: targetAbs, Warning: warning}
 }
@@ -356,12 +329,8 @@ func ExecutableName() string {
 
 func isGoRunExecutable(exe string) bool {
 	exe = filepath.Clean(exe)
-	hasExeDir := filepath.Base(filepath.Dir(exe)) == "exe"
 	for dir := filepath.Dir(exe); ; dir = filepath.Dir(dir) {
 		base := filepath.Base(dir)
-		if hasExeDir && strings.HasPrefix(base, "go-build") {
-			return true
-		}
 		if strings.Contains(base, "go-build") {
 			return true
 		}

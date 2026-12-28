@@ -202,19 +202,21 @@ func TestProgressLogFilterWriterKeepsFailuresWhileDroppingNoise(t *testing.T) {
 		"RebuildCallEdgesForPaths: processing 820 files\n" +
 		"RebuildCallEdgesForPaths: 200/820 files processed\n" +
 		"RebuildCallEdgesForPaths: failed for foo.go: boom\n" +
+		"RebuildAllCallEdges: processing 820 files\n" +
+		"watcher: computing embeddings\n" +
+		"watcher: embeddings complete\n" +
+		"codeanchor: watcher ready\n" +
+		"2026/04/07 11:20:58 [index] embeddings writes=80 wait=1ms\n" +
+		"watcher: detected change: foo.go\n" +
+		"watcher: detected changes to 3 files\n" +
+		"[index] intel-store writes=201 failed for foo.go: boom\n" +
 		"[index] intel-store writes=200 wait=71ms\n" +
 		"Warning: something degraded\n"
 
 	n, err := w.Write([]byte(msg))
 	require.NoError(t, err)
 	require.Equal(t, len(msg), n)
-	text := out.String()
-	require.NotContains(t, text, "[csharp index]")
-	require.NotContains(t, text, "200/820 files processed")
-	require.NotContains(t, text, "processing 820 files")
-	require.NotContains(t, text, "writes=200")
-	require.Contains(t, text, "failed for foo.go: boom")
-	require.Contains(t, text, "Warning: something degraded")
+	require.Equal(t, "RebuildCallEdgesForPaths: failed for foo.go: boom\n[index] intel-store writes=201 failed for foo.go: boom\nWarning: something degraded\n", out.String())
 }
 
 type partialProgressWriter struct {
@@ -230,7 +232,7 @@ func (w *partialProgressWriter) Write(p []byte) (int, error) {
 
 func TestProgressLogFilterWriterReportsPartialWrites(t *testing.T) {
 	t.Parallel()
-	noise := "[csharp index] details\n"
+	noise := "[index] intel-store writes=20 wait=1ms\n"
 	for _, tc := range []struct {
 		name, input string
 		limit, want int
@@ -264,7 +266,7 @@ func TestProgressLogFilterWriterReportsPartialWrites(t *testing.T) {
 
 func TestProgressLogFilterWriterReportsFullyConsumedInput(t *testing.T) {
 	t.Parallel()
-	noise := "[csharp index] details\n"
+	noise := "[index] intel-store writes=20 wait=1ms\n"
 	for _, tc := range []struct {
 		name, input, output string
 		err                 error

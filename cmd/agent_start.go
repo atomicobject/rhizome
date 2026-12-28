@@ -23,12 +23,6 @@ func (commandOptions *vaultCommandOptions) newAgentStartCmd() *cobra.Command {
 		Use:   "start",
 		Short: "Initialize an agent session with vault context",
 		RunE: func(cmd *cobra.Command, args []string) error {
-			if !cmd.Flags().Changed("context-file") {
-				contextFiles = nil
-			}
-			if !cmd.Flags().Changed("file") {
-				files = nil
-			}
 			payload, err := commandOptions.executeAgentStart(cmd.Context(), agentcode.StartRequest{
 				Profile: profile, Intent: intent, ContextFiles: contextFiles, Files: files,
 				BudgetChars: budgetChars, SubmoduleDepth: submoduleDepth,
@@ -40,10 +34,7 @@ func (commandOptions *vaultCommandOptions) newAgentStartCmd() *cobra.Command {
 				writeAgentError(err)
 				return silentExitError{code: 1}
 			}
-			if err := writeAgentPayload(cmd, payload); err != nil {
-				return err
-			}
-			return nil
+			return writeAgentPayload(cmd, payload)
 		},
 	}
 
@@ -70,7 +61,9 @@ func (commandOptions *vaultCommandOptions) executeAgentStart(ctx context.Context
 		Formats:      newNoteFormatRuntime,
 		CheckRuntime: checkAgentStartRuntime,
 		BuildConfig: func(ctx context.Context, budget int, requirements bootstrap.RuntimeRequirements) (agentapi.Config, func(), error) {
-			cfg, runtime, err := commandOptions.buildAgentConfigWithRequirements(ctx, budget, "start", requirements)
+			cfg, runtime, err := commandOptions.buildAgentConfigWithOperationRequirementsAndPlan(
+				ctx, budget, "start", agentOperationIDForToolName("start"), requirements, nil,
+			)
 			if err != nil {
 				return agentapi.Config{}, nil, err
 			}

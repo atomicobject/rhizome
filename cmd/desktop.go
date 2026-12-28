@@ -51,7 +51,3 @@ installation is used. Set RZM_DESKTOP_APP to an installed app path to choose one
 		},
 	}
 }
-
-func (commandOptions *vaultCommandOptions) registerDesktopCommands(rootCmd, desktopCmd *cobra.Command) {
-	rootCmd.AddCommand(desktopCmd)
-}

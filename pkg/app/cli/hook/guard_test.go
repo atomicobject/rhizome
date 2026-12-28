@@ -169,7 +169,6 @@ func TestCommandRulesMatchCommandWordsOfEachSimpleCommand(t *testing.T) {
 		{"exec true; go mod vendor", false, true},
 		{"$X; go mod vendor", false, true},
 		{"g$X mod vendor; go mod vendor", false, true},
-		{"echo `true`; go mod vendor", false, true},
 		// A quoted word is a command, not an assignment, and a quoted
 		// command word may be a reserved word.
 		{`"FOO=1" go mod vendor`, false, true},

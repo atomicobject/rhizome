@@ -107,10 +107,8 @@ func (commandOptions *codeInvocationOptions) makeCodeDocCoverageCmd() *cobra.Com
 			fmt.Fprintln(cmd.OutOrStdout(), "Notes:")
 			fmt.Fprintln(cmd.OutOrStdout(), "- `Docs` counts doc-section mentions resolved to an `anchor_id` (via `intel_edges(kind=mentions)`).")
 			fmt.Fprintln(cmd.OutOrStdout(), "- `unresolved` rows should be rare; call edges are only stored when a callee resolves to an indexed anchor.")
-			if len(warnings) > 0 {
-				for _, w := range warnings {
-					fmt.Fprintln(cmd.ErrOrStderr(), "Warning:", w)
-				}
+			for _, w := range warnings {
+				fmt.Fprintln(cmd.ErrOrStderr(), "Warning:", w)
 			}
 			return nil
 		},
@@ -299,7 +297,7 @@ func displayPkg(pkg string) string {
 }
 
 func normalizeDocCoveragePaths(vaultPath string, raw []string) []string {
-	seen := map[string]struct{}{}
+	seen := map[paths.CodePath]struct{}{}
 	var out []string
 	vaultPaths, _ := paths.NewVaultPaths(vaultPath)
 	for _, p := range raw {
@@ -307,36 +305,17 @@ func normalizeDocCoveragePaths(vaultPath string, raw []string) []string {
 		if p == "" {
 			continue
 		}
-		if vaultPaths.Root() == "" {
-			candidate := string(paths.NormalizeCode(p))
-			if candidate == "" {
-				continue
-			}
-			if _, ok := seen[candidate]; ok {
-				continue
-			}
-			seen[candidate] = struct{}{}
-			out = append(out, candidate)
-			continue
-		}
-
 		rel, _, err := paths.ResolveCodeInputWithVaultPaths(vaultPaths, p)
 		if err != nil || rel == "" {
-			candidate := string(paths.NormalizeCode(p))
-			if candidate == "" {
-				continue
-			}
-			if _, ok := seen[candidate]; ok {
-				continue
-			}
-			seen[candidate] = struct{}{}
-			out = append(out, candidate)
+			rel = paths.NormalizeCode(p)
+		}
+		if rel == "" {
 			continue
 		}
-		if _, ok := seen[rel.String()]; ok {
+		if _, ok := seen[rel]; ok {
 			continue
 		}
-		seen[rel.String()] = struct{}{}
+		seen[rel] = struct{}{}
 		out = append(out, rel.String())
 	}
 	return out
@@ -370,13 +349,12 @@ func runDocCoverageSearch(cmd *cobra.Command, vaultPath string, vaultDef obsidia
 	}
 
 	var warnings []string
-	resolvedConfig1, configErr1 := repoconfig.Load(vaultPath)
-	embCfg, err := resolvedConfig1.NoteEmbeddings, configErr1
+	cfg, err := repoconfig.Load(vaultPath)
 	if err != nil {
 		return nil, nil, nil, err
 	}
-	embCfg.IndexPath = repoconfig.UnifiedIndexPath(vaultPath, embCfg.IndexPath)
-	codeEmbCfg, _ := resolvedConfig1.CodeEmbeddingsFor(embCfg)
+	cfg.NoteEmbeddings.IndexPath = repoconfig.UnifiedIndexPath(vaultPath, cfg.NoteEmbeddings.IndexPath)
+	codeEmbCfg, _ := cfg.CodeEmbeddingsFor(cfg.NoteEmbeddings)
 
 	var (
 		noteProvider embeddings.Provider
@@ -384,18 +362,18 @@ func runDocCoverageSearch(cmd *cobra.Command, vaultPath string, vaultDef obsidia
 		codeProvider embeddings.Provider
 	)
 
-	if embCfg.Enabled {
-		provider, providerCfg, err := provideraccess.Default().NewEmbeddings(vaultconfig.FromContext(cmd.Context()), embCfg, "")
+	if cfg.NoteEmbeddings.Enabled {
+		provider, providerCfg, err := provideraccess.Default().NewEmbeddings(vaultconfig.FromContext(cmd.Context()), cfg.NoteEmbeddings, "")
 		if err != nil {
 			warnings = append(warnings, fmt.Sprintf("semantic note search disabled: %v", err))
-		} else if _, statErr := os.Stat(embCfg.IndexPath); statErr == nil {
-			err := embsqlite.ValidateExisting(cmd.Context(), embsqlite.File(embCfg.IndexPath), embsqlite.Notes, embeddings.MetadataForProvider(provider, providerCfg))
+		} else if _, statErr := os.Stat(cfg.NoteEmbeddings.IndexPath); statErr == nil {
+			err := embsqlite.ValidateExisting(cmd.Context(), embsqlite.File(cfg.NoteEmbeddings.IndexPath), embsqlite.Notes, embeddings.MetadataForProvider(provider, providerCfg))
 			if err != nil {
 				var metaErr embeddings.MetadataError
 				if errors.As(err, &metaErr) {
 					warnings = append(warnings, fmt.Sprintf("semantic note index metadata mismatch: %v", metaErr))
 				} else {
-					warnings = append(warnings, fmt.Sprintf("semantic note index unavailable at %s: %v", embCfg.IndexPath, err))
+					warnings = append(warnings, fmt.Sprintf("semantic note index unavailable at %s: %v", cfg.NoteEmbeddings.IndexPath, err))
 				}
 			} else {
 				noteProvider = provider
@@ -456,9 +434,7 @@ func runDocCoverageSearch(cmd *cobra.Command, vaultPath string, vaultDef obsidia
 			IntelStore: intelStore,
 			VaultPath:  vaultPath,
 			VaultDef:   vaultDef,
-			NoteReader: func() obsidian.NoteReader {
-				return &obsidian.Note{}
-			}(),
+			NoteReader: &obsidian.Note{},
 		},
 		Options: searchplanner.Options{
 			EnableVector: enableVector,

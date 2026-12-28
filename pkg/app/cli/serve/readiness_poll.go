@@ -1,5 +1,3 @@
-// Package serve coordinates long-running server application behavior below
-// the Cobra command adapter.
 package serve
 
 import (

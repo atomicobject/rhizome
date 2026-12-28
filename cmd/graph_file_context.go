@@ -37,7 +37,6 @@ func (commandOptions *graphInvocationOptions) makeGraphFileContextCmd() *cobra.C
 
 			vault := repoconfig.Vault{Env: commandEnvFromContext(cmd.Context()).Config, Name: selectedVault}
 
-			// Get vault path to load compression config
 			vaultDef, err := vault.Definition()
 			if err != nil {
 				return err
@@ -75,8 +74,6 @@ func (commandOptions *graphInvocationOptions) makeGraphFileContextCmd() *cobra.C
 				ApplyLinkTargets: liveNodeLinkApplier(vaultDef, noteMetadata),
 				BudgetChars:      commandOptions.fcBudgetChars,
 				Profile:          actions.ContextProfile(commandOptions.fcProfile),
-				SkipAnchors:      commandOptions.graphSkipAnchors,
-				SkipEmbeds:       commandOptions.graphSkipEmbeds,
 				Files:            args,
 				Compressor:       compressor,
 				Intent:           fileContextIntent,

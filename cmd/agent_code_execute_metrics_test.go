@@ -4,7 +4,6 @@ import (
 	"context"
 	"encoding/json"
 	"net/http"
-	"net/http/httptest"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -27,25 +26,15 @@ func TestAgentCodeExecuteReportsHostCallMetrics(t *testing.T) {
 		t.Skip("Node.js is required for JavaScript execution")
 	}
 	vault := setupAgentTestVault(t, map[string]string{"note.md": "# Fixture\n"})
-	const runID = "metrics-runtime"
 	var forwarded atomic.Int32
-	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		switch r.URL.Path {
-		case appruntime.HealthPath:
-			_ = json.NewEncoder(w).Encode(appruntime.Health{RunID: runID, PID: os.Getpid(), VaultPath: vault.path, Mode: appruntime.ModeHeadless})
-		case appruntime.AgentOpsPathPrefix + "files":
-			forwarded.Add(1)
-			writeOutcome(t, w, agentapi.CallOutcome{OK: true, Payload: json.RawMessage(`{"files":["PRIVATE_OUTPUT_MARKER"]}`)}, 1)
-		default:
+	attachFakeRuntime(t, vault.path, func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path != appruntime.AgentOpsPathPrefix+"files" {
 			http.NotFound(w, r)
+			return
 		}
-	}))
-	t.Cleanup(server.Close)
-	require.NoError(t, appruntime.WriteManifest(vault.path, appruntime.InstanceManifest{
-		VaultPath: vault.path, PID: os.Getpid(), RunID: runID, Mode: appruntime.ModeHeadless,
-		HTTPURL: server.URL, ControlToken: "test-token",
-	}))
-	t.Cleanup(func() { _ = appruntime.RemoveManifestIfOwner(vault.path, os.Getpid()) })
+		forwarded.Add(1)
+		writeOutcome(t, w, agentapi.CallOutcome{OK: true, Payload: json.RawMessage(`{"files":["PRIVATE_OUTPUT_MARKER"]}`)}, 1)
+	})
 
 	code := `const local = await rzm.surface({});
 const first = await rzm.files({inputs: ["PRIVATE_INPUT_MARKER.md"]});

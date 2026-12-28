@@ -43,17 +43,8 @@ func defaultAppUpdateDependencies(env vaultconfig.Env) appUpdateDependencies {
 			}
 			return nil
 		},
-		read: appbundle.Read,
-		wait: func(ctx context.Context, duration time.Duration) error {
-			timer := time.NewTimer(duration)
-			defer timer.Stop()
-			select {
-			case <-ctx.Done():
-				return ctx.Err()
-			case <-timer.C:
-				return nil
-			}
-		},
+		read:    appbundle.Read,
+		wait:    wallInstallLockClock{}.Wait,
 		timeout: 5 * time.Minute,
 	}
 }

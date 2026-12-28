@@ -43,14 +43,12 @@ func (s *manifestState) SetAddress(host string, port int, url string) appruntime
 
 // SetReady is monotonic: readiness is a one-way gate, and a later snapshot must
 // never demote a runtime that already answered ready.
-func (s *manifestState) SetReady(ready bool) appruntime.InstanceManifest {
+func (s *manifestState) SetReady() appruntime.InstanceManifest {
 	if s == nil {
 		return appruntime.InstanceManifest{}
 	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	if ready {
-		s.manifest.Ready = true
-	}
+	s.manifest.Ready = true
 	return s.manifest
 }

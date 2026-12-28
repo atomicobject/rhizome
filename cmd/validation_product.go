@@ -2,7 +2,6 @@ package cmd
 
 import (
 	"bufio"
-	"context"
 	"fmt"
 	"io"
 	"strings"
@@ -111,10 +110,7 @@ func newCIProductCmdWithRunner(runner validationProductRunner) *cobra.Command {
 				MaxIssues: defaultValidationMaxIssues,
 			}
 			request.ApplyCommand = buildValidationProductApplyCommand(args, validate.SurfaceLocal, validationProductOptions{vaultName: vaultName})
-			if runner == nil {
-				return renderCIProductError(cmd, format, fmt.Errorf("validation product runner is not configured"))
-			}
-			result, err := runner.Run(cmd.Context(), request)
+			result, err := actions.RunValidationProduct(cmd.Context(), runner, request)
 			if err != nil {
 				return renderCIProductError(cmd, format, err)
 			}
@@ -298,7 +294,7 @@ func executeValidationProduct(cmd *cobra.Command, runner validationProductRunner
 			}
 		}
 	}
-	result, err := runValidationProduct(cmd.Context(), runner, request)
+	result, err := actions.RunValidationProduct(cmd.Context(), runner, request)
 	if err != nil {
 		return renderValidationProductError(cmd, renderer, err)
 	}
@@ -312,10 +308,6 @@ func executeValidationProduct(cmd *cobra.Command, runner validationProductRunner
 		}
 	}
 	return validationProductExit(result.ExitCode())
-}
-
-func runValidationProduct(ctx context.Context, runner validationProductRunner, request validationProductRequest) (actions.ValidationResult, error) {
-	return actions.RunValidationProduct(ctx, runner, request)
 }
 
 func renderValidationProductError(cmd *cobra.Command, renderer validationProductRenderer, err error) error {

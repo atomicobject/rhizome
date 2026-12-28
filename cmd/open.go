@@ -18,11 +18,7 @@ func (commandOptions *noteInvocationOptions) makeOpenVaultCmd() *cobra.Command {
 			uri := obsidian.Uri{}
 			noteName := args[0]
 			params := actions.OpenParams{NoteName: noteName}
-			err := actions.OpenNote(&vault, &uri, params)
-			if err != nil {
-				return err
-			}
-			return nil
+			return actions.OpenNote(&vault, &uri, params)
 		},
 	}
 }

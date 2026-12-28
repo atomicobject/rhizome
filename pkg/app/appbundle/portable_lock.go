@@ -8,15 +8,11 @@ import (
 	"time"
 )
 
-func withPortableLock(ctx context.Context, root string, action func() error) error {
+func withPortableEntryLock(ctx context.Context, root string, action func() error) error {
 	if !portableRoot(root) {
 		return errors.New("invalid desktop installation root")
 	}
-	return withInstallationLock(ctx, root, action)
-}
-
-func withPortableEntryLock(ctx context.Context, root string, action func() error) error {
-	return withPortableLock(ctx, root, func() error {
+	return withInstallationLock(ctx, root, func() error {
 		return withInstallationLock(ctx, filepath.Dir(root), action)
 	})
 }

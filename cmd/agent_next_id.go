@@ -45,10 +45,7 @@ func (commandOptions *vaultCommandOptions) newAgentNextIDCmd() *cobra.Command {
 				writeNextIDError(err, result)
 				return silentExitError{code: 1}
 			}
-			if err := writeAgentPayload(cmd, result); err != nil {
-				return err
-			}
-			return nil
+			return writeAgentPayload(cmd, result)
 		},
 	}
 	cmd.Flags().StringVar(&typeName, "type", "", "ontology type to allocate the next id for (required)")

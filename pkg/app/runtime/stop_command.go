@@ -132,7 +132,7 @@ func StopVaultHeadless(ctx context.Context, vaultPath, runID string, grace time.
 			if remaining <= 0 {
 				return false, fmt.Errorf("runtime pid %d still holds the vault without a responding runtime manifest", pid)
 			}
-			if !sleepStop(ctx, min(exitPollInterval, remaining)) {
+			if !sleepCtx(ctx, min(exitPollInterval, remaining)) {
 				return false, ctx.Err()
 			}
 			continue
@@ -399,19 +399,8 @@ func waitForExit(ctx context.Context, pid int, within time.Duration, released fu
 		if time.Now().After(deadline) {
 			return false
 		}
-		if !sleepStop(ctx, exitPollInterval) {
+		if !sleepCtx(ctx, exitPollInterval) {
 			return false
 		}
-	}
-}
-
-func sleepStop(ctx context.Context, interval time.Duration) bool {
-	timer := time.NewTimer(interval)
-	defer timer.Stop()
-	select {
-	case <-ctx.Done():
-		return false
-	case <-timer.C:
-		return true
 	}
 }

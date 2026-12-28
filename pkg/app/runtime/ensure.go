@@ -175,14 +175,8 @@ func Ensure(ctx context.Context, opts EnsureOptions) (result EnsureResult, resul
 }
 
 // sameExecutable reports whether a runtime's recorded executable is the file
-// this client would spawn (empty means os.Executable()).
+// this client would spawn.
 func sameExecutable(runtimeExecutable, executable string) bool {
-	if executable == "" {
-		executable, _ = os.Executable()
-	}
-	if runtimeExecutable == "" || executable == "" {
-		return false
-	}
 	a, errA := os.Stat(runtimeExecutable)
 	b, errB := os.Stat(executable)
 	return errA == nil && errB == nil && os.SameFile(a, b)

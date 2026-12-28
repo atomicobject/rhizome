@@ -683,12 +683,7 @@ func TestOntologyInspectCommandSupportsAbsolutePaths(t *testing.T) {
 
 func TestOntologyInspectCommandUsesLocalVaultWhenCWDHasRhizomeConfig(t *testing.T) {
 	vault := setupAgentTestVault(t, ontologyCommandFiles())
-	origWD, err := os.Getwd()
-	require.NoError(t, err)
-	require.NoError(t, os.Chdir(vault.path))
-	t.Cleanup(func() {
-		_ = os.Chdir(origWD)
-	})
+	t.Chdir(vault.path)
 
 	stdout, stderr, err := runRootCLI(t, vaultconfig.WithEnv(context.Background(), vault.env), []string{"ontology", "inspect", `find:"roadmap"`})
 	require.NoError(t, err)
@@ -706,12 +701,7 @@ func TestOntologyInspectCommandUsesLocalVaultWhenVaultNameMatchesRepo(t *testing
 	env.LookupEnv = os.LookupEnv
 
 	vault := setupAgentTestVault(t, ontologyCommandFiles())
-	origWD, err := os.Getwd()
-	require.NoError(t, err)
-	require.NoError(t, os.Chdir(vault.path))
-	t.Cleanup(func() {
-		_ = os.Chdir(origWD)
-	})
+	t.Chdir(vault.path)
 
 	missingConfig := filepath.Join(t.TempDir(), "missing-obsidian.json")
 	env.ObsidianConfigFile = missingConfig

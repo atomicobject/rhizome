@@ -227,12 +227,11 @@ func TestReadinessCoordinatorGlobalEventSinkIgnoresOtherKinds(t *testing.T) {
 
 type recordingValidationRefresher struct {
 	calls atomic.Int32
-	err   error
 }
 
 func (r *recordingValidationRefresher) Refresh(context.Context) error {
 	r.calls.Add(1)
-	return r.err
+	return nil
 }
 
 func TestReadinessCoordinatorObservesExternalModelAfterIndexFailure(t *testing.T) {

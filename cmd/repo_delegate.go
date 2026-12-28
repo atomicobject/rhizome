@@ -9,10 +9,8 @@ import (
 )
 
 const (
-	repoDelegatedEnv        = "RZM_REPO_DELEGATED"
-	repoSkipDelegateEnv     = "RZM_SKIP_REPO_DELEGATE"
-	bootstrapReasonMissing  = repoexec.BootstrapReasonMissing
-	bootstrapReasonMismatch = repoexec.BootstrapReasonMismatch
+	repoDelegatedEnv    = "RZM_REPO_DELEGATED"
+	repoSkipDelegateEnv = "RZM_SKIP_REPO_DELEGATE"
 )
 
 type repoDelegateDecision = repoexec.Decision
@@ -20,18 +18,12 @@ type repoDelegateDecision = repoexec.Decision
 func repoDelegationBlockedByEnv() bool {
 	return os.Getenv(repoDelegatedEnv) != "" || os.Getenv(repoSkipDelegateEnv) != ""
 }
-func repoDelegateDecisionFor(args []string, cwd, exe string) repoDelegateDecision {
-	return repoexec.DecisionFor(args, cwd, exe)
-}
 func bootstrapRepoBinary(d repoDelegateDecision) error {
 	return repoexec.Bootstrap(context.Background(), d, os.Stderr)
 }
 func findRhizomeSourceRoot(cwd string) (string, bool) { return repoexec.FindSourceRoot(cwd) }
 func sameCleanPath(a, b string) bool                  { return repoexec.SamePath(a, b) }
-func sameExecutablePath(a, b string) bool             { return repoexec.SameExecutablePath(a, b) }
 func firstCommandArg(args []string) string            { return repoexec.FirstCommandArg(args) }
-func repoPlatformDir() string                         { return repoexec.PlatformDir() }
-func repoExecutableName() string                      { return repoexec.ExecutableName() }
 func runRepoBinary(target string, args []string) int {
 	cmd := exec.Command(target, args...)
 	cmd.Stdin = os.Stdin

@@ -4,7 +4,6 @@ import (
 	"fmt"
 	"log"
 	"os"
-	"sync"
 
 	actions "github.com/atomicobject/rhizome/pkg/app/operations"
 	"github.com/atomicobject/rhizome/pkg/paths"
@@ -13,7 +12,6 @@ import (
 	"github.com/spf13/cobra"
 )
 
-// isTerminal returns true if stdout is a terminal
 func isTerminal() bool {
 	fileInfo, err := os.Stdout.Stat()
 	if err != nil {
@@ -54,8 +52,6 @@ func (commandOptions *vaultCommandOptions) registerListCommands(listCmd, rootCmd
 }
 
 func (commandOptions *vaultCommandOptions) runList(cmd *cobra.Command, args []string) error {
-
-	// If no vault name is provided, get the default vault name
 	if commandOptions.vaultName == "" {
 		vault := &repoconfig.Vault{Env: commandEnvFromContext(cmd.Context()).Config}
 		defaultName, err := vault.DefaultName()
@@ -82,14 +78,12 @@ func (commandOptions *vaultCommandOptions) runList(cmd *cobra.Command, args []st
 		log.Printf("Number of input args: %d", len(args))
 	}
 
-	// Parse inputs using the helper function
 	inputs, expr, err := actions.ParseInputsWithExpression(args)
 	if err != nil {
 		fmt.Fprintf(os.Stderr, "Error: %s\n", err)
 		return err
 	}
 
-	// If no inputs were provided, use a wildcard
 	if len(inputs) == 0 {
 		inputs = append(inputs, actions.ListInput{
 			Type:  actions.InputTypeFile,
@@ -101,10 +95,6 @@ func (commandOptions *vaultCommandOptions) runList(cmd *cobra.Command, args []st
 		log.Printf("Number of parsed inputs: %d", len(inputs))
 	}
 
-	// Mutex for printing when needed
-	var printMu sync.Mutex
-
-	// Get vault path for absolute paths
 	vaultPath, err := vault.Path()
 	if err != nil {
 		return err
@@ -143,8 +133,6 @@ func (commandOptions *vaultCommandOptions) runList(cmd *cobra.Command, args []st
 
 	seen := make(map[string]bool)
 	printPath := func(p string) {
-		printMu.Lock()
-		defer printMu.Unlock()
 		if seen[p] {
 			return
 		}

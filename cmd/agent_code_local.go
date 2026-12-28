@@ -24,14 +24,11 @@ func (commandOptions *vaultCommandOptions) callAgentCodeLocal(ctx context.Contex
 }
 
 func (commandOptions codeLocalService) Surface(ctx context.Context, input map[string]any) agentapi.CallOutcome {
-	payload, err := commandOptions.selectAgentSurface(ctx, codeModeString(input, "command"))
+	payload, err := commandOptions.selectAgentSurface(ctx, actions.CodeModeString(input, "command"))
 	if err != nil {
 		return codeModeFailure(err)
 	}
 	return codeModeSuccess(payload)
-}
-func (commandOptions codeLocalService) Start(ctx context.Context, input map[string]any) agentapi.CallOutcome {
-	return commandOptions.callAgentCodeStart(ctx, input)
 }
 func (service codeLocalService) CurrentUser(ctx context.Context, input map[string]any) agentapi.CallOutcome {
 	workflow := actions.CodeModeCurrentUserService{Runtime: commandCodeModeCurrentUserRuntime{vaultCommandOptions: service.vaultCommandOptions}, ReadWrite: service.readWrite}
@@ -60,9 +57,6 @@ func (commandOptions codeLocalService) OntologyAuthoringGuide(ctx context.Contex
 func (commandOptions codeLocalService) OntologyInspect(ctx context.Context, input map[string]any) agentapi.CallOutcome {
 	workflow := actions.CodeModeOntologyInspectService{Runtime: commandCodeModeOntologyInspectRuntime{vaultCommandOptions: commandOptions.vaultCommandOptions}}
 	return codeModeWorkflowOutcome(workflow.Call(ctx, input))
-}
-func (commandOptions codeLocalService) QueryRecipe(ctx context.Context, input map[string]any) agentapi.CallOutcome {
-	return commandOptions.callAgentCodeQueryRecipe(ctx, input)
 }
 func (service codeLocalService) View(ctx context.Context, input map[string]any) agentapi.CallOutcome {
 	return service.callAgentCodeView(ctx, input, service.readWrite)
@@ -106,7 +100,7 @@ func (service codeLocalService) ActionRun(ctx context.Context, input map[string]
 	if raw, given := input["input"]; given && raw != nil && actionInput == nil {
 		return codeModeFailure(fmt.Errorf("input.input must be an object"))
 	}
-	envelope, err := vaultActionRunner(def).Run(ctx, codeModeString(input, "id"), actionInput)
+	envelope, err := vaultActionRunner(def).Run(ctx, actions.CodeModeString(input, "id"), actionInput)
 	if err != nil {
 		return codeModeFailure(err)
 	}
@@ -117,15 +111,15 @@ func codeModeSuccess(payload any) agentcode.CallOutcome {
 	return codeModeWorkflowOutcome(actions.CodeModeSuccess(payload))
 }
 
-func (commandOptions *vaultCommandOptions) callAgentCodeStart(ctx context.Context, input map[string]any) agentcode.CallOutcome {
+func (commandOptions codeLocalService) Start(ctx context.Context, input map[string]any) agentcode.CallOutcome {
 	response, err := commandOptions.executeAgentStart(ctx, agentcode.StartRequest{
-		Profile: codeModeString(input, "profile"), Intent: codeModeString(input, "intent"),
-		ContextFiles: codeModeStrings(input, "contextFiles"), Files: codeModeStrings(input, "files"),
-		BudgetChars: codeModeInt(input, "budgetChars"), SubmoduleDepth: codeModeInt(input, "submoduleDepth"),
-		SkipAnchors: codeModeBool(input, "skipAnchors"), SkipEmbeds: codeModeBool(input, "skipEmbeds"),
-		IncludeTags: codeModeBoolDefault(input, "includeTags", true), RecencyCascade: codeModeBoolDefault(input, "recencyCascade", true),
-		GraphSummary: codeModeBool(input, "graphSummary"), IncludeOntology: codeModeBool(input, "includeOntology"),
-		Timings: codeModeBool(input, "timings"), SessionID: codeModeString(input, "sessionId"),
+		Profile: actions.CodeModeString(input, "profile"), Intent: actions.CodeModeString(input, "intent"),
+		ContextFiles: actions.CodeModeStrings(input, "contextFiles"), Files: actions.CodeModeStrings(input, "files"),
+		BudgetChars: actions.CodeModeInt(input, "budgetChars"), SubmoduleDepth: actions.CodeModeInt(input, "submoduleDepth"),
+		SkipAnchors: actions.CodeModeBool(input, "skipAnchors"), SkipEmbeds: actions.CodeModeBool(input, "skipEmbeds"),
+		IncludeTags: actions.CodeModeBoolDefault(input, "includeTags", true), RecencyCascade: actions.CodeModeBoolDefault(input, "recencyCascade", true),
+		GraphSummary: actions.CodeModeBool(input, "graphSummary"), IncludeOntology: actions.CodeModeBool(input, "includeOntology"),
+		Timings: actions.CodeModeBool(input, "timings"), SessionID: actions.CodeModeString(input, "sessionId"),
 	})
 	if err != nil {
 		return codeModeFailure(err)

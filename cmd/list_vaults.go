@@ -91,7 +91,3 @@ func (commandOptions *vaultInvocationOptions) makeListVaultsCmd() *cobra.Command
 		},
 	}
 }
-
-func (commandOptions *vaultInvocationOptions) registerListVaultsCommands(vaultCmd, listVaultsCmd *cobra.Command) {
-	vaultCmd.AddCommand(listVaultsCmd)
-}

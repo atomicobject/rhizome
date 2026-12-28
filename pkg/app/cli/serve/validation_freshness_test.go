@@ -46,6 +46,43 @@ func validationFreshnessRuntime(t *testing.T, files map[string]string) *bootstra
 	return live
 }
 
+func publishFirstSnapshot(t *testing.T, live *bootstrap.LiveRuntime) IndexJobRunner {
+	t.Helper()
+	reconcile := func(ctx context.Context, _ *indexlock.Lease, meta notemeta.Indexer, _ string, snap runtimeview.Snapshot, _ bool) error {
+		_, err := meta.EnsureIndexed(ctx, snap.VaultDefinition, &obsidian.Note{}, live.IntelStore())
+		return err
+	}
+	ctx, cancel := context.WithCancel(t.Context())
+	first := NewReadinessCoordinator(reconcile)
+	first.usableNoteCount = func(context.Context, *bootstrap.LiveRuntime) (int64, error) { return 1, nil }
+	first.completeModelCount = func(context.Context, *bootstrap.LiveRuntime) (int64, error) { return 1, nil }
+	first.BindLive(ctx, live)
+	require.NoError(t, first.BackgroundIndexer(ctx, live.NoteMetadataIndexer(), live.VaultPath, live.VaultDef, false))
+	first.Bridge(ctx)
+	cancel()
+	first.Drain()
+	return reconcile
+}
+
+func installCountingRefresh(t *testing.T, ctx context.Context, c *ReadinessCoordinator, live *bootstrap.LiveRuntime, suiteRuns *atomic.Int32) {
+	t.Helper()
+	coord := validationproduct.NewRefreshCoordinator(validationproduct.RefreshCoordinatorOptions{
+		Context:       ctx,
+		Store:         live.IntelStore(),
+		VaultDefFunc:  func() obsidian.VaultDefinition { return live.Snapshot().VaultDefinition },
+		NoteMetadata:  live.NoteMetadataIndexer(),
+		MaxIssues:     500,
+		SkillOverlays: initactions.ValidateBundledSkillOverlays,
+		Run: func(runCtx context.Context) (validationproduct.AuthoritativeRun, error) {
+			suiteRuns.Add(1)
+			return validationproduct.RunLiveOnLane(runCtx, live.NoteMetadataIndexer(), live.Snapshot().VaultDefinition, 500, initactions.ValidateBundledSkillOverlays, live.Lane())
+		},
+	})
+	c.mu.Lock()
+	c.validation = coord
+	c.mu.Unlock()
+}
+
 func TestReadinessStartupSignalsSkipWhenCurrentAndCoalesceWhenStale(t *testing.T) {
 	live := validationFreshnessRuntime(t, map[string]string{
 		".rhizome/config.yml": "notes:\n  includes: ['*.md']\n  links: both\nvalidation:\n  default:\n    add: [link-hygiene]\n  brokenLinks:\n    placeholders: strict\n",
@@ -147,21 +184,7 @@ func TestReadinessDefaultProductionWiringSkipsCurrentStartupAndHydratesRepairRev
 		"source.md":           "See [[target.md]].\n",
 		"target.md":           "# Target\n",
 	})
-	reconcile := func(ctx context.Context, _ *indexlock.Lease, meta notemeta.Indexer, _ string, snap runtimeview.Snapshot, _ bool) error {
-		_, err := meta.EnsureIndexed(ctx, snap.VaultDefinition, &obsidian.Note{}, live.IntelStore())
-		return err
-	}
-
-	// First serve run publishes generation 1 using default ReadinessCoordinator wiring.
-	ctx1, cancel1 := context.WithCancel(t.Context())
-	first := NewReadinessCoordinator(reconcile)
-	first.usableNoteCount = func(context.Context, *bootstrap.LiveRuntime) (int64, error) { return 1, nil }
-	first.completeModelCount = func(context.Context, *bootstrap.LiveRuntime) (int64, error) { return 1, nil }
-	first.BindLive(ctx1, live)
-	require.NoError(t, first.BackgroundIndexer(ctx1, live.NoteMetadataIndexer(), live.VaultPath, live.VaultDef, false))
-	first.Bridge(ctx1)
-	cancel1()
-	first.Drain()
+	reconcile := publishFirstSnapshot(t, live)
 
 	read1, err := live.IntelStore().GetValidationStateSnapshot(t.Context())
 	require.NoError(t, err)
@@ -210,21 +233,7 @@ func TestGlobalEventSinkQueuesCoalescedForcedRefresh(t *testing.T) {
 	c.BindLive(ctx, live)
 	defer func() { cancel(); c.Drain() }()
 
-	coord := validationproduct.NewRefreshCoordinator(validationproduct.RefreshCoordinatorOptions{
-		Context:       ctx,
-		Store:         live.IntelStore(),
-		VaultDefFunc:  func() obsidian.VaultDefinition { return live.Snapshot().VaultDefinition },
-		NoteMetadata:  live.NoteMetadataIndexer(),
-		MaxIssues:     500,
-		SkillOverlays: initactions.ValidateBundledSkillOverlays,
-		Run: func(runCtx context.Context) (validationproduct.AuthoritativeRun, error) {
-			suiteRuns.Add(1)
-			return validationproduct.RunLiveOnLane(runCtx, live.NoteMetadataIndexer(), live.Snapshot().VaultDefinition, 500, initactions.ValidateBundledSkillOverlays, live.Lane())
-		},
-	})
-	c.mu.Lock()
-	c.validation = coord
-	c.mu.Unlock()
+	installCountingRefresh(t, ctx, c, live, &suiteRuns)
 
 	c.forceValidationRefresh(ctx, live)
 	require.Equal(t, int32(1), suiteRuns.Load())
@@ -268,21 +277,7 @@ func TestGlobalEventSinkRecoversAfterReconcileFailedWithIdenticalInputs(t *testi
 	c.BindLive(ctx, live)
 	defer func() { cancel(); c.Drain() }()
 
-	coord := validationproduct.NewRefreshCoordinator(validationproduct.RefreshCoordinatorOptions{
-		Context:       ctx,
-		Store:         live.IntelStore(),
-		VaultDefFunc:  func() obsidian.VaultDefinition { return live.Snapshot().VaultDefinition },
-		NoteMetadata:  live.NoteMetadataIndexer(),
-		MaxIssues:     500,
-		SkillOverlays: initactions.ValidateBundledSkillOverlays,
-		Run: func(runCtx context.Context) (validationproduct.AuthoritativeRun, error) {
-			suiteRuns.Add(1)
-			return validationproduct.RunLiveOnLane(runCtx, live.NoteMetadataIndexer(), live.Snapshot().VaultDefinition, 500, initactions.ValidateBundledSkillOverlays, live.Lane())
-		},
-	})
-	c.mu.Lock()
-	c.validation = coord
-	c.mu.Unlock()
+	installCountingRefresh(t, ctx, c, live, &suiteRuns)
 
 	c.forceValidationRefresh(ctx, live)
 	require.Equal(t, int32(1), suiteRuns.Load())
@@ -316,18 +311,7 @@ func TestStartupReuseRequiresSuccessfulBootReconciliation(t *testing.T) {
 			"note.md":             "# Clean\n",
 		})
 		// Publish clean generation 1.
-		ctx1, cancel1 := context.WithCancel(t.Context())
-		first := NewReadinessCoordinator(func(ctx context.Context, _ *indexlock.Lease, meta notemeta.Indexer, _ string, snap runtimeview.Snapshot, _ bool) error {
-			_, err := meta.EnsureIndexed(ctx, snap.VaultDefinition, &obsidian.Note{}, live.IntelStore())
-			return err
-		})
-		first.usableNoteCount = func(context.Context, *bootstrap.LiveRuntime) (int64, error) { return 1, nil }
-		first.completeModelCount = func(context.Context, *bootstrap.LiveRuntime) (int64, error) { return 1, nil }
-		first.BindLive(ctx1, live)
-		require.NoError(t, first.BackgroundIndexer(ctx1, live.NoteMetadataIndexer(), live.VaultPath, live.VaultDef, false))
-		first.Bridge(ctx1)
-		cancel1()
-		first.Drain()
+		publishFirstSnapshot(t, live)
 
 		snap1, err := live.IntelStore().GetValidationStateSnapshot(t.Context())
 		require.NoError(t, err)
@@ -348,21 +332,7 @@ func TestStartupReuseRequiresSuccessfulBootReconciliation(t *testing.T) {
 		second.completeModelCount = func(context.Context, *bootstrap.LiveRuntime) (int64, error) { return 1, nil }
 		second.BindLive(ctx2, live)
 		defer func() { cancel2(); second.Drain() }()
-		coord := validationproduct.NewRefreshCoordinator(validationproduct.RefreshCoordinatorOptions{
-			Context:       ctx2,
-			Store:         live.IntelStore(),
-			VaultDefFunc:  func() obsidian.VaultDefinition { return live.Snapshot().VaultDefinition },
-			NoteMetadata:  live.NoteMetadataIndexer(),
-			MaxIssues:     500,
-			SkillOverlays: initactions.ValidateBundledSkillOverlays,
-			Run: func(runCtx context.Context) (validationproduct.AuthoritativeRun, error) {
-				suiteRuns.Add(1)
-				return validationproduct.RunLiveOnLane(runCtx, live.NoteMetadataIndexer(), live.Snapshot().VaultDefinition, 500, initactions.ValidateBundledSkillOverlays, live.Lane())
-			},
-		})
-		second.mu.Lock()
-		second.validation = coord
-		second.mu.Unlock()
+		installCountingRefresh(t, ctx2, second, live, &suiteRuns)
 
 		var wg sync.WaitGroup
 		wg.Add(2)
@@ -388,20 +358,7 @@ func TestStartupReuseRequiresSuccessfulBootReconciliation(t *testing.T) {
 			".rhizome/config.yml": "notes:\n  includes: ['*.md']\n  links: both\nvalidation:\n  brokenLinks:\n    placeholders: strict\n",
 			"note.md":             "# Clean\n",
 		})
-		reconcile := func(ctx context.Context, _ *indexlock.Lease, meta notemeta.Indexer, _ string, snap runtimeview.Snapshot, _ bool) error {
-			_, err := meta.EnsureIndexed(ctx, snap.VaultDefinition, &obsidian.Note{}, live.IntelStore())
-			return err
-		}
-
-		ctx1, cancel1 := context.WithCancel(t.Context())
-		first := NewReadinessCoordinator(reconcile)
-		first.usableNoteCount = func(context.Context, *bootstrap.LiveRuntime) (int64, error) { return 1, nil }
-		first.completeModelCount = func(context.Context, *bootstrap.LiveRuntime) (int64, error) { return 1, nil }
-		first.BindLive(ctx1, live)
-		require.NoError(t, first.BackgroundIndexer(ctx1, live.NoteMetadataIndexer(), live.VaultPath, live.VaultDef, false))
-		first.Bridge(ctx1)
-		cancel1()
-		first.Drain()
+		reconcile := publishFirstSnapshot(t, live)
 
 		// Offline edit before restart.
 		require.NoError(t, os.WriteFile(filepath.Join(live.VaultPath, "note.md"), []byte("# Broken\n\nSee [[Missing]].\n"), 0o644))
@@ -414,21 +371,7 @@ func TestStartupReuseRequiresSuccessfulBootReconciliation(t *testing.T) {
 		second.completeModelCount = func(context.Context, *bootstrap.LiveRuntime) (int64, error) { return 1, nil }
 		second.BindLive(ctx2, live)
 		defer func() { cancel2(); second.Drain() }()
-		coord := validationproduct.NewRefreshCoordinator(validationproduct.RefreshCoordinatorOptions{
-			Context:       ctx2,
-			Store:         live.IntelStore(),
-			VaultDefFunc:  func() obsidian.VaultDefinition { return live.Snapshot().VaultDefinition },
-			NoteMetadata:  live.NoteMetadataIndexer(),
-			MaxIssues:     500,
-			SkillOverlays: initactions.ValidateBundledSkillOverlays,
-			Run: func(runCtx context.Context) (validationproduct.AuthoritativeRun, error) {
-				suiteRuns.Add(1)
-				return validationproduct.RunLiveOnLane(runCtx, live.NoteMetadataIndexer(), live.Snapshot().VaultDefinition, 500, initactions.ValidateBundledSkillOverlays, live.Lane())
-			},
-		})
-		second.mu.Lock()
-		second.validation = coord
-		second.mu.Unlock()
+		installCountingRefresh(t, ctx2, second, live, &suiteRuns)
 
 		require.NoError(t, second.BackgroundIndexer(ctx2, live.NoteMetadataIndexer(), live.VaultPath, live.VaultDef, false))
 		second.Bridge(ctx2)
@@ -450,18 +393,7 @@ func TestStartupReuseRequiresSuccessfulBootReconciliation(t *testing.T) {
 		live.SetLane(executor)
 
 		// Publish initial clean snapshot.
-		ctx1, cancel1 := context.WithCancel(t.Context())
-		first := NewReadinessCoordinator(func(ctx context.Context, _ *indexlock.Lease, meta notemeta.Indexer, _ string, snap runtimeview.Snapshot, _ bool) error {
-			_, err := meta.EnsureIndexed(ctx, snap.VaultDefinition, &obsidian.Note{}, live.IntelStore())
-			return err
-		})
-		first.usableNoteCount = func(context.Context, *bootstrap.LiveRuntime) (int64, error) { return 1, nil }
-		first.completeModelCount = func(context.Context, *bootstrap.LiveRuntime) (int64, error) { return 1, nil }
-		first.BindLive(ctx1, live)
-		require.NoError(t, first.BackgroundIndexer(ctx1, live.NoteMetadataIndexer(), live.VaultPath, live.VaultDef, false))
-		first.Bridge(ctx1)
-		cancel1()
-		first.Drain()
+		publishFirstSnapshot(t, live)
 
 		// On restart, boot-catch-up is preempted by a successful explicit index.
 		ctx2, cancel2 := context.WithCancel(t.Context())
@@ -477,21 +409,7 @@ func TestStartupReuseRequiresSuccessfulBootReconciliation(t *testing.T) {
 		second.completeModelCount = func(context.Context, *bootstrap.LiveRuntime) (int64, error) { return 1, nil }
 		second.BindLive(ctx2, live)
 		defer func() { cancel2(); second.Drain() }()
-		coord := validationproduct.NewRefreshCoordinator(validationproduct.RefreshCoordinatorOptions{
-			Context:       ctx2,
-			Store:         live.IntelStore(),
-			VaultDefFunc:  func() obsidian.VaultDefinition { return live.Snapshot().VaultDefinition },
-			NoteMetadata:  live.NoteMetadataIndexer(),
-			MaxIssues:     500,
-			SkillOverlays: initactions.ValidateBundledSkillOverlays,
-			Run: func(runCtx context.Context) (validationproduct.AuthoritativeRun, error) {
-				suiteRuns.Add(1)
-				return validationproduct.RunLiveOnLane(runCtx, live.NoteMetadataIndexer(), live.Snapshot().VaultDefinition, 500, initactions.ValidateBundledSkillOverlays, live.Lane())
-			},
-		})
-		second.mu.Lock()
-		second.validation = coord
-		second.mu.Unlock()
+		installCountingRefresh(t, ctx2, second, live, &suiteRuns)
 
 		var wg sync.WaitGroup
 		wg.Add(2)

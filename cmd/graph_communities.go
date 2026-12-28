@@ -153,7 +153,3 @@ func (commandOptions *graphInvocationOptions) colorCommunity(id string) string {
 	}
 	return "\033[36m" + id + "\033[0m"
 }
-
-func (commandOptions *graphInvocationOptions) registerGraphCommunitiesCommands(graphCmd, graphCommunitiesCmd *cobra.Command) {
-	graphCmd.AddCommand(graphCommunitiesCmd)
-}

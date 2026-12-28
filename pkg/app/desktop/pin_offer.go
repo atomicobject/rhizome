@@ -97,10 +97,8 @@ func advanceCompatibility(plan repoexec.Plan, available string, readsIndex func(
 // support is what a pin advance installs. A development build reports the
 // last release's version while reading newer indexes, so it is unchecked.
 func (s *Service) availableVersion() (string, bool) {
-	if executable, err := desktopExecutable(); err == nil {
-		if bundled, err := bundledExecutable(executable); err == nil && bundled != "" {
-			return version.Version, !version.Development()
-		}
+	if ownBundledExecutable() != "" {
+		return version.Version, !version.Development()
 	}
 	executable, err := s.globalExecutable("")
 	if err != nil || executable == "" {

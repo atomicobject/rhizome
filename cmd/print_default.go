@@ -29,7 +29,3 @@ func (commandOptions *vaultInvocationOptions) makePrintDefaultCmd() *cobra.Comma
 		},
 	}
 }
-
-func (commandOptions *vaultInvocationOptions) registerPrintDefaultCommands(vaultCmd, printDefaultCmd *cobra.Command) {
-	vaultCmd.AddCommand(printDefaultCmd)
-}

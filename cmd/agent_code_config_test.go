@@ -56,8 +56,6 @@ func TestCodeModeConfigSnapshotDetectsPublishedChange(t *testing.T) {
 			command.SetIn(input)
 			command.SetOut(output)
 			t.Cleanup(func() {
-				command.SetIn(nil)
-				command.SetOut(nil)
 				_ = input.Close()
 				_ = requests.Close()
 				_ = responses.Close()

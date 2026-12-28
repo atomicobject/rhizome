@@ -80,25 +80,25 @@ func (commandOptions *vaultCommandOptions) newQueryRecipeListCmd(agent bool, opt
 		RunE: func(cmd *cobra.Command, args []string) error {
 			if agent {
 				if err := assertRuntimeFreeAgentOperation(cmd); err != nil {
-					return writeQueryRecipeCommandError(true, err)
+					return writeCommandError(true, err)
 				}
 			}
-			if useRecipeJSON(agent, opts.jsonOutput) {
+			if useJSONOutput(agent, opts.jsonOutput) {
 				response, err := commandOptions.newQueryRecipeService(cmd.Context()).List(opts.path)
 				if err != nil {
-					return writeQueryRecipeCommandError(agent, err)
+					return writeCommandError(agent, err)
 				}
 				return writeJSON(cmd.OutOrStdout(), response)
 			}
 			recipes, issues, err := commandOptions.newQueryRecipeService(cmd.Context()).Catalog(opts.path)
 			if err != nil {
-				return writeQueryRecipeCommandError(agent, err)
+				return writeCommandError(agent, err)
 			}
 			return renderRecipeListHuman(cmd.OutOrStdout(), recipes, issues)
 		},
 	}
 	addQueryRecipeCommonFlags(cmd, opts, false)
-	addQueryRecipeJSONFlag(cmd, agent, opts)
+	addHumanJSONFlag(cmd, agent, &opts.jsonOutput)
 	return cmd
 }
 
@@ -109,14 +109,14 @@ func (commandOptions *vaultCommandOptions) newQueryRecipeValidateCmd(agent bool,
 		RunE: func(cmd *cobra.Command, args []string) error {
 			if agent {
 				if err := assertRuntimeFreeAgentOperation(cmd); err != nil {
-					return writeQueryRecipeCommandError(true, err)
+					return writeCommandError(true, err)
 				}
 			}
 			response, err := commandOptions.newQueryRecipeService(cmd.Context()).Validate(opts.path)
 			if err != nil {
-				return writeQueryRecipeCommandError(agent, err)
+				return writeCommandError(agent, err)
 			}
-			if useRecipeJSON(agent, opts.jsonOutput) {
+			if useJSONOutput(agent, opts.jsonOutput) {
 				if err := writeJSON(cmd.OutOrStdout(), response); err != nil {
 					return err
 				}
@@ -132,7 +132,7 @@ func (commandOptions *vaultCommandOptions) newQueryRecipeValidateCmd(agent bool,
 		},
 	}
 	addQueryRecipeCommonFlags(cmd, opts, false)
-	addQueryRecipeJSONFlag(cmd, agent, opts)
+	addHumanJSONFlag(cmd, agent, &opts.jsonOutput)
 	return cmd
 }
 
@@ -169,7 +169,7 @@ func (commandOptions *vaultCommandOptions) newQueryRecipeRunCmd(agent bool, opts
 		RunE: func(cmd *cobra.Command, args []string) error {
 			inputs, err := parseRecipeInputs(opts.inputs, opts.inputsJSON, opts.inputsFile)
 			if err != nil {
-				return writeQueryRecipeCommandError(agent, err)
+				return writeCommandError(agent, err)
 			}
 			anchors := []string(nil)
 			if cmd.Flags().Changed("anchor") {
@@ -191,7 +191,7 @@ func (commandOptions *vaultCommandOptions) newQueryRecipeRunCmd(agent bool, opts
 func runQueryRecipeCommand(cmd *cobra.Command, service actions.QueryRecipeService, agent bool, opts *queryRecipeOptions, inputs map[string]string, anchors []string) error {
 	response, validation, err := service.Run(cmd.Context(), opts.path, opts.id, inputs, anchors)
 	if err != nil {
-		return writeQueryRecipeCommandError(agent, err)
+		return writeCommandError(agent, err)
 	}
 	if validation != nil {
 		_ = writeJSON(cmd.OutOrStdout(), validation)
@@ -221,17 +221,17 @@ func addQueryRecipeCommonFlags(cmd *cobra.Command, opts *queryRecipeOptions, inc
 	}
 }
 
-func addQueryRecipeJSONFlag(cmd *cobra.Command, agent bool, opts *queryRecipeOptions) {
+func addHumanJSONFlag(cmd *cobra.Command, agent bool, jsonOutput *bool) {
 	if agent {
 		// Agent callers always emit JSON; flag would be redundant noise.
 		return
 	}
-	cmd.Flags().BoolVar(&opts.jsonOutput, "json", false, "emit JSON instead of the human-friendly rendering")
+	cmd.Flags().BoolVar(jsonOutput, "json", false, "emit JSON instead of the human-friendly rendering")
 }
 
-// useRecipeJSON returns true when the renderer should emit JSON. Agent mode
+// useJSONOutput returns true when the renderer should emit JSON. Agent mode
 // is always JSON; root mode is JSON only when --json is set.
-func useRecipeJSON(agent, jsonFlag bool) bool {
+func useJSONOutput(agent, jsonFlag bool) bool {
 	return agent || jsonFlag
 }
 
@@ -297,7 +297,7 @@ func parseRecipeInputs(values []string, inputsJSON string, inputsFile string) (m
 	return out, nil
 }
 
-func writeQueryRecipeCommandError(agent bool, err error) error {
+func writeCommandError(agent bool, err error) error {
 	if agent {
 		writeAgentError(err)
 		return silentExitError{code: 1}

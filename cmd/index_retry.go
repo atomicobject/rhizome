@@ -35,9 +35,6 @@ func runIndexWithRebuildGuidance(out io.Writer, explicitRebuild bool, run func()
 }
 
 func shouldRetryIndexWithFreshRebuild(err error) bool {
-	if err == nil {
-		return false
-	}
 	// A newer rzm wrote this index: updating reads it, a rebuild discards it.
 	var future *migration.ErrFutureSchema
 	if errors.As(err, &future) {

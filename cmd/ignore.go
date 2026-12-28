@@ -15,13 +15,8 @@ func (commandOptions *vaultInvocationOptions) makeInstallIgnoreCmd() *cobra.Comm
 		RunE: func(cmd *cobra.Command, args []string) error {
 			force, _ := cmd.Flags().GetBool("force")
 
-			if commandOptions.vaultName == "" {
-				vault := &repoconfig.Vault{Env: commandEnvFromContext(cmd.Context()).Config}
-				defaultName, err := vault.DefaultName()
-				if err != nil {
-					return fmt.Errorf("failed to get default vault name: %w", err)
-				}
-				commandOptions.vaultName = defaultName
+			if err := commandOptions.ensureVaultName(cmd.Context()); err != nil {
+				return err
 			}
 
 			vault := &repoconfig.Vault{Env: commandEnvFromContext(cmd.Context()).Config, Name: commandOptions.vaultName}

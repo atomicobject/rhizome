@@ -207,10 +207,6 @@ func (commandOptions *indexInvocationOptions) runNewWorktreeIndex(cmd *cobra.Com
 	if err := commandOptions.runIndexCommandWithRebuildGuidance(cmd, lease, noteMetadata, vaultPath, vaultDef, bar, &resolved); err != nil {
 		return err
 	}
-	cleanupMCPSessions(cmd.Context(), vaultPath, commandOptions.debug)
+	indexing.CleanupSessions(cmd.Context(), vaultPath, commandOptions.debug, os.Stderr)
 	return nil
-}
-
-func (commandOptions *indexInvocationOptions) registerNewWorktreeCommands(rootCmd, newWorktreeCmd *cobra.Command) {
-	rootCmd.AddCommand(newWorktreeCmd)
 }

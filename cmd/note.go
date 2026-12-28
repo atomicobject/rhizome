@@ -8,7 +8,3 @@ func (commandOptions *noteInvocationOptions) makeNoteCmd() *cobra.Command {
 		Short: "Work with notes (open/print/create/find/daily/tags/properties/move/rename)",
 	}
 }
-
-func (commandOptions *noteInvocationOptions) registerNoteCommands(rootCmd, noteCmd *cobra.Command) {
-	rootCmd.AddCommand(noteCmd)
-}

@@ -69,9 +69,8 @@ func (commandOptions *codeInvocationOptions) makeCodeOverviewCmd() *cobra.Comman
 }
 
 func (commandOptions *codeInvocationOptions) buildCodeOverviewText(cmd *cobra.Command, intel actions.CodeOverviewIntel, vaultDef obsidian.VaultDefinition, vaultPath string, roots []string) (string, error) {
-	resolvedConfig1, configErr1 := repoconfig.Load(vaultPath)
-	fileCfg, _ := resolvedConfig1.FileContext, configErr1
-	docPatterns := fileCfg.DocPatterns
+	cfg, _ := repoconfig.Load(vaultPath)
+	docPatterns := cfg.FileContext.DocPatterns
 	note, err := newProjectedNoteReader(cmd.Context(), vaultDef)
 	if err != nil {
 		return "", err
@@ -83,7 +82,7 @@ func (commandOptions *codeInvocationOptions) buildCodeOverviewText(cmd *cobra.Co
 		Intel:          intel,
 		Roots:          roots,
 		DocPatterns:    docPatterns,
-		MaxEmptyLevels: fileCfg.MaxEmptyLevels,
+		MaxEmptyLevels: cfg.FileContext.MaxEmptyLevels,
 		BudgetChars:    commandOptions.codeOverviewBudgetChars,
 		LimitModules:   commandOptions.codeOverviewLimit,
 		IncludeTests:   commandOptions.codeOverviewIncludeTests,

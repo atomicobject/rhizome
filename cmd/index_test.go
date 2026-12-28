@@ -39,17 +39,7 @@ func TestRunResolvedIndexCommand_ComposesNoteMetadataBeforeSideEffects(t *testin
 	require.NoError(t, os.MkdirAll(filepath.Dir(dbPath), 0o755))
 	require.NoError(t, os.WriteFile(dbPath, []byte("preserve me"), 0o644))
 
-	previousRebuild := commandOptions.indexRebuild
-	previousStatus := commandOptions.indexStatus
-	previousExplainPath := commandOptions.indexExplainPath
-	t.Cleanup(func() {
-		commandOptions.indexRebuild = previousRebuild
-		commandOptions.indexStatus = previousStatus
-		commandOptions.indexExplainPath = previousExplainPath
-	})
 	commandOptions.indexRebuild = true
-	commandOptions.indexStatus = false
-	commandOptions.indexExplainPath = ""
 
 	wantErr := errors.New("note metadata composition failed")
 	composed := false

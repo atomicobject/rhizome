@@ -31,7 +31,3 @@ func (commandOptions *vaultInvocationOptions) makeSetDefaultCmd() *cobra.Command
 		},
 	}
 }
-
-func (commandOptions *vaultInvocationOptions) registerSetDefaultCommands(vaultCmd, setDefaultCmd *cobra.Command) {
-	vaultCmd.AddCommand(setDefaultCmd)
-}

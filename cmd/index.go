@@ -7,7 +7,6 @@ package cmd
 // - [Code Index - Unified SQLite DB](docs/reference/analysis/Code Index - Unified SQLite DB.md)
 
 import (
-	"context"
 	"errors"
 	"fmt"
 	"os"
@@ -78,7 +77,6 @@ func (commandOptions *indexInvocationOptions) runResolvedIndexCommand(
 	}
 	defer finishAttempt()
 
-	var spawnLeaseRelease func()
 	switch {
 	case commandOptions.indexRebuild:
 		startAttempt("rebuild")
@@ -89,12 +87,9 @@ func (commandOptions *indexInvocationOptions) runResolvedIndexCommand(
 		}
 		// Keep both leases through the full in-process rebuild so no runtime
 		// opens the database while it is only partly rebuilt.
-		spawnLeaseRelease = releaseSpawnLease
 		defer func() {
 			finishAttempt()
-			if spawnLeaseRelease != nil {
-				spawnLeaseRelease()
-			}
+			releaseSpawnLease()
 			if restart {
 				restartRuntimeAfterRebuild(cmd.Context(), vaultDef, cmd.ErrOrStderr())
 			}
@@ -172,12 +167,8 @@ func (commandOptions *indexInvocationOptions) runResolvedIndexCommand(
 		return err
 	}
 
-	cleanupMCPSessions(ctx, vaultPath, commandOptions.debug)
+	indexing.CleanupSessions(ctx, vaultPath, commandOptions.debug, os.Stderr)
 	return nil
-}
-
-func cleanupMCPSessions(ctx context.Context, vaultPath string, verbose bool) {
-	indexing.CleanupSessions(ctx, vaultPath, verbose, os.Stderr)
 }
 
 func printIndexStatus(cmd *cobra.Command, vaultPath string) error {

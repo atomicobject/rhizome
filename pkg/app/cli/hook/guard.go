@@ -306,9 +306,6 @@ func (r GuardRule) refuses(ev Event) (refused, unsure bool) {
 		}
 		return false, slices.ContainsFunc(containedPaths(ev.Root, ev.cwd, unknown), match)
 	}
-	if ev.Tool != ToolShell {
-		return false, false
-	}
 	want := strings.Fields(r.Command)
 	for len(want) > 1 && (commandWrappers[want[0]] || isAssignment(shellWord{text: want[0]})) {
 		want = want[1:]
@@ -333,7 +330,7 @@ func refusalMessage(r GuardRule) string {
 func (d *dispatch) guard(handlers []Handler) error {
 	var errs []error
 	for _, h := range handlers {
-		if h.GuardRules == "" || !has(h.Events, PreToolUse) || !has(h.Tools, d.ev.Tool) {
+		if h.GuardRules == "" || !slices.Contains(h.Events, PreToolUse) || !slices.Contains(h.Tools, d.ev.Tool) {
 			continue
 		}
 		if err := d.ctx.Err(); err != nil {

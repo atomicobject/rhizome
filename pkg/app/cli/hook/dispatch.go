@@ -343,13 +343,13 @@ func (d *dispatch) run() error {
 
 // applies reports whether the event gives a handler something to act on.
 func applies(h Handler, ev Event) bool {
-	if !has(h.Events, ev.Event) {
+	if !slices.Contains(h.Events, ev.Event) {
 		return false
 	}
 	if ev.Event != PostToolUse {
 		return true
 	}
-	if ev.Tool == "" || !has(h.Tools, ev.Tool) {
+	if ev.Tool == "" || !slices.Contains(h.Tools, ev.Tool) {
 		return false
 	}
 	if len(ev.Paths) > 0 {
