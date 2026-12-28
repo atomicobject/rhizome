@@ -75,3 +75,65 @@ func TestStatusReady(t *testing.T) {
 	require.True(t, status.Capabilities.SupportsAllowForSession)
 	require.Empty(t, status.LastError)
 }
+
+func TestStatusWithoutAccount(t *testing.T) {
+	for _, tc := range []struct {
+		name, result string
+		ready        bool
+	}{
+		{"provider", `{"account":null,"requiresOpenaiAuth":false}`, true},
+		{"omitted", `{"account":null}`, false},
+		{"null", `{"account":null,"requiresOpenaiAuth":null}`, false},
+		{"malformed", `{"account":null,"requiresOpenaiAuth":"false"}`, false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			script := harnesstest.NewScriptedIO(
+				`{"jsonrpc":"2.0","id":1,"result":{"userAgent":"codex-cli/0.154.0"}}`,
+				`{"jsonrpc":"2.0","id":2,"result":`+tc.result+`}`,
+				`{"jsonrpc":"2.0","id":3,"result":{"data":[{"id":"gpt-a"}]}}`,
+			)
+			status, err := testDriver(script).Status(t.Context())
+			require.NoError(t, err)
+			require.True(t, status.Installed)
+			require.Equal(t, tc.ready, status.LoggedIn)
+			require.Empty(t, status.Account)
+			require.Empty(t, status.LastError)
+			require.Len(t, status.Models, 1)
+			if tc.ready {
+				require.Empty(t, status.LoginHint)
+			} else {
+				require.Equal(t, "codex login", status.LoginHint)
+			}
+		})
+	}
+}
+
+func TestStatusProbeErrors(t *testing.T) {
+	t.Run("account read error", func(t *testing.T) {
+		script := harnesstest.NewScriptedIO(
+			`{"jsonrpc":"2.0","id":1,"result":{"userAgent":"codex-cli/0.154.0"}}`,
+			`{"jsonrpc":"2.0","id":2,"error":{"code":-32603,"message":"account probe failed"}}`,
+		)
+		status, err := testDriver(script).Status(t.Context())
+		require.NoError(t, err)
+		require.True(t, status.Installed)
+		require.False(t, status.LoggedIn)
+		require.Equal(t, "codex login", status.LoginHint)
+		require.Contains(t, status.LastError, "account probe failed")
+	})
+
+	t.Run("provider model list error", func(t *testing.T) {
+		script := harnesstest.NewScriptedIO(
+			`{"jsonrpc":"2.0","id":1,"result":{"userAgent":"codex-cli/0.154.0"}}`,
+			`{"jsonrpc":"2.0","id":2,"result":{"account":null,"requiresOpenaiAuth":false}}`,
+			`{"jsonrpc":"2.0","id":3,"error":{"code":-32603,"message":"models unavailable"}}`,
+		)
+		status, err := testDriver(script).Status(t.Context())
+		require.NoError(t, err)
+		require.True(t, status.Installed)
+		require.True(t, status.LoggedIn)
+		require.Empty(t, status.Account)
+		require.Empty(t, status.LoginHint)
+		require.Contains(t, status.LastError, "models unavailable")
+	})
+}

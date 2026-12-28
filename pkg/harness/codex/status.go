@@ -1,6 +1,7 @@
 package codex
 
 import (
+	"bytes"
 	"context"
 	"os"
 
@@ -53,9 +54,11 @@ func (d *Driver) Status(ctx context.Context) (harness.Status, error) {
 		if status.Account == "" {
 			status.Account = account.Account.Type
 		}
+	} else if bytes.Equal(bytes.TrimSpace(account.RequiresOpenAIAuth), []byte("false")) {
+		status.LoggedIn = true
+		status.LoginHint = ""
 	}
-	// Codex lists its bundled models signed out too, so a person can choose
-	// one before signing in; only a signed-in failure to list them is an error.
+	// Codex can list its bundled models even when it still needs a login.
 	models, err := client.models(ctx)
 	if err != nil {
 		if status.LoggedIn {
