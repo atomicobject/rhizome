@@ -46,7 +46,7 @@ func ResolvePrecisionEvidenceTarget(intent search.Intent, current TargetResoluti
 	}
 	targets := map[string]search.TargetCandidate{}
 	for _, source := range sources {
-		if source.Eligibility != EvidencePrimary || source.Relationship != relationshipForIntent(intent) {
+		if source.Eligibility != EvidencePrimary || source.Relationship != RelationshipForIntent(intent) {
 			continue
 		}
 		for _, evidence := range source.Result.Evidence {
@@ -298,7 +298,7 @@ func BuildAssessedAnswerForFacets(intent search.Intent, query string, facets []R
 		return buildAssessedAnswer(intent, query, nil, target, warnings, availability, sources)
 	}
 	packet := buildAssessedAnswer(intent, query, facets, target, warnings, availability, sources)
-	return applyRequiredFacetCoverage(intent, facets, sources, packet)
+	return applyRequiredFacetCoverage(intent, required, sources, packet)
 }
 
 func targetResolutionEstablished(status search.TargetStatus) bool {

@@ -158,7 +158,7 @@ func deriveSeeds(cands []search.Candidate, maxTotal, maxPerKind int, weights map
 		if key == "" {
 			continue
 		}
-		score := bestEvidenceScore(c.Evidence, weights)
+		score := search.CandidateScore(c, weights)
 		if existing, ok := byKey[key]; ok {
 			if score > existing.score {
 				byKey[key] = scoredSeed{h: seed, score: score}
@@ -218,8 +218,4 @@ func bestSeedForCandidate(c search.Candidate) knowledge.Handle {
 	default:
 		return c.Handle
 	}
-}
-
-func bestEvidenceScore(evidence []search.Evidence, weights map[search.EvidenceChannel]float64) float64 {
-	return search.CandidateScore(search.Candidate{Evidence: evidence}, weights)
 }

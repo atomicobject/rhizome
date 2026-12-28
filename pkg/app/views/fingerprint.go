@@ -10,10 +10,6 @@ import (
 	"github.com/atomicobject/rhizome/pkg/ontology/viewconfig"
 )
 
-func fingerprintDefinition(def viewconfig.ViewDefinition) string {
-	return fingerprint(def)
-}
-
 func fingerprintSource(def viewconfig.ViewDefinition, rows []TableRow) string {
 	type rowIdentity struct {
 		Ref       string `json:"ref"`

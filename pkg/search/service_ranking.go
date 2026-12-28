@@ -35,36 +35,19 @@ func (s *Service) rankCandidates(ctx context.Context, spec QuerySpec, candidates
 		if rankErr != nil && (errors.Is(rankErr, context.DeadlineExceeded) || errors.Is(rankErr, context.Canceled)) {
 			results, _ = scorer.Rank(ctx, spec, candidates)
 			recordSearchFallback(ctx, "rank", rankErr)
-			if timings != nil {
-				timings.Add(TimingEvent{
-					Name:     "rank",
-					Kind:     "stage",
-					Started:  startRank,
-					Duration: time.Since(startRank),
-					Status:   "timeout",
-					Err:      TimingError(rankErr),
-				})
-				timings.Add(TimingEvent{
-					Name:     "rank_fallback",
-					Kind:     "stage",
-					Started:  time.Now(),
-					Duration: 0,
-					Status:   "partial",
-				})
-			}
+			timings.addStage("rank", startRank, "timeout", rankErr)
+			timings.Add(TimingEvent{
+				Name:     "rank_fallback",
+				Kind:     "stage",
+				Started:  time.Now(),
+				Duration: 0,
+				Status:   "partial",
+			})
 		} else if rankErr != nil {
 			return nil, rankErr
 		} else {
 			results = ranked
-			if timings != nil {
-				timings.Add(TimingEvent{
-					Name:     "rank",
-					Kind:     "stage",
-					Started:  startRank,
-					Duration: time.Since(startRank),
-					Status:   "ok",
-				})
-			}
+			timings.addStage("rank", startRank, "ok", nil)
 		}
 	}
 

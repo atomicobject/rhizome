@@ -2,6 +2,7 @@ package views
 
 import (
 	"context"
+	"maps"
 	"slices"
 	"sort"
 	"strconv"
@@ -35,11 +36,7 @@ func buildIndexedExecutionStats(
 		StaleCount: staleCount,
 	}
 	if lifecycle, ok := resolveCapability(capabilities, profile.LifecycleField); ok && len(lifecycleCounts) > 0 {
-		copied := make(map[string]int, len(lifecycleCounts))
-		for k, v := range lifecycleCounts {
-			copied[k] = v
-		}
-		stats.Lifecycle = enumOrderedCounts(lifecycle.EnumValues, copied)
+		stats.Lifecycle = enumOrderedCounts(lifecycle.EnumValues, maps.Clone(lifecycleCounts))
 	}
 	if def.SourceSpec.Kind == viewconfig.SourceKindOntologyInterface {
 		stats.Kinds = countsByFrequency(summary.Kinds)
@@ -125,17 +122,7 @@ func buildIndexedExecutionStats(
 		dr := &StatsDateRange{Field: profile.PrimaryDateField}
 		if summary.Total > 0 {
 			if cap, ok := resolveCapability(capabilities, profile.PrimaryDateField); ok {
-				if cap.List || !allTypesMatchIndexedDisplay(schema, typeNames, cap.CanonicalField) {
-					return nil, false, nil
-				}
-				if _, _, okBind := uniformFieldSourceBinding(schema, typeNames, cap.CanonicalField); !okBind {
-					return nil, false, nil
-				}
-				allDate, allDateTime := primaryDateFieldKinds(schema, typeNames, cap.CanonicalField)
-				if !allDate && !allDateTime {
-					return nil, false, nil
-				}
-				isDateTime := allDateTime
+				_, isDateTime := primaryDateFieldKinds(schema, typeNames, cap.CanonicalField)
 				mayHaveMultiRow := summary.IssueCount > 0 || fieldMayRepeatInIndex(schema, typeNames, cap.CanonicalField)
 				sqlDR, err := reader.DateRange(ctx, basePlan, cap.CanonicalField, isDateTime, mayHaveMultiRow)
 				if err != nil {
@@ -157,47 +144,26 @@ func buildIndexedExecutionStats(
 	return stats, true, nil
 }
 
-func expandTargetFilters(schema *ontoschema.Schema, targetName string) ([]string, []string) {
+func noteOnlyTargetTypes(schema *ontoschema.Schema, targetName string) []string {
 	targetName = strings.TrimSpace(targetName)
 	if schema == nil || targetName == "" || targetName == "Note" {
-		return nil, nil
+		return nil
 	}
-	if schema.Interfaces != nil && schema.Interfaces[targetName] != nil {
-		return nil, []string{targetName}
-	}
-	return []string{targetName}, nil
-}
-
-func expandNoteOnlyTypes(schema *ontoschema.Schema, types []string, ifaces []string) []string {
-	seen := map[string]bool{}
-	var out []string
-	addType := func(name string) bool {
-		nt := schema.Types[name]
-		if nt == nil || nt.Role != ontoschema.TypeRoleNote {
-			return false
-		}
-		if !seen[name] {
-			seen[name] = true
-			out = append(out, name)
-		}
-		return true
-	}
-	for _, t := range types {
-		if !addType(t) {
+	if schema.Interfaces[targetName] == nil {
+		if nt := schema.Types[targetName]; nt == nil || nt.Role != ontoschema.TypeRoleNote {
 			return nil
 		}
+		return []string{targetName}
 	}
-	for _, iface := range ifaces {
-		for name, nt := range schema.Types {
-			if nt == nil {
-				continue
-			}
-			if slices.Contains(nt.Implements, iface) {
-				if !addType(name) {
-					return nil
-				}
-			}
+	var out []string
+	for name, nt := range schema.Types {
+		if nt == nil || !slices.Contains(nt.Implements, targetName) {
+			continue
 		}
+		if nt.Role != ontoschema.TypeRoleNote {
+			return nil
+		}
+		out = append(out, name)
 	}
 	sort.Strings(out)
 	return out
@@ -423,8 +389,7 @@ func uniformReverseFillSpec(schema *ontoschema.Schema, typeNames []string, name 
 		if f == nil || f.Kind != ontoschema.FieldKindReverse || !f.List {
 			return readmodel.ViewReverseFillSpec{}, false
 		}
-		targetTypes, targetIfaces := expandTargetFilters(schema, f.TypeName)
-		expandedTargets := expandNoteOnlyTypes(schema, targetTypes, targetIfaces)
+		expandedTargets := noteOnlyTargetTypes(schema, f.TypeName)
 		if expandedTargets == nil {
 			return readmodel.ViewReverseFillSpec{}, false
 		}

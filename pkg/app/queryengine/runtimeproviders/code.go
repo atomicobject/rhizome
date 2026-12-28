@@ -90,7 +90,6 @@ func (p Providers) CodeForNote(ctx context.Context, req ontologyquery.CodeRuntim
 	return pack, nil
 }
 func (p Providers) TestsForCode(ctx context.Context, req ontologyquery.CodeRuntimeRequest) (ontologyquery.CodeContextPack, error) {
-	_ = ctx
 	pack := ontologyquery.CodeContextPack{InputPath: req.Path, NormalizedPath: strings.TrimSpace(req.Path), Available: true}
 	if p.deps.VaultDef.BasePath() == "" {
 		pack.Available = false
@@ -124,9 +123,6 @@ func (p Providers) TestsForCode(ctx context.Context, req ontologyquery.CodeRunti
 	return pack, nil
 }
 func (p Providers) fileContext(ctx context.Context, rawPath string, limit int) (actions.FileContext, string, error) {
-	if p.deps.VaultDef.BasePath() == "" {
-		return actions.FileContext{}, "", fmt.Errorf("code runtime is unavailable")
-	}
 	vaultRoot := p.deps.VaultDef.BasePath()
 	rel, abs, err := p.runtimeCodePath(rawPath)
 	if err != nil {
@@ -230,26 +226,14 @@ func testPathCandidates(rel string) []string {
 		candidates = append(candidates, filepath.ToSlash(filepath.Join(dir, "tests", base+"_test"+ext)))
 	}
 	sort.Strings(candidates)
-	return uniquePathCandidates(candidates)
-}
-func uniquePathCandidates(candidates []string) []string {
-	seen := map[string]struct{}{}
-	out := make([]string, 0, len(candidates))
+
+	out := candidates[:0]
 	for _, candidate := range candidates {
-		candidate = strings.TrimSpace(filepath.ToSlash(candidate))
-		if candidate == "." || candidate == "" {
-			continue
-		}
-		cleaned := filepath.ToSlash(filepath.Clean(candidate))
+		cleaned := filepath.ToSlash(filepath.Clean(strings.TrimSpace(candidate)))
 		if cleaned == "." || cleaned == "" || cleaned == ".." || strings.HasPrefix(cleaned, "../") || strings.HasPrefix(cleaned, "/") {
 			continue
 		}
-		candidate = cleaned
-		if _, ok := seen[candidate]; ok {
-			continue
-		}
-		seen[candidate] = struct{}{}
-		out = append(out, candidate)
+		out = append(out, cleaned)
 	}
 	return out
 }

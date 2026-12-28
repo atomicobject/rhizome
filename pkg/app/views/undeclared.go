@@ -33,7 +33,7 @@ func (s *Service) UndeclaredNames(ctx context.Context, id string, req ExecuteReq
 	case viewconfig.SourceKindQueryRecipe:
 		return s.uncompiledRecipe(def, req)
 	}
-	if variant := stateVariant(def, req); !hasVariant(entry.AvailableVariants, variant) {
+	if variant := stateVariant(def, req); !slices.Contains(entry.AvailableVariants, variant) {
 		return nil, fmt.Errorf("%w: %s", ErrUnsupportedVariant, variant)
 	}
 	var resolvers []pushdown.ViewResolver

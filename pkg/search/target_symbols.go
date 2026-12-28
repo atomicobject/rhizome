@@ -77,9 +77,6 @@ func appendSpeculativeCandidates(out []TargetCandidate, anchors []codeanchor.Int
 const reExportSignaturePrefix = "re-export from "
 
 func resolveReExportTargets(ctx context.Context, store TargetResolverStore, anchors []codeanchor.IntelAnchor) []codeanchor.IntelAnchor {
-	if len(anchors) == 0 {
-		return anchors
-	}
 	fqns := make([]string, 0, len(anchors))
 	for _, anchor := range anchors {
 		if fqn := strings.TrimSpace(strings.TrimPrefix(anchor.Signature, reExportSignaturePrefix)); fqn != "" && fqn != anchor.Signature {

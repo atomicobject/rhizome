@@ -44,15 +44,7 @@ func ClassifyCandidate(c Candidate) Candidate {
 }
 
 func isDocCandidate(path, typ string) bool {
-	path = strings.TrimSpace(path)
-	typ = strings.TrimSpace(strings.ToLower(typ))
-	if path == "" {
-		return false
-	}
-	if typ == "note" {
-		return true
-	}
-	return false
+	return strings.TrimSpace(path) != "" && strings.EqualFold(strings.TrimSpace(typ), "note")
 }
 
 func isRepoGlobalDocPath(path string) bool {

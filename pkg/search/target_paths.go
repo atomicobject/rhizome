@@ -43,9 +43,6 @@ func inferExactPathMatches(pathKinds map[string]PathKind, text string, limit int
 	if strings.TrimSpace(text) == "" {
 		return nil
 	}
-	if limit <= 0 {
-		limit = 8
-	}
 	tokens := extractTargetWordTokens(text)
 	if len(tokens) == 0 {
 		return nil
@@ -247,38 +244,17 @@ func dominantModulePath(paths []string) string {
 	}
 	prefix := NormalizeLocalityPath(filepath.Dir(paths[0]))
 	for _, path := range paths[1:] {
-		prefix = longestCommonPathPrefix(prefix, NormalizeLocalityPath(filepath.Dir(path)))
+		shared := sharedLeadingSegments(prefix, NormalizeLocalityPath(filepath.Dir(path)))
+		prefix = strings.Join(shared, "/")
 		if prefix == "" {
 			return ""
 		}
-	}
-	if prefix == "" {
-		return ""
 	}
 	segments := strings.Split(prefix, "/")
 	if len(segments) < 2 && (segments[0] == "pkg" || segments[0] == "cmd" || segments[0] == "docs" || segments[0] == "web") {
 		return ""
 	}
 	return prefix
-}
-
-func longestCommonPathPrefix(a, b string) string {
-	a = NormalizeLocalityPath(a)
-	b = NormalizeLocalityPath(b)
-	if a == "" || b == "" {
-		return ""
-	}
-	partsA := strings.Split(a, "/")
-	partsB := strings.Split(b, "/")
-	n := min(len(partsA), len(partsB))
-	var shared []string
-	for i := 0; i < n; i++ {
-		if partsA[i] != partsB[i] {
-			break
-		}
-		shared = append(shared, partsA[i])
-	}
-	return strings.Join(shared, "/")
 }
 
 func targetCandidatesFromPaths(paths []string, reason string) []TargetCandidate {

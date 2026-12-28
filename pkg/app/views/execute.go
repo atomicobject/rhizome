@@ -456,9 +456,6 @@ func groupValues(value any) []any {
 		for _, item := range values {
 			out = append(out, groupValues(item)...)
 		}
-		if len(out) == 0 {
-			return []any{""}
-		}
 		return out
 	}
 	return []any{value}
@@ -634,9 +631,6 @@ func groupKey(parent string, field string, value string) string {
 
 func paginateRows(rows []TableRow, page PageRequest) ([]TableRow, PageInfo) {
 	first := page.First
-	if first <= 0 {
-		first = 200
-	}
 	offset := max(0, page.Offset)
 	if offset > len(rows) {
 		offset = len(rows)

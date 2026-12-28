@@ -33,7 +33,9 @@ func hydrateLinkRanks(ctx context.Context, scope *noderead.Scope, schema *ontosc
 	if len(refs) == 0 {
 		return rows, nil
 	}
-	rankProps, rankCatalog, anyRanked := schemaRankFieldHydrateMask(schema)
+	rankProps, rankCatalog, anyRanked := schemaHydrateMask(schema, func(_ string, nt *ontoschema.NoteType) *ontoschema.Field {
+		return ontoschema.RankField(nt.Fields)
+	})
 	if !anyRanked {
 		return rows, nil
 	}
@@ -70,31 +72,6 @@ func hydrateLinkRanks(ctx context.Context, scope *noderead.Scope, schema *ontosc
 		out[i].RelationValues = next
 	}
 	return out, nil
-}
-
-func schemaRankFieldHydrateMask(schema *ontoschema.Schema) ([]string, []string, bool) {
-	if schema == nil {
-		return nil, nil, false
-	}
-	var props, catalog []string
-	anyRanked := false
-	for _, nt := range schema.Types {
-		if nt == nil {
-			continue
-		}
-		f := ontoschema.RankField(nt.Fields)
-		if f == nil {
-			continue
-		}
-		anyRanked = true
-		if f.SourcePath != "" {
-			catalog = append(catalog, f.Name)
-		} else {
-			props = append(props, ontoschema.FieldSourceNames(f)...)
-			props = append(props, f.Name)
-		}
-	}
-	return props, catalog, anyRanked
 }
 
 // withRelationRanks copies values, setting their ranks.

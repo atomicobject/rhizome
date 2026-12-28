@@ -25,8 +25,8 @@ func explicitSeedPath(vaultPaths paths.VaultPaths, raw string) (string, bool) {
 	// Explicit Markdown path input is a retained compatibility boundary. Other
 	// raw paths are identity-only here: their ownership must arrive from the
 	// caller in QuerySpec.PathKinds, never from an extension or filesystem probe.
-	if isExplicitMarkdownRawSeedCompatibilityPath(raw) {
-		if notePath, err := resolveRelAuthoredSeed(vaultPaths, raw); err == nil && notePath != "" {
+	if vaultPaths.Root() != "" && isExplicitMarkdownRawSeedCompatibilityPath(raw) {
+		if notePath, err := vaultPaths.RelNotePathStrict(raw); err == nil && notePath != "" {
 			return notePath.String(), true
 		}
 		return "", false
@@ -140,7 +140,7 @@ func SeedPathProximity(path string, seedPaths []string) int {
 		case strings.HasPrefix(path, seed+"/") || strings.HasPrefix(seed, path+"/"):
 			best = max(best, 3)
 		default:
-			shared := sharedLeadingSegments(path, seed)
+			shared := len(sharedLeadingSegments(path, seed))
 			switch {
 			case seedDirDepth > 0 && shared >= seedDirDepth:
 				best = max(best, 2)
@@ -152,34 +152,21 @@ func SeedPathProximity(path string, seedPaths []string) int {
 	return best
 }
 
-func sharedLeadingSegments(a, b string) int {
+func sharedLeadingSegments(a, b string) []string {
 	a = NormalizeLocalityPath(a)
 	b = NormalizeLocalityPath(b)
 	if a == "" || b == "" {
-		return 0
+		return nil
 	}
 	partsA := strings.Split(a, "/")
 	partsB := strings.Split(b, "/")
 	n := min(len(partsA), len(partsB))
-	count := 0
-	for i := 0; i < n; i++ {
+	for i := range n {
 		if partsA[i] != partsB[i] {
-			break
+			return partsA[:i]
 		}
-		count++
 	}
-	return count
-}
-
-func resolveRelAuthoredSeed(vaultPaths paths.VaultPaths, raw string) (paths.NotePath, error) {
-	if vaultPaths.Root() == "" {
-		notePath, err := paths.CleanNotePath(raw)
-		if err != nil || notePath == "" {
-			return paths.NotePath(""), paths.ErrOutsideVault
-		}
-		return notePath, nil
-	}
-	return vaultPaths.RelNotePathStrict(raw)
+	return partsA[:n]
 }
 
 func resolveRelSeedPath(vaultPaths paths.VaultPaths, raw string) (paths.RelPath, error) {

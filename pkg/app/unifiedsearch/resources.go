@@ -151,28 +151,22 @@ func openSearchResources(ctx context.Context, opts Options) (searchResources, er
 	}
 	codeCfg := resolved.Code
 	if intelStore == nil && codeCfg.IndexPath != "" && usesIntelStore {
-		requireEnabled := codeCfg.Enabled
-		if opts.EmbCfg.Enabled || codeEmbCfg.Enabled {
-			requireEnabled = false
-		}
-		if !requireEnabled || codeCfg.Enabled {
-			indexPath := repoconfig.UnifiedIndexPath(opts.VaultPath, codeCfg.IndexPath)
-			if _, statErr := os.Stat(indexPath); statErr == nil {
-				store, err := semdb.OpenReadOnlyExisting(indexPath, ctx, sqliteutil.Options{})
-				var newer *migration.ErrFutureSchema
-				if errors.As(err, &newer) {
-					return fail(newer)
-				}
-				if err != nil {
-					return fail(fmt.Errorf("open search index (run `rzm index` to update it): %w", err))
-				}
-				intelStore = store
-				cleanups.Add(func() { _ = store.Close() })
-			} else if os.IsNotExist(statErr) {
-				return fail(ErrNoIndex)
-			} else {
-				return fail(statErr)
+		indexPath := repoconfig.UnifiedIndexPath(opts.VaultPath, codeCfg.IndexPath)
+		if _, statErr := os.Stat(indexPath); statErr == nil {
+			store, err := semdb.OpenReadOnlyExisting(indexPath, ctx, sqliteutil.Options{})
+			var newer *migration.ErrFutureSchema
+			if errors.As(err, &newer) {
+				return fail(newer)
 			}
+			if err != nil {
+				return fail(fmt.Errorf("open search index (run `rzm index` to update it): %w", err))
+			}
+			intelStore = store
+			cleanups.Add(func() { _ = store.Close() })
+		} else if os.IsNotExist(statErr) {
+			return fail(ErrNoIndex)
+		} else {
+			return fail(statErr)
 		}
 	}
 

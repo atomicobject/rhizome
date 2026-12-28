@@ -50,9 +50,7 @@ func (p *Planner) Plan(ctx context.Context, spec search.QuerySpec) (Plan, error)
 	spec, _ = search.ResolveQuerySpecTargets(ctx, p.Deps.VaultPath, p.Deps.IntelStore, spec)
 	intent = spec.Intent
 	signalProfile := inspectSignalProfile(ctx, p.Deps, opts, spec)
-	if profile, ok := resolveIntentProfile(intent); ok {
-		opts = applyIntentProfile(opts, profile)
-	}
+	opts = applyIntentProfile(opts, intentProfiles[intent])
 
 	// Directory seeds can explode into very large match sets (especially for code embeddings).
 	// Docs: [[Search - Seed expansion strategies#^search-seed-explicit-expansion-contract]]

@@ -121,14 +121,10 @@ func (f Filters) AllowsType(typeName string) bool {
 }
 
 func (f Filters) AllowsCandidateType(typeName string) bool {
-	switch strings.ToLower(strings.TrimSpace(typeName)) {
-	case "doc_section", "ontology_node", "note_chunk":
-		return f.AllowsType("note")
-	case "anchor", "code_chunk":
-		return f.AllowsType("code")
-	default:
-		return f.AllowsType(typeName)
+	if strings.ToLower(strings.TrimSpace(typeName)) == "ontology_node" {
+		typeName = "note"
 	}
+	return f.AllowsType(typeName)
 }
 
 // AllowsPath applies literal exact-or-descendant path-prefix matching. Empty

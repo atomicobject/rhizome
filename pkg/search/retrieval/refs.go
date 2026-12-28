@@ -153,9 +153,6 @@ func (r *DocLinksRetriever) Retrieve(ctx context.Context, spec search.QuerySpec)
 	}
 
 	for _, srcPath := range fileSeeds {
-		if srcPath == "" {
-			continue
-		}
 		absSeed := srcPath
 		if !filepath.IsAbs(absSeed) && strings.TrimSpace(r.VaultPath) != "" {
 			absSeed = filepath.Join(r.VaultPath, filepath.FromSlash(absSeed))

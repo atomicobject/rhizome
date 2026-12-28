@@ -2,14 +2,9 @@ package views
 
 import (
 	"context"
-	"github.com/atomicobject/rhizome/pkg/testutil/sqlitefixture"
-	"path/filepath"
 	"testing"
 
-	"github.com/atomicobject/rhizome/internal/testkit"
-	ontologytest "github.com/atomicobject/rhizome/internal/testkit/ontology"
 	"github.com/atomicobject/rhizome/pkg/ontology/viewconfig"
-	"github.com/atomicobject/rhizome/pkg/vault/obsidian"
 	"github.com/stretchr/testify/require"
 )
 
@@ -39,12 +34,6 @@ type ZTask implements Section @node(locator: EMBEDDED)
   assignee:: [[people/alice]]
 - [ ] Mention [[people/alice]] in prose #task
 `)
-	store, err := sqlitefixture.Open(filepath.Join(root, ".rhizome", "db.sqlite"))
-	require.NoError(t, err)
-	t.Cleanup(func() { _ = store.Close() })
-	vaultDef := obsidian.VaultDefinition{Name: "reverse-fixture", Path: root, Links: obsidian.LinkTypeBoth}
-	runtime, err := ontologytest.Publish(ctx, testkit.NoteMetadataIndexer(t), vaultDef, &obsidian.Note{}, store)
-	require.NoError(t, err)
 	definition := viewconfig.ViewDefinition{
 		APIVersion: viewconfig.APIVersion,
 		ID:         "people",
@@ -53,10 +42,8 @@ type ZTask implements Section @node(locator: EMBEDDED)
 		Mount:      viewconfig.MountSpec{Kind: viewconfig.MountKindStandalone},
 		Variants:   viewconfig.VariantSet{Table: &viewconfig.TableVariant{Columns: []viewconfig.ViewColumn{{Field: "title"}, {Field: "tasks"}, {Field: "reviews"}}}},
 	}
-	service := New(ServiceOptions{
-		VaultPath: root, VaultDef: vaultDef, NoteReader: &obsidian.Note{}, Store: store, Schema: runtime.Schema,
-		Views: []viewconfig.ViewDefinition{definition},
-	})
+	opts, _ := storedViewOptions(t, root, "reverse-fixture", definition)
+	service := New(opts)
 	response, err := service.Execute(ctx, "people", ExecuteRequest{
 		Filters: []viewconfig.FilterSpec{{Field: "tasks", Op: "gte", Value: "2"}},
 	})

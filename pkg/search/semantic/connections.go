@@ -1,8 +1,11 @@
 package semantic
 
 import (
+	"cmp"
 	"context"
 	"runtime"
+	"slices"
+	"sort"
 	"strings"
 	"sync"
 
@@ -130,13 +133,7 @@ func AggregateIntelChunkMatches(
 		return idx, ok, nil
 	}
 
-	workerCount := runtime.GOMAXPROCS(0)
-	if workerCount < 1 {
-		workerCount = 1
-	}
-	if workerCount > len(chunks) {
-		workerCount = len(chunks)
-	}
+	workerCount := min(runtime.GOMAXPROCS(0), len(chunks))
 
 	workCh := make(chan embeddings.StoredChunk, workerCount)
 	errCh := make(chan error, 1)
@@ -258,11 +255,8 @@ func AggregateIntelChunkMatches(
 }
 
 func addScore(scores []float64, score float64, maxScores int) []float64 {
-	if maxScores <= 0 {
-		maxScores = 3
-	}
 	scores = append(scores, score)
-	sortFloatDesc(scores)
+	slices.SortStableFunc(scores, func(a, b float64) int { return cmp.Compare(b, a) })
 	if len(scores) > maxScores {
 		scores = scores[:maxScores]
 	}
@@ -276,14 +270,14 @@ func insertHit(top []ChunkHit, hit ChunkHit, limit int) []ChunkHit {
 				return top
 			}
 			top[i] = hit
-			sortChunkHits(top)
+			slices.SortStableFunc(top, func(a, b ChunkHit) int { return cmp.Compare(b.Match.Score, a.Match.Score) })
 			if limit > 0 && len(top) > limit {
 				top = top[:limit]
 			}
 			return top
 		}
 	}
-	pos := sortChunkHitInsert(top, hit)
+	pos := sort.Search(len(top), func(i int) bool { return top[i].Match.Score < hit.Match.Score })
 	top = append(top, ChunkHit{})
 	copy(top[pos+1:], top[pos:])
 	top[pos] = hit
@@ -291,38 +285,4 @@ func insertHit(top []ChunkHit, hit ChunkHit, limit int) []ChunkHit {
 		top = top[:limit]
 	}
 	return top
-}
-
-func sortFloatDesc(vals []float64) {
-	for i := 1; i < len(vals); i++ {
-		j := i
-		for j > 0 && vals[j-1] < vals[j] {
-			vals[j-1], vals[j] = vals[j], vals[j-1]
-			j--
-		}
-	}
-}
-
-func sortChunkHits(hits []ChunkHit) {
-	for i := 1; i < len(hits); i++ {
-		j := i
-		for j > 0 && hits[j-1].Match.Score < hits[j].Match.Score {
-			hits[j-1], hits[j] = hits[j], hits[j-1]
-			j--
-		}
-	}
-}
-
-func sortChunkHitInsert(hits []ChunkHit, hit ChunkHit) int {
-	lo := 0
-	hi := len(hits)
-	for lo < hi {
-		mid := (lo + hi) / 2
-		if hits[mid].Match.Score < hit.Match.Score {
-			hi = mid
-		} else {
-			lo = mid + 1
-		}
-	}
-	return lo
 }

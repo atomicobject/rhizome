@@ -125,10 +125,6 @@ func (r *DefinitionRetriever) Retrieve(ctx context.Context, spec search.QuerySpe
 
 	vaultPaths, _ := paths.NewVaultPaths(r.VaultPath)
 	for _, path := range fileSeeds {
-		path = strings.TrimSpace(path)
-		if path == "" {
-			continue
-		}
 		if vaultPaths.Root() != "" && filepath.IsAbs(path) {
 			if rel, err := vaultPaths.RelCodeStrict(path); err == nil && rel.String() != "" {
 				path = rel.String()

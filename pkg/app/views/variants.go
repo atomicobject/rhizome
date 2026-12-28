@@ -45,14 +45,6 @@ func executableViewColumns(columns []viewconfig.ViewColumn) bool {
 	}
 	return true
 }
-func hasVariant(variants []string, want string) bool {
-	for _, variant := range variants {
-		if variant == want {
-			return true
-		}
-	}
-	return false
-}
 func cardSpecForVariant(def viewconfig.ViewDefinition, variant string) *viewconfig.CardSpec {
 	if variant == "kanban" && def.Variants.Kanban != nil && def.Variants.Kanban.Card != nil {
 		return def.Variants.Kanban.Card
@@ -135,7 +127,7 @@ func defaultCardFields(def viewconfig.ViewDefinition, layout *CardLayout, capabi
 		}
 		return out
 	}
-	if field := firstStatusCapabilityField(capabilities); field != "" {
+	if field := firstCapabilityField(capabilities, "status"); field != "" {
 		if column, ok := resolvedCardColumn(field, "", capabilities); ok {
 			out = append(out, column)
 			excluded[column.Field] = struct{}{}
@@ -222,22 +214,6 @@ func firstCapabilityField(capabilities []FieldCapability, role string) string {
 		}
 	}
 	return ""
-}
-func firstStatusCapabilityField(capabilities []FieldCapability) string {
-	for _, capability := range capabilities {
-		if capability.Key == capability.CanonicalField && statusLikeCapability(capability) {
-			return capability.Key
-		}
-	}
-	for _, capability := range capabilities {
-		if statusLikeCapability(capability) {
-			return capability.Key
-		}
-	}
-	return ""
-}
-func statusLikeCapability(capability FieldCapability) bool {
-	return capability.SemanticRole == "status"
 }
 
 // resolveBoardLayout lays out the kanban columns; group is the executed

@@ -100,7 +100,7 @@ adaptationGuidance:
 	require.Empty(t, result.Rows)
 	requireNoWarning(t, result.Warnings, "missing_required_field")
 	requireNoWarning(t, result.Warnings, "invalid_input_mode")
-	requireWarning(t, result.Warnings, "view_result_path_required")
+	requireWarningCode(t, result.Warnings, "view_result_path_required")
 }
 func TestExtractQueryRecipeRowsUsesConfiguredResultPath(t *testing.T) {
 	t.Parallel()
@@ -185,15 +185,6 @@ func TestQueryRecipeMixedTypesDropIncompatibleEditors(t *testing.T) {
 	status := capabilityByKey(caps, "status")
 	require.Equal(t, "status", status.Key)
 	require.Nil(t, status.Edit)
-}
-func requireWarning(t *testing.T, warnings []diag.Warning, code string) {
-	t.Helper()
-	for _, warning := range warnings {
-		if warning.Code == code {
-			return
-		}
-	}
-	t.Fatalf("warning %q not found in %#v", code, warnings)
 }
 func requireNoWarning(t *testing.T, warnings []diag.Warning, code string) {
 	t.Helper()

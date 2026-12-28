@@ -14,7 +14,7 @@ func RepairQuerySpec(vaultPath string, spec QuerySpec) (QuerySpec, []Warning) {
 		return spec, nil
 	}
 	spec.Text = strings.TrimSpace(spec.Text)
-	spec.PathKinds = MergePathKinds(spec.PathKinds, pathKindsFromHandles(spec.Seeds))
+	spec.PathKinds = MergePathKinds(spec.PathKinds, PathKindsFromHandles(spec.Seeds))
 	spec.ExplicitSeedPaths = mergeNormalizedSeedPaths(
 		spec.ExplicitSeedPaths,
 		ExplicitSeedPathsFromHandles(spec.Seeds),
@@ -85,16 +85,12 @@ func isRepairFetchIntent(intent Intent) bool {
 }
 
 func inferPathSeedHandles(vaultPath, text string, pathKinds map[string]PathKind) ([]string, []knowledge.Handle) {
-	if strings.TrimSpace(text) == "" {
-		return nil, nil
-	}
 	seenPaths := map[string]struct{}{}
-	seenHandles := map[string]struct{}{}
 	var pathsOut []string
 	var handlesOut []knowledge.Handle
 
 	for _, token := range inferPathCandidates(text) {
-		path, ok := explicitSeedPathForRepair(vaultPath, token)
+		path, ok := explicitSeedPathFromVault(vaultPath, token)
 		if !ok {
 			continue
 		}
@@ -102,20 +98,12 @@ func inferPathSeedHandles(vaultPath, text string, pathKinds map[string]PathKind)
 		if kind == "" {
 			continue
 		}
-		if _, seen := seenPaths[path]; !seen {
-			seenPaths[path] = struct{}{}
-			pathsOut = append(pathsOut, path)
-		}
-		handle := handleForExplicitSeedPath(path, kind)
-		if handle.Kind == "" {
+		if _, seen := seenPaths[path]; seen {
 			continue
 		}
-		key := handle.String()
-		if _, seen := seenHandles[key]; seen {
-			continue
-		}
-		seenHandles[key] = struct{}{}
-		handlesOut = append(handlesOut, handle)
+		seenPaths[path] = struct{}{}
+		pathsOut = append(pathsOut, path)
+		handlesOut = append(handlesOut, handleForExplicitSeedPath(path, kind))
 	}
 
 	return pathsOut, handlesOut
@@ -123,13 +111,10 @@ func inferPathSeedHandles(vaultPath, text string, pathKinds map[string]PathKind)
 
 func inferPathCandidates(text string) []string {
 	fields := strings.Fields(text)
-	if len(fields) == 0 {
-		return nil
-	}
 	seen := map[string]struct{}{}
 	out := make([]string, 0, len(fields))
 	for _, field := range fields {
-		token := cleanInferToken(field)
+		token := trimTargetFieldPunctuation(field)
 		if !looksLikePathCandidate(token) {
 			continue
 		}
@@ -142,15 +127,7 @@ func inferPathCandidates(text string) []string {
 	return out
 }
 
-func cleanInferToken(token string) string {
-	token = strings.TrimSpace(token)
-	token = strings.Trim(token, "`'\"()[]{}<>,:;!?")
-	token = strings.TrimSuffix(token, ".")
-	return token
-}
-
 func looksLikePathCandidate(token string) bool {
-	token = strings.TrimSpace(token)
 	if token == "" {
 		return false
 	}
@@ -172,14 +149,6 @@ func looksLikePathCandidate(token string) bool {
 	default:
 		return false
 	}
-}
-
-func explicitSeedPathForRepair(vaultPath, raw string) (string, bool) {
-	return explicitSeedPathFromVault(vaultPath, raw)
-}
-
-func pathKindsFromHandles(handles []knowledge.Handle) map[string]PathKind {
-	return PathKindsFromHandles(handles)
 }
 
 func mergeNormalizedSeedPaths(groups ...[]string) []string {

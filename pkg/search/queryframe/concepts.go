@@ -1,6 +1,7 @@
 package queryframe
 
 import (
+	"slices"
 	"sort"
 	"strings"
 	"unicode"
@@ -112,14 +113,7 @@ func supportTermGroups(raw []string) [][]string {
 }
 
 func termGroupsOverlap(left, right []string) bool {
-	for _, l := range left {
-		for _, r := range right {
-			if l == r {
-				return true
-			}
-		}
-	}
-	return false
+	return slices.ContainsFunc(left, func(term string) bool { return slices.Contains(right, term) })
 }
 
 func orderedSet(tokens []string) []string {
@@ -139,21 +133,8 @@ func orderedSet(tokens []string) []string {
 	return out
 }
 
-func containsAny(tokens []string, values ...string) bool {
-	set := map[string]struct{}{}
-	for _, tok := range tokens {
-		set[tok] = struct{}{}
-	}
-	for _, value := range values {
-		if _, ok := set[value]; ok {
-			return true
-		}
-	}
-	return false
-}
-
 func mentionsTests(tokens []string) bool {
-	return containsAny(tokens, "test", "tests", "coverage", "regression")
+	return termGroupsOverlap(tokens, []string{"test", "tests", "coverage", "regression"})
 }
 
 func isQuestionWord(tok string) bool {

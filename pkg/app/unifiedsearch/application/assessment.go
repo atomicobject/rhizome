@@ -21,7 +21,7 @@ func AssessQuery(query string, intent search.Intent, results []search.RankedResu
 		assessment := SourceAssessment{Result: result, Eligibility: EvidenceSupporting, Relevance: RelevanceWeak}
 		if search.HasPrimaryEvidence(intent, result.Evidence) {
 			assessment.Eligibility = EvidencePrimary
-			assessment.Relationship = relationshipForIntent(intent)
+			assessment.Relationship = RelationshipForIntent(intent)
 			assessment.Relevance = RelevanceStrong
 			assessment.RelevanceWhy = "requested structural relationship is present"
 		} else {
@@ -172,7 +172,7 @@ func anyTextContainsEntity(entity []string, values ...string) bool {
 
 func evidenceContainsEntity(evidence []search.Evidence, entity []string) bool {
 	for _, item := range evidence {
-		if item.Details == nil || strings.EqualFold(strings.TrimSpace(item.Details["pathOnly"]), "true") || !sourceOwnedSnippetEvidence(item) {
+		if item.Details == nil || strings.EqualFold(strings.TrimSpace(item.Details["pathOnly"]), "true") || !queryframe.SourceOwnedSnippetEvidence(item) {
 			continue
 		}
 		if containsTermSequence(queryframe.PhraseTerms(item.Details["snippet"]), entity) {
@@ -182,21 +182,10 @@ func evidenceContainsEntity(evidence []search.Evidence, entity []string) bool {
 	return false
 }
 
-func sourceOwnedSnippetEvidence(evidence search.Evidence) bool {
-	switch strings.TrimSpace(evidence.Type) {
-	case "intel_fts_match", "intel_doc_match":
-		return strings.TrimSpace(evidence.Source) == "pkg/store"
-	case "rationale_fts_match":
-		return strings.TrimSpace(evidence.Source) == "rationale_fts"
-	default:
-		return false
-	}
-}
-
 func sourceOwnedLexicalScore(evidence []search.Evidence) float64 {
 	owned := make([]search.Evidence, 0, len(evidence))
 	for _, item := range evidence {
-		if item.Details == nil || strings.EqualFold(strings.TrimSpace(item.Details["pathOnly"]), "true") || strings.TrimSpace(item.Details["snippet"]) == "" || !sourceOwnedSnippetEvidence(item) {
+		if item.Details == nil || strings.EqualFold(strings.TrimSpace(item.Details["pathOnly"]), "true") || strings.TrimSpace(item.Details["snippet"]) == "" || !queryframe.SourceOwnedSnippetEvidence(item) {
 			continue
 		}
 		owned = append(owned, item)
@@ -352,7 +341,8 @@ func isCodeResult(result search.RankedResult) bool {
 	return strings.TrimSpace(result.FQN) != ""
 }
 
-func relationshipForIntent(intent search.Intent) string {
+// RelationshipForIntent returns the primary evidence label for an intent, or an empty string if none applies.
+func RelationshipForIntent(intent search.Intent) string {
 	switch intent {
 	case search.IntentGoToDef:
 		return "definition"

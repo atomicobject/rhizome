@@ -88,11 +88,6 @@ func (r *OntologyRetriever) Retrieve(ctx context.Context, spec search.QuerySpec)
 }
 
 func (r *OntologyRetriever) expandSeed(ctx context.Context, scope *noderead.Scope, out []search.Candidate, seen map[string]struct{}, seedPath string, policy relationPolicy, queryText string, limit int) ([]search.Candidate, error) {
-	maxDepth := policy.maxDepth
-	if maxDepth <= 0 {
-		maxDepth = 1
-	}
-	policy.maxDepth = maxDepth
 	expanded, err := r.expandWithPolicy(ctx, scope, seedPath, policy, limit)
 	if err != nil {
 		return out, err
@@ -150,7 +145,7 @@ func (r *OntologyRetriever) expandWithPolicy(ctx context.Context, scope *noderea
 	// Sparse fallback is a recall escape hatch: only add ambient links when the
 	// structural graph produced too little evidence for this intent/type policy.
 	policy.includeAmbient = true
-	return scope.Expand(ctx, ontologyExpansionPlan(seedPath, policy, relationMax(limit*2, 12)))
+	return scope.Expand(ctx, ontologyExpansionPlan(seedPath, policy, max(limit*2, 12)))
 }
 
 func ontologyExpansionPlan(seedPath string, policy relationPolicy, limit int) noderead.ExpansionPlan {
@@ -227,7 +222,6 @@ func relationPolicyForIntent(intent search.Intent, includeAmbient bool) relation
 		policy.minStructuralHits = 1
 	case search.IntentOverview, search.IntentSubsystemOverview, search.IntentRelatedToSeed:
 		policy.includeAmbient = true
-		policy.minStructuralHits = 2
 	case search.IntentGoToDef, search.IntentFindUsages, search.IntentCallers, search.IntentCallees:
 		policy.includeAmbient = false
 		policy.minStructuralHits = 1
@@ -277,11 +271,7 @@ func applyPolicyOverride(base relationPolicy, override ontoschema.TraversalOverr
 }
 
 func semanticRelationBoost(queryText string, row semdb.OntologyEdgeRow) float64 {
-	score := relationSemanticScore(queryText, row)
-	if score <= 0 {
-		return 0
-	}
-	return relationMin(score*0.35, 0.35)
+	return float64(0.35 * relationSemanticScore(queryText, row))
 }
 
 func relationSemanticScore(queryText string, row semdb.OntologyEdgeRow) float64 {
@@ -304,9 +294,6 @@ func relationSemanticScore(queryText string, row semdb.OntologyEdgeRow) float64 
 			matched++
 		}
 	}
-	if matched == 0 {
-		return 0
-	}
 	return float64(matched) / float64(len(queryTokens))
 }
 
@@ -321,9 +308,6 @@ func tokens(raw string) []string {
 			return true
 		}
 	})
-	if len(parts) == 0 {
-		return nil
-	}
 	out := make([]string, 0, len(parts))
 	for _, part := range parts {
 		if len(part) < 2 {
@@ -332,20 +316,6 @@ func tokens(raw string) []string {
 		out = append(out, part)
 	}
 	return out
-}
-
-func relationMin(a, b float64) float64 {
-	if a < b {
-		return a
-	}
-	return b
-}
-
-func relationMax(a, b int) int {
-	if a > b {
-		return a
-	}
-	return b
 }
 
 func relationDepthWeight(depth int) float64 {

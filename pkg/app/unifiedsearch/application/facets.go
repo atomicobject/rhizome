@@ -81,9 +81,6 @@ func AggregateFacets(responses []search.Response, limit int) []search.RankedResu
 		leaderIndex := facetLeaderIndex(response)
 		for rank, result := range response.Results {
 			key := CanonicalSourceIdentity(result)
-			if key == "" {
-				continue
-			}
 			result.Evidence = append(result.Evidence, search.Evidence{Type: "query_match", Source: "multi_query", Details: map[string]string{
 				"query":              response.Query.Text,
 				"mode":               string(response.Query.Intent),
@@ -250,25 +247,14 @@ func facetSupportBetter(left, right FacetSupport) bool {
 }
 
 func facetSupportHasExactProof(facet FacetSupport) bool {
-	relationship := relationshipForIntent(facet.Mode)
+	relationship := RelationshipForIntent(facet.Mode)
 	if relationship == "" {
 		return false
 	}
 	return facet.Relevance == RelevanceStrong && facet.Eligibility == EvidencePrimary && facet.TargetEstablished && strings.EqualFold(facet.Relationship, relationship)
 }
 
-func applyRequiredFacetCoverage(intent search.Intent, facets []RequiredFacet, sources []SourceAssessment, packet answer.Response) answer.Response {
-	required := make(map[string]RequiredFacet, len(facets))
-	for _, facet := range facets {
-		facet.Text = strings.TrimSpace(facet.Text)
-		if facet.Text == "" {
-			continue
-		}
-		if facet.Mode == "" {
-			facet.Mode = intent
-		}
-		required[facet.Text+"\x00"+string(facet.Mode)] = facet
-	}
+func applyRequiredFacetCoverage(intent search.Intent, required map[string]RequiredFacet, sources []SourceAssessment, packet answer.Response) answer.Response {
 	if len(required) < 2 {
 		return packet
 	}
@@ -304,8 +290,8 @@ func applyRequiredFacetCoverage(intent search.Intent, facets []RequiredFacet, so
 	}
 	for _, facet := range missing {
 		label := "facet:" + facet.Text
-		packet.Coverage.Missing = appendUniqueString(packet.Coverage.Missing, label)
-		packet.Confidence.MissingSignals = appendUniqueString(packet.Confidence.MissingSignals, label)
+		packet.Coverage.Missing = AppendMissingSignal(packet.Coverage.Missing, label)
+		packet.Confidence.MissingSignals = AppendMissingSignal(packet.Confidence.MissingSignals, label)
 		packet.NextQueries = append(packet.NextQueries, answer.SuggestedQuery{Mode: string(facet.Mode), Query: facet.Text, Reason: "requested facet lacks supported evidence"})
 	}
 	if packet.Confidence.Level == "high" {
@@ -326,10 +312,11 @@ func facetSupportQualifies(facet FacetSupport) bool {
 	if !search.IsPrecisionIntent(facet.Mode) {
 		return true
 	}
-	return facet.TargetEstablished && facet.Eligibility == EvidencePrimary && facet.Relationship == relationshipForIntent(facet.Mode)
+	return facet.TargetEstablished && facet.Eligibility == EvidencePrimary && facet.Relationship == RelationshipForIntent(facet.Mode)
 }
 
-func appendUniqueString(values []string, value string) []string {
+// AppendMissingSignal appends a missing evidence label only on its first occurrence.
+func AppendMissingSignal(values []string, value string) []string {
 	for _, existing := range values {
 		if existing == value {
 			return values

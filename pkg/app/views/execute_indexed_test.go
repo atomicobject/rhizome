@@ -277,6 +277,17 @@ func buildIndexedViewsFixtureWithMtimes(t *testing.T, schemaText string, files m
 	return root, spy, fastSvc, generalSvc
 }
 
+func executeWithParity(t *testing.T, ctx context.Context, spy *spyViewPlanStore, generalSvc, fastSvc *Service, id string, req ExecuteRequest) ExecuteResponse {
+	t.Helper()
+	want, err := generalSvc.Execute(ctx, id, req)
+	require.NoError(t, err)
+	spy.reset()
+	got, err := fastSvc.Execute(ctx, id, req)
+	require.NoError(t, err)
+	assertExecuteParity(t, want, got)
+	return got
+}
+
 func assertExecuteParity(t *testing.T, want, got ExecuteResponse) {
 	t.Helper()
 	assertJSONDeepEqual(t, "Plan", want.Plan, got.Plan)
@@ -366,29 +377,10 @@ func TestIndexedPageFirstParityAndBounds(t *testing.T) {
 		},
 	}
 
-	root := t.TempDir()
-	writeSourceFixture(t, root, ".rhizome/ontology/schema.graphql", indexedViewsParitySchema)
-	for path, body := range files {
-		writeSourceFixture(t, root, path, body)
-	}
 	// Backdate t1.md past 30 days so StaleCount == 1.
 	oldTime := time.Now().Add(-45 * 24 * time.Hour)
-	require.NoError(t, os.Chtimes(filepath.Join(root, "tasks/t1.md"), oldTime, oldTime))
-
 	ctx := context.Background()
-	store, err := semdb.Open(filepath.Join(root, ".rhizome", "db.sqlite"))
-	require.NoError(t, err)
-	t.Cleanup(func() { _ = store.Close() })
-	vaultDef := obsidian.VaultDefinition{Name: "parity", Path: root, Links: obsidian.LinkTypeBoth}
-	runtime, err := ontologytest.Publish(ctx, testkit.NoteMetadataIndexer(t), vaultDef, &obsidian.Note{}, store)
-	require.NoError(t, err)
-	execSchema, err := ontologyquery.BuildExecutableSchema(runtime.Schema)
-	require.NoError(t, err)
-
-	spy := &spyViewPlanStore{Store: store}
-	fastSvc := New(ServiceOptions{VaultPath: root, VaultDef: vaultDef, NoteReader: &obsidian.Note{}, Store: spy, Schema: runtime.Schema, ExecSchema: execSchema, QueryDeps: ontologyquery.Deps{VaultDef: vaultDef, NoteReader: &obsidian.Note{}, Store: spy}, Views: authored})
-	generalStore := nonViewPlanStore{Store: store, fieldValueCounter: store}
-	generalSvc := New(ServiceOptions{VaultPath: root, VaultDef: vaultDef, NoteReader: &obsidian.Note{}, Store: generalStore, Schema: runtime.Schema, ExecSchema: execSchema, QueryDeps: ontologyquery.Deps{VaultDef: vaultDef, NoteReader: &obsidian.Note{}, Store: generalStore}, Views: authored})
+	_, spy, fastSvc, generalSvc := buildIndexedViewsFixtureWithMtimes(t, indexedViewsParitySchema, files, map[string]time.Time{"tasks/t1.md": oldTime}, authored)
 
 	cases := []struct {
 		name             string
@@ -415,13 +407,7 @@ func TestIndexedPageFirstParityAndBounds(t *testing.T) {
 
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
-			want, err := generalSvc.Execute(ctx, tc.id, tc.req)
-			require.NoError(t, err)
-			spy.reset()
-			got, err := fastSvc.Execute(ctx, tc.id, tc.req)
-			require.NoError(t, err)
-
-			assertExecuteParity(t, want, got)
+			got := executeWithParity(t, ctx, spy, generalSvc, fastSvc, tc.id, tc.req)
 			require.GreaterOrEqual(t, spy.viewReads, 1, "expected page-first snapshot read")
 			if got.PageInfo.Returned > 0 {
 				require.Greater(t, spy.pageNodesCalls, 0, "expected SQL page fetch")
@@ -471,12 +457,7 @@ func TestIndexedPageFirstExactFallbacks(t *testing.T) {
 
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
-			want, err := generalSvc.Execute(ctx, viewconfig.GeneratedTypeID("Task"), tc.req)
-			require.NoError(t, err)
-			spy.reset()
-			got, err := fastSvc.Execute(ctx, viewconfig.GeneratedTypeID("Task"), tc.req)
-			require.NoError(t, err)
-			assertExecuteParity(t, want, got)
+			got := executeWithParity(t, ctx, spy, generalSvc, fastSvc, viewconfig.GeneratedTypeID("Task"), tc.req)
 			require.Zero(t, spy.pageNodesCalls, "ineligible plan must fall back without SQL page fetch")
 			if tc.req.Source.MaxRows > 0 {
 				require.Equal(t, SourceBounded, got.Plan.SourceCompleteness)
@@ -508,12 +489,7 @@ func TestIndexedPageFirstExactFallbacks(t *testing.T) {
 		overlayGeneral := New(overlayGeneralOpts)
 
 		req := ExecuteRequest{Filters: []viewconfig.FilterSpec{{Field: "status", Op: "eq", Value: "doing"}}}
-		want, err := overlayGeneral.Execute(ctx, viewconfig.GeneratedTypeID("Task"), req)
-		require.NoError(t, err)
-		spy.reset()
-		got, err := overlayFast.Execute(ctx, viewconfig.GeneratedTypeID("Task"), req)
-		require.NoError(t, err)
-		assertExecuteParity(t, want, got)
+		got := executeWithParity(t, ctx, spy, overlayGeneral, overlayFast, viewconfig.GeneratedTypeID("Task"), req)
 		require.Zero(t, spy.viewReads, "read overlay must bypass indexed fast path")
 		require.True(t, strings.Contains(fmt.Sprint(got.Rows), "T2 Staged"))
 	})
@@ -523,12 +499,7 @@ func TestIndexedPageFirstExactFallbacks(t *testing.T) {
 			"tasks/n1.md": "---\nstatus: doing\nmeta:\n  team: core\n---\n# N1\n",
 		}
 		_, nestedSpy, nestedFast, nestedGeneral := buildIndexedViewsFixture(t, indexedViewsParitySchema, nestedFiles, nil)
-		want, err := nestedGeneral.Execute(ctx, viewconfig.GeneratedTypeID("Task"), ExecuteRequest{})
-		require.NoError(t, err)
-		nestedSpy.reset()
-		got, err := nestedFast.Execute(ctx, viewconfig.GeneratedTypeID("Task"), ExecuteRequest{})
-		require.NoError(t, err)
-		assertExecuteParity(t, want, got)
+		executeWithParity(t, ctx, nestedSpy, nestedGeneral, nestedFast, viewconfig.GeneratedTypeID("Task"), ExecuteRequest{})
 		require.Zero(t, nestedSpy.pageNodesCalls)
 	})
 
@@ -546,12 +517,7 @@ type Entry @node(paths: ["entries/*.md"]) {
 			"entries/e1.md":     "---\ncategory: \"[[categories/eng]]\"\n---\n# E1\n",
 		}
 		_, relSpy, relFast, relGeneral := buildIndexedViewsFixture(t, relSchema, relFiles, nil)
-		want, err := relGeneral.Execute(ctx, viewconfig.GeneratedTypeID("Entry"), ExecuteRequest{})
-		require.NoError(t, err)
-		relSpy.reset()
-		got, err := relFast.Execute(ctx, viewconfig.GeneratedTypeID("Entry"), ExecuteRequest{})
-		require.NoError(t, err)
-		assertExecuteParity(t, want, got)
+		got := executeWithParity(t, ctx, relSpy, relGeneral, relFast, viewconfig.GeneratedTypeID("Entry"), ExecuteRequest{})
 		require.Zero(t, relSpy.matchedCountsCalls)
 		require.Zero(t, relSpy.matchedDetailsCalls)
 		require.Zero(t, relSpy.groupExceedsLimitCalls)
@@ -574,12 +540,7 @@ type Entry @node(paths: ["entries/*.md"]) {
 		require.NoError(t, unreadySpy.Store.ReplaceNoteMetadataSnapshot(ctx, semdb.NoteMetadataSnapshot{
 			State: semdb.NoteMetadataState{NotesHash: "", LoadedAt: 0, Ready: false},
 		}))
-		want, err := unreadyGeneral.Execute(ctx, viewconfig.GeneratedTypeID("Task"), ExecuteRequest{Variant: "table"})
-		require.NoError(t, err)
-		unreadySpy.reset()
-		got, err := unreadyFast.Execute(ctx, viewconfig.GeneratedTypeID("Task"), ExecuteRequest{Variant: "table"})
-		require.NoError(t, err)
-		assertExecuteParity(t, want, got)
+		executeWithParity(t, ctx, unreadySpy, unreadyGeneral, unreadyFast, viewconfig.GeneratedTypeID("Task"), ExecuteRequest{Variant: "table"})
 		require.Zero(t, unreadySpy.pageNodesCalls)
 	})
 }
@@ -676,12 +637,7 @@ func TestIndexedPageFirstOverCapAndHighCardinalityRegressions(t *testing.T) {
 
 		for _, variant := range []string{"table", "kanban"} {
 			req := ExecuteRequest{Variant: variant, Source: SourceRequest{MaxRows: 4}}
-			want, err := generalSvc.Execute(ctx, viewconfig.GeneratedTypeID("Task"), req)
-			require.NoError(t, err)
-			spy.reset()
-			got, err := fastSvc.Execute(ctx, viewconfig.GeneratedTypeID("Task"), req)
-			require.NoError(t, err)
-			assertExecuteParity(t, want, got)
+			got := executeWithParity(t, ctx, spy, generalSvc, fastSvc, viewconfig.GeneratedTypeID("Task"), req)
 
 			// Verify head-window membership and zero tail leakage.
 			require.Equal(t, 4, got.PageInfo.Total)
@@ -733,12 +689,7 @@ func TestIndexedPageFirstOverCapAndHighCardinalityRegressions(t *testing.T) {
 				Page:    PageRequest{Offset: 0, First: 3},
 				PageSet: true,
 			}
-			want, err := generalSvc.Execute(ctx, viewconfig.GeneratedTypeID("Task"), req)
-			require.NoError(t, err)
-			spy.reset()
-			got, err := fastSvc.Execute(ctx, viewconfig.GeneratedTypeID("Task"), req)
-			require.NoError(t, err)
-			assertExecuteParity(t, want, got)
+			got := executeWithParity(t, ctx, spy, generalSvc, fastSvc, viewconfig.GeneratedTypeID("Task"), req)
 			require.Positive(t, spy.pageNodesCalls, "under-cap updatedAt %s should execute page-first", dir)
 			require.Equal(t, []viewconfig.SortSpec{{Field: "updatedAt", Direction: dir}}, got.ResidualConstraints.Sort)
 			require.Empty(t, got.PushedConstraints.Sort)
@@ -765,12 +716,7 @@ func TestIndexedPageFirstOverCapAndHighCardinalityRegressions(t *testing.T) {
 			},
 		}
 		_, spy, fastSvc, generalSvc := buildIndexedViewsFixture(t, indexedViewsParitySchema, files, authored)
-		want, err := generalSvc.Execute(ctx, "custom.tasks-casemix", ExecuteRequest{})
-		require.NoError(t, err)
-		spy.reset()
-		got, err := fastSvc.Execute(ctx, "custom.tasks-casemix", ExecuteRequest{})
-		require.NoError(t, err)
-		assertExecuteParity(t, want, got)
+		got := executeWithParity(t, ctx, spy, generalSvc, fastSvc, "custom.tasks-casemix", ExecuteRequest{})
 		require.Positive(t, spy.pageNodesCalls)
 		// Verify each bucket contains exclusively its exact-case row.
 		for _, g := range got.Groups {
@@ -825,12 +771,7 @@ func TestIndexedPageFirstOverCapAndHighCardinalityRegressions(t *testing.T) {
 
 		// 1. 70 distinct buckets (> maxIndexedGroupBuckets=64): early bailout via
 		// bounded GroupExceedsLimit probe before assessments or full bucket aggregation.
-		wantID, err := generalSvc.Execute(ctx, "custom.tasks-by-id", ExecuteRequest{})
-		require.NoError(t, err)
-		spy.reset()
-		gotID, err := fastSvc.Execute(ctx, "custom.tasks-by-id", ExecuteRequest{})
-		require.NoError(t, err)
-		assertExecuteParity(t, wantID, gotID)
+		executeWithParity(t, ctx, spy, generalSvc, fastSvc, "custom.tasks-by-id", ExecuteRequest{})
 		require.Equal(t, 1, spy.matchedCountsCalls)
 		require.Equal(t, 1, spy.groupExceedsLimitCalls)
 		require.Zero(t, spy.matchedDetailsCalls)
@@ -847,12 +788,7 @@ func TestIndexedPageFirstOverCapAndHighCardinalityRegressions(t *testing.T) {
 		// 1b. Filtered high-cardinality group (> 64 distinct buckets) also bails out
 		// via bounded DISTINCT+LIMIT before assessments or full bucket aggregation.
 		filtHighCardReq := ExecuteRequest{Filters: []viewconfig.FilterSpec{{Field: "status", Op: "in", Values: []string{"doing", "planned"}}}}
-		wantFiltID, err := generalSvc.Execute(ctx, "custom.tasks-by-id", filtHighCardReq)
-		require.NoError(t, err)
-		spy.reset()
-		gotFiltID, err := fastSvc.Execute(ctx, "custom.tasks-by-id", filtHighCardReq)
-		require.NoError(t, err)
-		assertExecuteParity(t, wantFiltID, gotFiltID)
+		gotFiltID := executeWithParity(t, ctx, spy, generalSvc, fastSvc, "custom.tasks-by-id", filtHighCardReq)
 		require.Equal(t, 70, gotFiltID.PageInfo.Total)
 		require.Equal(t, 1, spy.matchedCountsCalls)
 		require.Equal(t, 1, spy.groupExceedsLimitCalls)
@@ -862,12 +798,7 @@ func TestIndexedPageFirstOverCapAndHighCardinalityRegressions(t *testing.T) {
 
 		// 2. 20 distinct buckets (<= 64) with full page (First=70 >= Total=70) exceeding
 		// maxIndexedPageBuckets=16: early bailout in GroupExceedsLimit before assessments or GroupCounts.
-		want20, err := generalSvc.Execute(ctx, "custom.tasks-20-buckets", ExecuteRequest{})
-		require.NoError(t, err)
-		spy.reset()
-		got20, err := fastSvc.Execute(ctx, "custom.tasks-20-buckets", ExecuteRequest{})
-		require.NoError(t, err)
-		assertExecuteParity(t, want20, got20)
+		executeWithParity(t, ctx, spy, generalSvc, fastSvc, "custom.tasks-20-buckets", ExecuteRequest{})
 		require.Equal(t, 1, spy.matchedCountsCalls)
 		require.Equal(t, 1, spy.groupExceedsLimitCalls)
 		require.Zero(t, spy.matchedDetailsCalls)
@@ -882,12 +813,7 @@ func TestIndexedPageFirstOverCapAndHighCardinalityRegressions(t *testing.T) {
 
 		// 3. Over-cap filtered view (35 doing rows >= MaxRows 10): early bailout right after MatchedCounts.
 		capFiltReq := ExecuteRequest{Source: SourceRequest{MaxRows: 10}}
-		wantCapFilt, err := generalSvc.Execute(ctx, "custom.tasks-capped-filtered", capFiltReq)
-		require.NoError(t, err)
-		spy.reset()
-		gotCapFilt, err := fastSvc.Execute(ctx, "custom.tasks-capped-filtered", capFiltReq)
-		require.NoError(t, err)
-		assertExecuteParity(t, wantCapFilt, gotCapFilt)
+		executeWithParity(t, ctx, spy, generalSvc, fastSvc, "custom.tasks-capped-filtered", capFiltReq)
 		require.Equal(t, 1, spy.matchedCountsCalls)
 		require.Zero(t, spy.matchedDetailsCalls)
 		require.Zero(t, spy.groupExceedsLimitCalls)
@@ -922,12 +848,7 @@ func TestIndexedPageFirstAstraReviewRegressions(t *testing.T) {
 			Variants: viewconfig.VariantSet{Table: &viewconfig.TableVariant{Columns: []viewconfig.ViewColumn{{Field: "title"}, {Field: "createdAt"}}}},
 		}}
 		_, spy, fastSvc, generalSvc := buildIndexedViewsFixture(t, indexedViewsParitySchema, files, authored)
-		want, err := generalSvc.Execute(ctx, "custom.tasks-dt-group", ExecuteRequest{})
-		require.NoError(t, err)
-		spy.reset()
-		got, err := fastSvc.Execute(ctx, "custom.tasks-dt-group", ExecuteRequest{})
-		require.NoError(t, err)
-		assertExecuteParity(t, want, got)
+		got := executeWithParity(t, ctx, spy, generalSvc, fastSvc, "custom.tasks-dt-group", ExecuteRequest{})
 		require.Equal(t, 2, got.PageInfo.Returned)
 		require.False(t, got.PageInfo.HasMore)
 		require.Zero(t, spy.pageNodesCalls)
@@ -946,12 +867,7 @@ func TestIndexedPageFirstAstraReviewRegressions(t *testing.T) {
 			Variants:   viewconfig.VariantSet{Table: &viewconfig.TableVariant{Columns: []viewconfig.ViewColumn{{Field: "title"}}}},
 		}}
 		_, spy, fastSvc, generalSvc := buildIndexedViewsFixture(t, indexedViewsParitySchema, files, authored)
-		want, err := generalSvc.Execute(ctx, "custom.tasks-unsorted", ExecuteRequest{})
-		require.NoError(t, err)
-		spy.reset()
-		got, err := fastSvc.Execute(ctx, "custom.tasks-unsorted", ExecuteRequest{})
-		require.NoError(t, err)
-		assertExecuteParity(t, want, got)
+		got := executeWithParity(t, ctx, spy, generalSvc, fastSvc, "custom.tasks-unsorted", ExecuteRequest{})
 		require.Equal(t, "Alpha", got.Rows[0].Title)
 		require.Zero(t, spy.pageNodesCalls)
 	})
@@ -983,12 +899,7 @@ type InlineWork implements Section & WorkItem @node(locator: EMBEDDED) {
 			Variants:   viewconfig.VariantSet{Table: &viewconfig.TableVariant{Columns: []viewconfig.ViewColumn{{Field: "title"}, {Field: "summary"}}}},
 		}}
 		_, spy, fastSvc, generalSvc := buildIndexedViewsFixture(t, mixedSchema, mixedFiles, authored)
-		want, err := generalSvc.Execute(ctx, "custom.mixed-work", ExecuteRequest{})
-		require.NoError(t, err)
-		spy.reset()
-		got, err := fastSvc.Execute(ctx, "custom.mixed-work", ExecuteRequest{})
-		require.NoError(t, err)
-		assertExecuteParity(t, want, got)
+		got := executeWithParity(t, ctx, spy, generalSvc, fastSvc, "custom.mixed-work", ExecuteRequest{})
 		require.Zero(t, spy.pageNodesCalls)
 		require.Contains(t, capabilityByKey(got.Capabilities, "tags").Values, "note-tag")
 		require.NotEmpty(t, capabilityByKey(got.Capabilities, "frontmatter.extra_prop").Key)
@@ -1011,12 +922,7 @@ type InlineWork implements Section & WorkItem @node(locator: EMBEDDED) {
 			Variants: viewconfig.VariantSet{Table: &viewconfig.TableVariant{Columns: []viewconfig.ViewColumn{{Field: "title"}, {Field: "recorded"}}}},
 		}}
 		_, spy, fastSvc, generalSvc := buildIndexedViewsFixture(t, indexedViewsParitySchema, files, authored)
-		want, err := generalSvc.Execute(ctx, "custom.logs-months", ExecuteRequest{})
-		require.NoError(t, err)
-		spy.reset()
-		got, err := fastSvc.Execute(ctx, "custom.logs-months", ExecuteRequest{})
-		require.NoError(t, err)
-		assertExecuteParity(t, want, got)
+		executeWithParity(t, ctx, spy, generalSvc, fastSvc, "custom.logs-months", ExecuteRequest{})
 		require.Zero(t, spy.pageNodesCalls)
 	})
 
@@ -1075,12 +981,7 @@ type AliasTask @node(paths: ["tasks/*.md"]) {
 			Variants:   viewconfig.VariantSet{Table: &viewconfig.TableVariant{Columns: []viewconfig.ViewColumn{{Field: "title"}, {Field: "status"}}}},
 		}}
 		_, spy, fastSvc, generalSvc := buildIndexedViewsFixture(t, aliasSchema, files, authored)
-		want, err := generalSvc.Execute(ctx, "custom.alias-tasks", ExecuteRequest{})
-		require.NoError(t, err)
-		spy.reset()
-		got, err := fastSvc.Execute(ctx, "custom.alias-tasks", ExecuteRequest{})
-		require.NoError(t, err)
-		assertExecuteParity(t, want, got)
+		executeWithParity(t, ctx, spy, generalSvc, fastSvc, "custom.alias-tasks", ExecuteRequest{})
 		require.Zero(t, spy.pageNodesCalls)
 	})
 
@@ -1105,12 +1006,7 @@ type AliasTask @node(paths: ["tasks/*.md"]) {
 			Page:    PageRequest{Offset: 0, First: 10},
 			PageSet: true,
 		}
-		want, err := generalSvc.Execute(ctx, viewconfig.GeneratedTypeID("Task"), req)
-		require.NoError(t, err)
-		spy.reset()
-		got, err := fastSvc.Execute(ctx, viewconfig.GeneratedTypeID("Task"), req)
-		require.NoError(t, err)
-		assertExecuteParity(t, want, got)
+		executeWithParity(t, ctx, spy, generalSvc, fastSvc, viewconfig.GeneratedTypeID("Task"), req)
 		require.Zero(t, spy.pageNodesCalls)
 	})
 
@@ -1119,12 +1015,7 @@ type AliasTask @node(paths: ["tasks/*.md"]) {
 			"tasks/j1.md": "---\nstatus: doing\nsummary:\n  team: core\ncreated-at: 2026-05-01T10:00:00Z\n---\n# Declared JSON\n",
 		}
 		_, spy, fastSvc, generalSvc := buildIndexedViewsFixture(t, indexedViewsParitySchema, files, nil)
-		want, err := generalSvc.Execute(ctx, viewconfig.GeneratedTypeID("Task"), ExecuteRequest{Variant: "table"})
-		require.NoError(t, err)
-		spy.reset()
-		got, err := fastSvc.Execute(ctx, viewconfig.GeneratedTypeID("Task"), ExecuteRequest{Variant: "table"})
-		require.NoError(t, err)
-		assertExecuteParity(t, want, got)
+		got := executeWithParity(t, ctx, spy, generalSvc, fastSvc, viewconfig.GeneratedTypeID("Task"), ExecuteRequest{Variant: "table"})
 		require.Zero(t, spy.pageNodesCalls)
 		require.NotEmpty(t, capabilityByKey(got.Capabilities, "frontmatter.summary.team").Key)
 	})
@@ -1182,12 +1073,7 @@ type AliasTask @node(paths: ["tasks/*.md"]) {
 			Variants: viewconfig.VariantSet{Table: &viewconfig.TableVariant{Columns: []viewconfig.ViewColumn{{Field: "title"}, {Field: "done"}}}},
 		}}
 		_, spy, fastSvc, generalSvc := buildIndexedViewsFixture(t, indexedViewsParitySchema, files, authored)
-		want, err := generalSvc.Execute(ctx, "custom.action-notepath-desc", ExecuteRequest{})
-		require.NoError(t, err)
-		spy.reset()
-		got, err := fastSvc.Execute(ctx, "custom.action-notepath-desc", ExecuteRequest{})
-		require.NoError(t, err)
-		assertExecuteParity(t, want, got)
+		executeWithParity(t, ctx, spy, generalSvc, fastSvc, "custom.action-notepath-desc", ExecuteRequest{})
 		require.Zero(t, spy.pageNodesCalls)
 	})
 
@@ -1208,12 +1094,7 @@ type AliasTask @node(paths: ["tasks/*.md"]) {
 			Variants: viewconfig.VariantSet{Table: &viewconfig.TableVariant{Columns: []viewconfig.ViewColumn{{Field: "title"}, {Field: "bucket"}}}},
 		}}
 		_, spy, fastSvc, generalSvc := buildIndexedViewsFixture(t, indexedViewsParitySchema, files, authored)
-		want, err := generalSvc.Execute(ctx, "custom.tasks-empty-bucket-sort", ExecuteRequest{})
-		require.NoError(t, err)
-		spy.reset()
-		got, err := fastSvc.Execute(ctx, "custom.tasks-empty-bucket-sort", ExecuteRequest{})
-		require.NoError(t, err)
-		assertExecuteParity(t, want, got)
+		got := executeWithParity(t, ctx, spy, generalSvc, fastSvc, "custom.tasks-empty-bucket-sort", ExecuteRequest{})
 		require.Equal(t, "tasks/z.md", got.Rows[0].Path)
 		require.Equal(t, "tasks/a.md", got.Rows[1].Path)
 		require.Positive(t, spy.pageNodesCalls)
@@ -1236,12 +1117,7 @@ type AliasTask @node(paths: ["tasks/*.md"]) {
 			Variants: viewconfig.VariantSet{Table: &viewconfig.TableVariant{Columns: []viewconfig.ViewColumn{{Field: "title"}, {Field: "due"}}}},
 		}}
 		_, spy, fastSvc, generalSvc := buildIndexedViewsFixture(t, indexedViewsParitySchema, files, authored)
-		want, err := generalSvc.Execute(ctx, "custom.actions-offpage-dup", ExecuteRequest{})
-		require.NoError(t, err)
-		spy.reset()
-		got, err := fastSvc.Execute(ctx, "custom.actions-offpage-dup", ExecuteRequest{})
-		require.NoError(t, err)
-		assertExecuteParity(t, want, got)
+		got := executeWithParity(t, ctx, spy, generalSvc, fastSvc, "custom.actions-offpage-dup", ExecuteRequest{})
 		require.Zero(t, spy.pageNodesCalls)
 		require.Empty(t, got.Warnings)
 		require.Equal(t, 3, got.PageInfo.Total)
@@ -1283,12 +1159,7 @@ type NoteItem implements Section @node(locator: EMBEDDED) {
 		}
 		_, spy, fastSvc, generalSvc := buildIndexedViewsFixture(t, titleSchema, files, authored)
 		for _, id := range []string{"custom.docs-title", "custom.note-items-summary"} {
-			want, err := generalSvc.Execute(ctx, id, ExecuteRequest{})
-			require.NoError(t, err)
-			spy.reset()
-			got, err := fastSvc.Execute(ctx, id, ExecuteRequest{})
-			require.NoError(t, err)
-			assertExecuteParity(t, want, got)
+			executeWithParity(t, ctx, spy, generalSvc, fastSvc, id, ExecuteRequest{})
 			require.Zero(t, spy.pageNodesCalls)
 		}
 	})
@@ -1346,24 +1217,14 @@ type Ticket @node(paths: ["tickets/*.md"]) {
 			"tickets/t2.md": "---\npriority: high\ndue: 2026-05-02\ncreated-at: 2026-05-02T10:00:00Z\n---\n# T2\n",
 		}
 		_, spyNum, fastNum, genNum := buildIndexedViewsFixture(t, strFacetSchema, filesNum, nil)
-		wantNum, err := genNum.Execute(ctx, viewconfig.GeneratedTypeID("Ticket"), ExecuteRequest{Variant: "table"})
-		require.NoError(t, err)
-		spyNum.reset()
-		gotNum, err := fastNum.Execute(ctx, viewconfig.GeneratedTypeID("Ticket"), ExecuteRequest{Variant: "table"})
-		require.NoError(t, err)
-		assertExecuteParity(t, wantNum, gotNum)
+		executeWithParity(t, ctx, spyNum, genNum, fastNum, viewconfig.GeneratedTypeID("Ticket"), ExecuteRequest{Variant: "table"})
 		require.Zero(t, spyNum.pageNodesCalls)
 
 		filesDupDate := map[string]string{
 			"tickets/t1.md": "---\npriority: high\ndue:\n  - 2026-05-01\n  - 2026-06-01\ncreated-at: 2026-05-01T10:00:00Z\n---\n# Dup Date\n",
 		}
 		_, spyDup, fastDup, genDup := buildIndexedViewsFixture(t, strFacetSchema, filesDupDate, nil)
-		wantDup, err := genDup.Execute(ctx, viewconfig.GeneratedTypeID("Ticket"), ExecuteRequest{Variant: "table"})
-		require.NoError(t, err)
-		spyDup.reset()
-		gotDup, err := fastDup.Execute(ctx, viewconfig.GeneratedTypeID("Ticket"), ExecuteRequest{Variant: "table"})
-		require.NoError(t, err)
-		assertExecuteParity(t, wantDup, gotDup)
+		executeWithParity(t, ctx, spyDup, genDup, fastDup, viewconfig.GeneratedTypeID("Ticket"), ExecuteRequest{Variant: "table"})
 		require.Zero(t, spyDup.pageNodesCalls)
 	})
 
@@ -1406,12 +1267,7 @@ type Ticket @node(paths: ["tickets/*.md"]) {
 		}, authored)
 
 		for _, id := range []string{"custom.actions-path-sort", "custom.tasks-bucket-updated"} {
-			want, err := generalSvc.Execute(ctx, id, ExecuteRequest{})
-			require.NoError(t, err)
-			spy.reset()
-			got, err := fastSvc.Execute(ctx, id, ExecuteRequest{})
-			require.NoError(t, err)
-			assertExecuteParity(t, want, got)
+			executeWithParity(t, ctx, spy, generalSvc, fastSvc, id, ExecuteRequest{})
 			require.Zero(t, spy.pageNodesCalls)
 		}
 	})
@@ -1423,12 +1279,7 @@ type Ticket @node(paths: ["tickets/*.md"]) {
 			"tasks/jlist.md": "---\nstatus: doing\nextra_items:\n  - name: Alpha\ncreated-at: 2026-05-01T10:00:00Z\n---\n# List JSON\n",
 		}
 		_, spy1, fast1, gen1 := buildIndexedViewsFixture(t, indexedViewsParitySchema, listJSONFiles, nil)
-		want1, err := gen1.Execute(ctx, viewconfig.GeneratedTypeID("Task"), ExecuteRequest{Variant: "table"})
-		require.NoError(t, err)
-		spy1.reset()
-		got1, err := fast1.Execute(ctx, viewconfig.GeneratedTypeID("Task"), ExecuteRequest{Variant: "table"})
-		require.NoError(t, err)
-		assertExecuteParity(t, want1, got1)
+		executeWithParity(t, ctx, spy1, gen1, fast1, viewconfig.GeneratedTypeID("Task"), ExecuteRequest{Variant: "table"})
 		require.Zero(t, spy1.pageNodesCalls)
 
 		// 2. Repeated identical lifecycle values AND list with empty string element ([doing, ""]) each trigger fallback.
@@ -1441,12 +1292,7 @@ type Ticket @node(paths: ["tickets/*.md"]) {
 			{"empty list element", "---\nstatus:\n  - doing\n  - \"\"\ncreated-at: 2026-05-02T10:00:00Z\n---\n# Empty Elem Status\n"},
 		} {
 			_, spyDup, fastDup, genDup := buildIndexedViewsFixtureWithMtimes(t, indexedViewsParitySchema, map[string]string{"tasks/dupst.md": tc.body}, map[string]time.Time{"tasks/dupst.md": stale}, nil)
-			wantDup, err := genDup.Execute(ctx, viewconfig.GeneratedTypeID("Task"), ExecuteRequest{Variant: "table"})
-			require.NoError(t, err)
-			spyDup.reset()
-			gotDup, err := fastDup.Execute(ctx, viewconfig.GeneratedTypeID("Task"), ExecuteRequest{Variant: "table"})
-			require.NoError(t, err)
-			assertExecuteParity(t, wantDup, gotDup)
+			executeWithParity(t, ctx, spyDup, genDup, fastDup, viewconfig.GeneratedTypeID("Task"), ExecuteRequest{Variant: "table"})
 			require.Zero(t, spyDup.pageNodesCalls, tc.name)
 		}
 
@@ -1464,12 +1310,7 @@ type Release @node(paths: ["releases/*.md"], propertyCase: CAMEL) {
 			"releases/r1.md": "---\nreleaseStatus: draft\n---\n# R1\n",
 		}
 		_, spyCamel, fastCamel, genCamel := buildIndexedViewsFixture(t, camelSchema, camelFiles, nil)
-		wantCamel, err := genCamel.Execute(ctx, viewconfig.GeneratedTypeID("Release"), ExecuteRequest{Variant: "table"})
-		require.NoError(t, err)
-		spyCamel.reset()
-		gotCamel, err := fastCamel.Execute(ctx, viewconfig.GeneratedTypeID("Release"), ExecuteRequest{Variant: "table"})
-		require.NoError(t, err)
-		assertExecuteParity(t, wantCamel, gotCamel)
+		executeWithParity(t, ctx, spyCamel, genCamel, fastCamel, viewconfig.GeneratedTypeID("Release"), ExecuteRequest{Variant: "table"})
 		require.Zero(t, spyCamel.pageNodesCalls)
 
 		// 4. Section summary (@display(role: SUMMARY)) on a non-KEY field falls back so inline.<summary> stays present.
@@ -1482,12 +1323,7 @@ type Brief @node(paths: ["briefs/*.md"]) {
 			"briefs/b1.md": "# B1\n\n## Abstract\nShort summary text.\n",
 		}
 		_, spySec, fastSec, genSec := buildIndexedViewsFixture(t, secSchema, secFiles, nil)
-		wantSec, err := genSec.Execute(ctx, viewconfig.GeneratedTypeID("Brief"), ExecuteRequest{Variant: "table"})
-		require.NoError(t, err)
-		spySec.reset()
-		gotSec, err := fastSec.Execute(ctx, viewconfig.GeneratedTypeID("Brief"), ExecuteRequest{Variant: "table"})
-		require.NoError(t, err)
-		assertExecuteParity(t, wantSec, gotSec)
+		gotSec := executeWithParity(t, ctx, spySec, genSec, fastSec, viewconfig.GeneratedTypeID("Brief"), ExecuteRequest{Variant: "table"})
 		require.Zero(t, spySec.pageNodesCalls)
 		require.NotEmpty(t, capabilityByKey(gotSec.Capabilities, "inline.abstracttext").Key)
 	})
@@ -1516,12 +1352,7 @@ type FlagItem @node(paths: ["flags/*.md"]) {
 			Variants: viewconfig.VariantSet{Table: &viewconfig.TableVariant{Columns: []viewconfig.ViewColumn{{Field: "title"}, {Field: "flag"}, {Field: "due"}}}},
 		}}
 		_, spyBool, fastBool, genBool := buildIndexedViewsFixture(t, boolSchema, boolFiles, boolViews)
-		wantBool, err := genBool.Execute(ctx, "custom.flags-bool", ExecuteRequest{})
-		require.NoError(t, err)
-		spyBool.reset()
-		gotBool, err := fastBool.Execute(ctx, "custom.flags-bool", ExecuteRequest{})
-		require.NoError(t, err)
-		assertExecuteParity(t, wantBool, gotBool)
+		executeWithParity(t, ctx, spyBool, genBool, fastBool, "custom.flags-bool", ExecuteRequest{})
 		require.Zero(t, spyBool.pageNodesCalls)
 
 		// 2. Wrong-case Group.Field ("STATUS") falls back to match general exact key lookup.
@@ -1534,12 +1365,7 @@ type FlagItem @node(paths: ["flags/*.md"]) {
 			Group:   &viewconfig.GroupSpec{Field: "STATUS"},
 			Sort:    []viewconfig.SortSpec{{Field: "createdAt", Direction: "desc"}},
 		}
-		wantCase, err := genCase.Execute(ctx, viewconfig.GeneratedTypeID("Task"), caseReq)
-		require.NoError(t, err)
-		spyCase.reset()
-		gotCase, err := fastCase.Execute(ctx, viewconfig.GeneratedTypeID("Task"), caseReq)
-		require.NoError(t, err)
-		assertExecuteParity(t, wantCase, gotCase)
+		executeWithParity(t, ctx, spyCase, genCase, fastCase, viewconfig.GeneratedTypeID("Task"), caseReq)
 		require.Zero(t, spyCase.pageNodesCalls)
 
 		// 3. Partial interface facet (Meeting declares category; Workshop has undeclared category: training).
@@ -1560,12 +1386,7 @@ type Workshop implements Session @node(paths: ["workshops/*.md"]) {
 			"workshops/w1.md": "---\nheld: 2026-05-02\ncategory: training\n---\n# W1\n",
 		}
 		_, spyPart, fastPart, genPart := buildIndexedViewsFixture(t, partSchema, partFiles, nil)
-		wantPart, err := genPart.Execute(ctx, viewconfig.GeneratedInterfaceID("Session"), ExecuteRequest{Variant: "table"})
-		require.NoError(t, err)
-		spyPart.reset()
-		gotPart, err := fastPart.Execute(ctx, viewconfig.GeneratedInterfaceID("Session"), ExecuteRequest{Variant: "table"})
-		require.NoError(t, err)
-		assertExecuteParity(t, wantPart, gotPart)
+		gotPart := executeWithParity(t, ctx, spyPart, genPart, fastPart, viewconfig.GeneratedInterfaceID("Session"), ExecuteRequest{Variant: "table"})
 		require.Zero(t, spyPart.pageNodesCalls)
 		require.Equal(t, []any{"standup"}, capabilityByKey(gotPart.Capabilities, "category").Values)
 
@@ -1584,12 +1405,7 @@ type Work @node(paths: ["work/*.md"]) {
 			"work/w1.md":      "---\nowner: \"[[people/alice]]\"\ncreated-at: 2026-05-01T10:00:00Z\n---\n# W1\n",
 		}
 		_, spyCL, fastCL, genCL := buildIndexedViewsFixture(t, camelLinkSchema, camelLinkFiles, nil)
-		wantCL, err := genCL.Execute(ctx, viewconfig.GeneratedTypeID("Work"), ExecuteRequest{Variant: "table"})
-		require.NoError(t, err)
-		spyCL.reset()
-		gotCL, err := fastCL.Execute(ctx, viewconfig.GeneratedTypeID("Work"), ExecuteRequest{Variant: "table"})
-		require.NoError(t, err)
-		assertExecuteParity(t, wantCL, gotCL)
+		executeWithParity(t, ctx, spyCL, genCL, fastCL, viewconfig.GeneratedTypeID("Work"), ExecuteRequest{Variant: "table"})
 		require.Zero(t, spyCL.editCandidatesCalls)
 	})
 
@@ -1617,12 +1433,7 @@ type FlagItem @node(paths: ["flags/*.md"]) {
 			Variants: viewconfig.VariantSet{Table: &viewconfig.TableVariant{Columns: []viewconfig.ViewColumn{{Field: "title"}, {Field: "flag"}, {Field: "due"}}}},
 		}}
 		_, spyBool, fastBool, genBool := buildIndexedViewsFixture(t, boolSchema, boolFiles, boolViews)
-		wantBool, err := genBool.Execute(ctx, "custom.flags-group", ExecuteRequest{})
-		require.NoError(t, err)
-		spyBool.reset()
-		gotBool, err := fastBool.Execute(ctx, "custom.flags-group", ExecuteRequest{})
-		require.NoError(t, err)
-		assertExecuteParity(t, wantBool, gotBool)
+		executeWithParity(t, ctx, spyBool, genBool, fastBool, "custom.flags-group", ExecuteRequest{})
 		require.Zero(t, spyBool.pageNodesCalls)
 
 		// 2. Checkbox sort elision with wrong-case secondary key (`done asc, DUE asc`).
@@ -1642,12 +1453,7 @@ type FlagItem @node(paths: ["flags/*.md"]) {
 			Variants: viewconfig.VariantSet{Table: &viewconfig.TableVariant{Columns: []viewconfig.ViewColumn{{Field: "title"}, {Field: "due"}}}},
 		}}
 		_, spyAct, fastAct, genAct := buildIndexedViewsFixture(t, indexedViewsParitySchema, actFiles, actViews)
-		wantAct, err := genAct.Execute(ctx, "custom.actions-wrong-case-sort", ExecuteRequest{})
-		require.NoError(t, err)
-		spyAct.reset()
-		gotAct, err := fastAct.Execute(ctx, "custom.actions-wrong-case-sort", ExecuteRequest{})
-		require.NoError(t, err)
-		assertExecuteParity(t, wantAct, gotAct)
+		executeWithParity(t, ctx, spyAct, genAct, fastAct, "custom.actions-wrong-case-sort", ExecuteRequest{})
 		require.Zero(t, spyAct.pageNodesCalls)
 
 		// 3. Identifier grouping preserves authored caret ("^ABC-1").
@@ -1672,12 +1478,7 @@ type SpecDoc @node(paths: ["specs/*.md"]) {
 			Variants: viewconfig.VariantSet{Table: &viewconfig.TableVariant{Columns: []viewconfig.ViewColumn{{Field: "title"}, {Field: "id"}}}},
 		}}
 		_, spyID, fastID, genID := buildIndexedViewsFixture(t, idSchema, idFiles, idViews)
-		wantID, err := genID.Execute(ctx, "custom.specs-by-id", ExecuteRequest{})
-		require.NoError(t, err)
-		spyID.reset()
-		gotID, err := fastID.Execute(ctx, "custom.specs-by-id", ExecuteRequest{})
-		require.NoError(t, err)
-		assertExecuteParity(t, wantID, gotID)
+		gotID := executeWithParity(t, ctx, spyID, genID, fastID, "custom.specs-by-id", ExecuteRequest{})
 		require.Zero(t, spyID.pageNodesCalls)
 		require.Equal(t, "^ABC-1", gotID.Groups[0].Value)
 
@@ -1706,12 +1507,7 @@ type WorkItem implements Section @node(locator: EMBEDDED) {
 			Variants:   viewconfig.VariantSet{Table: &viewconfig.TableVariant{Columns: []viewconfig.ViewColumn{{Field: "title"}, {Field: "workStatus"}}}},
 		}}
 		_, spyEC, fastEC, genEC := buildIndexedViewsFixture(t, embCamelSchema, embCamelFiles, embCamelViews)
-		wantEC, err := genEC.Execute(ctx, "custom.emb-camel", ExecuteRequest{})
-		require.NoError(t, err)
-		spyEC.reset()
-		gotEC, err := fastEC.Execute(ctx, "custom.emb-camel", ExecuteRequest{})
-		require.NoError(t, err)
-		assertExecuteParity(t, wantEC, gotEC)
+		gotEC := executeWithParity(t, ctx, spyEC, genEC, fastEC, "custom.emb-camel", ExecuteRequest{})
 		require.Zero(t, spyEC.pageNodesCalls)
 		require.Empty(t, capabilityByKey(gotEC.Capabilities, "inline.workStatus").Values)
 
@@ -1721,12 +1517,7 @@ type WorkItem implements Section @node(locator: EMBEDDED) {
 			"tasks/t1.md":     "---\nstatus: doing\nowner: \"[[people/alice]]\"\ncreated-at: 2026-05-01T10:00:00Z\n---\n# T1\n",
 		}
 		_, spyLP, fastLP, genLP := buildIndexedViewsFixture(t, indexedViewsParitySchema, listPersonFiles, nil)
-		wantLP, err := genLP.Execute(ctx, viewconfig.GeneratedTypeID("Task"), ExecuteRequest{Variant: "table"})
-		require.NoError(t, err)
-		spyLP.reset()
-		gotLP, err := fastLP.Execute(ctx, viewconfig.GeneratedTypeID("Task"), ExecuteRequest{Variant: "table"})
-		require.NoError(t, err)
-		assertExecuteParity(t, wantLP, gotLP)
+		gotLP := executeWithParity(t, ctx, spyLP, genLP, fastLP, viewconfig.GeneratedTypeID("Task"), ExecuteRequest{Variant: "table"})
 		ownerCap := capabilityByKey(gotLP.Capabilities, "owner")
 		require.NotNil(t, ownerCap.Edit)
 		require.Len(t, ownerCap.Edit.Candidates, 1)
@@ -1755,12 +1546,7 @@ type NoteInline @node(paths: ["notes/*.md"]) {
 			Variants: viewconfig.VariantSet{Table: &viewconfig.TableVariant{Columns: []viewconfig.ViewColumn{{Field: "title"}, {Field: "bucket"}}}},
 		}}
 		_, spyIN, fastIN, genIN := buildIndexedViewsFixture(t, inlineNoteSchema, inlineNoteFiles, inlineNoteViews)
-		wantIN, err := genIN.Execute(ctx, "custom.note-inline-group", ExecuteRequest{})
-		require.NoError(t, err)
-		spyIN.reset()
-		gotIN, err := fastIN.Execute(ctx, "custom.note-inline-group", ExecuteRequest{})
-		require.NoError(t, err)
-		assertExecuteParity(t, wantIN, gotIN)
+		gotIN := executeWithParity(t, ctx, spyIN, genIN, fastIN, "custom.note-inline-group", ExecuteRequest{})
 		require.Zero(t, spyIN.pageNodesCalls)
 		require.Equal(t, "Alpha continued", gotIN.Groups[0].Value)
 
@@ -1801,12 +1587,7 @@ type Metric @node(paths: ["metrics/*.md"]) {
 		}
 		_, spySc, fastSc, genSc := buildIndexedViewsFixture(t, scalarSchema, scalarFiles, scalarViews)
 		for _, id := range []string{"custom.metric-float", "custom.metric-str-float", "custom.metric-dt-dateonly"} {
-			wantSc, err := genSc.Execute(ctx, id, ExecuteRequest{})
-			require.NoError(t, err)
-			spySc.reset()
-			gotSc, err := fastSc.Execute(ctx, id, ExecuteRequest{})
-			require.NoError(t, err)
-			assertExecuteParity(t, wantSc, gotSc)
+			executeWithParity(t, ctx, spySc, genSc, fastSc, id, ExecuteRequest{})
 			require.Zero(t, spySc.pageNodesCalls, id)
 		}
 
@@ -1853,12 +1634,7 @@ type SpecDoc @node(paths: ["specs/*.md"]) {
 		}
 		_, spyID, fastID, genID := buildIndexedViewsFixture(t, idSchema, idFiles, nil)
 		idReq := ExecuteRequest{Variant: "table", Sort: []viewconfig.SortSpec{{Field: "createdAt", Direction: "desc"}}}
-		wantID, err := genID.Execute(ctx, viewconfig.GeneratedTypeID("SpecDoc"), idReq)
-		require.NoError(t, err)
-		spyID.reset()
-		gotID, err := fastID.Execute(ctx, viewconfig.GeneratedTypeID("SpecDoc"), idReq)
-		require.NoError(t, err)
-		assertExecuteParity(t, wantID, gotID)
+		gotID := executeWithParity(t, ctx, spyID, genID, fastID, viewconfig.GeneratedTypeID("SpecDoc"), idReq)
 		require.Positive(t, spyID.pageNodesCalls)
 		var idFilled int
 		for _, f := range gotID.Stats.Fields {
@@ -1887,12 +1663,7 @@ type SpecDoc @node(paths: ["specs/*.md"]) {
 			Page:    PageRequest{First: 1},
 			PageSet: true,
 		}
-		wantPadAct, err := genPad.Execute(ctx, viewconfig.GeneratedTypeID("ActionItem"), padActReq)
-		require.NoError(t, err)
-		spyPad.reset()
-		gotPadAct, err := fastPad.Execute(ctx, viewconfig.GeneratedTypeID("ActionItem"), padActReq)
-		require.NoError(t, err)
-		assertExecuteParity(t, wantPadAct, gotPadAct)
+		executeWithParity(t, ctx, spyPad, genPad, fastPad, viewconfig.GeneratedTypeID("ActionItem"), padActReq)
 		require.Zero(t, spyPad.pageNodesCalls)
 
 		padTaskReq := ExecuteRequest{
@@ -1901,12 +1672,7 @@ type SpecDoc @node(paths: ["specs/*.md"]) {
 			Page:    PageRequest{First: 1},
 			PageSet: true,
 		}
-		wantPadTask, err := genPad.Execute(ctx, viewconfig.GeneratedTypeID("Task"), padTaskReq)
-		require.NoError(t, err)
-		spyPad.reset()
-		gotPadTask, err := fastPad.Execute(ctx, viewconfig.GeneratedTypeID("Task"), padTaskReq)
-		require.NoError(t, err)
-		assertExecuteParity(t, wantPadTask, gotPadTask)
+		executeWithParity(t, ctx, spyPad, genPad, fastPad, viewconfig.GeneratedTypeID("Task"), padTaskReq)
 		require.Zero(t, spyPad.pageNodesCalls)
 
 		// 6. Literal dotted undeclared YAML property (`work.status: open`) exposes no fabricated facet,
@@ -1916,12 +1682,7 @@ type SpecDoc @node(paths: ["specs/*.md"]) {
 		}
 		_, spyDot, fastDot, genDot := buildIndexedViewsFixture(t, indexedViewsParitySchema, dotFiles, nil)
 		dotReq := ExecuteRequest{Variant: "table", Sort: []viewconfig.SortSpec{{Field: "createdAt", Direction: "desc"}}}
-		wantDot, err := genDot.Execute(ctx, viewconfig.GeneratedTypeID("Task"), dotReq)
-		require.NoError(t, err)
-		spyDot.reset()
-		gotDot, err := fastDot.Execute(ctx, viewconfig.GeneratedTypeID("Task"), dotReq)
-		require.NoError(t, err)
-		assertExecuteParity(t, wantDot, gotDot)
+		gotDot := executeWithParity(t, ctx, spyDot, genDot, fastDot, viewconfig.GeneratedTypeID("Task"), dotReq)
 		require.Positive(t, spyDot.pageNodesCalls)
 		require.Empty(t, capabilityByKey(gotDot.Capabilities, "frontmatter.work.status").Values)
 	})
@@ -1950,12 +1711,7 @@ type TaskItem @node(paths: ["tasks/*.md"]) {
 		}
 		_, spyRev, fastRev, genRev := buildIndexedViewsFixture(t, revIfaceSchema, revIfaceFiles, nil)
 		revReq := ExecuteRequest{Variant: "table", Sort: []viewconfig.SortSpec{{Field: "updatedAt", Direction: "desc"}}}
-		wantRev, err := genRev.Execute(ctx, viewconfig.GeneratedInterfaceID("Container"), revReq)
-		require.NoError(t, err)
-		spyRev.reset()
-		gotRev, err := fastRev.Execute(ctx, viewconfig.GeneratedInterfaceID("Container"), revReq)
-		require.NoError(t, err)
-		assertExecuteParity(t, wantRev, gotRev)
+		executeWithParity(t, ctx, spyRev, genRev, fastRev, viewconfig.GeneratedInterfaceID("Container"), revReq)
 		require.Zero(t, spyRev.pageNodesCalls)
 
 		// 2. Clean interface enum with different raw frontmatter source keys falls back so facets don't cross-leak.
@@ -1986,12 +1742,7 @@ type BetaItem implements Tracked @node(paths: ["beta/*.md"]) {
 			Variants:   viewconfig.VariantSet{Table: &viewconfig.TableVariant{Columns: []viewconfig.ViewColumn{{Field: "title"}, {Field: "status"}}}},
 		}}
 		_, spyEnum, fastEnum, genEnum := buildIndexedViewsFixture(t, enumIfaceSchema, enumIfaceFiles, enumIfaceViews)
-		wantEnum, err := genEnum.Execute(ctx, "custom.tracked-by-path", ExecuteRequest{})
-		require.NoError(t, err)
-		spyEnum.reset()
-		gotEnum, err := fastEnum.Execute(ctx, "custom.tracked-by-path", ExecuteRequest{})
-		require.NoError(t, err)
-		assertExecuteParity(t, wantEnum, gotEnum)
+		gotEnum := executeWithParity(t, ctx, spyEnum, genEnum, fastEnum, "custom.tracked-by-path", ExecuteRequest{})
 		require.Zero(t, spyEnum.pageNodesCalls)
 		require.Equal(t, []any{"open"}, capabilityByKey(gotEnum.Capabilities, "frontmatter.status").Values)
 		require.Equal(t, []any{"done"}, capabilityByKey(gotEnum.Capabilities, "frontmatter.work-status").Values)
@@ -2054,12 +1805,7 @@ type BetaItem implements Tracked @node(paths: ["beta/*.md"]) {
 			{Field: "held", Op: "gte", Value: "2026-05-01"},
 			{Field: "held", Op: "gte", Value: "2026-05-01"},
 		}}
-		wantDupIface, err := genDupIface.Execute(ctx, "custom.events-dup-filter", dupReq)
-		require.NoError(t, err)
-		spyDupIface.reset()
-		gotDupIface, err := fastDupIface.Execute(ctx, "custom.events-dup-filter", dupReq)
-		require.NoError(t, err)
-		assertExecuteParity(t, wantDupIface, gotDupIface)
+		gotDupIface := executeWithParity(t, ctx, spyDupIface, genDupIface, fastDupIface, "custom.events-dup-filter", dupReq)
 		require.Positive(t, spyDupIface.pageNodesCalls)
 		require.Len(t, gotDupIface.State.Filters, 2)
 		require.Len(t, gotDupIface.PushedConstraints.Filters, 1)
@@ -2096,12 +1842,7 @@ type BetaSchedule implements ScheduleItem @node(paths: ["beta/*.md"]) {
 			Variants: viewconfig.VariantSet{Table: &viewconfig.TableVariant{Columns: []viewconfig.ViewColumn{{Field: "title"}, {Field: "held"}}}},
 		}}
 		_, spyMI, fastMI, genMI := buildIndexedViewsFixture(t, monthIfaceSchema, monthIfaceFiles, monthIfaceViews)
-		wantMI, err := genMI.Execute(ctx, "custom.schedule-months", ExecuteRequest{})
-		require.NoError(t, err)
-		spyMI.reset()
-		gotMI, err := fastMI.Execute(ctx, "custom.schedule-months", ExecuteRequest{})
-		require.NoError(t, err)
-		assertExecuteParity(t, wantMI, gotMI)
+		gotMI := executeWithParity(t, ctx, spyMI, genMI, fastMI, "custom.schedule-months", ExecuteRequest{})
 		require.Zero(t, spyMI.pageNodesCalls)
 		require.Equal(t, 2, gotMI.Stats.Dates.Months[0].Count)
 
@@ -2129,12 +1870,7 @@ type BetaSchedule implements ScheduleItem @node(paths: ["beta/*.md"]) {
 				PageSet: true,
 			}},
 		} {
-			wantZ, err := genZero.Execute(ctx, viewconfig.GeneratedTypeID("Task"), tc.req)
-			require.NoError(t, err)
-			spyZero.reset()
-			gotZ, err := fastZero.Execute(ctx, viewconfig.GeneratedTypeID("Task"), tc.req)
-			require.NoError(t, err)
-			assertExecuteParity(t, wantZ, gotZ)
+			gotZ := executeWithParity(t, ctx, spyZero, genZero, fastZero, viewconfig.GeneratedTypeID("Task"), tc.req)
 			require.Positive(t, spyZero.pageNodesCalls, tc.name)
 			require.NotZero(t, gotZ.Rows[0].UpdatedAt, tc.name)
 		}
@@ -2158,12 +1894,7 @@ type BetaSchedule implements ScheduleItem @node(paths: ["beta/*.md"]) {
 			Variants: viewconfig.VariantSet{Table: &viewconfig.TableVariant{Columns: []viewconfig.ViewColumn{{Field: "title"}, {Field: "bucket"}}}},
 		}}
 		_, spyCaseHC, fastCaseHC, genCaseHC := buildIndexedViewsFixture(t, indexedViewsParitySchema, caseFiles, caseViews)
-		wantCaseHC, err := genCaseHC.Execute(ctx, "custom.tasks-case-highcard", ExecuteRequest{})
-		require.NoError(t, err)
-		spyCaseHC.reset()
-		gotCaseHC, err := fastCaseHC.Execute(ctx, "custom.tasks-case-highcard", ExecuteRequest{})
-		require.NoError(t, err)
-		assertExecuteParity(t, wantCaseHC, gotCaseHC)
+		executeWithParity(t, ctx, spyCaseHC, genCaseHC, fastCaseHC, "custom.tasks-case-highcard", ExecuteRequest{})
 		require.Equal(t, 1, spyCaseHC.matchedCountsCalls)
 		require.Equal(t, 1, spyCaseHC.groupExceedsLimitCalls)
 		require.Zero(t, spyCaseHC.matchedDetailsCalls)
@@ -2211,12 +1942,7 @@ type BetaRec implements Categorized @node(paths: ["beta/*.md"]) {
 			Variants: viewconfig.VariantSet{Table: &viewconfig.TableVariant{Columns: []viewconfig.ViewColumn{{Field: "title"}, {Field: "category"}}}},
 		}}
 		_, spyDE, fastDE, genDE := buildIndexedViewsFixture(t, diffEnumSchema, diffEnumFiles, diffEnumViews)
-		wantDE, err := genDE.Execute(ctx, "custom.cat-by-enum", ExecuteRequest{})
-		require.NoError(t, err)
-		spyDE.reset()
-		gotDE, err := fastDE.Execute(ctx, "custom.cat-by-enum", ExecuteRequest{})
-		require.NoError(t, err)
-		assertExecuteParity(t, wantDE, gotDE)
+		gotDE := executeWithParity(t, ctx, spyDE, genDE, fastDE, "custom.cat-by-enum", ExecuteRequest{})
 		require.Positive(t, spyDE.pageNodesCalls)
 		require.Equal(t, []any{"Open", "open"}, capabilityByKey(gotDE.Capabilities, "category").Values)
 
@@ -2236,18 +1962,13 @@ type Scored @node(paths: ["scored/*.md"]) {
 			Filters: []viewconfig.FilterSpec{{Field: "score", Op: "lt", Value: "+Inf"}},
 			Sort:    []viewconfig.SortSpec{{Field: "score", Direction: "desc"}},
 		}
-		wantInf1, err := genInf.Execute(ctx, viewconfig.GeneratedTypeID("Scored"), infReq)
-		require.NoError(t, err)
-		spyInf.reset()
-		gotInf1, err := fastInf.Execute(ctx, viewconfig.GeneratedTypeID("Scored"), infReq)
-		require.NoError(t, err)
-		assertExecuteParity(t, wantInf1, gotInf1)
+		gotInf1 := executeWithParity(t, ctx, spyInf, genInf, fastInf, viewconfig.GeneratedTypeID("Scored"), infReq)
 		require.Positive(t, spyInf.pageNodesCalls)
 
 		// Edit matching note and republish: SourceFingerprint and ExecutionFingerprint must change.
 		writeSourceFixture(t, rootInf, "scored/s1.md", "---\nscore: 10.5\n---\n# Updated Score\n")
 		vaultDefInf := obsidian.VaultDefinition{Name: "indexed-views", Path: rootInf, Links: obsidian.LinkTypeBoth}
-		_, err = ontologytest.Publish(ctx, testkit.NoteMetadataIndexer(t), vaultDefInf, &obsidian.Note{}, spyInf.Store)
+		_, err := ontologytest.Publish(ctx, testkit.NoteMetadataIndexer(t), vaultDefInf, &obsidian.Note{}, spyInf.Store)
 		require.NoError(t, err)
 
 		gotInf2, err := fastInf.Execute(ctx, viewconfig.GeneratedTypeID("Scored"), infReq)
@@ -2290,12 +2011,7 @@ type Scored @node(paths: ["scored/*.md"]) {
 			{"unfiltered", ExecuteRequest{}},
 			{"filtered", ExecuteRequest{Filters: []viewconfig.FilterSpec{{Field: "status", Op: "eq", Value: "doing"}}}},
 		} {
-			wantM, err := genMiss.Execute(ctx, "custom.tasks-64-plus-missing", tc.req)
-			require.NoError(t, err)
-			spyMiss.reset()
-			gotM, err := fastMiss.Execute(ctx, "custom.tasks-64-plus-missing", tc.req)
-			require.NoError(t, err)
-			assertExecuteParity(t, wantM, gotM)
+			executeWithParity(t, ctx, spyMiss, genMiss, fastMiss, "custom.tasks-64-plus-missing", tc.req)
 			require.Equal(t, 1, spyMiss.matchedCountsCalls, tc.name)
 			require.Equal(t, 1, spyMiss.groupExceedsLimitCalls, tc.name)
 			require.Zero(t, spyMiss.matchedDetailsCalls, tc.name)
@@ -2336,12 +2052,7 @@ type BetaRec implements MixedItem @node(paths: ["beta/*.md"]) {
 			Variants:   viewconfig.VariantSet{Table: &viewconfig.TableVariant{Columns: []viewconfig.ViewColumn{{Field: "title"}, {Field: "category"}}}},
 		}}
 		_, spyMK, fastMK, genMK := buildIndexedViewsFixture(t, mixedKindSchema, mixedKindFiles, mixedKindViews)
-		wantMK, err := genMK.Execute(ctx, "custom.mixed-kind", ExecuteRequest{})
-		require.NoError(t, err)
-		spyMK.reset()
-		gotMK, err := fastMK.Execute(ctx, "custom.mixed-kind", ExecuteRequest{})
-		require.NoError(t, err)
-		assertExecuteParity(t, wantMK, gotMK)
+		gotMK := executeWithParity(t, ctx, spyMK, genMK, fastMK, "custom.mixed-kind", ExecuteRequest{})
 		require.Zero(t, spyMK.matchedCountsCalls)
 		require.Zero(t, spyMK.pageNodesCalls)
 		require.Equal(t, []any{1, "Open"}, capabilityByKey(gotMK.Capabilities, "category").Values)
@@ -2383,12 +2094,7 @@ type BoardItem implements Section @node(locator: EMBEDDED) {
 			},
 		}}
 		_, spyEB, fastEB, genEB := buildIndexedViewsFixture(t, embBoardSchema, embBoardFiles, embBoardViews)
-		wantEB, err := genEB.Execute(ctx, "custom.emb-board", ExecuteRequest{Variant: "kanban"})
-		require.NoError(t, err)
-		spyEB.reset()
-		gotEB, err := fastEB.Execute(ctx, "custom.emb-board", ExecuteRequest{Variant: "kanban"})
-		require.NoError(t, err)
-		assertExecuteParity(t, wantEB, gotEB)
+		gotEB := executeWithParity(t, ctx, spyEB, genEB, fastEB, "custom.emb-board", ExecuteRequest{Variant: "kanban"})
 		require.NotNil(t, gotEB.Board)
 		require.Empty(t, gotEB.Board.LaneField)
 
@@ -2398,12 +2104,7 @@ type BoardItem implements Section @node(locator: EMBEDDED) {
 		}
 		_, spyZD, fastZD, genZD := buildIndexedViewsFixture(t, indexedViewsParitySchema, zeroDateFiles, nil)
 		zdReq := ExecuteRequest{Variant: "table", Sort: []viewconfig.SortSpec{{Field: "held", Direction: "asc"}}}
-		wantZD, err := genZD.Execute(ctx, viewconfig.GeneratedTypeID("Meeting"), zdReq)
-		require.NoError(t, err)
-		spyZD.reset()
-		gotZD, err := fastZD.Execute(ctx, viewconfig.GeneratedTypeID("Meeting"), zdReq)
-		require.NoError(t, err)
-		assertExecuteParity(t, wantZD, gotZD)
+		gotZD := executeWithParity(t, ctx, spyZD, genZD, fastZD, viewconfig.GeneratedTypeID("Meeting"), zdReq)
 		require.Zero(t, spyZD.pageNodesCalls)
 		require.Empty(t, gotZD.Stats.Dates.First)
 		require.Empty(t, gotZD.Stats.Dates.Months)
@@ -2445,12 +2146,7 @@ type LaneItem implements Section @node(locator: EMBEDDED) {
 			},
 		}}
 		_, spyLL, fastLL, genLL := buildIndexedViewsFixture(t, listLaneSchema, listLaneFiles, listLaneViews)
-		wantLL, err := genLL.Execute(ctx, "custom.list-lane-board", ExecuteRequest{Variant: "kanban"})
-		require.NoError(t, err)
-		spyLL.reset()
-		gotLL, err := fastLL.Execute(ctx, "custom.list-lane-board", ExecuteRequest{Variant: "kanban"})
-		require.NoError(t, err)
-		assertExecuteParity(t, wantLL, gotLL)
+		gotLL := executeWithParity(t, ctx, spyLL, genLL, fastLL, "custom.list-lane-board", ExecuteRequest{Variant: "kanban"})
 		require.Positive(t, spyLL.pageNodesCalls)
 		require.NotNil(t, gotLL.Board)
 		require.Equal(t, "project", gotLL.Board.LaneField)
@@ -2478,12 +2174,7 @@ type Job @node(paths: ["jobs/*.md"]) {
 			Variants:   viewconfig.VariantSet{Table: &viewconfig.TableVariant{Columns: []viewconfig.ViewColumn{{Field: "title"}, {Field: "state"}}}},
 		}}
 		_, spyLF, fastLF, genLF := buildIndexedViewsFixture(t, lcFloatSchema, lcFloatFiles, lcFloatViews)
-		wantLF, err := genLF.Execute(ctx, "custom.jobs-ungrouped", ExecuteRequest{})
-		require.NoError(t, err)
-		spyLF.reset()
-		gotLF, err := fastLF.Execute(ctx, "custom.jobs-ungrouped", ExecuteRequest{})
-		require.NoError(t, err)
-		assertExecuteParity(t, wantLF, gotLF)
+		gotLF := executeWithParity(t, ctx, spyLF, genLF, fastLF, "custom.jobs-ungrouped", ExecuteRequest{})
 		require.Zero(t, spyLF.pageNodesCalls)
 		require.Equal(t, []StatsValueCount{{Value: "1e-07", Count: 1}}, gotLF.Stats.Lifecycle)
 
@@ -2504,12 +2195,7 @@ type StampNote @node(paths: ["stamps/*.md"]) {
 			"stamps/b.md": recentUL,
 		}, nil)
 		ulReq := ExecuteRequest{Variant: "table", Sort: []viewconfig.SortSpec{{Field: "updatedat", Direction: "asc"}}}
-		wantUL, err := genUL.Execute(ctx, viewconfig.GeneratedTypeID("StampNote"), ulReq)
-		require.NoError(t, err)
-		spyUL.reset()
-		gotUL, err := fastUL.Execute(ctx, viewconfig.GeneratedTypeID("StampNote"), ulReq)
-		require.NoError(t, err)
-		assertExecuteParity(t, wantUL, gotUL)
+		gotUL := executeWithParity(t, ctx, spyUL, genUL, fastUL, viewconfig.GeneratedTypeID("StampNote"), ulReq)
 		require.Positive(t, spyUL.pageNodesCalls)
 		require.Equal(t, "stamps/a.md", gotUL.Rows[0].Path)
 		require.Equal(t, "stamps/b.md", gotUL.Rows[1].Path)
@@ -2535,12 +2221,7 @@ type StampNote @node(paths: ["stamps/*.md"]) {
 				Sort:    []viewconfig.SortSpec{{Field: "createdAt", Direction: "desc"}},
 				Source:  SourceRequest{MaxRows: 5},
 			}
-			wantC, err := genCap.Execute(ctx, viewconfig.GeneratedTypeID("Task"), req)
-			require.NoError(t, err)
-			spyCap.reset()
-			gotC, err := fastCap.Execute(ctx, viewconfig.GeneratedTypeID("Task"), req)
-			require.NoError(t, err)
-			assertExecuteParity(t, wantC, gotC)
+			executeWithParity(t, ctx, spyCap, genCap, fastCap, viewconfig.GeneratedTypeID("Task"), req)
 			require.Equal(t, 1, spyCap.matchedCountsCalls, tc.name)
 			require.Zero(t, spyCap.matchedDetailsCalls, tc.name)
 			require.Zero(t, spyCap.pageNodesCalls, tc.name)
@@ -2575,12 +2256,7 @@ type StampNote @node(paths: ["stamps/*.md"]) {
 			"stamps/a.md": time.Unix(0, 0),
 			"stamps/b.md": recentUG,
 		}, updGroupViews)
-		wantUG, err := genUG.Execute(ctx, "custom.stamps-by-updatedat", ExecuteRequest{})
-		require.NoError(t, err)
-		spyUG.reset()
-		gotUG, err := fastUG.Execute(ctx, "custom.stamps-by-updatedat", ExecuteRequest{})
-		require.NoError(t, err)
-		assertExecuteParity(t, wantUG, gotUG)
+		gotUG := executeWithParity(t, ctx, spyUG, genUG, fastUG, "custom.stamps-by-updatedat", ExecuteRequest{})
 		require.Zero(t, spyUG.pageNodesCalls)
 		require.Equal(t, "stamps/a.md", gotUG.Rows[0].Path)
 
@@ -2607,12 +2283,7 @@ type PathNote @node(paths: ["tasks/*.md"]) {
 			Variants: viewconfig.VariantSet{Table: &viewconfig.TableVariant{Columns: []viewconfig.ViewColumn{{Field: "title"}, {Field: "notepath"}}}},
 		}}
 		_, spyNP, fastNP, genNP := buildIndexedViewsFixture(t, npSchema, npFiles, npViews)
-		wantNP, err := genNP.Execute(ctx, "custom.pathnotes-by-notepath", ExecuteRequest{})
-		require.NoError(t, err)
-		spyNP.reset()
-		gotNP, err := fastNP.Execute(ctx, "custom.pathnotes-by-notepath", ExecuteRequest{})
-		require.NoError(t, err)
-		assertExecuteParity(t, wantNP, gotNP)
+		gotNP := executeWithParity(t, ctx, spyNP, genNP, fastNP, "custom.pathnotes-by-notepath", ExecuteRequest{})
 		require.Zero(t, spyNP.pageNodesCalls)
 		require.Equal(t, "tasks/a.md", gotNP.Rows[0].Path)
 
@@ -2642,12 +2313,7 @@ type KeyedItem implements Section @node(locator: EMBEDDED) {
 			Variants: viewconfig.VariantSet{Table: &viewconfig.TableVariant{Columns: []viewconfig.ViewColumn{{Field: "title"}, {Field: "code"}}}},
 		}}
 		_, spyEI, fastEI, genEI := buildIndexedViewsFixture(t, embIDSchema, embIDFiles, embIDViews)
-		wantEI, err := genEI.Execute(ctx, "custom.keyed-by-done-code", ExecuteRequest{})
-		require.NoError(t, err)
-		spyEI.reset()
-		gotEI, err := fastEI.Execute(ctx, "custom.keyed-by-done-code", ExecuteRequest{})
-		require.NoError(t, err)
-		assertExecuteParity(t, wantEI, gotEI)
+		executeWithParity(t, ctx, spyEI, genEI, fastEI, "custom.keyed-by-done-code", ExecuteRequest{})
 		require.Zero(t, spyEI.pageNodesCalls)
 
 		// 4. Multi-filter high-cardinality group (65 distinct buckets under `status=doing AND priority=high`)
@@ -2675,12 +2341,7 @@ type KeyedItem implements Section @node(locator: EMBEDDED) {
 			{Field: "status", Op: "eq", Value: "doing"},
 			{Field: "priority", Op: "eq", Value: "high"},
 		}}
-		wantMF, err := genMF.Execute(ctx, "custom.tasks-mf-highcard", mfReq)
-		require.NoError(t, err)
-		spyMF.reset()
-		gotMF, err := fastMF.Execute(ctx, "custom.tasks-mf-highcard", mfReq)
-		require.NoError(t, err)
-		assertExecuteParity(t, wantMF, gotMF)
+		executeWithParity(t, ctx, spyMF, genMF, fastMF, "custom.tasks-mf-highcard", mfReq)
 		require.Equal(t, 1, spyMF.matchedCountsCalls)
 		require.Equal(t, 1, spyMF.groupExceedsLimitCalls)
 		require.Zero(t, spyMF.matchedDetailsCalls)
@@ -2712,12 +2373,7 @@ type TeamNote @node(paths: ["teams/*.md"]) {
 			Variants: viewconfig.VariantSet{Table: &viewconfig.TableVariant{Columns: []viewconfig.ViewColumn{{Field: "title"}, {Field: "teamId"}}}},
 		}}
 		_, spyCF, fastCF, genCF := buildIndexedViewsFixture(t, caseFieldSchema, caseFieldFiles, caseFieldViews)
-		wantCF, err := genCF.Execute(ctx, "custom.teams-by-teamid", ExecuteRequest{})
-		require.NoError(t, err)
-		spyCF.reset()
-		gotCF, err := fastCF.Execute(ctx, "custom.teams-by-teamid", ExecuteRequest{})
-		require.NoError(t, err)
-		assertExecuteParity(t, wantCF, gotCF)
+		gotCF := executeWithParity(t, ctx, spyCF, genCF, fastCF, "custom.teams-by-teamid", ExecuteRequest{})
 		require.Zero(t, spyCF.matchedCountsCalls)
 		require.Zero(t, spyCF.pageNodesCalls)
 		require.Equal(t, "", gotCF.Groups[0].Value)
@@ -2745,12 +2401,7 @@ type ContainerNote @node(paths: ["cont/*.md"]) {
 			Variants: viewconfig.VariantSet{Table: &viewconfig.TableVariant{Columns: []viewconfig.ViewColumn{{Field: "title"}, {Field: "inline"}}}},
 		}}
 		_, spyCN, fastCN, genCN := buildIndexedViewsFixture(t, containerSchema, containerFiles, containerViews)
-		wantCN, err := genCN.Execute(ctx, "custom.cont-by-inline", ExecuteRequest{})
-		require.NoError(t, err)
-		spyCN.reset()
-		gotCN, err := fastCN.Execute(ctx, "custom.cont-by-inline", ExecuteRequest{})
-		require.NoError(t, err)
-		assertExecuteParity(t, wantCN, gotCN)
+		executeWithParity(t, ctx, spyCN, genCN, fastCN, "custom.cont-by-inline", ExecuteRequest{})
 		require.Zero(t, spyCN.matchedCountsCalls)
 		require.Zero(t, spyCN.pageNodesCalls)
 
@@ -2775,12 +2426,7 @@ type ContainerNote @node(paths: ["cont/*.md"]) {
 			Variants: viewconfig.VariantSet{Table: &viewconfig.TableVariant{Columns: []viewconfig.ViewColumn{{Field: "title"}, {Field: "bucket"}}}},
 		}}
 		_, spyNF, fastNF, genNF := buildIndexedViewsFixture(t, indexedViewsParitySchema, nfFiles, nfViews)
-		wantNF, err := genNF.Execute(ctx, "custom.tasks-near-full", ExecuteRequest{})
-		require.NoError(t, err)
-		spyNF.reset()
-		gotNF, err := fastNF.Execute(ctx, "custom.tasks-near-full", ExecuteRequest{})
-		require.NoError(t, err)
-		assertExecuteParity(t, wantNF, gotNF)
+		executeWithParity(t, ctx, spyNF, genNF, fastNF, "custom.tasks-near-full", ExecuteRequest{})
 		require.Equal(t, 1, spyNF.matchedCountsCalls)
 		require.Equal(t, 1, spyNF.groupExceedsLimitCalls)
 		require.Zero(t, spyNF.matchedDetailsCalls)
@@ -2798,12 +2444,7 @@ type ContainerNote @node(paths: ["cont/*.md"]) {
 		}
 		_, spyDY, fastDY, genDY := buildIndexedViewsFixture(t, indexedViewsParitySchema, dupYAMLFiles, nil)
 		dyReq := ExecuteRequest{Variant: "table", Sort: []viewconfig.SortSpec{{Field: "createdAt", Direction: "desc"}}}
-		wantDY, err := genDY.Execute(ctx, viewconfig.GeneratedTypeID("Task"), dyReq)
-		require.NoError(t, err)
-		spyDY.reset()
-		gotDY, err := fastDY.Execute(ctx, viewconfig.GeneratedTypeID("Task"), dyReq)
-		require.NoError(t, err)
-		assertExecuteParity(t, wantDY, gotDY)
+		gotDY := executeWithParity(t, ctx, spyDY, genDY, fastDY, viewconfig.GeneratedTypeID("Task"), dyReq)
 		require.Zero(t, spyDY.pageNodesCalls)
 		require.Equal(t, []any{"low", "medium"}, capabilityByKey(gotDY.Capabilities, "priority").Values)
 
@@ -2812,12 +2453,7 @@ type ContainerNote @node(paths: ["cont/*.md"]) {
 			"tasks/t1.md": "---\nstatus: doing\nextra: same\nExtra:\n  - other\n  - same\ncreated-at: 2026-05-01T10:00:00Z\n---\n# Dup Mixed\n",
 		}
 		_, spyDM, fastDM, genDM := buildIndexedViewsFixture(t, indexedViewsParitySchema, dupMixFiles, nil)
-		wantDM, err := genDM.Execute(ctx, viewconfig.GeneratedTypeID("Task"), dyReq)
-		require.NoError(t, err)
-		spyDM.reset()
-		gotDM, err := fastDM.Execute(ctx, viewconfig.GeneratedTypeID("Task"), dyReq)
-		require.NoError(t, err)
-		assertExecuteParity(t, wantDM, gotDM)
+		executeWithParity(t, ctx, spyDM, genDM, fastDM, viewconfig.GeneratedTypeID("Task"), dyReq)
 		require.Zero(t, spyDM.pageNodesCalls)
 
 		// 1b. Target Person note with case-distinct YAML keys (`name: Alice` + `Name: Bob`):
@@ -2829,12 +2465,7 @@ type ContainerNote @node(paths: ["cont/*.md"]) {
 			"tasks/t1.md":  "---\nstatus: doing\nowner: \"[[people/p1]]\"\ncreated-at: 2026-05-01T10:00:00Z\n---\n# T1\n",
 		}
 		_, spyDP, fastDP, genDP := buildIndexedViewsFixture(t, indexedViewsParitySchema, dupPickerFiles, nil)
-		wantDP, err := genDP.Execute(ctx, viewconfig.GeneratedTypeID("Task"), dyReq)
-		require.NoError(t, err)
-		spyDP.reset()
-		gotDP, err := fastDP.Execute(ctx, viewconfig.GeneratedTypeID("Task"), dyReq)
-		require.NoError(t, err)
-		assertExecuteParity(t, wantDP, gotDP)
+		gotDP := executeWithParity(t, ctx, spyDP, genDP, fastDP, viewconfig.GeneratedTypeID("Task"), dyReq)
 		ownerCap := capabilityByKey(gotDP.Capabilities, "owner")
 		require.NotNil(t, ownerCap.Edit)
 		require.Len(t, ownerCap.Edit.Candidates, 2)
@@ -2862,12 +2493,7 @@ type NoteCheck @node(paths: ["checks/*.md"]) {
 			Variants: viewconfig.VariantSet{Table: &viewconfig.TableVariant{Columns: []viewconfig.ViewColumn{{Field: "title"}, {Field: "done"}}}},
 		}}
 		_, spyNCB, fastNCB, genNCB := buildIndexedViewsFixture(t, noteCBSchema, noteCBFiles, noteCBViews)
-		wantNCB, err := genNCB.Execute(ctx, "custom.checks-by-done", ExecuteRequest{})
-		require.NoError(t, err)
-		spyNCB.reset()
-		gotNCB, err := fastNCB.Execute(ctx, "custom.checks-by-done", ExecuteRequest{})
-		require.NoError(t, err)
-		assertExecuteParity(t, wantNCB, gotNCB)
+		gotNCB := executeWithParity(t, ctx, spyNCB, genNCB, fastNCB, "custom.checks-by-done", ExecuteRequest{})
 		require.Zero(t, spyNCB.matchedCountsCalls)
 		require.Zero(t, spyNCB.pageNodesCalls)
 		require.Equal(t, "", gotNCB.Groups[0].Value)
@@ -2900,12 +2526,7 @@ type NoteCheck @node(paths: ["checks/*.md"]) {
 			Variants: viewconfig.VariantSet{Table: &viewconfig.TableVariant{Columns: []viewconfig.ViewColumn{{Field: "title"}, {Field: "bucket"}}}},
 		}}
 		_, spyPB, fastPB, genPB := buildIndexedViewsFixture(t, indexedViewsParitySchema, partFiles, partViews)
-		wantPB17, err := genPB.Execute(ctx, "custom.tasks-partial-band", ExecuteRequest{})
-		require.NoError(t, err)
-		spyPB.reset()
-		gotPB17, err := fastPB.Execute(ctx, "custom.tasks-partial-band", ExecuteRequest{})
-		require.NoError(t, err)
-		assertExecuteParity(t, wantPB17, gotPB17)
+		executeWithParity(t, ctx, spyPB, genPB, fastPB, "custom.tasks-partial-band", ExecuteRequest{})
 		require.Equal(t, 1, spyPB.matchedCountsCalls)
 		require.Equal(t, 1, spyPB.groupExceedsLimitCalls)
 		require.Equal(t, 1, spyPB.groupCountsCalls)
@@ -2913,12 +2534,7 @@ type NoteCheck @node(paths: ["checks/*.md"]) {
 		require.Zero(t, spyPB.undeclaredPropsCalls)
 		require.Zero(t, spyPB.pageNodesCalls)
 
-		wantPB5, err := genPB.Execute(ctx, "custom.tasks-partial-band", ExecuteRequest{Page: PageRequest{First: 5}})
-		require.NoError(t, err)
-		spyPB.reset()
-		gotPB5, err := fastPB.Execute(ctx, "custom.tasks-partial-band", ExecuteRequest{Page: PageRequest{First: 5}})
-		require.NoError(t, err)
-		assertExecuteParity(t, wantPB5, gotPB5)
+		executeWithParity(t, ctx, spyPB, genPB, fastPB, "custom.tasks-partial-band", ExecuteRequest{Page: PageRequest{First: 5}})
 		require.Equal(t, 1, spyPB.matchedDetailsCalls)
 		require.Equal(t, 5, spyPB.pageNodesCalls)
 
@@ -2931,12 +2547,7 @@ type NoteCheck @node(paths: ["checks/*.md"]) {
 		}
 		_, spySel, fastSel, genSel := buildIndexedViewsFixture(t, indexedViewsParitySchema, selFiles, nil)
 		selReq := ExecuteRequest{Variant: "table", Sort: []viewconfig.SortSpec{{Field: "held", Direction: "asc"}}}
-		wantSel, err := genSel.Execute(ctx, viewconfig.GeneratedTypeID("Meeting"), selReq)
-		require.NoError(t, err)
-		spySel.reset()
-		gotSel, err := fastSel.Execute(ctx, viewconfig.GeneratedTypeID("Meeting"), selReq)
-		require.NoError(t, err)
-		assertExecuteParity(t, wantSel, gotSel)
+		gotSel := executeWithParity(t, ctx, spySel, genSel, fastSel, viewconfig.GeneratedTypeID("Meeting"), selReq)
 		require.Positive(t, spySel.pageNodesCalls)
 		require.Equal(t, []any{"alpha"}, capabilityByKey(gotSel.Capabilities, "frontmatter.priority").Values)
 		require.Empty(t, capabilityByKey(gotSel.Capabilities, "tags").Values)
@@ -2971,12 +2582,7 @@ type SecCheck implements Section @node(locator: EMBEDDED) {
 			Variants: viewconfig.VariantSet{Table: &viewconfig.TableVariant{Columns: []viewconfig.ViewColumn{{Field: "title"}, {Field: "done"}}}},
 		}}
 		_, spySCB, fastSCB, genSCB := buildIndexedViewsFixture(t, secCBSchema, secCBFiles, secCBViews)
-		wantSCB, err := genSCB.Execute(ctx, "custom.seccheck-by-done", ExecuteRequest{})
-		require.NoError(t, err)
-		spySCB.reset()
-		gotSCB, err := fastSCB.Execute(ctx, "custom.seccheck-by-done", ExecuteRequest{})
-		require.NoError(t, err)
-		assertExecuteParity(t, wantSCB, gotSCB)
+		gotSCB := executeWithParity(t, ctx, spySCB, genSCB, fastSCB, "custom.seccheck-by-done", ExecuteRequest{})
 		require.Zero(t, spySCB.matchedCountsCalls)
 		require.Zero(t, spySCB.pageNodesCalls)
 		require.True(t, strings.HasPrefix(gotSCB.Rows[0].Path, "hosts/z.md#"))
@@ -2991,12 +2597,7 @@ type SecCheck implements Section @node(locator: EMBEDDED) {
 		}
 		_, spyDO, fastDO, genDO := buildIndexedViewsFixture(t, indexedViewsParitySchema, dateOffsetFiles, nil)
 		doReq := ExecuteRequest{Variant: "table", Group: &viewconfig.GroupSpec{Field: "none"}, Sort: []viewconfig.SortSpec{{Field: "path", Direction: "asc"}}}
-		wantDO, err := genDO.Execute(ctx, viewconfig.GeneratedTypeID("Meeting"), doReq)
-		require.NoError(t, err)
-		spyDO.reset()
-		gotDO, err := fastDO.Execute(ctx, viewconfig.GeneratedTypeID("Meeting"), doReq)
-		require.NoError(t, err)
-		assertExecuteParity(t, wantDO, gotDO)
+		gotDO := executeWithParity(t, ctx, spyDO, genDO, fastDO, viewconfig.GeneratedTypeID("Meeting"), doReq)
 		require.Zero(t, spyDO.pageNodesCalls)
 		require.Equal(t, "2026-05-01", gotDO.Stats.Dates.First)
 		require.Equal(t, "2026-04-30", gotDO.Stats.Dates.Last)
@@ -3007,12 +2608,7 @@ type SecCheck implements Section @node(locator: EMBEDDED) {
 			"meetings/m2.md": "---\nheld: 2026-04-30\n---\n# Apr 30\n",
 		}
 		_, spyDP, fastDP, genDP := buildIndexedViewsFixture(t, indexedViewsParitySchema, datePlainFiles, nil)
-		wantDP, err := genDP.Execute(ctx, viewconfig.GeneratedTypeID("Meeting"), doReq)
-		require.NoError(t, err)
-		spyDP.reset()
-		gotDP, err := fastDP.Execute(ctx, viewconfig.GeneratedTypeID("Meeting"), doReq)
-		require.NoError(t, err)
-		assertExecuteParity(t, wantDP, gotDP)
+		gotDP := executeWithParity(t, ctx, spyDP, genDP, fastDP, viewconfig.GeneratedTypeID("Meeting"), doReq)
 		require.Positive(t, spyDP.pageNodesCalls)
 		require.Equal(t, "2026-04-30", gotDP.Stats.Dates.First)
 		require.Equal(t, "2026-05-01", gotDP.Stats.Dates.Last)
@@ -3039,12 +2635,7 @@ type CodedBeta implements CodedItem @node(paths: ["beta/*.md"]) {
 		}
 		_, spyIID, fastIID, genIID := buildIndexedViewsFixture(t, ifaceIDSchema, ifaceIDFiles, nil)
 		iidReq := ExecuteRequest{Variant: "table", Sort: []viewconfig.SortSpec{{Field: "path", Direction: "asc"}}}
-		wantIID, err := genIID.Execute(ctx, viewconfig.GeneratedInterfaceID("CodedItem"), iidReq)
-		require.NoError(t, err)
-		spyIID.reset()
-		gotIID, err := fastIID.Execute(ctx, viewconfig.GeneratedInterfaceID("CodedItem"), iidReq)
-		require.NoError(t, err)
-		assertExecuteParity(t, wantIID, gotIID)
+		gotIID := executeWithParity(t, ctx, spyIID, genIID, fastIID, viewconfig.GeneratedInterfaceID("CodedItem"), iidReq)
 		require.Positive(t, spyIID.pageNodesCalls)
 		require.Equal(t, []StatsFieldFill{{Field: "code", Filled: 1}}, gotIID.Stats.Fields)
 
@@ -3111,12 +2702,7 @@ type EmptyLinkItem implements Section @node(locator: EMBEDDED) {
 			Nodes:       nodesET,
 			FieldValues: fvsET,
 		}))
-		wantET, err := genET.Execute(ctx, "custom.empty-target-board", ExecuteRequest{Variant: "kanban"})
-		require.NoError(t, err)
-		spyET.reset()
-		gotET, err := fastET.Execute(ctx, "custom.empty-target-board", ExecuteRequest{Variant: "kanban"})
-		require.NoError(t, err)
-		assertExecuteParity(t, wantET, gotET)
+		gotET := executeWithParity(t, ctx, spyET, genET, fastET, "custom.empty-target-board", ExecuteRequest{Variant: "kanban"})
 		require.Positive(t, spyET.pageNodesCalls)
 		require.NotNil(t, gotET.Board)
 		require.Equal(t, "project", gotET.Board.LaneField)
@@ -3136,12 +2722,7 @@ type LogEntry @node(paths: ["logs/*.md"]) {
 		}
 		_, spyY9, fastY9, genY9 := buildIndexedViewsFixture(t, y9999Schema, y9999Files, nil)
 		y9Req := ExecuteRequest{Variant: "table", Group: &viewconfig.GroupSpec{Field: "none"}, Sort: []viewconfig.SortSpec{{Field: "path", Direction: "asc"}}}
-		wantY9, err := genY9.Execute(ctx, viewconfig.GeneratedTypeID("LogEntry"), y9Req)
-		require.NoError(t, err)
-		spyY9.reset()
-		gotY9, err := fastY9.Execute(ctx, viewconfig.GeneratedTypeID("LogEntry"), y9Req)
-		require.NoError(t, err)
-		assertExecuteParity(t, wantY9, gotY9)
+		gotY9 := executeWithParity(t, ctx, spyY9, genY9, fastY9, viewconfig.GeneratedTypeID("LogEntry"), y9Req)
 		require.Zero(t, spyY9.pageNodesCalls)
 		require.Equal(t, "2026-05-01", gotY9.Stats.Dates.First)
 		require.Equal(t, "9999-12-31", gotY9.Stats.Dates.Last)
@@ -3231,12 +2812,7 @@ type LogEntry @node(paths: ["logs/*.md"]) {
 		fastSvcFlaky := newWithRuntime(fastBase, fastFlaky)
 		genSvcFlaky := newWithRuntime(genBase, genFlaky)
 
-		wantFail, err := genSvcFlaky.Execute(ctx, "custom.action-items-mine", ExecuteRequest{})
-		require.NoError(t, err)
-		spyMine.reset()
-		gotFail, err := fastSvcFlaky.Execute(ctx, "custom.action-items-mine", ExecuteRequest{})
-		require.NoError(t, err)
-		assertExecuteParity(t, wantFail, gotFail)
+		gotFail := executeWithParity(t, ctx, spyMine, genSvcFlaky, fastSvcFlaky, "custom.action-items-mine", ExecuteRequest{})
 		require.Equal(t, 1, fastFlaky.calls)
 		require.Equal(t, 1, genFlaky.calls)
 		require.Empty(t, gotFail.Rows)
@@ -3256,12 +2832,7 @@ type LogEntry @node(paths: ["logs/*.md"]) {
 				{Field: "title", Op: "contains", Value: "Ship"},
 			},
 		}
-		wantOK, err := genSvcOK.Execute(ctx, "custom.action-items-mine", residualReq)
-		require.NoError(t, err)
-		spyMine.reset()
-		gotOK, err := fastSvcOK.Execute(ctx, "custom.action-items-mine", residualReq)
-		require.NoError(t, err)
-		assertExecuteParity(t, wantOK, gotOK)
+		gotOK := executeWithParity(t, ctx, spyMine, genSvcOK, fastSvcOK, "custom.action-items-mine", residualReq)
 		require.Equal(t, 1, fastOK.calls)
 		require.Equal(t, 1, genOK.calls)
 		require.Len(t, gotOK.Rows, 1)

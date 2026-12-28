@@ -3,6 +3,7 @@ package retrieval
 import (
 	"context"
 	"path/filepath"
+	"slices"
 	"strings"
 
 	codeanchor "github.com/atomicobject/rhizome/pkg/anchors"
@@ -30,7 +31,7 @@ func (r *SeedVectorRetriever) retrieveCodeSeeds(ctx context.Context, seeds []kno
 				anchorSeeds = append(anchorSeeds, id)
 			}
 		case knowledge.KindFile:
-			if hasFragment(seed, "dirseed") {
+			if slices.ContainsFunc(seed.Fragments, func(f string) bool { return strings.TrimSpace(f) == "dirseed" }) {
 				continue
 			}
 			p := normalizeCodePath(filepath.ToSlash(strings.TrimSpace(seed.ID)))
@@ -61,19 +62,7 @@ func (r *SeedVectorRetriever) retrieveCodeSeeds(ctx context.Context, seeds []kno
 		return nil, nil
 	}
 
-	uniqueSeeds := make([]string, 0, len(anchorSeeds))
-	seenSeed := make(map[string]struct{}, len(anchorSeeds))
-	for _, id := range anchorSeeds {
-		id = strings.TrimSpace(id)
-		if id == "" {
-			continue
-		}
-		if _, ok := seenSeed[id]; ok {
-			continue
-		}
-		seenSeed[id] = struct{}{}
-		uniqueSeeds = append(uniqueSeeds, id)
-	}
+	uniqueSeeds := dedupeStrings(anchorSeeds)
 
 	maxSeedAnchors := 12
 	if maxChunks > 0 {

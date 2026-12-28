@@ -295,8 +295,8 @@ func materializeDocSection(ctx context.Context, intelStore *semdb.Store, result 
 // pure answer selection and always refreshes the displayed summary.
 func ApplyAnswerEvidenceLimits(intent search.Intent, packet answer.Response, missingSignals []string) answer.Response {
 	for _, missing := range missingSignals {
-		packet.Coverage.Missing = appendUniqueText(packet.Coverage.Missing, missing)
-		packet.Confidence.MissingSignals = appendUniqueText(packet.Confidence.MissingSignals, missing)
+		packet.Coverage.Missing = searchapplication.AppendMissingSignal(packet.Coverage.Missing, missing)
+		packet.Confidence.MissingSignals = searchapplication.AppendMissingSignal(packet.Confidence.MissingSignals, missing)
 		if packet.Confidence.Level == "high" {
 			packet.Confidence.Level = "medium"
 		}
@@ -310,7 +310,7 @@ func remainingExhaustiveProofs(intent search.Intent, queries []QueryInput, remai
 	if relationship := exhaustiveRelationship(intent); relationship != "" {
 		for _, source := range remaining {
 			if source.Relevance == RelevanceStrong && source.Eligibility == EvidencePrimary && source.Relationship == relationship {
-				missing = appendUniqueText(missing, "relationship:"+relationship+":more_results")
+				missing = searchapplication.AppendMissingSignal(missing, "relationship:"+relationship+":more_results")
 				break
 			}
 		}
@@ -331,7 +331,7 @@ func remainingExhaustiveProofs(intent search.Intent, queries []QueryInput, remai
 			for _, facet := range source.FacetSupport {
 				facetKey := strings.TrimSpace(facet.Text) + "\x00" + string(facet.Mode)
 				if facetKey == key && facet.Relevance == RelevanceStrong && facet.TargetEstablished && facet.Eligibility == EvidencePrimary && facet.Relationship == exhaustiveRelationship(mode) {
-					missing = appendUniqueText(missing, "facet:"+strings.TrimSpace(query.Text)+":more_results")
+					missing = searchapplication.AppendMissingSignal(missing, "facet:"+strings.TrimSpace(query.Text)+":more_results")
 					break
 				}
 			}
@@ -341,33 +341,10 @@ func remainingExhaustiveProofs(intent search.Intent, queries []QueryInput, remai
 }
 
 func exhaustiveRelationship(intent search.Intent) string {
-	switch intent {
-	case search.IntentFindUsages:
-		return "usage"
-	case search.IntentCallers:
-		return "caller"
-	case search.IntentCallees:
-		return "callee"
-	case search.IntentTestsForCode:
-		return "tests"
-	case search.IntentImplementers:
-		return "implementation"
-	case search.IntentOverrides:
-		return "override"
-	case search.IntentImports:
-		return "import"
-	default:
+	if intent == search.IntentGoToDef {
 		return ""
 	}
-}
-
-func appendUniqueText(values []string, value string) []string {
-	for _, existing := range values {
-		if existing == value {
-			return values
-		}
-	}
-	return append(values, value)
+	return searchapplication.RelationshipForIntent(intent)
 }
 
 func BuildAssessedAnswerForFacets(intent search.Intent, query string, queries []QueryInput, target TargetResolution, warnings []search.Warning, availability Availability, sources []SourceAssessment) answer.Response {

@@ -51,7 +51,6 @@ func shouldWarnSubsystemOverviewFallback(spec QuerySpec, results []RankedResult)
 	window := results[:min(len(results), 8)]
 	localDocs := 0
 	localCode := 0
-	genericDocs := 0
 	anyCode := false
 	for _, res := range results {
 		if res.Type == "code" && !IsTestPath(res.Path) {
@@ -60,9 +59,6 @@ func shouldWarnSubsystemOverviewFallback(spec QuerySpec, results []RankedResult)
 		}
 	}
 	for _, res := range window {
-		if res.DocClass == DocClassRepoGlobal || res.DocClass == DocClassGenerated {
-			genericDocs++
-		}
 		if SeedPathProximity(res.Path, spec.ExplicitSeedPaths) <= 0 {
 			continue
 		}
@@ -76,10 +72,7 @@ func shouldWarnSubsystemOverviewFallback(spec QuerySpec, results []RankedResult)
 	if localDocs+localCode == 0 {
 		return true
 	}
-	if anyCode && localCode == 0 {
-		return true
-	}
-	return genericDocs >= 3 && localDocs == 0 && localCode == 0
+	return anyCode && localCode == 0
 }
 
 func hasEvidence(results []RankedResult, types ...string) bool {

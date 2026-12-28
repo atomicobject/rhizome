@@ -65,9 +65,7 @@ func (r defaultSourceResolver) capabilitiesForTypes(ctx context.Context, scope *
 				byKey[cap.Key] = mergeOntologyEditCapability(byKey[cap.Key], cap)
 			}
 		}
-		if cap := titleEditCapabilityForType(noteType); cap.Key != "" {
-			byKey[cap.Key] = mergeOntologyEditCapability(byKey[cap.Key], cap)
-		}
+		byKey["title"] = mergeOntologyEditCapability(byKey["title"], titleEditCapability())
 	}
 	if _, ok := byKey[parentNoteField]; !ok && allEmbedded(r.opts.Schema, typeNames) {
 		note := capability(parentNoteField, "builtin", "")
@@ -85,10 +83,7 @@ func (r defaultSourceResolver) capabilitiesForTypes(ctx context.Context, scope *
 	}
 	return out
 }
-func titleEditCapabilityForType(noteType *ontoschema.NoteType) FieldCapability {
-	if noteType == nil {
-		return FieldCapability{}
-	}
+func titleEditCapability() FieldCapability {
 	return FieldCapability{Key: "title", Label: "Title", ValueKind: "string", CanonicalField: "title", SourceKeys: []string{"title"}, SourceKind: "builtin", SemanticRole: "title", Importance: ontoschema.FieldImportanceNormal, Sortable: true, ResidualSortable: true, Groupable: false, FilterOps: []string{"eq", "neq", "contains", "in", "exists"}, ResidualFilterOps: []string{"eq", "neq", "contains", "in", "exists"}, Source: "builtin", Filter: &FilterCapability{Ops: []string{"eq", "neq", "contains", "in", "exists"}}, Edit: &EditCapability{Kind: "text", Operation: "setField", Field: "title", InputMode: "doubleClick", ValueKind: "string"}, cardinalityKnown: true}
 }
 func mergeOntologyEditCapability(existing FieldCapability, next FieldCapability) FieldCapability {
@@ -113,10 +108,6 @@ func mergeOntologyEditCapability(existing FieldCapability, next FieldCapability)
 	merged.schemaOrderKnown = existing.schemaOrderKnown || next.schemaOrderKnown
 	if !editCapabilitiesCompatible(existing.Edit, next.Edit) {
 		merged.Edit = nil
-		return merged
-	}
-	if merged.Edit == nil {
-		merged.Edit = next.Edit
 	}
 	return merged
 }

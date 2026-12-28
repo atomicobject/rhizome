@@ -144,18 +144,14 @@ func PackRankedResults(ctx context.Context, packer Packer, spec QuerySpec, resul
 	if err != nil && (errors.Is(err, context.DeadlineExceeded) || errors.Is(err, context.Canceled)) {
 		recordSearchFallback(ctx, "pack", err)
 		fallback := fallbackPack(spec, results)
-		if timings != nil {
-			timings.Add(TimingEvent{Name: "pack", Kind: "stage", Started: started, Duration: time.Since(started), Status: "timeout", Err: TimingError(err)})
-			timings.Add(TimingEvent{Name: "pack_fallback", Kind: "stage", Started: time.Now(), Status: "partial"})
-		}
+		timings.addStage("pack", started, "timeout", err)
+		timings.Add(TimingEvent{Name: "pack_fallback", Kind: "stage", Started: time.Now(), Status: "partial"})
 		return fallback, nil
 	}
 	if err != nil {
 		return PackedContext{}, err
 	}
-	if timings != nil {
-		timings.Add(TimingEvent{Name: "pack", Kind: "stage", Started: started, Duration: time.Since(started), Status: "ok"})
-	}
+	timings.addStage("pack", started, "ok", nil)
 	return packed, nil
 }
 
@@ -174,9 +170,6 @@ func filterCandidatesByQuery(candidates []Candidate, filters Filters) []Candidat
 }
 
 func filterSupportOnlyCandidates(candidates []Candidate) []Candidate {
-	if len(candidates) == 0 {
-		return candidates
-	}
 	out := candidates[:0]
 	for _, c := range candidates {
 		if c.SupportOnly {
@@ -214,10 +207,7 @@ func rankedResultKey(r RankedResult) string {
 	if r.NoteID != "" {
 		return r.NoteID
 	}
-	if r.Title != "" {
-		return r.Title
-	}
-	return ""
+	return r.Title
 }
 
 func (s *Service) retrieve(ctx context.Context, spec QuerySpec) ([]Candidate, error) {
@@ -232,10 +222,6 @@ func (s *Service) retrieve(ctx context.Context, spec QuerySpec) ([]Candidate, er
 		}
 	}
 	return candidates, err
-}
-
-func candidateBaseScore(c Candidate, weights map[EvidenceChannel]float64) float64 {
-	return CandidateScore(c, weights)
 }
 
 func pruneCandidates(cands map[string]Candidate, keep int, weights map[EvidenceChannel]float64) map[string]Candidate {
@@ -257,7 +243,7 @@ func pruneCandidates(cands map[string]Candidate, keep int, weights map[EvidenceC
 		} else if hasLinkTextAlias(c) {
 			tier = 1
 		}
-		items = append(items, kv{key: k, score: candidateBaseScore(c, weights), tier: tier})
+		items = append(items, kv{key: k, score: CandidateScore(c, weights), tier: tier})
 	}
 	sort.SliceStable(items, func(i, j int) bool {
 		if items[i].tier != items[j].tier {
@@ -268,9 +254,7 @@ func pruneCandidates(cands map[string]Candidate, keep int, weights map[EvidenceC
 		}
 		return items[i].key < items[j].key
 	})
-	if len(items) > keep {
-		items = items[:keep]
-	}
+	items = items[:keep]
 	out := make(map[string]Candidate, len(items))
 	for _, it := range items {
 		out[it.key] = cands[it.key]

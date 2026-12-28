@@ -33,7 +33,6 @@ type OverviewEvidenceShaper struct {
 }
 
 func (s *OverviewEvidenceShaper) Shape(ctx context.Context, spec QuerySpec, results []RankedResult) ([]RankedResult, error) {
-	_ = ctx
 	if spec.Intent != IntentOverview && spec.Intent != IntentSubsystemOverview {
 		return results, nil
 	}
@@ -121,7 +120,7 @@ func (s *OverviewEvidenceShaper) credibleOverviewCode(rr RankedResult, bestScore
 			"definition_anchor", "code_ref", "call_edge", "anchor_graph_edge", "graph_anchor_pagerank":
 			return true
 		case "intel_fts_match":
-			if !isPathOnlyEvidence(ev) && evidenceScore(ev) >= 0.35 {
+			if !isPathOnlyEvidence(ev) && rawOrNormalizedScore(ev) >= 0.35 {
 				return true
 			}
 		}
@@ -144,11 +143,4 @@ func hasOnlyPathEvidence(evidence []Evidence) bool {
 func isPathOnlyEvidence(ev Evidence) bool {
 	return strings.EqualFold(strings.TrimSpace(ev.Type), "intel_fts_match") &&
 		strings.EqualFold(strings.TrimSpace(ev.Details["pathOnly"]), "true")
-}
-
-func evidenceScore(ev Evidence) float64 {
-	if ev.Score > 0 {
-		return ev.Score
-	}
-	return ev.RawScore
 }

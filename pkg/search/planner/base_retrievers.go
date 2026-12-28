@@ -18,7 +18,7 @@ func (p *Planner) baseRetrievers(spec search.QuerySpec, opts Options) []search.R
 		if hasText && vectorAvailable(p.Deps.Semantic) {
 			base = append(base, &retrieval.VectorRetriever{Semantic: p.Deps.Semantic})
 		}
-		if hasSeeds && seedVectorAvailable(p.Deps.Semantic) {
+		if hasSeeds && p.Deps.Semantic.HasIntelStore() {
 			base = append(base, &retrieval.SeedVectorRetriever{Semantic: p.Deps.Semantic})
 		}
 	}

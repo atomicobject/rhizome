@@ -168,12 +168,17 @@ func ensureResolvedTypeColumn(columns []viewconfig.ViewColumn) []viewconfig.View
 // capabilities. When the source supplied schema fields, row-observed keys get
 // no name-guessed role: SPEC-0112 roles come from the type profile.
 func mergeCapabilities(existing []FieldCapability, rows []TableRow, completeness SourceCompleteness) []FieldCapability {
-	byKey := map[string]FieldCapability{}
-	schemaBacked := false
+	byKey, schemaBacked := seedCapabilities(existing, completeness)
+	for _, row := range rows {
+		collectFieldCapabilities(byKey, row.Fields, "", completeness, schemaBacked)
+	}
+	return finishCapabilities(byKey, collectCapabilityValues(byKey, rows))
+}
+
+func seedCapabilities(existing []FieldCapability, completeness SourceCompleteness) (byKey map[string]FieldCapability, schemaBacked bool) {
+	byKey = map[string]FieldCapability{}
 	for _, cap := range existing {
 		schemaBacked = schemaBacked || cap.schemaOrderKnown
-	}
-	for _, cap := range existing {
 		if cap.Key != "" {
 			cap.Importance = effectiveFieldImportance(cap.Importance)
 			cap.FilterOps = unionStrings(cap.FilterOps, cap.IndexedFilterOps, cap.ResidualFilterOps)
@@ -191,22 +196,10 @@ func mergeCapabilities(existing []FieldCapability, rows []TableRow, completeness
 			byKey[key] = cap
 		}
 	}
-	builtin := make(map[string]struct{}, len(byKey))
-	for key := range byKey {
-		builtin[key] = struct{}{}
-	}
-	for _, row := range rows {
-		collectFieldCapabilities(byKey, row.Fields, "", completeness)
-	}
-	if schemaBacked {
-		for key, cap := range byKey {
-			if _, ok := builtin[key]; !ok {
-				cap.SemanticRole = builtinRole(key)
-				byKey[key] = cap
-			}
-		}
-	}
-	valueSets := collectCapabilityValues(byKey, rows)
+	return byKey, schemaBacked
+}
+
+func finishCapabilities(byKey map[string]FieldCapability, valueSets map[string][]any) []FieldCapability {
 	keys := make([]string, 0, len(byKey))
 	for key := range byKey {
 		keys = append(keys, key)
@@ -232,7 +225,15 @@ func mergeCapabilities(existing []FieldCapability, rows []TableRow, completeness
 	return out
 }
 
-func collectFieldCapabilities(out map[string]FieldCapability, fields map[string]any, prefix string, completeness SourceCompleteness) {
+func observedCapability(key, source string, completeness SourceCompleteness, schemaBacked bool) FieldCapability {
+	cap := capability(key, source, completeness)
+	if schemaBacked {
+		cap.SemanticRole = builtinRole(key)
+	}
+	return cap
+}
+
+func collectFieldCapabilities(out map[string]FieldCapability, fields map[string]any, prefix string, completeness SourceCompleteness, schemaBacked bool) {
 	for key, val := range fields {
 		if key == "" {
 			continue
@@ -243,11 +244,11 @@ func collectFieldCapabilities(out map[string]FieldCapability, fields map[string]
 		}
 		switch nested := val.(type) {
 		case map[string]any:
-			collectFieldCapabilities(out, nested, full, completeness)
+			collectFieldCapabilities(out, nested, full, completeness, schemaBacked)
 		default:
 			cap, ok := out[full]
 			if !ok {
-				cap := capability(full, strings.Split(full, ".")[0], completeness)
+				cap := observedCapability(full, strings.Split(full, ".")[0], completeness, schemaBacked)
 				cap.List = isListValue(val)
 				out[full] = cap
 			} else if !cap.cardinalityKnown && !cap.List && isListValue(val) {

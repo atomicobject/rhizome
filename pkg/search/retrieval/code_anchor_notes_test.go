@@ -40,7 +40,6 @@ func HashText(s string) string {
 		store,
 		[]codeanchor.LanguageIndexer{codeanchor.NewGoIndexer()},
 		codeanchor.WithBasePath(root),
-		codeanchor.WithoutWarmCache(),
 	)
 
 	require.NoError(t, svc.IndexCodeFile(ctx, codeanchor.LangGo, codePath, code))

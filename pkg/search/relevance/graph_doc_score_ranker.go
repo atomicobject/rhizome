@@ -85,9 +85,6 @@ func (r *GraphDocAdjuster) Adjust(ctx context.Context, spec search.QuerySpec, ca
 				confScores[candidatePath] = append(confScores[candidatePath], score)
 			}
 			for path, scores := range confScores {
-				if len(scores) == 0 {
-					continue
-				}
 				sum := 0.0
 				for _, s := range scores {
 					sum += s

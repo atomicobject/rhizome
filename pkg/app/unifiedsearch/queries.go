@@ -9,24 +9,9 @@ import (
 func NormalizeQueryInputs(primary string, extras []string, mode string) []QueryInput {
 	mode = strings.TrimSpace(mode)
 	out := make([]QueryInput, 0, 1+len(extras))
-	seen := make(map[string]struct{}, 1+len(extras))
-
-	add := func(s string) {
-		s = strings.TrimSpace(s)
-		if s == "" {
-			return
-		}
-		if _, ok := seen[s]; ok {
-			return
-		}
-		seen[s] = struct{}{}
-		out = append(out, QueryInput{Text: s, Mode: mode})
-	}
-
-	add(primary)
-	for _, q := range extras {
-		add(q)
-	}
+	forEachUniqueToken([]string{primary}, extras, func(text string) {
+		out = append(out, QueryInput{Text: text, Mode: mode})
+	})
 	return out
 }
 
@@ -72,23 +57,25 @@ func JoinQueryInputs(inputs []QueryInput) string {
 
 func MergeSeedTokens(seeds, files []string) []string {
 	out := make([]string, 0, len(seeds)+len(files))
-	seen := make(map[string]struct{}, len(seeds)+len(files))
-	add := func(s string) {
-		s = strings.TrimSpace(s)
-		if s == "" {
-			return
-		}
-		if _, ok := seen[s]; ok {
-			return
-		}
-		seen[s] = struct{}{}
-		out = append(out, s)
-	}
-	for _, s := range seeds {
-		add(s)
-	}
-	for _, f := range files {
-		add(f)
-	}
+	forEachUniqueToken(seeds, files, func(token string) {
+		out = append(out, token)
+	})
 	return out
+}
+
+func forEachUniqueToken(first, second []string, emit func(string)) {
+	seen := make(map[string]struct{}, len(first)+len(second))
+	for _, group := range [][]string{first, second} {
+		for _, raw := range group {
+			token := strings.TrimSpace(raw)
+			if token == "" {
+				continue
+			}
+			if _, ok := seen[token]; ok {
+				continue
+			}
+			seen[token] = struct{}{}
+			emit(token)
+		}
+	}
 }

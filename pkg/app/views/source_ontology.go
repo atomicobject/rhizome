@@ -395,10 +395,6 @@ func sourceCapPolicy(view viewconfig.ViewDefinition, req ExecuteRequest) SourceC
 	if limit > maxSourceCap {
 		limit = maxSourceCap
 	}
-	if limit <= 0 {
-		limit = defaultSourceCap
-		source = "default"
-	}
 	return SourceCapPolicy{Limit: limit, Source: source}
 }
 func sourceCompletenessForCount(count, limit int) SourceCompleteness {

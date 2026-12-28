@@ -50,7 +50,6 @@ type WeightedRanker struct {
 }
 
 func (r *WeightedRanker) Rank(ctx context.Context, spec QuerySpec, candidates []Candidate) ([]RankedResult, error) {
-	_ = ctx
 	w := r.Weights
 	if w == (Weights{}) {
 		w = DefaultWeights()

@@ -301,19 +301,6 @@ func hasCompleteOntologyNodeIdentity(node readmodel.NodeRow) bool {
 		strings.TrimSpace(node.SourceLocator) != ""
 }
 
-func hasFragment(h knowledge.Handle, frag string) bool {
-	frag = strings.TrimSpace(frag)
-	if frag == "" {
-		return false
-	}
-	for _, f := range h.Fragments {
-		if strings.TrimSpace(f) == frag {
-			return true
-		}
-	}
-	return false
-}
-
 func normalizeCodePath(p string) string {
 	return string(paths.NormalizeCode(filepath.ToSlash(strings.TrimSpace(p))))
 }

@@ -2,7 +2,6 @@ package views
 
 import (
 	"context"
-	"os"
 	"path/filepath"
 	"testing"
 
@@ -11,17 +10,10 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
-func writeVaultFile(t *testing.T, vault, rel, body string) {
-	t.Helper()
-	path := filepath.Join(vault, filepath.FromSlash(rel))
-	require.NoError(t, os.MkdirAll(filepath.Dir(path), 0o755))
-	require.NoError(t, os.WriteFile(path, []byte(body), 0o644))
-}
-
 func writeCustomView(t *testing.T, vault, dir, id, mount, entry, source string) {
 	t.Helper()
-	writeVaultFile(t, vault, dir+"/"+id+".yaml", "apiVersion: rhizome.view.v1\nid: "+id+"\nname: "+id+"\nsource: {kind: custom, entry: "+entry+"}\nmount: "+mount+"\n")
-	writeVaultFile(t, vault, dir+"/"+entry, source)
+	writeSourceFixture(t, vault, dir+"/"+id+".yaml", "apiVersion: rhizome.view.v1\nid: "+id+"\nname: "+id+"\nsource: {kind: custom, entry: "+entry+"}\nmount: "+mount+"\n")
+	writeSourceFixture(t, vault, dir+"/"+entry, source)
 }
 
 func knowledgeSchema() *ontoschema.Schema {
@@ -49,14 +41,14 @@ func TestCatalogCarriesExperienceKeysAndPanels(t *testing.T) {
 	t.Parallel()
 	vault := t.TempDir()
 	site := ".rhizome/modules/ao-kb/views/knowledge"
-	writeVaultFile(t, vault, site+"/experience.yml", "title: Knowledge\ngroup: Knowledge\npanel: knowledge.panel\n")
+	writeSourceFixture(t, vault, site+"/experience.yml", "title: Knowledge\ngroup: Knowledge\npanel: knowledge.panel\n")
 	writeCustomView(t, vault, site, "knowledge.home", "{kind: group, group: Knowledge}", "home.tsx", "export default function Home() { return null }")
 	writeCustomView(t, vault, site, "knowledge.claim", "{kind: node, type: Claim}", "claim.tsx", "export default function Claim() { return null }")
 	writeCustomView(t, vault, site, "knowledge.legacy", "{kind: node, type: Claim}", "legacy.html", "<html></html>")
 	writeCustomView(t, vault, site, "knowledge.named", "{kind: node, type: Claim}", "named.tsx", "export function Named() { return null }")
 	writeCustomView(t, vault, site, "knowledge.panel", "{kind: panel}", "panel.tsx", "export default function Panel() { return null }")
 	// An invalid experience.yml leaves its views as ordinary views.
-	writeVaultFile(t, vault, ".rhizome/views/broken/experience.yml", "group: Knowledge\n")
+	writeSourceFixture(t, vault, ".rhizome/views/broken/experience.yml", "group: Knowledge\n")
 	writeCustomView(t, vault, ".rhizome/views/broken", "broken.page", "{kind: node, type: Broken}", "page.tsx", "export default 1")
 
 	service := New(ServiceOptions{VaultPath: vault, Schema: knowledgeSchema()})
@@ -111,7 +103,7 @@ func TestHiddenViewsTakePartInPanelResolution(t *testing.T) {
 	t.Parallel()
 	vault := t.TempDir()
 	site := ".rhizome/views/notes"
-	writeVaultFile(t, vault, site+"/experience.yml", "title: Notes\npanel: notes.panel\n")
+	writeSourceFixture(t, vault, site+"/experience.yml", "title: Notes\npanel: notes.panel\n")
 	writeCustomView(t, vault, site, "notes.panel", "{kind: panel}", "panel.tsx", "export default function Panel() { return null }")
 	writeCustomView(t, vault, site, "notes.secret", "{kind: standalone, hidden: true}", "secret.tsx", "export default function Secret() { return null }")
 	writeCustomView(t, vault, site, "notes.memo", "{kind: node, type: Memo, hidden: true}", "memo.tsx", "export default function Memo() { return null }")
@@ -145,12 +137,12 @@ func TestCatalogPlacesUngroupedExperiencePagesUnderTheExperience(t *testing.T) {
 	t.Parallel()
 	vault := t.TempDir()
 	titled := ".rhizome/views/planner"
-	writeVaultFile(t, vault, titled+"/experience.yml", "title: Planner\n")
+	writeSourceFixture(t, vault, titled+"/experience.yml", "title: Planner\n")
 	writeCustomView(t, vault, titled, "planner.today", "{kind: standalone}", "today.tsx", "export default function Today() { return null }")
 	writeCustomView(t, vault, titled, "planner.mine", "{kind: standalone, group: Mine}", "mine.tsx", "export default function Mine() { return null }")
 	writeCustomView(t, vault, titled, "planner.legacy", "{kind: standalone}", "legacy.html", "<html></html>")
 	grouped := ".rhizome/views/knowledge"
-	writeVaultFile(t, vault, grouped+"/experience.yml", "title: Library\ngroup: Knowledge\n")
+	writeSourceFixture(t, vault, grouped+"/experience.yml", "title: Library\ngroup: Knowledge\n")
 	writeCustomView(t, vault, grouped, "knowledge.start", "{kind: standalone}", "start.tsx", "export default function Start() { return null }")
 	writeCustomView(t, vault, ".rhizome/views", "loose", "{kind: standalone}", "loose.tsx", "export default function Loose() { return null }")
 

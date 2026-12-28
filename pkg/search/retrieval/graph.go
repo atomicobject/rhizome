@@ -127,30 +127,7 @@ func (r *GraphRetriever) Retrieve(ctx context.Context, spec search.QuerySpec) ([
 				continue
 			}
 			seen[key] = struct{}{}
-			title := nodeTitle(nb)
-			if n, ok := analysis.Nodes[nb]; ok && strings.TrimSpace(n.Title) != "" {
-				title = n.Title
-			}
-			out = append(out, search.Candidate{
-				SourceRef: search.SourceRef{
-					NoteID:     nb,
-					Path:       nb,
-					Title:      title,
-					ChunkIndex: -1,
-				},
-				Handle: knowledge.NoteHandle(nb),
-				Owner:  knowledge.NoteHandle(nb),
-				Evidence: []search.Evidence{{
-					Type:     "graph_proximity",
-					RawScore: 1.0,
-					Source:   "pkg/obsidian/graph",
-					Details: map[string]string{
-						"seed": seedPath,
-						"kind": "neighbor",
-					},
-				}},
-				Type: "note",
-			})
+			out = append(out, buildGraphCandidate("graph_proximity", 1.0, seedPath, "", nb, analysis.Nodes[nb].Title))
 			neighborsAdded++
 		}
 
@@ -178,30 +155,7 @@ func (r *GraphRetriever) Retrieve(ctx context.Context, spec search.QuerySpec) ([
 				continue
 			}
 			seen[key] = struct{}{}
-			title := nodeTitle(member)
-			if n, ok := analysis.Nodes[member]; ok && strings.TrimSpace(n.Title) != "" {
-				title = n.Title
-			}
-			out = append(out, search.Candidate{
-				SourceRef: search.SourceRef{
-					NoteID:     member,
-					Path:       member,
-					Title:      title,
-					ChunkIndex: -1,
-				},
-				Handle: knowledge.NoteHandle(member),
-				Owner:  knowledge.NoteHandle(member),
-				Evidence: []search.Evidence{{
-					Type:     "same_community",
-					RawScore: 0.7,
-					Source:   "pkg/obsidian/graph",
-					Details: map[string]string{
-						"seed":      seedPath,
-						"community": node.Community,
-					},
-				}},
-				Type: "note",
-			})
+			out = append(out, buildGraphCandidate("same_community", 0.7, seedPath, node.Community, member, analysis.Nodes[member].Title))
 			added++
 		}
 	}
@@ -376,12 +330,8 @@ func (r *GraphRetriever) retrieveFromStore(ctx context.Context, spec search.Quer
 			if neighborsAdded >= neighborLimit {
 				break
 			}
-			cleaned, ok := cleanTypedNotePath(nb)
-			if !ok {
-				continue
-			}
-			nb = cleaned
-			if nb == "" || nb == seedPath {
+			nb, ok := cleanTypedNotePath(nb)
+			if !ok || nb == seedPath {
 				continue
 			}
 			key := "note:" + nb
@@ -389,7 +339,7 @@ func (r *GraphRetriever) retrieveFromStore(ctx context.Context, spec search.Quer
 				continue
 			}
 			seen[key] = struct{}{}
-			out = append(out, buildGraphCandidate("graph_proximity", 1.0, seedPath, "", nb, rowsByPath))
+			out = append(out, buildGraphCandidate("graph_proximity", 1.0, seedPath, "", nb, rowsByPath[nb].Title))
 			neighborsAdded++
 		}
 
@@ -414,7 +364,7 @@ func (r *GraphRetriever) retrieveFromStore(ctx context.Context, spec search.Quer
 				continue
 			}
 			seen[key] = struct{}{}
-			out = append(out, buildGraphCandidate("same_community", 0.7, seedPath, score.Community, memberPath, rowsByPath))
+			out = append(out, buildGraphCandidate("same_community", 0.7, seedPath, score.Community, memberPath, rowsByPath[memberPath].Title))
 			added++
 		}
 	}
@@ -423,9 +373,6 @@ func (r *GraphRetriever) retrieveFromStore(ctx context.Context, spec search.Quer
 }
 
 func (r *GraphRetriever) storeGraphFresh(ctx context.Context) (bool, error) {
-	if r.Store == nil {
-		return false, nil
-	}
 	noteState, err := r.Store.GetNoteMetadataState(ctx)
 	if err != nil {
 		return false, err
@@ -447,10 +394,9 @@ func (r *GraphRetriever) storeGraphFresh(ctx context.Context) (bool, error) {
 	return r.Store.ReusedGraphScoresMatch(ctx, noteState)
 }
 
-func buildGraphCandidate(kind string, score float64, seedPath, community, path string, rowsByPath map[string]semdb.NoteMetadataRow) search.Candidate {
-	title := nodeTitle(path)
-	if row, ok := rowsByPath[path]; ok && strings.TrimSpace(row.Title) != "" {
-		title = row.Title
+func buildGraphCandidate(kind string, score float64, seedPath, community, path, title string) search.Candidate {
+	if strings.TrimSpace(title) == "" {
+		title = nodeTitle(path)
 	}
 	details := map[string]string{
 		"seed": seedPath,

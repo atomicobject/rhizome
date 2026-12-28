@@ -176,18 +176,13 @@ func isEvidenceSplitLane(lane string) bool {
 }
 
 func summarizeLaneRuns(runs []laneRun, lane string, evidenceCount int) (LaneState, string) {
-	if len(runs) == 0 {
-		return LaneStateSkipped, "not selected by planner"
-	}
-	var ran, empty bool
+	var ran bool
 	for _, run := range runs {
 		switch run.status {
 		case LaneStateTimedOut, LaneStateCanceled, LaneStateDegraded:
 			return run.status, firstNonEmpty(run.reason, string(run.status))
 		case LaneStateRan:
 			ran = true
-		case LaneStateEmpty:
-			empty = true
 		}
 	}
 	if evidenceCount > 0 || ran {
@@ -199,10 +194,7 @@ func summarizeLaneRuns(runs []laneRun, lane string, evidenceCount int) (LaneStat
 		}
 		return LaneStateRan, ""
 	}
-	if empty {
-		return LaneStateEmpty, "ran but returned no evidence"
-	}
-	return LaneStateUnknown, "planned but no runtime status recorded"
+	return LaneStateEmpty, "ran but returned no evidence"
 }
 
 func laneStateFromErrAndCount(err error, count int) LaneState {
@@ -226,7 +218,7 @@ func laneResultCounts(results []RankedResult) map[string]int {
 	for _, result := range results {
 		seen := map[string]struct{}{}
 		for _, evidence := range result.Evidence {
-			for _, lane := range lanesForEvidence(evidence.Type) {
+			for _, lane := range LanesForEvidence(evidence.Type) {
 				seen[lane] = struct{}{}
 			}
 		}
@@ -237,7 +229,10 @@ func laneResultCounts(results []RankedResult) map[string]int {
 	return counts
 }
 
-func lanesForEvidence(evidenceType string) []string {
+// LanesForEvidence reports which retrieval lanes an evidence type belongs to.
+// Ranking-only observations (query specificity and graph authority) belong
+// to no lane and never corroborate.
+func LanesForEvidence(evidenceType string) []string {
 	switch strings.TrimSpace(evidenceType) {
 	case "note_vector_similarity":
 		return []string{"note_vector"}
@@ -266,9 +261,6 @@ func lanesForEvidence(evidenceType string) []string {
 
 func lanesForRetriever(name string) []string {
 	name = strings.TrimSpace(name)
-	if name == "" {
-		return nil
-	}
 	parts := strings.Split(name, ".")
 	leaf := parts[len(parts)-1]
 	switch leaf {
@@ -308,8 +300,3 @@ func appendUniqueString(values []string, value string) []string {
 	}
 	return append(values, value)
 }
-
-// LanesForEvidence reports which retrieval lanes an evidence type belongs to.
-// Ranking-only observations (query specificity and graph authority) belong
-// to no lane and never corroborate.
-func LanesForEvidence(evidenceType string) []string { return lanesForEvidence(evidenceType) }
