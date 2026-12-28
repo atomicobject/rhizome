@@ -20,6 +20,28 @@ func TestCanonicalSourceResultsGroupsNoteChunksAndRetainsExactEvidence(t *testin
 	require.True(t, hasEvidence(got[0].Evidence, "intel_doc_match"))
 }
 
+func TestCanonicalizeSourcesKeepsParentOfSelectedNode(t *testing.T) {
+	node := func(id, parent string) search.RankedResult {
+		handle := knowledge.NodeChunkHandle(id, "Book.md", "node_body", 0)
+		return search.RankedResult{Candidate: search.Candidate{
+			Type:      "note",
+			Handle:    handle,
+			Owner:     handle.Owner(),
+			SourceRef: search.SourceRef{Path: "Book.md", NodeID: id, ParentNodeID: parent},
+		}}
+	}
+	root := node("book", "")
+	chapter := node("chapter", "book")
+	item := node("item", "chapter")
+
+	for _, pair := range [][2]search.RankedResult{{root, chapter}, {root, item}, {chapter, root}, {item, chapter}} {
+		got := CanonicalizeSources(pair[:])
+		require.Len(t, got, 1)
+		require.Equal(t, pair[0].NodeID, got[0].NodeID)
+		require.Equal(t, pair[0].ParentNodeID, got[0].ParentNodeID)
+	}
+}
+
 func hasEvidence(evidence []search.Evidence, typ string) bool {
 	for _, item := range evidence {
 		if item.Type == typ {
