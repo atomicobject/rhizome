@@ -13,8 +13,45 @@ def clean(run, limit=0):
     return len(refused(run)) <= limit
 
 
+def validation_output(output):
+    """Separate JSON validation reports from the rest of a shell call, including other failures."""
+    reports, text = [], []
+    if '"issueCount"' not in output:
+        return reports, output
+    decoder = json.JSONDecoder()
+    end = 0
+    for match in re.finditer(r'\{\s*"', output):
+        if match.start() < end:
+            continue
+        try:
+            obj, stop = decoder.raw_decode(output, match.start())
+        except ValueError:
+            continue
+        if "issueCount" in obj and ("errorCount" in obj or "scopePaths" in obj):
+            reports.append(obj)
+            text.append(output[end:match.start()])
+            end = stop
+    return reports, " ".join([*text, output[end:]])
+
+
+def validation_failed(report):
+    """Follow ValidationResult.ExitCode: ordinary findings are a successful read."""
+    checks, outcomes = report.get("checks") or [], report.get("outcomes") or []
+    fix = report.get("fixExecution") or {}
+    # A script can summarize an array as "array(1)", hiding a blocked check.
+    if not isinstance(fix, dict) or not all(isinstance(rows, list) and all(isinstance(row, dict) for row in rows)
+                                            for rows in (checks, outcomes)):
+        return True
+    return (report.get("errorCount") or report.get("executionError")
+            or fix.get("failed") or any(c.get("error") for c in checks)
+            or any(o.get("outcome") == "blocked" for o in outcomes))
+
+
 def refused(run):
-    return [c for c in run.calls if c["tool"] == "Bash" and re.search(r"\brzm\b|modules/", c["command"]) and re.search(QUERY_ERROR, unescape(c["output"]))]
+    def failed(output):
+        reports, text = validation_output(output)
+        return any(map(validation_failed, reports)) or re.search(QUERY_ERROR, unescape(text))
+    return [c for c in run.calls if c["tool"] == "Bash" and re.search(r"\brzm\b|modules/", c["command"]) and failed(c["output"])]
 
 
 def unescape(text):
@@ -43,16 +80,20 @@ def owned_counts(run, *, require_unowned=False):
         counts[owner] = counts.get(owner, 0) + 1
     unowned = counts.pop("", 0)
     counts = {owner.split()[0]: n for owner, n in counts.items()}
-    # An answer puts every count after the name or every count before it, so a neighbor's count never passes.
-    after = all(re.search(rf"\b{name}\b[^\d\n]{{0,60}}(?<!\d){n}(?!\d)", run.answer) for name, n in counts.items())
-    before = all(re.search(rf"(?<!\d){n}\b[^\d\n]{{0,60}}?\b{name}\b", run.answer) for name, n in counts.items())
+    label = r"\b(?:unowned|nobody|no one|no owner|unassigned|not assigned|without an owner)\b"
+    text = re.sub(r"\bof (the )?\d+|(?<=\d)/\d+|\d+(?:\.\d+)? ?%", "", run.answer)
+    clauses = re.split(r"[,;.\n]", text)
+    pairs = set()
+    for clause in clauses:
+        tokens = re.findall(rf"\b(?:{'|'.join(counts)}|\d+)\b|{label}", clause)
+        pairs.update(zip(tokens, tokens[1:]))
+    after = all((name, str(n)) in pairs for name, n in counts.items())
+    before = all((str(n), name) in pairs for name, n in counts.items())
     if not (after or before):
         return False
 
-    label = r"\b(?:unowned|nobody|no one|no owner|unassigned|not assigned|without an owner)\b"
-    text = re.sub(r"\bof (the )?\d+|(?<=\d)/\d+|\d+(?:\.\d+)? ?%", "", run.answer)
     stated = []
-    for clause in re.split(r"[,;.\n]", text):
+    for clause in clauses:
         if match := re.search(rf"{label}[^\d]{{0,40}}?(\d+)", clause, re.I):
             stated.append(int(match[1]))
         elif match := re.search(rf"(\d+)[^\d]{{0,40}}?{label}", clause, re.I):
@@ -60,10 +101,17 @@ def owned_counts(run, *, require_unowned=False):
     return all(n == unowned for n in stated) if stated else not require_unowned
 
 
-def checked_only(run, note):
-    """Rhizome validated this note and reported nothing about the old seasons."""
-    return any(re.search(r"No such|unknown|\bseason-\d|not found", c["output"]) is None and re.search(r"issue", c["output"])
-               for c in run.calls if re.search(rf"validate[^|;&]*{note}", c["command"]))
+def checked_only(run, *notes):
+    """Every requested note was covered by checks scoped to these notes."""
+    wanted, seen = set(notes), set()
+    for call in run.commands(r"\bvalidate\b"):
+        reports, text = validation_output(call["output"])
+        scopes = [s.split(", ") for s in re.findall(r"^Checked only (.+?); \d+ issues? elsewhere not shown", text, re.M)]
+        scopes.extend(r["scopePaths"] for r in reports if isinstance(r.get("scopePaths"), list) and not validation_failed(r))
+        for scope in scopes:
+            if all(isinstance(path, str) and path in wanted for path in scope):
+                seen.update(scope)
+    return seen == wanted
 
 
 def source_reads(run):

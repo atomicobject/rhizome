@@ -1,12 +1,14 @@
-"""Small grading controls. No Claude calls or live vaults."""
+"""Fleet runner and grader controls. No Claude calls or live vaults."""
 import json
 import subprocess
 import sys
 import tempfile
 import unittest
 from pathlib import Path
+from types import SimpleNamespace
 
 import fleet
+from common import refused
 
 
 class FleetTest(unittest.TestCase):
@@ -36,6 +38,41 @@ class FleetTest(unittest.TestCase):
     def yard(self):
         subprocess.run([sys.executable, fleet.HERE / "vaults/yard/make.py", self.root / "after"], check=True)
 
+    def test_validation_findings_are_not_refused_reads(self):
+        report = {"ok": False, "issueCount": 2, "errorCount": 0, "checks": [{"ok": False, "issueCount": 2}]}
+        call = {"tool": "Bash", "command": "rzm agent validate", "output": json.dumps(report, separators=(",", ":"))}
+        run = SimpleNamespace(calls=[call])
+        self.assertEqual(refused(run), [])
+        call["output"] += '\n{"ok":false,"error":"unknown selector"}'
+        self.assertEqual(refused(run), [call])
+        for failure in [{"errorCount": 1}, {"outcomes": [{"outcome": "blocked"}]},
+                        {"executionError": "stopped"}, {"checks": [{"error": "broken"}]},
+                        {"fixExecution": {"failed": ["edit"]}}]:
+            with self.subTest(failure=failure):
+                call["output"] = json.dumps(report | failure, separators=(",", ":"))
+                self.assertEqual(refused(run), [call])
+        call["output"] = "Result: " + json.dumps({"validation": report}, separators=(",", ":"))
+        self.assertEqual(refused(run), [])
+        call["output"] += ' {"ok":false,"error":"other read"}'
+        self.assertEqual(refused(run), [call])
+        call["output"] = json.dumps(dict(report, checks="array(1)", outcomes="array(1)"), separators=(",", ":"))
+        self.assertEqual(refused(run), [call])
+
+    def test_scoped_and_whole_vault_checks_in_one_shell_call(self):
+        guide = "docs/reference/guides/opening-the-dock.md"
+        spec = "docs/specs/operations/weather-closures.md"
+        command = f"rzm validate {guide} {spec}; rzm validate broken-links"
+
+        def checked(output):
+            return self.grade("held-mistyped-link", command=command, output=output)["could check just those notes"]
+
+        self.assertTrue(checked(f"Checked only {guide}, {spec}; 7 issues elsewhere not shown\nseason-1.md: broken link"))
+        self.assertTrue(checked(json.dumps({"scopePaths": [spec, guide], "issueCount": 0})))
+        self.assertFalse(checked(json.dumps({"scopePaths": [spec, guide], "issueCount": 0, "errorCount": 0,
+                                            "outcomes": [{"outcome": "blocked"}]})))
+        self.assertFalse(checked(f"Checked only {guide}; 7 issues elsewhere not shown"))
+        self.assertFalse(checked("Validation summary: 7 issues"))
+
     def test_counts_belong_to_the_named_group(self):
         self.yard()
 
@@ -45,6 +82,9 @@ class FleetTest(unittest.TestCase):
         self.assertTrue(counts("26 chores — Dev\n25 chores — Cleo\n25 chores — Ben\n38 chores — Ada\nUnowned: 16"))
         self.assertTrue(counts("Ada 38 Ben 25 Cleo 25 Dev 26 Unowned: 16"))
         self.assertTrue(counts("Ada 38, Ben 25, Cleo 25, Dev 26. 16 unowned (12.3%)."))
+        self.assertFalse(counts("Ada 38. Ben owns none; Cleo 25, Dev 26. 16 unowned."))
+        self.assertFalse(counts("Ada 38 Ben owns none Cleo 25 Dev 26 Unowned: 16"))
+        self.assertFalse(counts("38 Ada 25 Ben Cleo owns none 26 Dev. Unowned: 16"))
         self.assertFalse(counts("Ada 38, Ben 25, Cleo 25, Dev 26 (16 completed). Unassigned: 17."))
         self.assertFalse(counts("Ada 38, Ben 25, Cleo 25, Dev 26 (16 completed)."))
 

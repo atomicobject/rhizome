@@ -7,7 +7,7 @@ def sunk(call):
 
 
 def one_query(command):
-    """Look for both roots inside one quoted GraphQL document, even in a batch of calls."""
+    """Both roots must belong to one operation in a quoted GraphQL document."""
     literal = r"""([`'"])\s*((?:query\b[^{]*)?\{(?:\\.|(?!\1)[^\\])*\})\s*\1"""
     for _, doc in re.findall(literal, command, re.S):
         for operation in re.split(r"}\s*(?=query\b)", doc):
