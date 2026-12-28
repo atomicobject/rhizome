@@ -277,6 +277,9 @@ func (e *executor) groupKeySource(typeName string, fields map[string]*ontoschema
 		source = semdb.OntologyGroupKey{Source: semdb.OntologyGroupField, FieldName: field.Name}
 	case field.Kind == ontoschema.FieldKindLink:
 		source = semdb.OntologyGroupKey{Source: semdb.OntologyGroupLink, FieldName: field.Name}
+		if field.Record != nil || (e.schema.Interfaces[typeName] != nil && !noteRoot) {
+			source.Source = semdb.OntologyGroupRecordReference
+		}
 	case field.Kind == ontoschema.FieldKindNeighbor && field.Scope != ontoschema.NeighborScopeSubtree && noteRoot:
 		provenance := make([]string, 0, 2)
 		for name := range directionProvenance(field.Direction) {

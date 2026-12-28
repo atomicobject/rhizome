@@ -14,8 +14,10 @@ type OntologyGroupSource string
 const (
 	// OntologyGroupField reads a field's authored text (value_text).
 	OntologyGroupField OntologyGroupSource = "field"
-	// OntologyGroupLink reads a link field's resolved target note path.
+	// OntologyGroupLink reads the structural edges of an @link field.
 	OntologyGroupLink OntologyGroupSource = "link"
+	// OntologyGroupRecordReference reads bound @references targets, whose edges are optional.
+	OntologyGroupRecordReference OntologyGroupSource = "record_reference"
 	// OntologyGroupTags reads the record note's native tags.
 	OntologyGroupTags OntologyGroupSource = "tags"
 	// OntologyGroupNeighbors reads the record note's ambient edges.
@@ -109,15 +111,22 @@ func (k OntologyGroupKey) ByNotePath() bool {
 }
 
 // ontologyGroupKeySQL selects (owner, value) rows for every node of the plan's
-// types; the caller keeps the matched ones. Owners are node IDs for field
-// rows and note paths for tag and edge rows.
+// types; the caller keeps the matched ones. Only tags and neighbors use
+// note paths as owners.
 func ontologyGroupKeySQL(typeNames []string, key OntologyGroupKey) (string, []any, bool, error) {
 	types := sqlPlaceholderList(len(typeNames))
 	typeArgs := sliceAny(typeNames)
 	switch key.Source {
-	case OntologyGroupField, OntologyGroupLink:
+	case OntologyGroupLink:
+		return fmt.Sprintf(`SELECT n.node_id, e.dst_path FROM ontology_nodes n
+			JOIN ontology_edges e ON e.src_path = n.note_path
+				AND e.src_node_id = CASE WHEN n.node_kind = 'NOTE' THEN '' ELSE json_extract(n.node_ref_json, '$.nodeId') END
+			WHERE n.type_name IN (%s) AND e.structural = 1 AND e.relation_name = ?
+				AND e.provenance = 'field' AND e.dst_node_id = ''`,
+			types), append(typeArgs, key.FieldName), false, nil
+	case OntologyGroupField, OntologyGroupRecordReference:
 		column, present := "value_text", "value_norm != ''"
-		if key.Source == OntologyGroupLink {
+		if key.Source == OntologyGroupRecordReference {
 			column, present = "target_note_path", "target_note_path != ''"
 		}
 		args := append(typeArgs, strings.ToLower(strings.TrimSpace(key.FieldName)))
