@@ -37,11 +37,19 @@ type rewrittenNarrative struct {
 	newText    string
 }
 
+type sectionStartEntry struct {
+	section *SectionNode
+	parent  *SectionNode
+}
+
 type replayTracker struct {
 	nodes           []trackedNode
 	narratives      []trackedNarrative
 	extraNarratives []trackedNarrative
 	rewritten       []rewrittenNarrative
+	cachedSnapshot  *DocumentSnapshot
+	cachedResolver  *projectionResolver
+	cachedByStart   map[int]sectionStartEntry
 }
 
 func newReplayTracker(state *documentState, ops []editOp) *replayTracker {
@@ -63,8 +71,11 @@ func newReplayTracker(state *documentState, ops []editOp) *replayTracker {
 	}
 
 	tracker := &replayTracker{
-		nodes:      make([]trackedNode, len(ops)),
-		narratives: make([]trackedNarrative, len(ops)),
+		nodes:          make([]trackedNode, len(ops)),
+		narratives:     make([]trackedNarrative, len(ops)),
+		cachedSnapshot: initialSnapshot,
+		cachedResolver: initialResolver,
+		cachedByStart:  indexSectionsByStart(initialSnapshot.Sections),
 	}
 
 	for i, op := range ops {
@@ -148,7 +159,7 @@ func (t *replayTracker) resolveOp(state *documentState, opIndex int, op editOp) 
 	if err != nil {
 		return op, err
 	}
-	resolver, err := newProjectionResolver(snapshot, state.schema)
+	resolver, byStart, err := t.resolverForSnapshot(snapshot, state.schema)
 	if err != nil {
 		return op, err
 	}
@@ -160,7 +171,8 @@ func (t *replayTracker) resolveOp(state *documentState, opIndex int, op editOp) 
 		}
 		return op, nil
 	}
-	section, parent := findSectionAtStart(snapshot.Sections, tn.startByte)
+	entry := byStart[tn.startByte]
+	section, parent := entry.section, entry.parent
 	if section == nil || section.Level != tn.level {
 		return op, fmt.Errorf("%w: section %s no longer exists at its tracked location", errMissingNode, tn.originalRef.String())
 	}
@@ -351,23 +363,37 @@ func shiftTrackedStart(pos int, r ByteRange, delta int) (int, bool) {
 	return 0, true
 }
 
-func findSectionAtStart(nodes []*SectionNode, startByte int) (*SectionNode, *SectionNode) {
-	var walk func(parent *SectionNode, list []*SectionNode) (*SectionNode, *SectionNode)
-	walk = func(parent *SectionNode, list []*SectionNode) (*SectionNode, *SectionNode) {
+func (t *replayTracker) resolverForSnapshot(snapshot *DocumentSnapshot, schema *ontoschema.Schema) (*projectionResolver, map[int]sectionStartEntry, error) {
+	if t.cachedSnapshot == snapshot && t.cachedResolver != nil && t.cachedByStart != nil {
+		return t.cachedResolver, t.cachedByStart, nil
+	}
+	resolver, err := newProjectionResolver(snapshot, schema)
+	if err != nil {
+		return nil, nil, err
+	}
+	byStart := indexSectionsByStart(snapshot.Sections)
+	t.cachedSnapshot = snapshot
+	t.cachedResolver = resolver
+	t.cachedByStart = byStart
+	return resolver, byStart, nil
+}
+
+func indexSectionsByStart(nodes []*SectionNode) map[int]sectionStartEntry {
+	byStart := make(map[int]sectionStartEntry)
+	var walk func(parent *SectionNode, list []*SectionNode)
+	walk = func(parent *SectionNode, list []*SectionNode) {
 		for _, node := range list {
 			if node == nil {
 				continue
 			}
-			if node.StartByte == startByte {
-				return node, parent
+			if _, exists := byStart[node.StartByte]; !exists {
+				byStart[node.StartByte] = sectionStartEntry{section: node, parent: parent}
 			}
-			if found, foundParent := walk(node, node.Children); found != nil {
-				return found, foundParent
-			}
+			walk(node, node.Children)
 		}
-		return nil, nil
 	}
-	return walk(nil, nodes)
+	walk(nil, nodes)
+	return byStart
 }
 
 func findSectionParent(nodes []*SectionNode, targetID string) *SectionNode {
