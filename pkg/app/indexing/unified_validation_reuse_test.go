@@ -2,8 +2,6 @@ package indexing
 
 import (
 	"context"
-	"os"
-	"path/filepath"
 	"testing"
 
 	"github.com/atomicobject/rhizome/internal/testkit"
@@ -21,9 +19,7 @@ func TestRunUnifiedCoreReusesMatchingValidationSnapshot(t *testing.T) {
 	root := t.TempDir()
 	write := func(rel, content string) {
 		t.Helper()
-		abs := filepath.Join(root, filepath.FromSlash(rel))
-		require.NoError(t, os.MkdirAll(filepath.Dir(abs), 0o755))
-		require.NoError(t, os.WriteFile(abs, []byte(content), 0o600))
+		writeTouchParityNote(t, root, rel, content)
 	}
 	write(".rhizome/config.yml", "notes:\n  includes: ['notes/*.md']\nnoteEmbeddings: {enabled: false}\ncodeEmbeddings: {enabled: false}\nvalidation:\n  brokenLinks:\n    placeholders: strict\n")
 	write(".rhizome/ontology/schema.graphql", "type Doc @node(paths: [\"notes/*.md\"]) { title: String }\n")
@@ -33,17 +29,9 @@ func TestRunUnifiedCoreReusesMatchingValidationSnapshot(t *testing.T) {
 		t.Helper()
 		def, err := repoconfig.LoadDefinitionFromPath(root)
 		require.NoError(t, err)
-		collector := indexingperf.New()
-		require.NoError(t, runUnifiedCoreForTest(t, indexingperf.WithCollector(ctx, collector), UnifiedOptions{
+		return runAndCountValidationSpans(t, ctx, UnifiedOptions{
 			VaultPath: root, VaultDef: def, NoteMetadata: testkit.NoteMetadataIndexer(t), SkipConfigPersistence: true,
-		}))
-		var spans int64
-		for _, span := range collector.Snapshot().Spans {
-			if span.Name == "validation_snapshot" {
-				spans += span.Count
-			}
-		}
-		return spans
+		})
 	}
 	readState := func() semdb.ValidationStateSnapshot {
 		t.Helper()
@@ -90,9 +78,7 @@ func TestRunUnifiedCoreInvalidSchemaAgreesWithLiveFingerprint(t *testing.T) {
 	root := t.TempDir()
 	write := func(rel, content string) {
 		t.Helper()
-		abs := filepath.Join(root, filepath.FromSlash(rel))
-		require.NoError(t, os.MkdirAll(filepath.Dir(abs), 0o755))
-		require.NoError(t, os.WriteFile(abs, []byte(content), 0o600))
+		writeTouchParityNote(t, root, rel, content)
 	}
 	write(".rhizome/config.yml", "notes:\n  includes: ['notes/*.md']\ncode: {enabled: true}\nnoteEmbeddings: {enabled: false}\ncodeEmbeddings: {enabled: false}\nvalidation:\n  brokenLinks:\n    placeholders: strict\n")
 	write(".rhizome/ontology/schema.graphql", "type Broken { missing_brace\n")
@@ -102,22 +88,10 @@ func TestRunUnifiedCoreInvalidSchemaAgreesWithLiveFingerprint(t *testing.T) {
 	require.NoError(t, err)
 	meta := testkit.NoteMetadataIndexer(t)
 
-	run := func() int64 {
-		t.Helper()
-		collector := indexingperf.New()
-		require.NoError(t, runUnifiedCoreForTest(t, indexingperf.WithCollector(ctx, collector), UnifiedOptions{
-			VaultPath: root, VaultDef: def, NoteMetadata: meta, SkipConfigPersistence: true,
-		}))
-		var spans int64
-		for _, span := range collector.Snapshot().Spans {
-			if span.Name == "validation_snapshot" {
-				spans += span.Count
-			}
-		}
-		return spans
-	}
-
-	require.Equal(t, int64(1), run())
+	spans := runAndCountValidationSpans(t, ctx, UnifiedOptions{
+		VaultPath: root, VaultDef: def, NoteMetadata: meta, SkipConfigPersistence: true,
+	})
+	require.Equal(t, int64(1), spans)
 
 	// Store-only fingerprint (RefreshCoordinator path) must compute the exact same
 	// ConfigIdentity, SchemaIdentity, and InputRevision as RunUnifiedCore even with
@@ -146,9 +120,7 @@ func TestAutomaticBootCatchUpLeavesValidationToServe(t *testing.T) {
 	root := t.TempDir()
 	write := func(rel, content string) {
 		t.Helper()
-		abs := filepath.Join(root, filepath.FromSlash(rel))
-		require.NoError(t, os.MkdirAll(filepath.Dir(abs), 0o755))
-		require.NoError(t, os.WriteFile(abs, []byte(content), 0o600))
+		writeTouchParityNote(t, root, rel, content)
 	}
 	write(".rhizome/config.yml", "notes:\n  includes: ['notes/*.md']\nnoteEmbeddings: {enabled: false}\ncodeEmbeddings: {enabled: false}\n")
 	write("notes/one.md", "# One\n\nBody.\n")
@@ -169,4 +141,32 @@ func TestAutomaticBootCatchUpLeavesValidationToServe(t *testing.T) {
 	read, err := store.GetValidationStateSnapshot(ctx)
 	require.NoError(t, err)
 	require.False(t, read.HasSnapshot)
+}
+
+func runAndCountProviderTexts(t *testing.T, ctx context.Context, opts UnifiedOptions) (int64, map[string]int64) {
+	t.Helper()
+	collector := indexingperf.New()
+	require.NoError(t, runUnifiedCoreForTest(t, indexingperf.WithCollector(ctx, collector), opts))
+	var total int64
+	byPhase := map[string]int64{}
+	for _, counter := range collector.Snapshot().Counters {
+		if counter.Name == string(indexingperf.ProviderTexts) && counter.Total != 0 {
+			total += counter.Total
+			byPhase[counter.Phase] += counter.Total
+		}
+	}
+	return total, byPhase
+}
+
+func runAndCountValidationSpans(t *testing.T, ctx context.Context, opts UnifiedOptions) int64 {
+	t.Helper()
+	collector := indexingperf.New()
+	require.NoError(t, runUnifiedCoreForTest(t, indexingperf.WithCollector(ctx, collector), opts))
+	var spans int64
+	for _, span := range collector.Snapshot().Spans {
+		if span.Name == "validation_snapshot" {
+			spans += span.Count
+		}
+	}
+	return spans
 }

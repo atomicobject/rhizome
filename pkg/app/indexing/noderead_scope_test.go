@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"path/filepath"
+	"slices"
 	"sync"
 	"testing"
 
@@ -59,11 +60,11 @@ func TestIndexerStyleNodeReadScopesRunConcurrentlyWithoutSharedMutableCache(t *t
 					return
 				}
 				paths := []string{result.Edges[0].Target.NotePath, result.Edges[1].Target.NotePath}
-				if !containsPath(paths, "notes/shared.md") {
+				if !slices.Contains(paths, "notes/shared.md") {
 					errs <- fmt.Errorf("missing shared target for %s in %v", source, paths)
 					return
 				}
-				if !containsPath(paths, sourceSpecificTarget(source)) {
+				if !slices.Contains(paths, sourceSpecificTarget(source)) {
 					errs <- fmt.Errorf("missing source target for %s in %v", source, paths)
 				}
 			}(source)
@@ -85,13 +86,4 @@ func sourceSpecificTarget(source string) string {
 	default:
 		return ""
 	}
-}
-
-func containsPath(paths []string, want string) bool {
-	for _, path := range paths {
-		if path == want {
-			return true
-		}
-	}
-	return false
 }

@@ -16,13 +16,6 @@ type reverseIndexStoreStub struct {
 	reverseVersion string
 	reverseOK      bool
 	reverseErr     error
-
-	backfillReady bool
-	backfillOK    bool
-	backfillErr   error
-
-	backfillValues []bool
-	versionValues  []string
 }
 
 func (s *reverseIndexStoreStub) IndexerVersion(ctx context.Context) (string, bool, error) {
@@ -31,20 +24,6 @@ func (s *reverseIndexStoreStub) IndexerVersion(ctx context.Context) (string, boo
 
 func (s *reverseIndexStoreStub) ReverseIndexVersion(ctx context.Context) (string, bool, error) {
 	return s.reverseVersion, s.reverseOK, s.reverseErr
-}
-
-func (s *reverseIndexStoreStub) ReverseIndexBackfillComplete(ctx context.Context) (bool, bool, error) {
-	return s.backfillReady, s.backfillOK, s.backfillErr
-}
-
-func (s *reverseIndexStoreStub) SetReverseIndexBackfillComplete(ctx context.Context, complete bool) error {
-	s.backfillValues = append(s.backfillValues, complete)
-	return nil
-}
-
-func (s *reverseIndexStoreStub) SetReverseIndexVersion(ctx context.Context, version string) error {
-	s.versionValues = append(s.versionValues, version)
-	return nil
 }
 
 func TestEnsureReverseIndexReadiness_NoResetWhenVersionsMatch(t *testing.T) {
@@ -59,8 +38,6 @@ func TestEnsureReverseIndexReadiness_NoResetWhenVersionsMatch(t *testing.T) {
 
 	reset := reverseIndexNeedsRebuild(context.Background(), store, nil)
 	require.False(t, reset)
-	require.Empty(t, store.backfillValues)
-	require.Empty(t, store.versionValues)
 }
 
 func TestEnsureReverseIndexReadiness_ResetsExternalTargetFoundationVersions(t *testing.T) {

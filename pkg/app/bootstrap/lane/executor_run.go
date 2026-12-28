@@ -26,7 +26,6 @@ func (e *Executor) work() {
 			select {
 			case <-e.ctx.Done():
 				timer.Stop()
-				e.drain()
 				return
 			case <-e.wake:
 				timer.Stop()
@@ -35,23 +34,10 @@ func (e *Executor) work() {
 		default:
 			select {
 			case <-e.ctx.Done():
-				e.drain()
 				return
 			case <-e.wake:
 			}
 		}
-	}
-}
-
-// drain finishes anything still queued after Close cancelled the lane.
-func (e *Executor) drain() {
-	e.mu.Lock()
-	dropped := e.queue
-	e.queue = nil
-	e.mu.Unlock()
-	for _, h := range dropped {
-		h.neverRan = true
-		h.finish(ErrClosed)
 	}
 }
 
@@ -120,7 +106,7 @@ func (e *Executor) run(h *jobHandle) {
 	ctx = indexingperf.WithCollector(ctx, h.collector)
 	h.pickedAt = time.Now()
 	h.queueWait = h.pickedAt.Sub(h.started)
-	h.startMemory = e.readMemory()
+	h.startMemory = h.sampleMemory()
 	indexingperf.ObserveLatency(ctx, indexingperf.LaneQueueWait, h.queueWait)
 	h.diagnosticEvent(slog.LevelInfo, "job.started")
 	// Publish cancellation before the job can be observed running, so a Cancel

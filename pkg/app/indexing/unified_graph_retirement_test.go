@@ -102,22 +102,11 @@ func TestUnifiedIndexComputesGraphScoresForLargeMultiSectionNotes(t *testing.T) 
 	run()
 
 	store := openTouchParityStore(t, root)
-	persisted, err := store.GraphDocScores(t.Context())
-	require.NoError(t, err)
-	want, err := graphindex.ComputeDerivedScores(t.Context(), store, graphindex.DocScoresOptions{VaultRoot: root})
-	require.NoError(t, err)
-	require.Len(t, persisted, len(want.Documents))
+	persisted := requireScoresMatchComputed(t, t.Context(), root, store)
 
 	byPath := make(map[string]int, len(persisted))
 	for i := range persisted {
 		byPath[persisted[i].DocPath] = i
-		require.Equal(t, want.Documents[i].DocPath, persisted[i].DocPath)
-		require.Equal(t, want.Documents[i].DocType, persisted[i].DocType)
-		require.Equal(t, want.Documents[i].Community, persisted[i].Community)
-		require.Equal(t, want.Documents[i].Inbound, persisted[i].Inbound)
-		require.Equal(t, want.Documents[i].Outbound, persisted[i].Outbound)
-		require.InDelta(t, want.Documents[i].Hub, persisted[i].Hub, 1e-12)
-		require.InDelta(t, want.Documents[i].Authority, persisted[i].Authority, 1e-12)
 	}
 	require.Contains(t, byPath, "notes/hub.md")
 	require.Contains(t, byPath, "notes/target.md")

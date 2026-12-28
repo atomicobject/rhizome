@@ -35,10 +35,7 @@ func enableCodeOnFixture(t *testing.T, f *fixture, configure func(*anchors.Confi
 
 func ackAllDerived(t *testing.T, f *fixture, res indexcore.Result) {
 	t.Helper()
-	ctx := context.Background()
-	for _, ticket := range res.DerivedWork {
-		require.NoError(t, f.store.AckDerivedWork(ctx, []anchors.DerivedWork{ticket}))
-	}
+	require.NoError(t, f.store.AckDerivedWork(context.Background(), res.DerivedWork))
 }
 
 func TestCodeNoteRefs_MultiOccurrenceRoundTrip(t *testing.T) {

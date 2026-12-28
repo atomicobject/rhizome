@@ -12,7 +12,6 @@ import (
 
 	codeanchor "github.com/atomicobject/rhizome/pkg/anchors"
 	"github.com/atomicobject/rhizome/pkg/app/bootstrap/lane"
-	"github.com/atomicobject/rhizome/pkg/app/indexing"
 	"github.com/atomicobject/rhizome/pkg/diagnostics"
 	"github.com/atomicobject/rhizome/pkg/embeddings"
 	"github.com/atomicobject/rhizome/pkg/embedindex"
@@ -284,34 +283,9 @@ func TestLiveRestartBackgroundIndexerBootCatchUpPreservesDelayedReadyTicketBacko
 				DisableWatchHub:     true,
 				DisableSessionStore: true,
 				BackgroundIndexer: func(ctx context.Context, noteMeta notemeta.Indexer, vaultPath string, vaultDef obsidian.VaultDefinition, _ bool) error {
-					var runtime *LiveRuntime
-					for runtime == nil {
-						runtime = rtPtr.Load()
-						if runtime == nil {
-							time.Sleep(5 * time.Millisecond)
-						}
-					}
-					runCfg := runtime.Configuration()
-					h, _, submitErr := runtime.Lane().Submit(ctx, lane.Request{
-						Kind: lane.KindBootCatchUp,
-						Run: func(jobCtx context.Context, lease *indexlock.Lease, _ lane.Reporter) error {
-							return indexing.RunUnifiedCore(jobCtx, lease, indexing.UnifiedOptions{
-								VaultPath:             vaultPath,
-								VaultDef:              vaultDef,
-								Config:                &runCfg,
-								NoteMetadata:          noteMeta,
-								SkipConfigPersistence: true,
-								AutomaticBootCatchUp:  true,
-							})
-						},
-					})
-					if submitErr != nil {
-						bootDone <- submitErr
-						return submitErr
-					}
-					<-h.Done()
-					bootDone <- h.Err()
-					return h.Err()
+					err := runTestBootCatchUp(ctx, &rtPtr, noteMeta, vaultPath, vaultDef)
+					bootDone <- err
+					return err
 				},
 			})
 			require.NoError(t, err)

@@ -38,9 +38,6 @@ func newIntegratedProgress(base ProgressBar, verbose bool) *integratedProgress {
 }
 
 func (p *integratedProgress) Println(msg string) {
-	if p == nil {
-		return
-	}
 	msg = strings.TrimSpace(msg)
 	if msg == "" {
 		return
@@ -51,10 +48,6 @@ func (p *integratedProgress) Println(msg string) {
 }
 
 func (p *integratedProgress) Update(done, total int) {
-	if p == nil {
-		return
-	}
-
 	p.mu.Lock()
 	defer p.mu.Unlock()
 
@@ -95,19 +88,12 @@ func (p *integratedProgress) updateLabelAndProgress(label string, done, total in
 }
 
 func (p *integratedProgress) SetStage(label string) {
-	if p == nil {
-		return
-	}
 	p.mu.Lock()
 	defer p.mu.Unlock()
 	p.updateLabelAndProgress(label, p.lastDone, unifiedProgressTotal)
 }
 
 func (p *integratedProgress) SetSegment(start, end int) {
-	if p == nil {
-		return
-	}
-
 	p.mu.Lock()
 	defer p.mu.Unlock()
 	if start < 0 {
@@ -128,9 +114,6 @@ func (p *integratedProgress) SetSegment(start, end int) {
 }
 
 func (p *integratedProgress) Finish(label string) {
-	if p == nil {
-		return
-	}
 	p.mu.Lock()
 	defer p.mu.Unlock()
 	p.segStart = finalPhaseEnd
@@ -140,9 +123,6 @@ func (p *integratedProgress) Finish(label string) {
 }
 
 func (p *integratedProgress) AdvanceTo(label string, value int) {
-	if p == nil {
-		return
-	}
 	if value < 0 {
 		value = 0
 	}

@@ -369,7 +369,7 @@ func TestCapabilityNotRequestedErrorIsTypedAndSentinelMatchable(t *testing.T) {
 
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			err := capabilityNotRequested(tt.capability)
+			var err error = ErrCapabilityNotRequested{Capability: tt.capability}
 			if err.Error() != tt.message {
 				t.Fatalf("message mismatch: got %q want %q", err.Error(), tt.message)
 			}
@@ -469,16 +469,6 @@ func TestQueryEmbeddingConfigsCompatible(t *testing.T) {
 	}
 	if queryEmbeddingConfigsCompatible(base, embeddings.Config{Provider: "voyage", Model: "voyage-4-lite", Endpoint: "https://other.example/v1/embeddings", Dimensions: 1024}) {
 		t.Fatal("different endpoints must not share a query provider")
-	}
-}
-
-func TestShouldStartLegacyCodeAnchorSubscriber(t *testing.T) {
-	t.Parallel()
-	if shouldStartLegacyCodeAnchorSubscriber(true) {
-		t.Fatalf("legacy codeanchor subscriber should stay off when unified watcher is available")
-	}
-	if !shouldStartLegacyCodeAnchorSubscriber(false) {
-		t.Fatalf("legacy codeanchor subscriber should remain fallback when unified watcher is unavailable")
 	}
 }
 

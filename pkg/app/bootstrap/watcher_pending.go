@@ -244,16 +244,6 @@ func (w *unifiedSemanticWatcher) finishBootCatchUp(completedFullIndex bool) {
 	w.pendingMu.Unlock()
 }
 
-func (w *unifiedSemanticWatcher) takePendingWatchEvents() (map[string]watchDirtyKind, bool) {
-	dirty, _, _, resync, _, _ := w.takePendingWatchBatch()
-	return dirty, resync
-}
-
-func (w *unifiedSemanticWatcher) takePendingWatchInputs() (map[string]watchDirtyKind, bool, map[string]int64) {
-	dirty, _, _, resync, _, reasons := w.takePendingWatchBatch()
-	return dirty, resync, reasons
-}
-
 func (w *unifiedSemanticWatcher) takePendingWatchBatch() (map[string]watchDirtyKind, map[string]struct{}, map[string]struct{}, bool, bool, map[string]int64) {
 	w.pendingMu.Lock()
 	defer w.pendingMu.Unlock()
@@ -272,10 +262,6 @@ func (w *unifiedSemanticWatcher) takePendingWatchBatch() (map[string]watchDirtyK
 }
 
 // Retry old work without overwriting events received while it was running.
-func (w *unifiedSemanticWatcher) restoreWatchEvents(dirty map[string]watchDirtyKind, resync bool) {
-	w.restoreWatchInputs(dirty, resync, nil)
-}
-
 func (w *unifiedSemanticWatcher) restoreWatchInputs(dirty map[string]watchDirtyKind, resync bool, reasons map[string]int64) {
 	w.restoreWatchBatch(dirty, nil, nil, resync, false, reasons)
 }

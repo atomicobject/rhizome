@@ -78,9 +78,14 @@ func capturePersistedCodeSnapshot(t *testing.T, f *fixture) persistedCodeSnapsho
 
 func newCrossPackageGoFixture(t *testing.T, files map[string]string) *fixture {
 	t.Helper()
+	return newGoModuleFixture(t, files, "example.com/tiny", "pkg", "scope-go-crosspkg-v1")
+}
+
+func newGoModuleFixture(t *testing.T, files map[string]string, module, root, scopeHash string) *fixture {
+	t.Helper()
 	ctx := context.Background()
 	f := newFixtureWithContext(t, ctx)
-	require.NoError(t, os.WriteFile(filepath.Join(f.root, "go.mod"), []byte("module example.com/tiny\n\ngo 1.24\n"), 0o600))
+	require.NoError(t, os.WriteFile(filepath.Join(f.root, "go.mod"), []byte("module "+module+"\n\ngo 1.24\n"), 0o600))
 	for rel, content := range files {
 		abs := filepath.Join(f.root, filepath.FromSlash(rel))
 		require.NoError(t, os.MkdirAll(filepath.Dir(abs), 0o755))
@@ -88,9 +93,9 @@ func newCrossPackageGoFixture(t *testing.T, files map[string]string) *fixture {
 	}
 	require.NoError(t, f.writer.Close())
 	f.request.CodeConfig.Enabled = true
-	f.request.CodeConfig.GoRoots = []string{"pkg"}
+	f.request.CodeConfig.GoRoots = []string{root}
 	f.request.ParserConfigHash = f.request.CodeConfig.ParserConfigHash()
-	f.request.ScopeConfigHash = "scope-go-crosspkg-v1"
+	f.request.ScopeConfigHash = scopeHash
 	f.service, _ = codeintel.NewCodeAnchorService(codeintel.CodeAnchorServiceConfig{
 		VaultPath:       f.root,
 		CodeCfg:         f.request.CodeConfig,
@@ -281,29 +286,7 @@ func (*Base) helper() {}
 
 func newSlashlessGoRootFixture(t *testing.T, files map[string]string) *fixture {
 	t.Helper()
-	ctx := context.Background()
-	f := newFixtureWithContext(t, ctx)
-	require.NoError(t, os.WriteFile(filepath.Join(f.root, "go.mod"), []byte("module app\n\ngo 1.24\n"), 0o600))
-	for rel, content := range files {
-		abs := filepath.Join(f.root, filepath.FromSlash(rel))
-		require.NoError(t, os.MkdirAll(filepath.Dir(abs), 0o755))
-		require.NoError(t, os.WriteFile(abs, []byte(content), 0o600))
-	}
-	require.NoError(t, f.writer.Close())
-	f.request.CodeConfig.Enabled = true
-	f.request.CodeConfig.GoRoots = []string{"."}
-	f.request.ParserConfigHash = f.request.CodeConfig.ParserConfigHash()
-	f.request.ScopeConfigHash = "scope-go-slashless-v1"
-	f.service, _ = codeintel.NewCodeAnchorService(codeintel.CodeAnchorServiceConfig{
-		VaultPath:       f.root,
-		CodeCfg:         f.request.CodeConfig,
-		Store:           f.store,
-		IncludeIndexers: true,
-		WriteAccess:     true,
-	})
-	f.writer = indexwriter.New(ctx, indexcore.BindWriterHandlers(indexwriter.Handlers{}, f.service, f.store))
-	t.Cleanup(func() { _ = f.writer.Close() })
-	return f
+	return newGoModuleFixture(t, files, "app", ".", "scope-go-slashless-v1")
 }
 
 func TestGoMethodEditSlashlessModuleRootMatchesFreshRebuild(t *testing.T) {

@@ -102,6 +102,13 @@ func narrowMetadataLinkRebuild(
 	return nil
 }
 
+func withCodeRefFilters(linker *codeintel.DocLinker, cfg *anchors.Config) *codeintel.DocLinker {
+	if len(cfg.CodeRefIncludes) == 0 && len(cfg.CodeRefExcludes) == 0 {
+		return linker
+	}
+	return linker.WithIncludes(cfg.CodeRefIncludes).WithExcludes(cfg.CodeRefExcludes)
+}
+
 func buildBatchCodeService(
 	ctx context.Context,
 	vp paths.VaultPaths,
@@ -120,14 +127,11 @@ func buildBatchCodeService(
 	if err != nil {
 		return nil, fmt.Errorf("build code-to-note linker: %w", err)
 	}
-	if len(request.CodeConfig.CodeRefIncludes) > 0 || len(request.CodeConfig.CodeRefExcludes) > 0 {
-		linker = linker.WithIncludes(request.CodeConfig.CodeRefIncludes).WithExcludes(request.CodeConfig.CodeRefExcludes)
-	}
 	codeService, _ := codeintel.NewCodeAnchorService(codeintel.CodeAnchorServiceConfig{
 		VaultPath:       vp.Root(),
 		CodeCfg:         request.CodeConfig,
 		Store:           store,
-		Linker:          linker,
+		Linker:          withCodeRefFilters(linker, &request.CodeConfig),
 		TailIndex:       service.TailIndex(),
 		IncludeIndexers: true,
 	})
@@ -141,7 +145,6 @@ type codeRefSyncInput struct {
 	runtime        noteformat.Runtime
 	store          *sqlite.Store
 	writer         Writer
-	metadata       *notemeta.MetadataDelta
 	freshCodePaths []string
 	retiredCode    []string
 	deletedNotes   []string
@@ -151,28 +154,14 @@ type codeRefSyncInput struct {
 
 func syncCodeNoteRefsAfterMetadata(ctx context.Context, in codeRefSyncInput) error {
 	var (
-		postAliases       map[string][]string
-		postAliasesLoaded bool
-		linker            *codeintel.DocLinker
-		submittedWrite    bool
+		linker         *codeintel.DocLinker
+		submittedWrite bool
 	)
-	loadAliases := func() (map[string][]string, error) {
-		if postAliasesLoaded {
-			return postAliases, nil
-		}
-		var err error
-		postAliases, err = storePostCommitAliases(ctx, in.store, in.discovery.baseline)
-		if err != nil {
-			return nil, err
-		}
-		postAliasesLoaded = true
-		return postAliases, nil
-	}
 	getLinker := func() (*codeintel.DocLinker, error) {
 		if linker != nil {
 			return linker, nil
 		}
-		aliases, err := loadAliases()
+		aliases, err := storePostCommitAliases(ctx, in.store, in.discovery.baseline)
 		if err != nil {
 			return nil, err
 		}
@@ -180,10 +169,7 @@ func syncCodeNoteRefsAfterMetadata(ctx context.Context, in codeRefSyncInput) err
 		if err != nil {
 			return nil, fmt.Errorf("build post-commit code-to-note linker: %w", err)
 		}
-		if len(in.request.CodeConfig.CodeRefIncludes) > 0 || len(in.request.CodeConfig.CodeRefExcludes) > 0 {
-			built = built.WithIncludes(in.request.CodeConfig.CodeRefIncludes).WithExcludes(in.request.CodeConfig.CodeRefExcludes)
-		}
-		linker = built
+		linker = withCodeRefFilters(built, &in.request.CodeConfig)
 		return linker, nil
 	}
 	ensureGraphTicket := func() error {

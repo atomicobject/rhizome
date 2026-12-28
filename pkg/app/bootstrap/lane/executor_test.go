@@ -46,18 +46,6 @@ func newTestLane(t *testing.T, mutate func(*Options)) *Executor {
 	return lane
 }
 
-func waitFor(t *testing.T, timeout time.Duration, condition func() bool) {
-	t.Helper()
-	deadline := time.Now().Add(timeout)
-	for time.Now().Before(deadline) {
-		if condition() {
-			return
-		}
-		time.Sleep(2 * time.Millisecond)
-	}
-	t.Fatalf("condition not met within %s", timeout)
-}
-
 func TestExecutorExplicitJobPreemptsBackgroundWithinOneSecond(t *testing.T) {
 	lane := newTestLane(t, nil)
 
@@ -265,7 +253,7 @@ func TestExecutorHoldsBackgroundWorkWhileAPriorityRequestExists(t *testing.T) {
 	}})
 	require.NoError(t, err)
 
-	waitFor(t, 2*time.Second, func() bool { return lane.Status().Held == HeldExternalPriority })
+	require.Eventually(t, func() bool { return lane.Status().Held == HeldExternalPriority }, 2*time.Second, 2*time.Millisecond)
 	select {
 	case <-ran:
 		t.Fatal("background work ran while an external priority request was pending")
@@ -280,7 +268,7 @@ func TestExecutorHoldsBackgroundWorkWhileAPriorityRequestExists(t *testing.T) {
 	}
 	<-handle.Done()
 	require.NoError(t, handle.Err())
-	waitFor(t, 2*time.Second, func() bool { return lane.Status().Held == "" })
+	require.Eventually(t, func() bool { return lane.Status().Held == "" }, 2*time.Second, 2*time.Millisecond)
 }
 
 func TestExecutorCancelsRunningBackgroundJobOnExternalPriority(t *testing.T) {
@@ -402,9 +390,6 @@ func TestNextPrefersAnExplicitJobQueuedDuringThePriorityCheck(t *testing.T) {
 	}
 	var injected sync.Once
 	lane = New(Options{LockPath: lockPath, PriorityPoll: 10 * time.Millisecond,
-		acquire: func(string) (*indexlock.Lease, bool, error) {
-			return indexlock.TryAcquireLease(filepath.Dir(filepath.Dir(lockPath)), indexlock.AcquireOptions{})
-		},
 		checkPriority: func() bool {
 			// An explicit job arrives while the background candidate is being
 			// checked without the lock held: it must run first.
@@ -431,9 +416,6 @@ func TestNextPrefersAnExplicitJobQueuedDuringThePriorityCheck(t *testing.T) {
 func TestPreemptedErrorNamesTheExplicitJob(t *testing.T) {
 	lockPath := filepath.Join(t.TempDir(), ".rhizome", "index.lock")
 	lane := New(Options{LockPath: lockPath, PriorityPoll: 10 * time.Millisecond,
-		acquire: func(string) (*indexlock.Lease, bool, error) {
-			return indexlock.TryAcquireLease(filepath.Dir(filepath.Dir(lockPath)), indexlock.AcquireOptions{})
-		},
 		checkPriority: func() bool { return false },
 	})
 	t.Cleanup(lane.Close)

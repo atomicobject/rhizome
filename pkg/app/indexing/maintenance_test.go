@@ -70,7 +70,7 @@ func TestPersistCodeEmbeddingsConfig_PreservesExplicitDisable(t *testing.T) {
 	codeCfg.Provider = "code"
 	codeCfg.Model = "code-model"
 
-	if err := persistCodeEmbeddingsConfig(vault, codeCfg, true); err != nil {
+	if err := repoconfig.SaveCodeEmbeddingsConfig(vault, codeCfg); err != nil {
 		t.Fatalf("persist: %v", err)
 	}
 

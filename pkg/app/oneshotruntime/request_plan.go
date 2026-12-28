@@ -98,10 +98,7 @@ func RequestPlan(operationID OperationID, args map[string]any) (Plan, error) {
 				CodeIndexFreshness: CodeIndexFreshnessCurrent,
 				NoteState:          NoteStateLive,
 			}
-			if hasSessionID(args) {
-				plan.Session = SessionExistingOnly
-				plan.Readiness = append(plan.Readiness, ReadinessSession)
-			}
+			withSession(&plan, args)
 			// Graph expansion is an enrichment of the live file listing. A missing
 			// managed reader must leave the established live-only payload intact.
 			plan.Unavailable = UnavailableDegrade
@@ -116,10 +113,7 @@ func RequestPlan(operationID OperationID, args map[string]any) (Plan, error) {
 				NoteState:          NoteStateLive,
 				Unavailable:        UnavailableDegrade,
 			}
-			if hasSessionID(args) {
-				plan.Session = SessionExistingOnly
-				plan.Readiness = append(plan.Readiness, ReadinessSession)
-			}
+			withSession(&plan, args)
 			return plan, nil
 		}
 		includeBacklinks := boolArg(args, "includeBacklinks")
@@ -135,17 +129,11 @@ func RequestPlan(operationID OperationID, args map[string]any) (Plan, error) {
 				NoteState:          NoteStateLive,
 				Unavailable:        UnavailableDegrade,
 			}
-			if hasSessionID(args) {
-				plan.Session = SessionExistingOnly
-				plan.Readiness = append(plan.Readiness, ReadinessSession)
-			}
+			withSession(&plan, args)
 			return plan, nil
 		}
 		plan := Plan{NoteState: NoteStateLive, Unavailable: UnavailableDegrade}
-		if hasSessionID(args) {
-			plan.Session = SessionExistingOnly
-			plan.Readiness = []Readiness{ReadinessSession}
-		}
+		withSession(&plan, args)
 		return plan, nil
 	case "agent.list-tags", "agent.list-properties":
 		// Both summaries read the persisted metadata projection; without a store
@@ -185,10 +173,7 @@ func RequestPlan(operationID OperationID, args map[string]any) (Plan, error) {
 		plan.CodeIndexFreshness = CodeIndexFreshnessNone
 		// This handler owns a session tracker. Await its narrow existing-only
 		// writer before the handler starts so cross-invocation dedupe is stable.
-		if hasSessionID(args) {
-			plan.Session = SessionExistingOnly
-			plan.Readiness = append(plan.Readiness, ReadinessSession)
-		}
+		withSession(&plan, args)
 		if strings.TrimSpace(stringArg(args, "text")) != "" {
 			plan.Capabilities = append(plan.Capabilities, bootstrap.RuntimeCapabilitySemantic)
 			plan.Readiness = append(plan.Readiness, ReadinessSemantic)
@@ -218,10 +203,7 @@ func SemanticQueryPlan(args map[string]any) Plan {
 		Diagnostics:          DiagnosticsEnabled,
 		DiagnosticsNamespace: "one_shot.semantic_query",
 	}
-	if hasSessionID(args) {
-		plan.Session = SessionExistingOnly
-		plan.Readiness = append(plan.Readiness, ReadinessSession)
-	}
+	withSession(&plan, args)
 	return plan
 }
 
@@ -294,6 +276,13 @@ func stringArg(args map[string]any, key string) string {
 	}
 	value, _ := args[key].(string)
 	return value
+}
+
+func withSession(plan *Plan, args map[string]any) {
+	if hasSessionID(args) {
+		plan.Session = SessionExistingOnly
+		plan.Readiness = append(plan.Readiness, ReadinessSession)
+	}
 }
 
 func hasSessionID(args map[string]any) bool {

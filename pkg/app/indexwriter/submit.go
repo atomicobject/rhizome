@@ -134,7 +134,7 @@ func (q *Writer) SubmitCodeItemEmbeddingBatch(ctx context.Context, items []codei
 	if len(items) == 0 {
 		return nil
 	}
-	return q.submit(ctx, codeItemEmbeddingBatchWrite{items: append([]codeindex.ItemEmbeddingUpsert(nil), items...)}, estimateCodeItemEmbeddingBatch(items))
+	return q.submit(ctx, append([]codeindex.ItemEmbeddingUpsert(nil), items...), estimateCodeItemEmbeddingBatch(items))
 }
 
 func (q *Writer) SubmitCodeItemChunks(ctx context.Context, anchorID codeindex.AnchorID, chunks []codeindex.ChunkInput, texts []string, vecs []embeddings.Embedding) error {
@@ -145,11 +145,11 @@ func (q *Writer) SubmitCodeItemChunkBatch(ctx context.Context, items []codeindex
 	if len(items) == 0 {
 		return nil
 	}
-	return q.submit(ctx, codeChunkBatchWrite{items: append([]codeindex.ItemChunksUpsert(nil), items...)}, estimateCodeChunkBatch(items))
+	return q.submit(ctx, append([]codeindex.ItemChunksUpsert(nil), items...), estimateCodeChunkBatch(items))
 }
 
 func (q *Writer) SubmitNoteChunkSync(ctx context.Context, item embeddings.NoteChunkSync) error {
-	return q.submit(ctx, noteChunkSyncWrite{item: cloneNoteChunkSync(item)}, estimateNoteChunkSyncWrite(item))
+	return q.submit(ctx, cloneNoteChunkSync(item), estimateNoteChunkSyncWrite(item))
 }
 
 func (q *Writer) SubmitIntelChunks(ctx context.Context, ownerIDs []string, chunks []codeanchor.IntelChunk) error {
@@ -185,7 +185,7 @@ func (q *Writer) SubmitOntologyNodes(ctx context.Context, notePaths []string, no
 }
 
 func (q *Writer) SubmitOntologyNodeEmbeddingStates(ctx context.Context, states []codeanchor.IntelOntologyNodeEmbeddingState) error {
-	return q.submit(ctx, ontologyNodeStateWrite{states: append([]codeanchor.IntelOntologyNodeEmbeddingState(nil), states...)}, len(states)*192)
+	return q.submit(ctx, append([]codeanchor.IntelOntologyNodeEmbeddingState(nil), states...), len(states)*192)
 }
 
 func (q *Writer) SubmitEmbeddingCache(ctx context.Context, entries []semdb.EmbeddingCacheEntry) error {

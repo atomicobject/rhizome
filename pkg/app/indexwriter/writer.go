@@ -170,10 +170,6 @@ type Writer struct {
 	settledPending map[uint64]struct{}
 }
 
-type noteChunkSyncWrite struct {
-	item embeddings.NoteChunkSync
-}
-
 func New(ctx context.Context, handlers Handlers) *Writer {
 	return newWithConfig(ctx, handlers, defaultConfig())
 }

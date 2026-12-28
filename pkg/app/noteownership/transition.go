@@ -6,7 +6,6 @@ import (
 	"io/fs"
 	"os"
 	pathpkg "path"
-	"sort"
 	"strings"
 
 	"github.com/atomicobject/rhizome/pkg/fileio"
@@ -76,7 +75,6 @@ func buildTransitionPlanWithFilesystem(ctx context.Context, input TransitionInpu
 		return TransitionPlan{}, fmt.Errorf("ownership transition filesystem is required")
 	}
 	candidates := input.Snapshot.Candidates()
-	sort.Slice(candidates, func(i, j int) bool { return candidates[i].Path.String() < candidates[j].Path.String() })
 	transitions, reads, rejected := decideTransitions(ctx, input, candidates)
 	result := TransitionPlan{transitions: transitions, sources: map[paths.NotePath]noteformat.AuthoredSource{}}
 	if err := fileio.Each(len(reads), func(i int) error {
@@ -134,7 +132,6 @@ type noteRead struct {
 func decideTransitions(ctx context.Context, input TransitionInput, candidates []Candidate) ([]semdb.OwnershipTransition, []noteRead, error) {
 	var transitions []semdb.OwnershipTransition
 	var reads []noteRead
-	seen := map[string]struct{}{}
 	links := paths.NewSymlinkCache()
 	for _, c := range candidates {
 		if err := ctx.Err(); err != nil {
@@ -144,10 +141,6 @@ func decideTransitions(ctx context.Context, input TransitionInput, candidates []
 		if err != nil {
 			return transitions, reads, err
 		}
-		if _, duplicate := seen[path.String()]; duplicate {
-			return transitions, reads, fmt.Errorf("ownership transition candidate repeats path %q", path)
-		}
-		seen[path.String()] = struct{}{}
 		target, err := transitionTarget(c.Owner)
 		if err != nil {
 			return transitions, reads, err
@@ -217,9 +210,6 @@ func descriptorFor(runtime noteformat.Runtime, c Candidate, path paths.NotePath)
 	return provider.Descriptor(), runtime.CanProject(c.Provider), nil
 }
 func verifyPath(vault paths.VaultPaths, abs paths.AbsPath, expected paths.NotePath, links *paths.SymlinkCache) error {
-	if abs == "" {
-		return fmt.Errorf("note-owned candidate has no absolute path")
-	}
 	if !vault.NoteResolvesToCached(expected, abs.String(), links) {
 		return fmt.Errorf("candidate absolute path resolves to %q, not canonical path %q", abs, expected)
 	}

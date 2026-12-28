@@ -147,7 +147,7 @@ type LiveRuntime struct {
 
 	// Code config (for watcher setup)
 	codeCfg       atomic.Pointer[codeanchor.Config]
-	noteSelection atomic.Pointer[liveNoteSelectionState]
+	noteSelection atomic.Pointer[noteSelectionPolicy]
 
 	// Leader state
 	leaderFlag atomic.Bool

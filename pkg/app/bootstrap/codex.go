@@ -66,15 +66,15 @@ type CodexResult struct {
 
 // RunCodex builds the bootstrap prompt and launches the Codex CLI.
 func RunCodex(ctx context.Context, params CodexParams) error {
-	return runBootstrap(ctx, params, "codex", launchCodex)
+	return runBootstrap(ctx, params, "codex")
 }
 
 // RunClaude builds the bootstrap prompt and launches the Claude CLI.
 func RunClaude(ctx context.Context, params CodexParams) error {
-	return runBootstrap(ctx, params, "claude", launchClaude)
+	return runBootstrap(ctx, params, "claude")
 }
 
-func runBootstrap(ctx context.Context, params CodexParams, name string, launcher func(context.Context, string) error) error {
+func runBootstrap(ctx context.Context, params CodexParams, name string) error {
 	result, err := CodexBootstrap(ctx, params)
 	if err != nil {
 		return err
@@ -95,7 +95,7 @@ func runBootstrap(ctx context.Context, params CodexParams, name string, launcher
 	if debug {
 		return nil
 	}
-	return launcher(ctx, result.Prompt)
+	return launchCLI(ctx, name, result.Prompt)
 }
 
 // CodexBootstrap prepares the bootstrap prompt without launching Codex.
@@ -243,22 +243,10 @@ func readRhizomeDoc(vaultPath string) (string, error) {
 	return string(content), nil
 }
 
-func launchCodex(ctx context.Context, prompt string) error {
-	path, err := exec.LookPath("codex")
+func launchCLI(ctx context.Context, name, prompt string) error {
+	path, err := exec.LookPath(name)
 	if err != nil {
-		return fmt.Errorf("codex CLI not found on PATH")
-	}
-	cmd := exec.CommandContext(ctx, path, prompt)
-	cmd.Stdin = os.Stdin
-	cmd.Stdout = os.Stdout
-	cmd.Stderr = os.Stderr
-	return cmd.Run()
-}
-
-func launchClaude(ctx context.Context, prompt string) error {
-	path, err := exec.LookPath("claude")
-	if err != nil {
-		return fmt.Errorf("claude CLI not found on PATH")
+		return fmt.Errorf("%s CLI not found on PATH", name)
 	}
 	cmd := exec.CommandContext(ctx, path, prompt)
 	cmd.Stdin = os.Stdin
@@ -275,8 +263,8 @@ func executeToolCalls(ctx context.Context, cfg agentapi.Config, calls []agentcha
 	for _, call := range calls {
 		name := call.Name
 		switch name {
-		case "semantic_query":
-			if !cfg.EmbeddingsOn || cfg.EmbedProvider == nil || cfg.Embeddings == nil {
+		case "semantic_query", "file_context":
+			if name == "semantic_query" && (!cfg.EmbeddingsOn || cfg.EmbedProvider == nil || cfg.Embeddings == nil) {
 				msg := "semantic_query unavailable (semantic index not configured)"
 				errors = append(errors, msg)
 				reports = append(reports, newToolReport(name, call.Arguments, "", fmt.Errorf("%s", msg)))
@@ -284,19 +272,7 @@ func executeToolCalls(ctx context.Context, cfg agentapi.Config, calls []agentcha
 			}
 			text, err := agentapi.CallContextText(ctx, cfg, name, call.Arguments)
 			if err != nil {
-				errors = append(errors, fmt.Sprintf("semantic_query failed: %v", err))
-				reports = append(reports, newToolReport(name, call.Arguments, "", err))
-				continue
-			}
-			entries = append(entries, RelatedEntry{
-				Label:    formatToolCallLabel(call),
-				Response: text,
-			})
-			reports = append(reports, newToolReport(name, call.Arguments, text, nil))
-		case "file_context":
-			text, err := agentapi.CallContextText(ctx, cfg, name, call.Arguments)
-			if err != nil {
-				errors = append(errors, fmt.Sprintf("file_context failed: %v", err))
+				errors = append(errors, fmt.Sprintf("%s failed: %v", name, err))
 				reports = append(reports, newToolReport(name, call.Arguments, "", err))
 				continue
 			}

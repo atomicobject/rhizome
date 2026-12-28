@@ -109,11 +109,7 @@ func (t *liveHealthTracker) complete(id int64) {
 		if epoch.Status == "failed" {
 			return
 		}
-		if len(epoch.DegradedReasons) > 0 {
-			epoch.Status = "degraded"
-		} else {
-			epoch.Status = "completed"
-		}
+		epoch.Status = "completed"
 		epoch.Phase = "complete"
 		now := time.Now().UTC()
 		epoch.CompletedAt = &now
@@ -139,11 +135,9 @@ func (t *liveHealthTracker) update(id int64, mutate func(*LiveEpoch)) {
 		return
 	}
 	mutate(t.current)
-	if t.current.Status == "completed" || t.current.Status == "failed" || t.current.Status == "degraded" {
+	if t.current.Status == "completed" || t.current.Status == "failed" {
 		t.last = cloneLiveEpoch(t.current)
-		if t.current.CompletedAt != nil {
-			t.current = nil
-		}
+		t.current = nil
 	}
 }
 
@@ -171,7 +165,6 @@ func cloneLiveEpoch(in *LiveEpoch) *LiveEpoch {
 	out := *in
 	out.DirtyPaths = append([]LiveDirtyPath(nil), in.DirtyPaths...)
 	out.DeletedPaths = append([]string(nil), in.DeletedPaths...)
-	out.DegradedReasons = append([]string(nil), in.DegradedReasons...)
 	if in.CompletedAt != nil {
 		completed := *in.CompletedAt
 		out.CompletedAt = &completed

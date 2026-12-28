@@ -8,23 +8,9 @@ import (
 	"strings"
 	"time"
 
-	"github.com/atomicobject/rhizome/pkg/embeddings"
 	semdb "github.com/atomicobject/rhizome/pkg/store"
 	"github.com/atomicobject/rhizome/pkg/vault/indexlock"
-	"github.com/atomicobject/rhizome/pkg/vault/repoconfig"
 )
-
-func persistCodeEmbeddingsConfig(vaultPath string, cfg embeddings.Config, explicit bool) error {
-	if cfg.Enabled {
-		return repoconfig.SaveCodeEmbeddingsConfig(vaultPath, cfg)
-	}
-
-	if explicit {
-		return repoconfig.SaveCodeEmbeddingsConfig(vaultPath, cfg)
-	}
-
-	return nil
-}
 
 func shouldAutoVacuum(ctx context.Context, store *semdb.Store) (bool, error) {
 	if store == nil {

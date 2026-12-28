@@ -98,7 +98,7 @@ func TestWatcherCoalescedRecreationStillResyncsAnUnmatchedRename(t *testing.T) {
 	w.retainHubEvents(t.Context(), []watchhub.WatchEvent{
 		{RelPath: "note.md", Op: watchhub.OpCreate | watchhub.OpRemove | watchhub.OpRename},
 	})
-	dirty, resync := w.takePendingWatchEvents()
+	dirty, _, _, resync, _, _ := w.takePendingWatchBatch()
 	require.Equal(t, watchDirtyRecreated, dirty["note.md"])
 	require.True(t, resync)
 }
@@ -107,14 +107,14 @@ func TestWatcherTriggerReasonsSurviveRetryWithoutFlatteningNewEvents(t *testing.
 	t.Parallel()
 	w := &unifiedSemanticWatcher{}
 	w.retainWatchInputs(map[string]watchDirtyKind{"note.md": watchDirtyModified}, true, map[string]int64{"stale_overflow": 2, "directory_create": 1})
-	dirty, resync, reasons := w.takePendingWatchInputs()
+	dirty, _, _, resync, _, reasons := w.takePendingWatchBatch()
 	w.retainWatchInputs(map[string]watchDirtyKind{"note.md": watchDirtyRemoved}, true, map[string]int64{"stale_ignore_changed": 1})
 	w.restoreWatchInputs(dirty, resync, reasons)
-	retried, resync, retained := w.takePendingWatchInputs()
+	retried, _, _, resync, _, retained := w.takePendingWatchBatch()
 	require.Equal(t, watchDirtyRemoved, retried["note.md"])
 	require.True(t, resync)
 	require.Equal(t, map[string]int64{"stale_overflow": 2, "directory_create": 1, "stale_ignore_changed": 1}, retained)
-	_, resync, retained = w.takePendingWatchInputs()
+	_, _, _, resync, _, retained = w.takePendingWatchBatch()
 	require.False(t, resync)
 	require.Empty(t, retained)
 }
@@ -123,10 +123,10 @@ func TestWatcherPendingRetryPreservesNewerChanges(t *testing.T) {
 	t.Parallel()
 	w := &unifiedSemanticWatcher{}
 	w.retainWatchEvents(map[string]watchDirtyKind{"note.md": watchDirtyModified}, false)
-	dirty, _ := w.takePendingWatchEvents()
+	dirty, _, _, _, _, _ := w.takePendingWatchBatch()
 	w.retainWatchEvents(map[string]watchDirtyKind{"note.md": watchDirtyRemoved}, true)
-	w.restoreWatchEvents(dirty, false)
-	retried, resync := w.takePendingWatchEvents()
+	w.restoreWatchInputs(dirty, false, nil)
+	retried, _, _, resync, _, _ := w.takePendingWatchBatch()
 	require.Equal(t, watchDirtyRemoved, retried["note.md"])
 	require.True(t, resync)
 }

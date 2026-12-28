@@ -6,7 +6,6 @@ import (
 
 	codeanchor "github.com/atomicobject/rhizome/pkg/anchors"
 	"github.com/atomicobject/rhizome/pkg/embeddings"
-	codeindex "github.com/atomicobject/rhizome/pkg/embeddings/codeindex"
 	semdb "github.com/atomicobject/rhizome/pkg/store"
 )
 
@@ -14,14 +13,6 @@ type queuedPayload struct {
 	value any
 	bytes int
 	phase string
-}
-
-type codeItemEmbeddingBatchWrite struct {
-	items []codeindex.ItemEmbeddingUpsert
-}
-
-type codeChunkBatchWrite struct {
-	items []codeindex.ItemChunksUpsert
 }
 
 type intelChunkWrite struct {
@@ -36,10 +27,6 @@ type intelEmbeddingWrite struct {
 
 type ontologyNodeWrite struct {
 	model readmodel.NodeReadModel
-}
-
-type ontologyNodeStateWrite struct {
-	states []codeanchor.IntelOntologyNodeEmbeddingState
 }
 
 type ontologyDeltaWrite struct {

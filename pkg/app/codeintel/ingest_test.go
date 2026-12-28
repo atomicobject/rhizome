@@ -183,7 +183,6 @@ func TestIndexCandidates_BatchesEarlySemanticSubmission(t *testing.T) {
 		store,
 		[]codeanchor.LanguageIndexer{bulkSymbolIndexer{lang: codeanchor.LangGo, symbolCount: 8}},
 		codeanchor.WithBasePath(root),
-		codeanchor.WithoutWarmCache(),
 	)
 
 	submitter := &recordingSemanticSubmitter{delay: 20 * time.Millisecond}
@@ -221,7 +220,6 @@ func TestIndexCandidates_UsesDirectSemanticWorkSubmitterWhenAvailable(t *testing
 		store,
 		[]codeanchor.LanguageIndexer{codeanchor.NewGoIndexer()},
 		codeanchor.WithBasePath(root),
-		codeanchor.WithoutWarmCache(),
 	)
 
 	submitter := &directRecordingSemanticSubmitter{}
@@ -256,7 +254,6 @@ func TestIndexCandidates_WorkerSubmitExcludesBuildTime(t *testing.T) {
 			delay: 300 * time.Millisecond,
 		}},
 		codeanchor.WithBasePath(root),
-		codeanchor.WithoutWarmCache(),
 	)
 
 	collector := indexingperf.New()
@@ -310,7 +307,6 @@ func TestIndexCandidates_ReducerPreservesConcurrentFragments(t *testing.T) {
 		store,
 		[]codeanchor.LanguageIndexer{bulkSymbolIndexer{lang: codeanchor.LangGo, symbolCount: symbolsPerFile}},
 		codeanchor.WithBasePath(root),
-		codeanchor.WithoutWarmCache(),
 	)
 
 	collector := indexingperf.New()

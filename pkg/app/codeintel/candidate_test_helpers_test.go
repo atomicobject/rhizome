@@ -6,9 +6,9 @@ import (
 	"path/filepath"
 	"testing"
 
+	"github.com/atomicobject/rhizome/internal/testkit"
 	anchors "github.com/atomicobject/rhizome/pkg/anchors"
 	"github.com/atomicobject/rhizome/pkg/app/indexwriter"
-	"github.com/atomicobject/rhizome/pkg/noteformat/builtin"
 	"github.com/atomicobject/rhizome/pkg/notemeta"
 	"github.com/stretchr/testify/require"
 )
@@ -19,14 +19,12 @@ func newCandidateTestWriter(t testing.TB, service *anchors.Service) *indexwriter
 	t.Cleanup(func() { require.NoError(t, writer.Close()) })
 	return writer
 }
+
 func newCandidateTestIndexer(t testing.TB) notemeta.Indexer {
 	t.Helper()
-	runtime, err := builtin.NewRuntime()
-	require.NoError(t, err)
-	indexer, err := notemeta.NewIndexer(runtime)
-	require.NoError(t, err)
-	return indexer
+	return testkit.NoteMetadataIndexer(t)
 }
+
 func codeCandidatesForTest(t testing.TB, vault, root string, service *anchors.Service) []FileCandidate {
 	t.Helper()
 	var candidates []FileCandidate

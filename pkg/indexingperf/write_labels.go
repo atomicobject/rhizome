@@ -47,9 +47,6 @@ func callerLabel(fn string) string {
 	// These labels are intentionally diagnostic-only. They should point us at
 	// the missed write path in timings without pretending to be a curated stable
 	// metric name.
-	if fn == "" {
-		return ""
-	}
 	if i := strings.Index(fn, "/pkg/"); i >= 0 {
 		fn = fn[i+1:]
 	} else if i := strings.Index(fn, "/cmd/"); i >= 0 {

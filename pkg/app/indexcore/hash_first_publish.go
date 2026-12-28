@@ -120,9 +120,7 @@ func publishHashFirstNoop(
 	if err != nil {
 		return result, err
 	}
-	if len(nonAnchorWork) > 0 {
-		result.DerivedWork = append(result.DerivedWork, nonAnchorWork...)
-	}
+	result.DerivedWork = append(result.DerivedWork, nonAnchorWork...)
 	if hasReadyDerivedDebt {
 		// Return pre-existing ready tickets read-only so batch callers
 		// (RunUnifiedCore) can acknowledge them after completing derived work

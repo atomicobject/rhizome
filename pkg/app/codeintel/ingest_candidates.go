@@ -121,41 +121,7 @@ func IngestMarkdownCandidatesWithSources(ctx context.Context, service *codeancho
 	if err != nil {
 		return NoteIngestResult{}, err
 	}
-	return ingestMarkdownCandidateRun(ctx, service, writeQueue, noteMetadata, func(
-		ctx context.Context,
-		shouldRead func(FileCandidate) bool,
-		onSkip func(FileCandidate),
-		prepare func(FilePayload) (preparedMarkdownWork, error),
-		commit func(FilePayload, preparedMarkdownWork) error,
-	) error {
-		return processMarkdownCandidatesWithSourcesOrdered(ctx, candidates, sealedSources, progress, shouldRead, onSkip, prepare, commit)
-	})
-}
-
-func processMarkdownCandidatesWithSources(
-	ctx context.Context,
-	candidates []FileCandidate,
-	sources map[paths.NotePath]noteformat.AuthoredSource,
-	progress *ProgressCallbacks,
-	shouldRead func(FileCandidate) bool,
-	onSkip func(FileCandidate),
-	process func(FilePayload) error,
-) error {
-	if process == nil {
-		return processMarkdownCandidatesWithSourcesOrdered[struct{}](ctx, candidates, sources, progress, shouldRead, onSkip, nil, nil)
-	}
-	return processMarkdownCandidatesWithSourcesOrdered(
-		ctx,
-		candidates,
-		sources,
-		progress,
-		shouldRead,
-		onSkip,
-		func(payload FilePayload) (struct{}, error) {
-			return struct{}{}, process(payload)
-		},
-		nil,
-	)
+	return ingestMarkdownCandidateRun(ctx, service, writeQueue, noteMetadata, candidates, sealedSources, progress)
 }
 
 func processMarkdownCandidatesWithSourcesOrdered[T any](
@@ -185,7 +151,7 @@ func processMarkdownCandidatesWithSourcesOrdered[T any](
 		}
 		preloaded = append(preloaded, preloadedCandidate{candidate: candidate, source: source})
 	}
-	if len(preloaded) > 0 && prepare != nil {
+	if len(preloaded) > 0 {
 		workerCount := ClampIndexWorkers(runtime.GOMAXPROCS(0))
 		if workerCount > len(preloaded) {
 			workerCount = len(preloaded)
@@ -322,11 +288,9 @@ func processMarkdownCandidatesWithSourcesOrdered[T any](
 					recordErr(ready.err)
 					continue
 				}
-				if commit != nil {
-					if err := commit(ready.payload, ready.value); err != nil {
-						recordErr(err)
-						continue
-					}
+				if err := commit(ready.payload, ready.value); err != nil {
+					recordErr(err)
+					continue
 				}
 				indexingperf.AddCount(runCtx, indexingperf.FsCompleted, 1)
 				reportCandidateCompleted(progress, ready.payload.Candidate)
@@ -359,15 +323,9 @@ func processMarkdownCandidatesWithSourcesOrdered[T any](
 			return &MarkdownCandidateReadError{Path: candidate.RelPath, Err: err}
 		},
 	}, shouldRead, onSkip, func(payload FilePayload) error {
-		if prepare == nil {
-			return nil
-		}
 		val, err := prepare(payload)
 		if err != nil {
 			return err
-		}
-		if commit == nil {
-			return nil
 		}
 		return commit(payload, val)
 	})

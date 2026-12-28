@@ -259,7 +259,7 @@ func (w *unifiedSemanticWatcher) reconcileOwnershipBatch(ctx context.Context, le
 		forceMetadata = forceMetadata || effect.refreshMeta
 		forceOntology = forceOntology || effect.refreshOntology
 		if effect.reloadVaultDef || rel == ".rhizome/ignore" || rel == ".obsidianignore" {
-			digest, err := w.reloadOwnershipSelectionWithDigest()
+			digest, err := w.reloadSelection(false)
 			if err != nil {
 				return err
 			}
@@ -315,7 +315,7 @@ func (w *unifiedSemanticWatcher) reconcileOwnershipBatch(ctx context.Context, le
 			}
 		}
 		if ignoreDigestChanged && !selectionChanged {
-			digest, err := w.reloadOwnershipSelectionWithDigest()
+			digest, err := w.reloadSelection(false)
 			if err != nil {
 				return err
 			}

@@ -33,13 +33,7 @@ func TestQueuedWriterContextCancellationAcknowledgesPendingOwnershipControls(t *
 			ownershipHandlerRan <- "acknowledgement"
 			return true, nil
 		},
-	}, config{
-		DefaultPolicy: flushPolicy{Rows: 1, Bytes: 1 << 20, Idle: time.Hour},
-		CodeIndex:     flushPolicy{Rows: 100, Bytes: 1 << 20, Idle: time.Hour},
-		ItemEmbed:     flushPolicy{Rows: 100, Bytes: 1 << 20, Idle: time.Hour},
-		IntelEmbed:    flushPolicy{Rows: 100, Bytes: 1 << 20, Idle: time.Hour},
-		PollInterval:  time.Hour,
-	})
+	}, testConfig(1, 100))
 	t.Cleanup(cancelQueue)
 
 	require.NoError(t, q.SubmitNoteIndexWork(context.Background(), codeanchor.NoteIndexWork{Path: "before.md"}))
@@ -134,13 +128,7 @@ func TestQueuedWriterFlushWaitIncludesBlockedSubmitter(t *testing.T) {
 			})
 			return nil
 		},
-	}, config{
-		DefaultPolicy: flushPolicy{Rows: 1, Bytes: 1 << 20, Idle: time.Hour},
-		CodeIndex:     flushPolicy{Rows: 1 << 20, Bytes: 1 << 20, Idle: time.Hour},
-		ItemEmbed:     flushPolicy{Rows: 1 << 20, Bytes: 1 << 20, Idle: time.Hour},
-		IntelEmbed:    flushPolicy{Rows: 1 << 20, Bytes: 1 << 20, Idle: time.Hour},
-		PollInterval:  time.Hour,
-	})
+	}, testConfig(1, 1<<20))
 	t.Cleanup(func() { _ = q.Close() })
 
 	require.NoError(t, q.SubmitNoteIndexWork(context.Background(), codeanchor.NoteIndexWork{Path: "first.md"}))
@@ -224,13 +212,7 @@ func TestQueuedWriterCloseIncludesBlockedSubmitter(t *testing.T) {
 			})
 			return nil
 		},
-	}, config{
-		DefaultPolicy: flushPolicy{Rows: 1, Bytes: 1 << 20, Idle: time.Hour},
-		CodeIndex:     flushPolicy{Rows: 1 << 20, Bytes: 1 << 20, Idle: time.Hour},
-		ItemEmbed:     flushPolicy{Rows: 1 << 20, Bytes: 1 << 20, Idle: time.Hour},
-		IntelEmbed:    flushPolicy{Rows: 1 << 20, Bytes: 1 << 20, Idle: time.Hour},
-		PollInterval:  time.Hour,
-	})
+	}, testConfig(1, 1<<20))
 
 	require.NoError(t, q.SubmitNoteIndexWork(context.Background(), codeanchor.NoteIndexWork{Path: "first.md"}))
 	select {
@@ -313,13 +295,7 @@ func TestQueuedWriterFlushWaitIgnoresCanceledBlockedSubmitter(t *testing.T) {
 			})
 			return nil
 		},
-	}, config{
-		DefaultPolicy: flushPolicy{Rows: 1, Bytes: 1 << 20, Idle: time.Hour},
-		CodeIndex:     flushPolicy{Rows: 1 << 20, Bytes: 1 << 20, Idle: time.Hour},
-		ItemEmbed:     flushPolicy{Rows: 1 << 20, Bytes: 1 << 20, Idle: time.Hour},
-		IntelEmbed:    flushPolicy{Rows: 1 << 20, Bytes: 1 << 20, Idle: time.Hour},
-		PollInterval:  time.Hour,
-	})
+	}, testConfig(1, 1<<20))
 	t.Cleanup(func() { _ = q.Close() })
 
 	require.NoError(t, q.SubmitNoteIndexWork(context.Background(), codeanchor.NoteIndexWork{Path: "first.md"}))

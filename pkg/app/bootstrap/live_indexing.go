@@ -12,17 +12,14 @@ import (
 
 	semdb "github.com/atomicobject/rhizome/pkg/store"
 	"github.com/atomicobject/rhizome/pkg/vault/obsidian"
-	"github.com/atomicobject/rhizome/pkg/vault/repoconfig"
 	"github.com/atomicobject/rhizome/pkg/vault/watchhub"
 
 	"github.com/atomicobject/rhizome/pkg/embedindex"
 )
 
-// startLeaderIndexing starts every indexing actor the vault owner runs. It
-// first installs the serialized indexing lane: from here on, boot catch-up,
-// watcher batches, and explicit index jobs are lane jobs, and the lane is the
-// only component in this process that acquires .rhizome/index.lock
-// (SPEC-0104 US3).
+// startLeaderIndexing starts the owner's indexing actors on the lane installed
+// by becomeLeader. Only the lane acquires .rhizome/index.lock for boot catch-up,
+// watcher batches, and explicit index jobs (SPEC-0104 US3).
 func (rt *LiveRuntime) startLeaderIndexing(
 	vaultDef obsidian.VaultDefinition,
 	codeCfg *codeanchor.Config,
@@ -32,15 +29,7 @@ func (rt *LiveRuntime) startLeaderIndexing(
 	unifiedWatcherAvailable bool,
 	subscriberReady <-chan struct{},
 ) {
-	// The leader/follower hint log is deleted by SPEC-0104; the parameter stays
-	// until the serve lane drops it from the call.
-
 	indexLane := rt.Lane()
-	if indexLane == nil {
-		indexLane = lane.New(lane.Options{LockPath: repoconfig.IndexLockPath(rt.VaultPath), Debug: rt.debug})
-		rt.SetLane(indexLane)
-		rt.addCloser(indexLane.Close)
-	}
 
 	// Ensure Ollama is ready only on the leader before embedding work begins.
 	embCfg := rt.embCfg.Load()

@@ -38,11 +38,6 @@ func (c *orderedControl[T]) run(q *Writer) error {
 func (c *orderedControl[T]) complete(err error) { c.ack <- controlResult[T]{value: c.result, err: err} }
 
 func awaitControl[T any](ctx context.Context, q *Writer, ack <-chan controlResult[T]) (T, error) {
-	select {
-	case result := <-ack:
-		return result.value, result.err
-	default:
-	}
 	var waitErr error
 	select {
 	case result := <-ack:

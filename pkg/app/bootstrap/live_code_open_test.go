@@ -10,6 +10,7 @@ import (
 
 	"github.com/atomicobject/rhizome/pkg/embeddings"
 	embsqlite "github.com/atomicobject/rhizome/pkg/embeddings/sqlite"
+	"github.com/atomicobject/rhizome/pkg/indexstore"
 	"github.com/atomicobject/rhizome/pkg/sqliteutil"
 	"github.com/atomicobject/rhizome/pkg/sqliteutil/migration"
 	semdb "github.com/atomicobject/rhizome/pkg/store"
@@ -179,7 +180,7 @@ func TestCodeStartupLockRecoveryIsBounded(t *testing.T) {
 	path := filepath.Join(root, ".rhizome", "db.sqlite")
 	attempts := 0
 	var lastErr error
-	store, cleanup, err := openIntelStoreWithRetry(t.Context(), 250*time.Millisecond, func() (*semdb.Store, func(), error) {
+	store, cleanup, err := indexstore.OpenWithRetry(t.Context(), 250*time.Millisecond, func() (*semdb.Store, func(), error) {
 		attempts++
 		opened, openErr := semdb.OpenReadOnlyExisting(path, t.Context(), sqliteutil.Options{})
 		lastErr = openErr

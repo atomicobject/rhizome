@@ -219,7 +219,7 @@ func Build(ctx context.Context, plan Plan, factory Factory) (Runtime, error) {
 	if err := plan.Validate(); err != nil {
 		return nil, err
 	}
-	if !plan.requiresRuntime() {
+	if !plan.RequiresRuntime() {
 		return nil, nil
 	}
 	if factory == nil {
@@ -255,14 +255,10 @@ func BuildAndAwait(ctx context.Context, plan Plan, factory Factory) (Runtime, er
 	return runtime, nil
 }
 
-func (p Plan) requiresRuntime() bool {
-	return p.FullRuntime || len(p.Capabilities) > 0 || len(p.Readiness) > 0 || p.StoreAccess != StoreNone || p.Session != SessionNone
-}
-
 // RequiresRuntime reports whether the plan can construct a runtime. It is an
 // inspection accessor for bounded command fronts; composition stays here.
 func (p Plan) RequiresRuntime() bool {
-	return p.requiresRuntime()
+	return p.FullRuntime || len(p.Capabilities) > 0 || len(p.Readiness) > 0 || p.StoreAccess != StoreNone || p.Session != SessionNone
 }
 
 func Await(ctx context.Context, runtime Runtime, plan Plan) error {

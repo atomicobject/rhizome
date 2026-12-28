@@ -7,7 +7,6 @@ import (
 	"path/filepath"
 	"testing"
 
-	anchors "github.com/atomicobject/rhizome/pkg/anchors"
 	"github.com/atomicobject/rhizome/pkg/app/codeintel"
 	"github.com/atomicobject/rhizome/pkg/app/indexcore"
 	"github.com/atomicobject/rhizome/pkg/app/indexwriter"
@@ -104,9 +103,7 @@ func TestMissingCodeReverseIndexStampsWithExistingCodeRequireRebuild(t *testing.
 
 			initial := f.publish(t, f.request)
 			require.Equal(t, 1, initial.Code.Indexed)
-			for _, w := range initial.DerivedWork {
-				require.NoError(t, f.store.AckDerivedWork(ctx, []anchors.DerivedWork{w}))
-			}
+			require.NoError(t, f.store.AckDerivedWork(ctx, initial.DerivedWork))
 
 			// Remove the reverse-index/code version metadata key while leaving
 			// files.hash, files.indexer_version, and parser_config_hash current.
@@ -133,9 +130,7 @@ func TestMissingCodeReverseIndexStampsWithExistingCodeRequireRebuild(t *testing.
 			require.True(t, present, "successful rebuild must restore %s", tc.key)
 
 			// Once rebuilt and stamped, a subsequent unchanged discovery is a noop.
-			for _, w := range rebuilt.DerivedWork {
-				require.NoError(t, f.store.AckDerivedWork(ctx, []anchors.DerivedWork{w}))
-			}
+			require.NoError(t, f.store.AckDerivedWork(ctx, rebuilt.DerivedWork))
 			noop := f.publish(t, f.request)
 			require.Zero(t, noop.Code.Indexed, "rebuilt and stamped index must not reparse on unchanged discovery")
 		})

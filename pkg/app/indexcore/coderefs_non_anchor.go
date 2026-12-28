@@ -97,10 +97,7 @@ func syncNonAnchorCodeRefsNoop(
 		if err != nil {
 			return nil, err
 		}
-		if len(request.CodeConfig.CodeRefIncludes) > 0 || len(request.CodeConfig.CodeRefExcludes) > 0 {
-			built = built.WithIncludes(request.CodeConfig.CodeRefIncludes).WithExcludes(request.CodeConfig.CodeRefExcludes)
-		}
-		linker = built
+		linker = withCodeRefFilters(built, &request.CodeConfig)
 		return linker, nil
 	}
 	ensureGraphTicket := func() error {
@@ -226,18 +223,10 @@ func syncNonAnchorCodeRefs(
 			}
 			return fmt.Errorf("read non-anchor code ref file %s: %w", relPath, readErr)
 		}
-		sum := sha256.Sum256(content)
-		contentHash := hex.EncodeToString(sum[:])
-		if !forceRescan && hasPrev && prev.ContentHash == contentHash && prev.IndexerVersion == anchors.IndexerVersion {
-			if prev.Mtime != mtime || prev.Size != size || (prev.UpdatedAt <= info.ModTime().Unix() && info.ModTime().Unix() < now) {
-				upserts = append(upserts, sqlite.CodeRefFileRow{
-					Path:           relPath,
-					Mtime:          mtime,
-					Size:           size,
-					ContentHash:    contentHash,
-					IndexerVersion: anchors.IndexerVersion,
-					UpdatedAt:      now,
-				})
+		row := nonAnchorRescanRow(relPath, info, content, now)
+		if !forceRescan && hasPrev && prev.ContentHash == row.ContentHash && prev.IndexerVersion == row.IndexerVersion {
+			if prev.Mtime != row.Mtime || prev.Size != row.Size || (prev.UpdatedAt <= info.ModTime().Unix() && info.ModTime().Unix() < now) {
+				upserts = append(upserts, row)
 			}
 			return nil
 		}
@@ -251,14 +240,7 @@ func syncNonAnchorCodeRefs(
 			Links:     links,
 			InputKeys: inputs,
 		})
-		upserts = append(upserts, sqlite.CodeRefFileRow{
-			Path:           relPath,
-			Mtime:          mtime,
-			Size:           size,
-			ContentHash:    contentHash,
-			IndexerVersion: anchors.IndexerVersion,
-			UpdatedAt:      now,
-		})
+		upserts = append(upserts, row)
 		scannedPaths = append(scannedPaths, relPath)
 		return nil
 	}

@@ -11,6 +11,7 @@ import (
 
 	codeanchor "github.com/atomicobject/rhizome/pkg/anchors"
 	"github.com/atomicobject/rhizome/pkg/app/codeintel"
+	"github.com/atomicobject/rhizome/pkg/app/indexcore"
 	"github.com/atomicobject/rhizome/pkg/app/noteownership"
 	"github.com/atomicobject/rhizome/pkg/noteformat"
 	"github.com/atomicobject/rhizome/pkg/paths"
@@ -25,13 +26,9 @@ type noteSelectionPolicy struct {
 	admitForRead func(paths.NotePath, *paths.SymlinkCache) bool
 }
 
-type liveNoteSelectionState struct {
-	policy noteSelectionPolicy
-}
-
 func (rt *LiveRuntime) setNoteSelectionPolicy(policy noteSelectionPolicy) {
 	if rt != nil {
-		rt.noteSelection.Store(&liveNoteSelectionState{policy: policy})
+		rt.noteSelection.Store(&policy)
 	}
 }
 
@@ -68,13 +65,9 @@ func (rt *LiveRuntime) publishOwnershipConfiguration(definition obsidian.VaultDe
 		}
 		if store := rt.intelStore.Load(); store != nil {
 			includeIndexers := resolved.Code.Enabled && rt.requirements.Includes(RuntimeCapabilityCodeAnchorWarmup)
-			var warmCtx context.Context
-			if includeIndexers {
-				warmCtx = rt.ctx
-			}
 			service, _ = codeintel.NewCodeAnchorService(codeintel.CodeAnchorServiceConfig{
 				VaultPath: rt.VaultPath, CodeCfg: resolved.Code, Store: store,
-				IncludeIndexers: includeIndexers, WriteAccess: includeIndexers, WarmCacheContext: warmCtx,
+				IncludeIndexers: includeIndexers, WriteAccess: includeIndexers,
 			})
 			rt.codeAnchorSvc.Store(service)
 		}
@@ -123,13 +116,7 @@ func (rt *LiveRuntime) NotePathOwned(rawPath string, links *paths.SymlinkCache) 
 	if err != nil {
 		return false
 	}
-	if policy.admitForRead != nil {
-		return policy.admitForRead(notePath, links)
-	}
-	if policy.admit != nil {
-		return policy.admit(notePath)
-	}
-	return false
+	return policy.admitForRead(notePath, links)
 }
 
 // UsableNoteMetadataCount evaluates the active provider and ownership policy
@@ -148,13 +135,13 @@ func (rt *LiveRuntime) UsableNoteMetadataCount(ctx context.Context) (int64, erro
 	}
 	return rt.noteMetadataIndexer.UsableNoteMetadataCount(ctx, store, func(path string) bool {
 		notePath, cleanErr := paths.CleanNotePath(path)
-		return cleanErr == nil && notePath.String() == path && policy.admit != nil && policy.admit(notePath)
+		return cleanErr == nil && notePath.String() == path && policy.admit(notePath)
 	})
 }
 
 func (rt *LiveRuntime) noteSelectionPolicy() (noteSelectionPolicy, error) {
 	if current := rt.noteSelection.Load(); current != nil {
-		return current.policy, nil
+		return *current, nil
 	}
 	codeCfg := rt.codeCfg.Load()
 	if codeCfg == nil {
@@ -198,11 +185,7 @@ func compileNoteSelectionPolicy(vaultDef obsidian.VaultDefinition, runtime notef
 }
 
 func liveCodeRoots(vaultPath string, codeCfg codeanchor.Config) []paths.AbsPath {
-	configured := append([]string{}, codeCfg.PythonRoots...)
-	configured = append(configured, codeCfg.GoRoots...)
-	configured = append(configured, codeCfg.TSRoots...)
-	configured = append(configured, codeCfg.CSharpRoots...)
-	configured = append(configured, codeCfg.PHPRoots...)
+	configured := indexcore.CodeRoots(codeCfg)
 	seen := make(map[string]struct{}, len(configured))
 	roots := make([]paths.AbsPath, 0, len(configured))
 	for _, root := range configured {
@@ -228,12 +211,8 @@ func liveCodeRoots(vaultPath string, codeCfg codeanchor.Config) []paths.AbsPath 
 }
 
 func (w *unifiedSemanticWatcher) reloadOwnershipSelection() error {
-	_, err := w.reloadOwnershipSelectionWithDigest()
+	_, err := w.reloadSelection(false)
 	return err
-}
-
-func (w *unifiedSemanticWatcher) reloadOwnershipSelectionWithDigest() (string, error) {
-	return w.reloadSelection(false)
 }
 
 // reloadSelection publishes the selection on disk and returns its ignore digest
@@ -245,7 +224,7 @@ func (w *unifiedSemanticWatcher) reloadSelection(skipPublished bool) (string, er
 	if err != nil {
 		return "", fmt.Errorf("reload configuration: %w", err)
 	}
-	updated := definitionForConfiguration(w.vaultPath, w.vaultDef, resolved)
+	updated := repoconfig.DefinitionForReload(w.vaultPath, w.vaultDef, resolved)
 	// The selector reads ignore files itself; a digest that changes across
 	// compilation is recorded as unknown so the next explicit index reloads.
 	before := ignore.SelectionIgnoreDigest(updated.BasePath(), updated.Excludes)
@@ -299,19 +278,17 @@ func (w *unifiedSemanticWatcher) refreshOntologySelection() error {
 	if !w.vaultDef.IsCollection() {
 		return nil
 	}
-	var updated obsidian.VaultDefinition
 	var resolved repoconfig.Resolved
 	if w.configuration != nil && w.configuration.Local != nil {
 		resolved = *w.configuration
-		updated = definitionForConfiguration(w.vaultPath, w.vaultDef, resolved)
 	} else {
 		loaded, err := repoconfig.Load(w.vaultPath)
 		if err != nil {
 			return nil
 		}
 		resolved = loaded
-		updated = definitionForConfiguration(w.vaultPath, w.vaultDef, resolved)
 	}
+	updated := repoconfig.DefinitionForReload(w.vaultPath, w.vaultDef, resolved)
 	if slices.Equal(updated.Includes, w.vaultDef.Includes) {
 		return nil
 	}
@@ -331,17 +308,6 @@ func (w *unifiedSemanticWatcher) refreshOntologySelection() error {
 	w.vaultDef = updated
 	w.setWatcherPathPolicy(updated, &resolved)
 	return nil
-}
-
-func definitionForConfiguration(vaultPath string, current obsidian.VaultDefinition, resolved repoconfig.Resolved) obsidian.VaultDefinition {
-	if resolved.Local == nil {
-		return current
-	}
-	updated := repoconfig.LocalConfigToDefinition(vaultPath, resolved.Local)
-	if updated.Name == "" {
-		updated.Name = current.Name
-	}
-	return updated
 }
 
 // ApplyPendingSelection publishes a configuration or ignore edit the watcher

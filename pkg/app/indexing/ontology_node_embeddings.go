@@ -75,7 +75,7 @@ func syncOntologyNodeEmbeddings(
 	if writeQueue == nil {
 		return fmt.Errorf("ontology body writer is required")
 	}
-	store := ontologyBodyQueuedStore{readStore: intelStore, queue: writeQueue}
+	store := ontologyBodyQueuedStore{ontologyBodyReader: intelStore, queue: writeQueue}
 	nodeSyncer := embedindex.OntologyNodeSyncer{
 		Store:         store,
 		Provider:      provider,

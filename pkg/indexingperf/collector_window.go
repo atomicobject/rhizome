@@ -31,7 +31,6 @@ func (c *Collector) RenderWindow(window time.Duration) string {
 }
 
 type windowPhaseStats struct {
-	active     bool
 	provider   time.Duration
 	prep       time.Duration
 	queue      time.Duration
@@ -85,29 +84,18 @@ func (c *Collector) windowPhaseStats() map[string]windowPhaseStats {
 		entry := phases[m.Phase]
 		switch m.Name {
 		case ProviderLatency:
-			entry.active = true
+			// Backoff keeps the phase active but does not count toward provider latency.
 			entry.provider += delta
-		case ProviderRequestVoyageBackoff:
-			// Backoff is active provider work, but it is not a completed provider
-			// latency sample and must not inflate provider throughput timing.
-			entry.active = true
 		case CodeembedPrepare:
-			entry.active = true
 			entry.prep += delta
 		case QueueWait:
-			entry.active = true
 			entry.queue += delta
 		case DbWait, DbHold:
-			entry.active = true
 			entry.db += delta
 		case EmbedGateWait:
-			entry.active = true
 			entry.gate += delta
 		case FsWalk:
-			entry.active = true
 			entry.queue += delta
-		default:
-			entry.active = true
 		}
 		phases[m.Phase] = entry
 	}
@@ -120,50 +108,38 @@ func (c *Collector) windowPhaseStats() map[string]windowPhaseStats {
 		entry := phases[m.Phase]
 		switch m.Name {
 		case FsRead:
-			entry.active = true
 			entry.files += delta
 		case FsDiscovered:
-			entry.active = true
 			entry.discovered += delta
 		case FsCompleted:
-			entry.active = true
 			entry.completed += delta
 		case SemanticChunks:
-			entry.active = true
 			entry.chunks += delta
 		case ProviderCalls:
-			entry.active = true
 			entry.calls += delta
 		case ProviderTexts:
-			entry.active = true
 			entry.texts += delta
-		default:
-			entry.active = true
 		}
 		phases[m.Phase] = entry
+	}
+	markActive := func(phase string) {
+		if _, ok := phases[phase]; !ok {
+			phases[phase] = windowPhaseStats{}
+		}
 	}
 	for m, value := range c.gauges {
 		if value == 0 && c.gaugeStats[m].Count == c.lastGaugeStats[m].Count {
 			continue
 		}
-		entry := phases[m.Phase]
-		entry.active = true
-		phases[m.Phase] = entry
+		markActive(m.Phase)
 	}
 
 	for metric, sample := range c.samples {
 		if sample.Count > c.lastSampleCounts[metric] {
-			entry := phases[metric.Phase]
-			entry.active = true
-			phases[metric.Phase] = entry
+			markActive(metric.Phase)
 		}
 	}
 	delete(phases, "")
-	for phase, entry := range phases {
-		if !entry.active {
-			delete(phases, phase)
-		}
-	}
 	return phases
 }
 
@@ -217,7 +193,6 @@ func (c *Collector) advanceWindowSnapshots() {
 	}
 	for m, stat := range c.latencies {
 		c.lastLatencies[m] = stat.Total
-		c.lastLatencyCounts[m] = stat.Count
 	}
 	for m, stat := range c.gaugeStats {
 		c.lastGaugeStats[m] = stat

@@ -261,6 +261,41 @@ func TestLiveRestartWithFailingFakeProviderPreservesReadyTicketBackoffAndDoesZer
 	require.Equal(t, int64(1), gotReady)
 }
 
+func runTestBootCatchUp(
+	ctx context.Context,
+	rtPtr *atomic.Pointer[LiveRuntime],
+	noteMeta notemeta.Indexer,
+	vaultPath string,
+	vaultDef obsidian.VaultDefinition,
+) error {
+	var runtime *LiveRuntime
+	for runtime == nil {
+		runtime = rtPtr.Load()
+		if runtime == nil {
+			time.Sleep(5 * time.Millisecond)
+		}
+	}
+	cfg := runtime.Configuration()
+	h, _, err := runtime.Lane().Submit(ctx, lane.Request{
+		Kind: lane.KindBootCatchUp,
+		Run: func(jobCtx context.Context, lease *indexlock.Lease, _ lane.Reporter) error {
+			return indexing.RunUnifiedCore(jobCtx, lease, indexing.UnifiedOptions{
+				VaultPath:             vaultPath,
+				VaultDef:              vaultDef,
+				Config:                &cfg,
+				NoteMetadata:          noteMeta,
+				SkipConfigPersistence: true,
+				AutomaticBootCatchUp:  true,
+			})
+		},
+	})
+	if err != nil {
+		return err
+	}
+	<-h.Done()
+	return h.Err()
+}
+
 func TestServeStyleBootCatchUpRunsSingleFullDiscoveryAndCatchesGapEdit(t *testing.T) {
 	t.Run("unchanged_startup_runs_one_discovery", func(t *testing.T) {
 		root, _ := createIndexedRestartFixtureVault(t)
@@ -275,32 +310,7 @@ func TestServeStyleBootCatchUpRunsSingleFullDiscoveryAndCatchesGapEdit(t *testin
 			watcherTickInterval: 40 * time.Millisecond,
 			BackgroundIndexer: func(ctx context.Context, noteMeta notemeta.Indexer, vaultPath string, vaultDef obsidian.VaultDefinition, _ bool) error {
 				defer close(bootDone)
-				var runtime *LiveRuntime
-				for runtime == nil {
-					runtime = rtPtr.Load()
-					if runtime == nil {
-						time.Sleep(5 * time.Millisecond)
-					}
-				}
-				cfg := runtime.Configuration()
-				h, _, err := runtime.Lane().Submit(ctx, lane.Request{
-					Kind: lane.KindBootCatchUp,
-					Run: func(jobCtx context.Context, lease *indexlock.Lease, _ lane.Reporter) error {
-						return indexing.RunUnifiedCore(jobCtx, lease, indexing.UnifiedOptions{
-							VaultPath:             vaultPath,
-							VaultDef:              vaultDef,
-							Config:                &cfg,
-							NoteMetadata:          noteMeta,
-							SkipConfigPersistence: true,
-							AutomaticBootCatchUp:  true,
-						})
-					},
-				})
-				if err != nil {
-					return err
-				}
-				<-h.Done()
-				return h.Err()
+				return runTestBootCatchUp(ctx, &rtPtr, noteMeta, vaultPath, vaultDef)
 			},
 		})
 		require.NoError(t, err)
@@ -336,32 +346,7 @@ func TestServeStyleBootCatchUpRunsSingleFullDiscoveryAndCatchesGapEdit(t *testin
 			},
 			BackgroundIndexer: func(ctx context.Context, noteMeta notemeta.Indexer, vaultPath string, vaultDef obsidian.VaultDefinition, _ bool) error {
 				defer close(bootDone)
-				var runtime *LiveRuntime
-				for runtime == nil {
-					runtime = rtPtr.Load()
-					if runtime == nil {
-						time.Sleep(5 * time.Millisecond)
-					}
-				}
-				cfg := runtime.Configuration()
-				h, _, err := runtime.Lane().Submit(ctx, lane.Request{
-					Kind: lane.KindBootCatchUp,
-					Run: func(jobCtx context.Context, lease *indexlock.Lease, _ lane.Reporter) error {
-						return indexing.RunUnifiedCore(jobCtx, lease, indexing.UnifiedOptions{
-							VaultPath:             vaultPath,
-							VaultDef:              vaultDef,
-							Config:                &cfg,
-							NoteMetadata:          noteMeta,
-							SkipConfigPersistence: true,
-							AutomaticBootCatchUp:  true,
-						})
-					},
-				})
-				if err != nil {
-					return err
-				}
-				<-h.Done()
-				return h.Err()
+				return runTestBootCatchUp(ctx, &rtPtr, noteMeta, vaultPath, vaultDef)
 			},
 		})
 		require.NoError(t, err)
@@ -420,32 +405,7 @@ func TestServeStyleStartupRunsOneDiscoveryAndOverflowResyncStillWorks(t *testing
 		BackgroundIndexer: func(ctx context.Context, noteMeta notemeta.Indexer, vaultPath string, vaultDef obsidian.VaultDefinition, _ bool) error {
 			defer close(bootDone)
 			bootCatchUpAttempts.Add(1)
-			var runtime *LiveRuntime
-			for runtime == nil {
-				runtime = rtPtr.Load()
-				if runtime == nil {
-					time.Sleep(5 * time.Millisecond)
-				}
-			}
-			cfg := runtime.Configuration()
-			h, _, err := runtime.Lane().Submit(ctx, lane.Request{
-				Kind: lane.KindBootCatchUp,
-				Run: func(jobCtx context.Context, lease *indexlock.Lease, _ lane.Reporter) error {
-					return indexing.RunUnifiedCore(jobCtx, lease, indexing.UnifiedOptions{
-						VaultPath:             vaultPath,
-						VaultDef:              vaultDef,
-						Config:                &cfg,
-						NoteMetadata:          noteMeta,
-						SkipConfigPersistence: true,
-						AutomaticBootCatchUp:  true,
-					})
-				},
-			})
-			if err != nil {
-				return err
-			}
-			<-h.Done()
-			return h.Err()
+			return runTestBootCatchUp(ctx, &rtPtr, noteMeta, vaultPath, vaultDef)
 		},
 	})
 	require.NoError(t, err)
@@ -543,32 +503,7 @@ codeEmbeddings:
 		BackgroundIndexer: func(ctx context.Context, noteMeta notemeta.Indexer, vaultPath string, vaultDef obsidian.VaultDefinition, _ bool) error {
 			bootStarted.Store(true)
 			defer close(bootDone)
-			var runtime *LiveRuntime
-			for runtime == nil {
-				runtime = rtPtr.Load()
-				if runtime == nil {
-					time.Sleep(5 * time.Millisecond)
-				}
-			}
-			cfg := runtime.Configuration()
-			h, _, err := runtime.Lane().Submit(ctx, lane.Request{
-				Kind: lane.KindBootCatchUp,
-				Run: func(jobCtx context.Context, lease *indexlock.Lease, _ lane.Reporter) error {
-					return indexing.RunUnifiedCore(jobCtx, lease, indexing.UnifiedOptions{
-						VaultPath:             vaultPath,
-						VaultDef:              vaultDef,
-						Config:                &cfg,
-						NoteMetadata:          noteMeta,
-						SkipConfigPersistence: true,
-						AutomaticBootCatchUp:  true,
-					})
-				},
-			})
-			if err != nil {
-				return err
-			}
-			<-h.Done()
-			return h.Err()
+			return runTestBootCatchUp(ctx, &rtPtr, noteMeta, vaultPath, vaultDef)
 		},
 	})
 	require.NoError(t, err)

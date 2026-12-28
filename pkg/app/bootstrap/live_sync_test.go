@@ -208,7 +208,7 @@ func TestSyncWatcherAppliesChangesWhoseEventsHaveNotArrived(t *testing.T) {
 	_, waiting, err = rt.sourceChanges(ctx, w)
 	require.NoError(t, err)
 	require.True(t, waiting)
-	w.takePendingWatchEvents()
+	w.takePendingWatchBatch()
 	rt.VaultDef = obsidian.VaultDefinition{Root: root, Includes: []string{"notes/c.md"}}
 	_, waiting, err = rt.sourceChanges(ctx, w)
 	require.NoError(t, err)

@@ -121,13 +121,6 @@ func (e *Executor) checkPriority() bool {
 	return indexlock.CheckPriority(e.opts.LockPath)
 }
 
-func (e *Executor) readMemory() diagnostics.RuntimeMemorySample {
-	if e.opts.readMemory != nil {
-		return e.opts.readMemory()
-	}
-	return diagnostics.ReadRuntimeMemory()
-}
-
 func (e *Executor) debugf(format string, args ...any) {
 	if e.opts.Debug {
 		log.Printf("indexing lane: "+format, args...)

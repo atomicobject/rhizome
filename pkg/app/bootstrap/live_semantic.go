@@ -18,58 +18,40 @@ import (
 // Phase 2: Semantic search capability (note embeddings)
 func (rt *LiveRuntime) initPhase2Semantic() {
 	defer rt.observeCapabilityPhase("semantic")()
+	fail := func(err error) {
+		rt.semanticErr.Store(&err)
+		close(rt.semanticReady)
+		rt.startWorker(rt.initPhase3Code)
+	}
 	defer func() {
 		if r := recover(); r != nil {
-			err := fmt.Errorf("semantic init panic: %v", r)
-			rt.semanticErr.Store(&err)
-			close(rt.semanticReady)
 			// Continue to next phases so WaitFor* methods don't hang forever
-			rt.startWorker(rt.initPhase3Code)
+			fail(fmt.Errorf("semantic init panic: %v", r))
 		}
 	}()
 	if rt.isClosed() {
-		err := context.Canceled
-		rt.semanticErr.Store(&err)
-		close(rt.semanticReady)
-		rt.startWorker(rt.initPhase3Code)
+		fail(context.Canceled)
 		return
 	}
 	if !rt.requirements.Includes(RuntimeCapabilitySemantic) {
-		err := capabilityNotRequested(RuntimeCapabilitySemantic)
-		rt.semanticErr.Store(&err)
-		close(rt.semanticReady)
-		rt.startWorker(rt.initPhase3Code)
+		fail(ErrCapabilityNotRequested{Capability: RuntimeCapabilitySemantic})
 		return
 	}
 
 	// Validate embeddings provider is configured
 	if err := rt.Configuration().ValidateEmbeddingsProvider(); err != nil {
-		err = fmt.Errorf("semantic search unavailable: %w\n\nTo fix: run 'rzm init' in your terminal to configure an embeddings provider", err)
-		rt.semanticErr.Store(&err)
-		close(rt.semanticReady)
-		rt.startWorker(rt.initPhase3Code)
+		fail(fmt.Errorf("semantic search unavailable: %w\n\nTo fix: run 'rzm init' in your terminal to configure an embeddings provider", err))
 		return
 	}
 	embCfg := rt.Configuration().NoteEmbeddings
-	var err error
-	if err != nil || !embCfg.Enabled {
-		if err != nil {
-			rt.semanticErr.Store(&err)
-		} else {
-			err = ErrEmbeddingsDisabled
-			rt.semanticErr.Store(&err)
-		}
-		close(rt.semanticReady)
-		rt.startWorker(rt.initPhase3Code)
+	if !embCfg.Enabled {
+		fail(ErrEmbeddingsDisabled)
 		return
 	}
 
 	provider, providerCfg, err := provideraccess.Default().NewEmbeddings(vaultconfig.FromContext(rt.ctx), embCfg, "")
 	if err != nil {
-		err = embeddings.ProviderUnavailableError(embCfg, err)
-		rt.semanticErr.Store(&err)
-		close(rt.semanticReady)
-		rt.startWorker(rt.initPhase3Code)
+		fail(embeddings.ProviderUnavailableError(embCfg, err))
 		return
 	}
 	if closer, ok := provider.(io.Closer); ok {
@@ -100,17 +82,12 @@ func (rt *LiveRuntime) initPhase2Semantic() {
 		} else {
 			err = fmt.Errorf("semantic index unavailable at %s: %w", embCfg.IndexPath, err)
 		}
-		rt.semanticErr.Store(&err)
-		close(rt.semanticReady)
-		rt.startWorker(rt.initPhase3Code)
+		fail(err)
 		return
 	}
 	if rt.isClosed() {
 		_ = store.Close()
-		err := context.Canceled
-		rt.semanticErr.Store(&err)
-		close(rt.semanticReady)
-		rt.startWorker(rt.initPhase3Code)
+		fail(context.Canceled)
 		return
 	}
 

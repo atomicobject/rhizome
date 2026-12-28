@@ -81,7 +81,6 @@ type unifiedStreamingCoordinator struct {
 	prepareCodePaths  func(context.Context, []string) (embedindex.PreparedCodePaths, error)
 	prepareCodeWorks  func(context.Context, []codeanchor.CodeIndexWork) (embedindex.PreparedCodePaths, error)
 	planEarlyCode     func(context.Context, embedindex.PreparedCodePaths) (embedindex.SyncPlan, error)
-	planPreparedCode  func(context.Context, embedindex.PreparedCodePaths) (embedindex.SyncPlan, error)
 	planDeferredCode  func(context.Context, embedindex.PreparedCodePaths) (embedindex.SyncPlan, error)
 	embedCodePlan     func(context.Context, embedindex.SyncPlan) error
 	markCodeLastSync  func(context.Context) error
@@ -112,7 +111,6 @@ func newUnifiedStreamingCoordinator(
 		c.prepareCodePaths = codeSyncer.PreparePathsEarly
 		c.prepareCodeWorks = codeSyncer.PrepareCodeIndexWorksEarly
 		c.planEarlyCode = codeSyncer.PlanPreparedPathsEarly
-		c.planPreparedCode = codeSyncer.PlanPreparedPaths
 		c.planDeferredCode = codeSyncer.PlanPreparedPathsDeferred
 		c.embedCodePlan = codeSyncer.EmbedWithoutSyncMark
 		c.markCodeLastSync = codeSyncer.MarkLastSync
@@ -145,9 +143,6 @@ func newUnifiedStreamingCoordinator(
 // and progress sinks have been configured. CloseAndWait before Start is a
 // supported no-op shutdown path for early RunUnifiedCore failures.
 func (c *unifiedStreamingCoordinator) Start() {
-	if c == nil {
-		return
-	}
 	c.mu.Lock()
 	if c.started || c.closing {
 		c.mu.Unlock()
@@ -172,7 +167,7 @@ func (c *unifiedStreamingCoordinator) Start() {
 }
 
 func (c *unifiedStreamingCoordinator) SubmitPreparedCodeBatch(ctx context.Context, batch []codeanchor.CodeIndexWork) error {
-	if c == nil || c.codeCh == nil || len(batch) == 0 {
+	if c.codeCh == nil || len(batch) == 0 {
 		return nil
 	}
 	prePersist := append([]codeanchor.CodeIndexWork(nil), batch...)
@@ -180,7 +175,7 @@ func (c *unifiedStreamingCoordinator) SubmitPreparedCodeBatch(ctx context.Contex
 }
 
 func (c *unifiedStreamingCoordinator) SubmitCodePaths(ctx context.Context, paths []string) error {
-	if c == nil || c.codeCh == nil {
+	if c.codeCh == nil {
 		return nil
 	}
 	paths = normalizeStringSet(paths)
@@ -191,63 +186,39 @@ func (c *unifiedStreamingCoordinator) SubmitCodePaths(ctx context.Context, paths
 }
 
 func (c *unifiedStreamingCoordinator) SubmitNotePaths(ctx context.Context, paths []string) error {
-	if c == nil || c.noteCh == nil {
+	if c.noteCh == nil {
 		return nil
 	}
 	paths = normalizeStringSet(paths)
 	if len(paths) == 0 {
 		return nil
 	}
-	select {
-	case <-c.ctx.Done():
-		return c.ctx.Err()
-	case <-ctx.Done():
-		return ctx.Err()
-	case c.noteCh <- noteStreamingBatch{changedPaths: paths}:
-		return nil
-	}
+	return c.sendNote(ctx, noteStreamingBatch{changedPaths: paths})
 }
 
 func (c *unifiedStreamingCoordinator) SubmitDeletedNotePaths(ctx context.Context, paths []string) error {
-	if c == nil || c.noteCh == nil {
+	if c.noteCh == nil {
 		return nil
 	}
 	paths = normalizeStringSet(paths)
 	if len(paths) == 0 {
 		return nil
 	}
-	select {
-	case <-c.ctx.Done():
-		return c.ctx.Err()
-	case <-ctx.Done():
-		return ctx.Err()
-	case c.noteCh <- noteStreamingBatch{deletedPaths: paths}:
-		return nil
-	}
+	return c.sendNote(ctx, noteStreamingBatch{deletedPaths: paths})
 }
 
 func (c *unifiedStreamingCoordinator) SubmitNoteFullRebuild(ctx context.Context, paths []string) error {
-	if c == nil || c.noteCh == nil {
+	if c.noteCh == nil {
 		return nil
 	}
 	paths = normalizeStringSet(paths)
 	if len(paths) == 0 {
 		return nil
 	}
-	select {
-	case <-c.ctx.Done():
-		return c.ctx.Err()
-	case <-ctx.Done():
-		return ctx.Err()
-	case c.noteCh <- noteStreamingBatch{changedPaths: paths, fullSync: true}:
-		return nil
-	}
+	return c.sendNote(ctx, noteStreamingBatch{changedPaths: paths, fullSync: true})
 }
 
 func (c *unifiedStreamingCoordinator) CloseAndWait() error {
-	if c == nil {
-		return nil
-	}
 	c.mu.Lock()
 	c.closing = true
 	c.mu.Unlock()
@@ -266,7 +237,7 @@ func (c *unifiedStreamingCoordinator) CloseAndWait() error {
 }
 
 func (c *unifiedStreamingCoordinator) MarkNoteLastSync(ctx context.Context) error {
-	if c == nil || c.markNoteLastSync == nil {
+	if c.markNoteLastSync == nil {
 		return nil
 	}
 	c.mu.Lock()
@@ -361,6 +332,17 @@ func mergeNoteStreamingBatches(batches []noteStreamingBatch) noteStreamingBatch 
 	out.changedPaths = normalizeStringSet(out.changedPaths)
 	out.deletedPaths = normalizeStringSet(out.deletedPaths)
 	return out
+}
+
+func (c *unifiedStreamingCoordinator) sendNote(ctx context.Context, batch noteStreamingBatch) error {
+	select {
+	case <-c.ctx.Done():
+		return c.ctx.Err()
+	case <-ctx.Done():
+		return ctx.Err()
+	case c.noteCh <- batch:
+		return nil
+	}
 }
 
 func (c *unifiedStreamingCoordinator) sendCode(ctx context.Context, batch codeStreamingBatch) error {

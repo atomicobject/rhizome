@@ -7,49 +7,44 @@ import (
 	"log/slog"
 	"os"
 	"strings"
+	"time"
 
 	codeanchor "github.com/atomicobject/rhizome/pkg/anchors"
 	"github.com/atomicobject/rhizome/pkg/app/codeintel"
-	"github.com/atomicobject/rhizome/pkg/diagnostics"
 	embsqlite "github.com/atomicobject/rhizome/pkg/embeddings/sqlite"
 	"github.com/atomicobject/rhizome/pkg/indexingperf"
 	"github.com/atomicobject/rhizome/pkg/indexstore"
 	semdb "github.com/atomicobject/rhizome/pkg/store"
 )
 
+const codeIndexOpenRecoveryWindow = 30 * time.Second
+
 // Phase 3: Code index capability (code anchor service + intel store)
 func (rt *LiveRuntime) initPhase3Code() {
 	defer rt.observeCapabilityPhase("code")()
+	fail := func(err error) {
+		rt.codeErr.Store(&err)
+		close(rt.codeReady)
+		rt.initPhase4Leader()
+	}
 	defer func() {
 		if r := recover(); r != nil {
-			err := fmt.Errorf("code index init panic: %v", r)
-			rt.codeErr.Store(&err)
-			close(rt.codeReady)
 			// Continue to leader phase so leader work can still proceed
-			rt.initPhase4Leader()
+			fail(fmt.Errorf("code index init panic: %v", r))
 		}
 	}()
 	if rt.isClosed() {
-		err := context.Canceled
-		rt.codeErr.Store(&err)
-		close(rt.codeReady)
-		rt.initPhase4Leader()
+		fail(context.Canceled)
 		return
 	}
 	if !rt.requirements.Includes(RuntimeCapabilityCodeIndex) {
-		err := capabilityNotRequested(RuntimeCapabilityCodeIndex)
-		rt.codeErr.Store(&err)
-		close(rt.codeReady)
-		rt.initPhase4Leader()
+		fail(ErrCapabilityNotRequested{Capability: RuntimeCapabilityCodeIndex})
 		return
 	}
 
 	codeCfg, err := rt.publishPhase3OwnershipConfiguration()
 	if err != nil {
-		err = fmt.Errorf("compile ownership selection: %w", err)
-		rt.codeErr.Store(&err)
-		close(rt.codeReady)
-		rt.initPhase4Leader()
+		fail(fmt.Errorf("compile ownership selection: %w", err))
 		return
 	}
 
@@ -59,29 +54,16 @@ func (rt *LiveRuntime) initPhase3Code() {
 		// not own the long-lived runtime's startup recovery window.
 		recoveryWindow = 0
 	}
-	store, cleanup, err := openIntelStoreWithRetry(rt.ctx, recoveryWindow, func() (*semdb.Store, func(), error) {
+	store, cleanup, err := indexstore.OpenWithRetry(rt.ctx, recoveryWindow, func() (*semdb.Store, func(), error) {
 		return rt.openIntelStoreForServe(codeCfg)
 	})
 	if err != nil {
-		err = fmt.Errorf("code index unavailable at %s: %w", codeCfg.IndexPath, err)
-		rt.codeErr.Store(&err)
-		close(rt.codeReady)
-		rt.initPhase4Leader()
-		return
-	}
-	if store == nil {
-		err = errors.New("code index not available")
-		rt.codeErr.Store(&err)
-		close(rt.codeReady)
-		rt.initPhase4Leader()
+		fail(fmt.Errorf("code index unavailable at %s: %w", codeCfg.IndexPath, err))
 		return
 	}
 	if rt.isClosed() {
 		cleanup()
-		err := context.Canceled
-		rt.codeErr.Store(&err)
-		close(rt.codeReady)
-		rt.initPhase4Leader()
+		fail(context.Canceled)
 		return
 	}
 
@@ -94,10 +76,7 @@ func (rt *LiveRuntime) initPhase3Code() {
 		}
 		if err != nil {
 			cleanup()
-			err = fmt.Errorf("note embedding index incompatible: %w", err)
-			rt.codeErr.Store(&err)
-			close(rt.codeReady)
-			rt.initPhase4Leader()
+			fail(fmt.Errorf("note embedding index incompatible: %w", err))
 			return
 		}
 		if provider != nil {
@@ -106,9 +85,7 @@ func (rt *LiveRuntime) initPhase3Code() {
 	}
 	rt.intelStore.Store(store)
 	rt.addCloser(func() {
-		if diagnostics.FromContext(rt.ctx) != nil {
-			rt.recordDiagnostic(slog.LevelInfo, "intel_store.closed", nil)
-		}
+		rt.recordDiagnostic(slog.LevelInfo, "intel_store.closed", nil)
 		cleanup()
 	})
 
@@ -128,9 +105,7 @@ func (rt *LiveRuntime) initPhase3Code() {
 		doneSessionStore(err)
 		if err != nil {
 			sessionStore = nil
-			if diagnostics.FromContext(rt.ctx) != nil {
-				rt.recordDiagnostic(slog.LevelInfo, "session_store.unavailable", err)
-			}
+			rt.recordDiagnostic(slog.LevelInfo, "session_store.unavailable", err)
 		} else {
 			rt.addCloser(func() {
 				if err := sessionStore.Close(); err != nil {
@@ -148,18 +123,13 @@ func (rt *LiveRuntime) initPhase3Code() {
 	}
 
 	// Create code anchor service
-	var warmCtx context.Context
 	includeIndexers := codeCfg.Enabled && rt.requirements.Includes(RuntimeCapabilityCodeAnchorWarmup)
-	if includeIndexers {
-		warmCtx = rt.ctx
-	}
 	svc, _ := codeintel.NewCodeAnchorService(codeintel.CodeAnchorServiceConfig{
-		VaultPath:        rt.VaultPath,
-		CodeCfg:          codeCfg,
-		Store:            store,
-		WarmCacheContext: warmCtx,
-		IncludeIndexers:  includeIndexers,
-		WriteAccess:      includeIndexers,
+		VaultPath:       rt.VaultPath,
+		CodeCfg:         codeCfg,
+		Store:           store,
+		IncludeIndexers: includeIndexers,
+		WriteAccess:     includeIndexers,
 	})
 	if svc != nil {
 		rt.codeAnchorSvc.Store(svc)

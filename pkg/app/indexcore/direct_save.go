@@ -166,16 +166,7 @@ func ontologyDeltaDerivedScopes(ctx context.Context, store *sqlite.Store, delta 
 			raw = append(raw, node.NotePath)
 		}
 	}
-	cleaned := canonicalDirectSavePaths(raw)
-	if len(cleaned) == 0 {
-		return nil, nil
-	}
-	scopes := make([]anchors.DerivedScope, 0, 1+len(cleaned))
-	scopes = append(scopes, anchors.DerivedScope{Kind: anchors.DerivedGraph})
-	for _, p := range cleaned {
-		scopes = append(scopes, anchors.DerivedScope{Kind: anchors.DerivedOntology, Path: p})
-	}
-	return scopes, nil
+	return ontologyPathDerivedScopes(raw), nil
 }
 
 func readModelDerivedScopes(model readmodel.NodeReadModel) []anchors.DerivedScope {
@@ -190,6 +181,10 @@ func readModelDerivedScopes(model readmodel.NodeReadModel) []anchors.DerivedScop
 	for _, node := range model.Nodes {
 		raw = append(raw, node.NotePath)
 	}
+	return ontologyPathDerivedScopes(raw)
+}
+
+func ontologyPathDerivedScopes(raw []string) []anchors.DerivedScope {
 	cleaned := canonicalDirectSavePaths(raw)
 	if len(cleaned) == 0 {
 		return nil
