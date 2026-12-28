@@ -110,6 +110,17 @@ type Service @node(locator: EMBEDDED) @source(shape: RECORD, paths: ["model/serv
 		require.GreaterOrEqual(t, status, http.StatusBadRequest)
 		require.Contains(t, restored["error"], owner)
 	})
+	t.Run("guarded recovery checks ownership before the witness", func(t *testing.T) {
+		for _, action := range []string{"stage", "commit"} {
+			status, restored := post("/api/v1/edit-sessions/sess-owned-guard/"+action, map[string]any{
+				"requestId": "guard", "expectedRevision": 1, "expectedWitness": "wrong",
+				"ops":      []OntologyEditOp{setSource},
+				"snapshot": OntologyEditSessionSnapshot{Version: 3, Revision: 1, SessionID: "sess-owned-guard", Ops: []OntologyEditOp{setSource}},
+			})
+			require.Equal(t, http.StatusBadRequest, status)
+			require.Contains(t, restored["error"], owner)
+		}
+	})
 
 	after, err := os.ReadFile(filepath.Join(root, "model/services.yaml"))
 	require.NoError(t, err)

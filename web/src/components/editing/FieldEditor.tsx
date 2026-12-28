@@ -49,9 +49,12 @@ export function FieldEditor({
   const errorID = `field-editor-error-${fieldEditorID}`;
   const changedID = `field-editor-changed-${fieldEditorID}`;
 
-  const [persistedAtMount] = useState(() =>
-    readPersistedEditorDraftRecord(vaultKey, operationTarget),
+  const readDraft = useCallback(
+    () => readPersistedEditorDraftRecord(vaultKey, operationTarget, expected?.rowRevision),
+    [vaultKey, operationTarget, expected?.rowRevision],
   );
+
+  const [persistedAtMount] = useState(readDraft);
 
   const capturedExpectedRef = useRef(persistedAtMount?.expected);
   // Remounts the control when the server refuses its edit, so it drops the
@@ -79,7 +82,7 @@ export function FieldEditor({
       next: OntologyEditFieldValue,
       preserveWhenOriginal = false,
     ): OntologyEditExpected | undefined => {
-      const persisted = readPersistedEditorDraftRecord(vaultKey, operationTarget);
+      const persisted = readDraft();
 
       if (persisted?.expected) capturedExpectedRef.current = persisted.expected;
 
@@ -110,7 +113,7 @@ export function FieldEditor({
 
       return capturedExpectedRef.current;
     },
-    [expected, node, operationTarget, vaultKey],
+    [expected, node, operationTarget, readDraft, vaultKey],
   );
 
   useEffect(() => {
@@ -147,7 +150,7 @@ export function FieldEditor({
       }
 
       setRequiredError("");
-      const persisted = readPersistedEditorDraftRecord(vaultKey, operationTarget);
+      const persisted = readDraft();
 
       if (persisted?.legacy && !capturedExpectedRef.current) return false;
 
@@ -155,15 +158,13 @@ export function FieldEditor({
         ? capturedExpectedRef.current
         : persisted?.expected || capturedExpectedRef.current || expected;
 
-      const draftBeforeStage = readPersistedEditorDraftRecord(vaultKey, operationTarget);
-
       const clearTransferredDraft = () => {
-        const current = readPersistedEditorDraftRecord(vaultKey, operationTarget);
+        const current = readDraft();
 
         if (
-          draftBeforeStage &&
-          current?.value === draftBeforeStage.value &&
-          JSON.stringify(current.expected) === JSON.stringify(draftBeforeStage.expected)
+          persisted &&
+          current?.value === persisted.value &&
+          JSON.stringify(current.expected) === JSON.stringify(persisted.expected)
         ) {
           capturedExpectedRef.current = undefined;
           clearPersistedEditorDraft(vaultKey, operationTarget);
@@ -187,7 +188,7 @@ export function FieldEditor({
       // transfer, so leaf controls must not clear it eagerly.
       return false;
     },
-    [capability?.required, expected, label, onStage, operationTarget, vaultKey],
+    [capability?.required, expected, label, onStage, operationTarget, readDraft, vaultKey],
   );
 
   if (!capability) {

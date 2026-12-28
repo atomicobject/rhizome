@@ -190,12 +190,11 @@ export function editOpForCell(
   const list = listOverride ?? Array.isArray(current);
   const values = cellEditValues(value);
 
-  const expected = expectedOverride
-    ? {
-        ...expectedOverride,
-        field: expectedOverride.field ?? fieldEditValueForCurrent(current, list || link),
-      }
-    : { field: fieldEditValueForCurrent(current, list || link) };
+  // A recovered draft owns its whole witness, even if it predates row revisions.
+  const expected = {
+    ...(expectedOverride ?? { rowRevision: row.rowRevision }),
+    field: expectedOverride?.field ?? fieldEditValueForCurrent(current, list || link),
+  };
 
   const base: OntologyEditOp = {
     id: stableFieldOperationID(path, row.ref.nodeId, field),
@@ -290,6 +289,20 @@ export function rowsWithStagedValues(
 
   if (changeSummary(editSession).opCount === 0 || editable.length === 0) return rows;
 
+  const savedRevisions = new Map<string, { from: string; to: string }>();
+
+  if (editSession?.outcome === "committed") {
+    for (const file of editSession.plan?.files ?? []) {
+      const from = file.currentFingerprint || file.baseFingerprint;
+
+      if (file.hasMaterialChange && from && file.updatedFingerprint) {
+        savedRevisions.set(file.notePath, { from, to: file.updatedFingerprint });
+      }
+    }
+  }
+
+  const lineage = editSession?.refLineage ?? [];
+
   return rows.map((row) => {
     let patched: ViewTableRow | null = null;
 
@@ -307,6 +320,41 @@ export function rowsWithStagedValues(
 
       // Views read the built-in title from the row itself, not its fields.
       if (capability.key === "title") patched.title = stringifyCell(staged.value);
+    }
+
+    const saved = savedRevisions.get(row.ref.notePath);
+
+    if (saved && row.rowRevision === saved.from) {
+      const nextRef = { ...row.ref };
+      let remapped = false;
+
+      for (const { original, preview } of lineage) {
+        if (
+          nextRef.structuralFingerprint &&
+          nextRef.notePath === original.notePath &&
+          (nextRef.nodeId ?? "") === (original.nodeId ?? "") &&
+          nextRef.structuralFingerprint === original.structuralFingerprint &&
+          preview.structuralFingerprint &&
+          preview.notePath === original.notePath &&
+          preview.kind === original.kind
+        ) {
+          nextRef.fragment = preview.fragment;
+          nextRef.nodeId = preview.nodeId;
+          nextRef.structuralFingerprint = preview.structuralFingerprint;
+          remapped = true;
+        }
+      }
+
+      const anchored =
+        !row.ref.fragment ||
+        row.ref.fragment.startsWith("^") ||
+        Boolean(row.ref.nodeId?.includes("#^"));
+
+      if (remapped || anchored) {
+        patched ??= { ...row };
+        patched.ref = nextRef;
+        patched.rowRevision = saved.to;
+      }
     }
 
     return patched ?? row;

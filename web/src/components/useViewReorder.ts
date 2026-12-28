@@ -68,14 +68,14 @@ export function useViewReorder({
 
   const blockedReason = orderingBlockedReason(execution, rows, keys, Boolean(onStageOps));
   const enabled = blockedReason === null;
-  const [dragKey, setDragKey] = useState<string | null>(null);
+  const [dragged, setDragged] = useState<ViewTableRow | null>(null);
   const [drop, setDrop] = useState<Drop | null>(null);
   const [pendingKeys, setPendingKeys] = useState<Set<string>>(() => new Set());
   const [error, setError] = useState<string | null>(null);
   const [announcement, setAnnouncement] = useState("");
 
   useEffect(() => {
-    setDragKey(null);
+    setDragged(null);
     setDrop(null);
   }, [execution.executionFingerprint]);
 
@@ -151,24 +151,16 @@ export function useViewReorder({
     }
   }
 
-  function findRow(rowKey: string) {
-    return rows.find((candidate) => configuredTableRowKey(candidate) === rowKey) ?? null;
-  }
-
-  /** Ops for a drop of `movingKey` beside `targetKey`; null when the item cannot go there. */
-  function opsAt(groupId: string, targetKey: string | null, side: DropSide, movingKey: string) {
-    const moving = findRow(movingKey);
-    const target = targetKey ? findRow(targetKey) : null;
-
-    return moving ? opsFor(moving, groupId, target, side) : null;
-  }
-
   /** Stages a drop; null when it would stage nothing, so the caller can do something else. */
-  function dropAt(groupId: string, targetKey: string | null, side: DropSide, movingKey: string) {
-    const moving = findRow(movingKey);
-    const ops = opsAt(groupId, targetKey, side, movingKey);
+  function dropAt(
+    groupId: string,
+    target: ViewTableRow | null,
+    side: DropSide,
+    moving: ViewTableRow,
+  ) {
+    const ops = opsFor(moving, groupId, target, side);
 
-    return moving && ops && ops.length > 0 ? stage(moving, ops, groupId) : null;
+    return ops && ops.length > 0 ? stage(moving, ops, groupId) : null;
   }
 
   function sideFor(event: DragEvent<HTMLElement>, over: HTMLElement): DropSide {
@@ -187,7 +179,7 @@ export function useViewReorder({
     enabled,
     blockedReason,
     groups: displayGroups,
-    dragKey,
+    dragKey: dragged && configuredTableRowKey(dragged),
     pendingKeys,
     error,
     announcement,
@@ -202,11 +194,11 @@ export function useViewReorder({
           event.dataTransfer.effectAllowed = "move";
           event.dataTransfer.setData(DRAG_TYPE, rowKey);
           event.dataTransfer.setData("text/plain", titleFor(row));
-          setDragKey(rowKey);
+          setDragged(row);
           setError(null);
         },
         onDragEnd() {
-          setDragKey(null);
+          setDragged(null);
           setDrop(null);
         },
       };
@@ -222,9 +214,9 @@ export function useViewReorder({
 
       return {
         onDragOver(event: DragEvent<HTMLElement>, over: HTMLElement = event.currentTarget) {
-          if (!dragKey) return;
+          if (!dragged) return;
           const side = fixedSide ?? (rowKey ? sideFor(event, over) : "after");
-          const ops = opsAt(groupId, rowKey, side, dragKey);
+          const ops = opsFor(dragged, groupId, row, side);
 
           // Another handler may still take a drop this group cannot.
           if (!ops) return;
@@ -255,14 +247,13 @@ export function useViewReorder({
           );
         },
         onDrop(event: DragEvent<HTMLElement>, over: HTMLElement = event.currentTarget) {
-          if (!dragKey) return;
+          if (!dragged) return;
           event.preventDefault();
           event.stopPropagation();
           const side = fixedSide ?? (rowKey ? sideFor(event, over) : "after");
-          const movingKey = dragKey;
-          setDragKey(null);
+          setDragged(null);
           setDrop(null);
-          void dropAt(groupId, rowKey, side, movingKey);
+          void dropAt(groupId, row, side, dragged);
         },
       };
     },
@@ -280,10 +271,10 @@ export function useViewReorder({
      * Stages a drop at the start of a group, where a board column shows its
      * drop slot; null when the item cannot be placed there.
      */
-    dropAtStart(groupId: string, movingKey: string) {
+    dropAtStart(groupId: string, moving: ViewTableRow) {
       const first = displayGroups.find((group) => group.id === groupId)?.rows[0];
 
-      return dropAt(groupId, first ? configuredTableRowKey(first) : null, "before", movingKey);
+      return dropAt(groupId, first ?? null, "before", moving);
     },
 
     /**
@@ -314,7 +305,7 @@ export function useViewReorder({
         const neighbor = group.rows[next];
         const side = delta < 0 ? "before" : "after";
 
-        const staged = neighbor && dropAt(group.id, configuredTableRowKey(neighbor), side, rowKey);
+        const staged = neighbor && dropAt(group.id, neighbor, side, row);
 
         if (staged) return staged;
       }
@@ -326,18 +317,13 @@ export function useViewReorder({
         const candidate = displayGroups[next];
 
         if (!candidate) break;
-        const moving = findRow(rowKey);
 
-        if (!moving || !groupMoveOps(moving, group, candidate, capabilities)) continue;
+        if (!groupMoveOps(row, group, candidate, capabilities)) continue;
         const edge = delta < 0 ? candidate.rows.at(-1) : candidate.rows[0];
 
         return (
-          dropAt(
-            candidate.id,
-            edge ? configuredTableRowKey(edge) : null,
-            delta < 0 ? "after" : "before",
-            rowKey,
-          ) ?? Promise.resolve()
+          dropAt(candidate.id, edge ?? null, delta < 0 ? "after" : "before", row) ??
+          Promise.resolve()
         );
       }
 

@@ -41,6 +41,7 @@ export type NodeTarget = {
   fragment?: string | null;
   nodeId?: string | null;
   structuralFingerprint?: string | null;
+  rowRevision?: string;
 };
 
 export type FieldValue = string | string[] | null;
@@ -71,7 +72,7 @@ export function setFieldOp(target: NodeTarget, field: string, value: FieldValue)
   // Embedded nodes are addressed as notePath#fragment, the way the workspace does.
   const path = target.fragment ? `${target.notePath}#${target.fragment}` : target.notePath;
 
-  return {
+  const op: OntologyEditOp = {
     kind: "setField",
     path,
     nodeId: target.nodeId ?? undefined,
@@ -79,6 +80,10 @@ export function setFieldOp(target: NodeTarget, field: string, value: FieldValue)
     field,
     fieldValue,
   };
+
+  if (target.rowRevision) op.expected = { rowRevision: target.rowRevision };
+
+  return op;
 }
 
 /** Commit ops in a one-off edit session. Throws when Rhizome does not commit them. */

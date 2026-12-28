@@ -178,12 +178,14 @@ type OntologyEditFieldValue struct {
 // OntologyEditExpected carries the field and source revision observed by the
 // workspace when it created an edit operation.
 type OntologyEditExpected struct {
+	RowRevision   string                  `json:"rowRevision,omitempty"`
 	Field         *OntologyEditFieldValue `json:"field,omitempty"`
 	SourceHash    string                  `json:"sourceHash,omitempty"`
 	SourceContent string                  `json:"sourceContent,omitempty"`
 }
 
 type OntologyEditSessionCreateRequest struct {
+	RequestID string           `json:"requestId,omitempty"`
 	SessionID string           `json:"sessionId,omitempty"`
 	Ops       []OntologyEditOp `json:"ops,omitempty"`
 }
@@ -200,6 +202,7 @@ type OntologyEditSessionSnapshot struct {
 type OntologyEditSessionStageRequest struct {
 	RequestID        string                       `json:"requestId,omitempty"`
 	ExpectedRevision uint64                       `json:"expectedRevision,omitempty"`
+	ExpectedWitness  OntologyEditWitness          `json:"expectedWitness,omitempty"`
 	Ops              []OntologyEditOp             `json:"ops"`
 	Replace          bool                         `json:"replace,omitempty"`
 	Snapshot         *OntologyEditSessionSnapshot `json:"snapshot,omitempty"`
@@ -212,6 +215,7 @@ type OntologyEditSessionPreviewRequest struct {
 type OntologyEditSessionCommitRequest struct {
 	RequestID        string                       `json:"requestId,omitempty"`
 	ExpectedRevision uint64                       `json:"expectedRevision,omitempty"`
+	ExpectedWitness  OntologyEditWitness          `json:"expectedWitness,omitempty"`
 	Snapshot         *OntologyEditSessionSnapshot `json:"snapshot,omitempty"`
 }
 
@@ -233,8 +237,11 @@ const (
 )
 
 type OntologyEditSessionResponse struct {
+	CreateRequestID        string                       `json:"createRequestId,omitempty"`
 	SessionID              string                       `json:"sessionId"`
 	Revision               uint64                       `json:"revision"`
+	SessionWitness         OntologyEditWitness          `json:"sessionWitness,omitempty"`
+	CommittedWitness       OntologyEditWitness          `json:"committedWitness,omitempty"`
 	Status                 OntologyEditSessionStatus    `json:"status"`
 	Outcome                ontology.CommitOutcome       `json:"outcome,omitempty"`
 	Ops                    []OntologyEditOp             `json:"ops,omitempty"`

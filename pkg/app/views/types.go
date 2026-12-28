@@ -361,6 +361,7 @@ type TableRelationStatus struct {
 	Stage ontoschema.LifecycleStage `json:"stage,omitempty"`
 }
 type TableRow struct {
+	RowRevision    string           `json:"rowRevision,omitempty"`
 	ReadOnlyReason string           `json:"readOnlyReason,omitempty"`
 	Ref            ontology.NodeRef `json:"ref"`
 	Path           string           `json:"path,omitempty"`

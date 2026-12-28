@@ -22,6 +22,8 @@ type Session = OntologyEditSessionResponse | null | undefined;
 export type StagedTarget = {
   ref?: NodeRef | null;
   paths?: ReadonlyArray<string | null | undefined>;
+  /** Supply this for bulk edits, including undefined for an unversioned row. */
+  rowRevision?: string;
 };
 
 /** Field names the session changes on this node, including unacknowledged edits. */
@@ -148,13 +150,16 @@ export function stagedFieldOp(
   let staged: OntologyEditOp | null = null;
 
   for (const op of session?.ops || []) {
-    if (
-      (op.kind !== "setField" && op.kind !== "setLinkField") ||
-      op.field !== field ||
-      !opTargets(op, target, session?.refLineage ?? [])
-    )
-      continue;
-    staged = op;
+    if ((op.kind !== "setField" && op.kind !== "setLinkField") || op.field !== field) continue;
+
+    if ("rowRevision" in target && op.expected?.rowRevision !== target.rowRevision) continue;
+
+    const matches =
+      target.rowRevision !== undefined
+        ? op.path === editPathForRef(target.ref)
+        : opTargets(op, target, session?.refLineage ?? []);
+
+    if (matches) staged = op;
   }
 
   return staged;

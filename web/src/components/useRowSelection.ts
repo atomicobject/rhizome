@@ -1,53 +1,66 @@
-import { useCallback, useRef, useState } from "react";
+import { useCallback, useMemo, useRef, useState } from "react";
 
-const NONE: ReadonlySet<string> = new Set();
+import type { CollectionEntry } from "./collectionRows";
+
+const NONE: ReadonlyMap<string, string | undefined> = new Map();
 
 /**
  * Checked rows for bulk edits, separate from the focused row. `orderedKeys`
  * are the rows on screen in display order: a range toggle checks every row
  * from the last toggled one through this one, and a row that leaves the
- * screen, such as one a filter hides, is unchecked.
+ * screen or is replaced at the same address is unchecked.
  */
-export function useRowSelection(orderedKeys: string[]) {
-  const [checked, setChecked] = useState<ReadonlySet<string>>(NONE);
-  const anchor = useRef<string | null>(null);
-  // Read at toggle time, so `toggle` keeps one identity for memoized rows.
-  const keysRef = useRef(orderedKeys);
-  keysRef.current = orderedKeys;
-  const shown = new Set(orderedKeys);
+export function useRowSelection(
+  orderedKeys: string[],
+  entries: ReadonlyMap<string, CollectionEntry>,
+) {
+  const [selected, setSelected] = useState(NONE);
+  const checked = useMemo(() => new Set(selected.keys()), [selected]);
+  const anchor = useRef<{ key: string; revision?: string } | null>(null);
 
-  if ([...checked].some((key) => !shown.has(key))) {
-    setChecked(new Set([...checked].filter((key) => shown.has(key))));
+  const retained = [...selected].filter(
+    ([key, revision]) => entries.has(key) && entries.get(key)?.row.rowRevision === revision,
+  );
+
+  if (retained.length !== selected.size) {
+    setSelected(new Map(retained));
   }
 
-  const toggle = useCallback((key: string, range = false) => {
-    const orderedKeys = keysRef.current;
-    const from = anchor.current ? orderedKeys.indexOf(anchor.current) : -1;
-    const to = orderedKeys.indexOf(key);
-    anchor.current = key;
+  function toggle(key: string, range = false) {
+    const start = anchor.current;
 
-    setChecked((current) => {
-      const next = new Set(current);
+    const from =
+      start && entries.get(start.key)?.row.rowRevision === start.revision
+        ? orderedKeys.indexOf(start.key)
+        : -1;
+
+    const to = orderedKeys.indexOf(key);
+    anchor.current = { key, revision: entries.get(key)?.row.rowRevision };
+
+    setSelected((current) => {
+      const next = new Map(current);
 
       if (range && from >= 0 && to >= 0) {
         for (const item of orderedKeys.slice(Math.min(from, to), Math.max(from, to) + 1)) {
-          next.add(item);
+          next.set(item, entries.get(item)?.row.rowRevision);
         }
       } else if (next.has(key)) {
         next.delete(key);
       } else {
-        next.add(key);
+        next.set(key, entries.get(key)?.row.rowRevision);
       }
 
       return next;
     });
-  }, []);
+  }
 
-  const setAll = useCallback((keys: string[]) => setChecked(new Set(keys)), []);
+  function setAll() {
+    setSelected(new Map(orderedKeys.map((key) => [key, entries.get(key)?.row.rowRevision])));
+  }
 
   const clear = useCallback(() => {
     anchor.current = null;
-    setChecked(NONE);
+    setSelected(NONE);
   }, []);
 
   return { checked, toggle, setAll, clear };

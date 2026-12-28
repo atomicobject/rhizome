@@ -5,6 +5,7 @@ import type {
   OntologyEditOp,
   ViewFieldCapability,
   ViewTableRow,
+  WorkspaceFieldNode,
 } from "../api/types";
 import type { OpenMode } from "./useNoteTabs";
 import { type JsonValue } from "../api/parse";
@@ -240,12 +241,23 @@ export function ScalarEditableCell({
   onOpenRelation?: (row: ViewTableRow, mode?: OpenMode) => void;
 }) {
   const displayValue = stringifyCell(list ? value : firstScalar(value));
-  const [editing, setEditing] = useState(false);
+
+  const [editor, setEditor] = useState<{ node: WorkspaceFieldNode; rowRevision?: string } | null>(
+    null,
+  );
+
+  const editing = editor !== null;
   const editorRef = useRef<HTMLSpanElement>(null);
   const triggerRef = useReturnFocusOnClose<HTMLButtonElement>(editing);
 
   const operationTarget = fieldOperationTarget(editPathForRow(row), row.ref.nodeId, edit.field);
-  const node = workspaceFieldNodeForTableCell(row, capability, edit, value, list);
+
+  const open = () =>
+    setEditor({
+      node: workspaceFieldNodeForTableCell(row, capability, edit, value, list),
+      rowRevision: row.rowRevision,
+    });
+
   useEffect(() => {
     if (!editing) return;
     editorRef.current?.querySelector<HTMLElement>("input, textarea, select, button")?.focus();
@@ -258,17 +270,20 @@ export function ScalarEditableCell({
     const nextValue = next.kind === "list" ? next.items : next.kind === "scalar" ? next.scalar : "";
     const nextList = next.kind === "list" || list;
     const result = onStage(nextValue, nextList, expected);
-    setEditing(false);
+    setEditor(null);
 
     return result;
   };
 
-  if (editing) {
+  if (editor) {
+    const values = editor.node.field.values ?? [];
+    const initialValue = list ? values.join("\n") : (values[0] ?? "");
+
     return (
       <span
         ref={editorRef}
         onKeyDown={(event) => {
-          if (event.key === "Escape") setEditing(false);
+          if (event.key === "Escape") setEditor(null);
         }}
         // A changed value stages on blur (which closes the editor) or stays
         // open with its error; an unchanged one would otherwise stay open.
@@ -280,19 +295,19 @@ export function ScalarEditableCell({
 
           if (
             (input instanceof HTMLInputElement || input instanceof HTMLTextAreaElement) &&
-            input.value === (list ? cellValues(value).join("\n") : displayValue)
+            input.value === initialValue
           ) {
-            setEditing(false);
+            setEditor(null);
           }
         }}
       >
         <FieldEditor
-          node={node}
+          node={editor.node}
           editing
           dirty={dirty}
           vaultKey={vaultKey}
           operationTarget={operationTarget}
-          expected={fieldExpectedFromNode(node)}
+          expected={{ ...fieldExpectedFromNode(editor.node), rowRevision: editor.rowRevision }}
           onStage={stageSharedValue}
         />
       </span>
@@ -318,7 +333,7 @@ export function ScalarEditableCell({
           type="button"
           className="configured-view__cell-clear"
           aria-label={`Edit ${capabilityLabel(capability)}`}
-          onClick={() => setEditing(true)}
+          onClick={open}
         >
           <Pencil size={12} aria-hidden="true" />
         </button>
@@ -334,11 +349,11 @@ export function ScalarEditableCell({
       aria-label={`Edit ${capabilityLabel(capability)}`}
       // The label names the action; the value is read after it.
       aria-description={displayValue || "Empty"}
-      onClick={() => setEditing(true)}
+      onClick={open}
       onKeyDown={(event) => {
         if (event.key !== "F2" && event.key !== "Enter") return;
         event.preventDefault();
-        setEditing(true);
+        open();
       }}
     >
       {renderReadOnlyCell(row, field, columnIndex, displayValue, capability)}

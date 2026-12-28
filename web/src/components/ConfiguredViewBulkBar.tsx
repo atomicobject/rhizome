@@ -37,6 +37,7 @@ type Props = {
   viewID: string;
   editSession?: OntologyEditSessionResponse | null;
   onStageOps?: (ops: OntologyEditOp[]) => Promise<void> | undefined;
+  linksPending?: boolean;
   onClear: () => void;
 };
 
@@ -47,6 +48,7 @@ type Props = {
  */
 export function ConfiguredViewBulkBar({
   rows,
+  linksPending = false,
   textFor,
   profile,
   capabilities,
@@ -184,6 +186,7 @@ export function ConfiguredViewBulkBar({
         <AddLink
           key={capability.key}
           capability={capability}
+          linksPending={linksPending}
           viewID={viewID}
           editSession={editSession}
           onAdd={(value, candidates, action) =>
@@ -204,11 +207,13 @@ export function ConfiguredViewBulkBar({
 
 function AddLink({
   capability,
+  linksPending,
   viewID,
   editSession,
   onAdd,
 }: {
   capability: ViewFieldCapability;
+  linksPending: boolean;
   viewID: string;
   editSession?: OntologyEditSessionResponse | null;
   onAdd: (
@@ -241,7 +246,7 @@ function AddLink({
     <select
       aria-label={label}
       value=""
-      disabled={query.isLoading}
+      disabled={linksPending || query.isLoading}
       onChange={(event) => {
         const value = event.currentTarget.value;
 
@@ -287,8 +292,13 @@ function addLinkOp(
   if (!edit) return null;
   const raw = rawFieldValue(row, capability.key);
   const list = listEditForCell(raw, capability, edit);
+
   // Build on a value staged since the rows loaded: this op replaces that one.
-  const staged = stagedFieldValue(editSession, stagedTargetForRow(row), edit.field);
+  const staged = stagedFieldValue(
+    editSession,
+    { ...stagedTargetForRow(row), rowRevision: row.rowRevision },
+    edit.field,
+  );
 
   const current = cellValues(staged ? staged.value : raw).map(
     (item) => candidateForInput(candidates, item)?.value ?? item,

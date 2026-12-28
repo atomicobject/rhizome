@@ -32,6 +32,28 @@ function session(
 }
 
 describe("staged state", () => {
+  it("keeps the selected row's staged links when a sibling shares its fingerprint", () => {
+    const ref = { ...section.ref, structuralFingerprint: "same" };
+
+    const op = {
+      kind: "setLinkField",
+      field: "owners",
+      path: "docs/a.md#^item-1",
+      structuralFingerprint: "same",
+      expected: { rowRevision: "current" },
+      values: ["Alice"],
+    };
+
+    const staged = session({
+      ops: [op, { ...op, path: "docs/a.md#^item-2", values: ["Bob"] }],
+    });
+
+    expect(stagedFieldValue(staged, { ref, rowRevision: "current" }, "owners")).toEqual({
+      value: ["Alice"],
+    });
+    expect(stagedFieldValue(staged, { ref, rowRevision: undefined }, "owners")).toBeNull();
+  });
+
   it("marks a field as soon as its edit is staged, before the server reports it", () => {
     const pending = session({ ops: [{ kind: "setField", path: "docs/a.md", field: "status" }] });
 

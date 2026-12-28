@@ -496,7 +496,13 @@ describe("ConfiguredView scalar and boolean editing", () => {
     const onStageOps = vi.fn().mockResolvedValue(undefined);
     renderView({
       execution: {
-        ...execution([{ ...actionItemRow, fields: { assignedTo: "people/alice.md" } }]),
+        ...execution([
+          {
+            ...actionItemRow,
+            rowRevision: "rendered-note",
+            fields: { assignedTo: "people/alice.md" },
+          },
+        ]),
         capabilities: [
           {
             key: "title",
@@ -540,7 +546,7 @@ describe("ConfiguredView scalar and boolean editing", () => {
         field: "done",
         value: "true",
         fieldValue: { kind: "scalar", scalar: "true" },
-        expected: { field: { kind: "unset" } },
+        expected: { field: { kind: "unset" }, rowRevision: "rendered-note" },
       },
     ]);
   });

@@ -219,6 +219,36 @@ describe("type collection table selection", () => {
 });
 
 describe("type collection bulk edits", () => {
+  it("unchecks a replaced embedded row and stages the other row with its own revision", () => {
+    const onStageOps = vi.fn(async () => {});
+
+    const table = (revision: string) =>
+      view({
+        execution: typeExecution(
+          { groups: [] },
+          ["alpha", "bravo"].map((name) => ({
+            ...specRow(name, "active"),
+            ref: { notePath: `docs/specs/${name}.md`, fragment: "item-1", kind: "EMBEDDED" },
+            rowRevision: name === "alpha" ? revision : "unchanged",
+          })),
+        ),
+        onStageOps,
+      });
+
+    const { rerender } = render(table("original"));
+    fireEvent.click(screen.getByRole("checkbox", { name: "Select all shown rows" }));
+    rerender(table("replacement"));
+    expect(bar()).toHaveTextContent("1 selected");
+    fireEvent.change(within(bar()).getByLabelText("Set Status"), { target: { value: "archived" } });
+
+    expect(onStageOps).toHaveBeenCalledWith([
+      expect.objectContaining({
+        path: "docs/specs/bravo.md#item-1",
+        expected: expect.objectContaining({ rowRevision: "unchanged" }),
+      }),
+    ]);
+  });
+
   it("clears the checked rows on Escape from the bulk bar", () => {
     render(view({ execution: typeExecution({ groups: [] }), onStageOps: vi.fn() }));
     fireEvent.click(screen.getByRole("checkbox", { name: "Select all shown rows" }));
@@ -249,8 +279,10 @@ describe("type collection bulk edits", () => {
 function StagingHarness({
   rows,
   onStaged,
+  refreshing = false,
 }: {
   rows: ViewTableRow[];
+  refreshing?: boolean;
   onStaged: (ops: OntologyEditOp[]) => void;
 }) {
   const [ops, setOps] = useState<OntologyEditOp[]>([]);
@@ -283,13 +315,14 @@ function StagingHarness({
       capabilities: [...(base.capabilities ?? []), owners],
       profile: { ...base.profile!, relationFields: ["owners"] },
     },
+    stagedEditsPending: refreshing,
     editSession: {
       sessionId: "session-1",
       status: "dirty",
       hasUncommittedChanges: ops.length > 0,
       createdAt: "2026-05-06T00:00:00Z",
       updatedAt: "2026-05-06T00:00:01Z",
-      ops,
+      ops: refreshing ? ops.map((op) => ({ ...op, expected: { field: op.expected?.field } })) : ops,
     },
     // Same-target edits replace the earlier op, as the edit session does.
     onStageOps: async (staged) => {
@@ -303,6 +336,70 @@ function StagingHarness({
 }
 
 describe("type collection bulk link edits", () => {
+  it.each(["[[Alice]]", "[[Bob]]"])(
+    "adds %s without using the previous occupant's staged links",
+    async (value) => {
+      const onStaged = vi.fn();
+      const base = specRow("alpha", "active");
+      const ref = { ...base.ref, kind: "EMBEDDED", fragment: "item-100" };
+
+      const table = (rowRevision: string, owners: string[]) => (
+        <StagingHarness
+          rows={[{ ...base, ref, rowRevision, fields: { ...base.fields, owners } }]}
+          onStaged={onStaged}
+        />
+      );
+
+      const { rerender } = render(table("original", []));
+      const select = () => screen.getByRole("checkbox", { name: "Select all shown rows" });
+      const add = () => within(bar()).getByLabelText("Add Owners");
+      fireEvent.click(select());
+      fireEvent.change(add(), { target: { value: "[[Alice]]" } });
+      await waitFor(() => expect(onStaged).toHaveBeenCalledTimes(1));
+
+      rerender(table("replacement", ["[[Drew]]"]));
+      fireEvent.click(select());
+      fireEvent.change(add(), { target: { value } });
+      expect(onStaged).toHaveBeenLastCalledWith([
+        expect.objectContaining({
+          path: "docs/specs/alpha.md#item-100",
+          values: ["[[Drew]]", value],
+          expected: { rowRevision: "replacement", field: { kind: "list", items: ["[[Drew]]"] } },
+        }),
+      ]);
+    },
+  );
+
+  it("waits for the accepted links before appending to a versioned row", async () => {
+    const onStaged = vi.fn();
+    const base = specRow("alpha", "active");
+    const ref = { ...base.ref, kind: "EMBEDDED", fragment: "^one" };
+    const select = () => screen.getByRole("checkbox", { name: "Select all shown rows" });
+    const add = () => within(bar()).getByLabelText("Add Owners");
+
+    const table = (rowRevision: string, owners: string[], refreshing = false) => (
+      <StagingHarness
+        rows={[{ ...base, ref, rowRevision, fields: { ...base.fields, owners } }]}
+        refreshing={refreshing}
+        onStaged={onStaged}
+      />
+    );
+
+    const { rerender } = render(table("original", []));
+    fireEvent.click(select());
+    fireEvent.change(add(), { target: { value: "[[Alice]]" } });
+    await waitFor(() => expect(onStaged).toHaveBeenCalledTimes(1));
+    rerender(table("original", [], true));
+    expect(add()).toBeDisabled();
+    rerender(table("accepted", ["[[Alice]]"]));
+    fireEvent.click(select());
+    expect(add()).toBeEnabled();
+    fireEvent.change(add(), { target: { value: "[[Bob]]" } });
+    expect(onStaged).toHaveBeenLastCalledWith([
+      expect.objectContaining({ field: "owners", values: ["[[Alice]]", "[[Bob]]"] }),
+    ]);
+  });
+
   it("keeps an earlier staged link when another is added before the rows refresh", async () => {
     const onStaged = vi.fn();
     render(<StagingHarness rows={[specRow("alpha", "active")]} onStaged={onStaged} />);

@@ -38,7 +38,11 @@ func applyEditOps(state *documentState, ops []editOp) *editApplyError {
 		if err := state.checkSharedBlockID(ops[i], targetRef(ops[i])); err != nil {
 			return &editApplyError{op: ops[i], err: err}
 		}
-		if err := ops[i].apply(state); err != nil {
+		if proseOp, ok := ops[i].(proseBoundaryOp); ok {
+			if err := applyProseBoundaryOp(state, ops[i], proseOp, ops[i+1:]); err != nil {
+				return err
+			}
+		} else if err := ops[i].apply(state); err != nil {
 			return &editApplyError{op: ops[i], err: err}
 		}
 		if !keepsNodesInPlace(ops[i]) {
@@ -48,6 +52,71 @@ func applyEditOps(state *documentState, ops []editOp) *editApplyError {
 			state.recordStructuralInvalidations(beforeStructural, documentStructuralCounts(state), ops[i])
 		}
 		i++
+	}
+	return nil
+}
+
+type proseBoundaryOp interface {
+	applyEdit(state *documentState) (ByteRange, int, error)
+}
+
+type proseBoundaryTarget struct {
+	op    editOp
+	ref   NodeRef
+	start int
+	kind  NodeKind
+}
+
+// applyProseBoundaryOp verifies that an inline prose replacement or insertion
+// does not overwrite or shadow the resolved target of any later staged op by
+// manufacturing a matching heading or item at an earlier byte offset.
+func applyProseBoundaryOp(state *documentState, rawOp editOp, proseOp proseBoundaryOp, later []editOp) *editApplyError {
+	var targets []proseBoundaryTarget
+	for _, op := range later {
+		ref := targetRef(op)
+		if ref.Kind == NodeKindNote || (ref.NodeID == "" && ref.Fragment == "" && ref.Structural == "") {
+			continue
+		}
+		_, proj, err := projectState(state, ref)
+		if err != nil || proj == nil {
+			continue
+		}
+		targets = append(targets, proseBoundaryTarget{
+			op:    op,
+			ref:   ref,
+			start: proj.Ref.StartByte,
+			kind:  proj.Ref.Kind,
+		})
+	}
+	edited, replacementLen, err := proseOp.applyEdit(state)
+	if err != nil {
+		return &editApplyError{op: rawOp, err: err}
+	}
+	delta := replacementLen - (edited.End - edited.Start)
+	for _, target := range targets {
+		_, afterProj, afterErr := projectState(state, target.ref)
+		if afterErr != nil {
+			return &editApplyError{op: target.op, err: afterErr}
+		}
+		if target.start >= edited.Start && target.start < edited.End {
+			if target.kind == NodeKindSection || afterProj.Ref.Kind != target.kind {
+				return &editApplyError{
+					op:  target.op,
+					err: fmt.Errorf("%w: target %s was overwritten by an earlier narrative edit", ErrEditSourceChanged, target.ref.String()),
+				}
+			}
+			continue
+		}
+		expectedStart := target.start
+		if target.start >= edited.End {
+			expectedStart += delta
+		}
+		if afterProj.Ref.StartByte != expectedStart || afterProj.Ref.Kind != target.kind {
+			return &editApplyError{
+				op:  target.op,
+				err: fmt.Errorf("%w: target %s was shifted or shadowed by an earlier narrative edit", ErrEditSourceChanged, target.ref.String()),
+			}
+		}
 	}
 	return nil
 }

@@ -2,6 +2,8 @@
 
 ## [Unreleased]
 
+- The editor keeps pending changes visible after a failed restore. If a Save reply is lost, retrying confirms the earlier Save and leaves newer edits ready to save.
+
 - `rzm validate` checks just the notes you name, and tells you more about what it leaves out:
   - `rzm validate docs/a.md` runs the default checks and reports only that note, then says how many issues are elsewhere. It takes several notes or folders, also after a check, as in `rzm validate broken-links docs/`. `rzm agent validate`, `validate fix` and code mode's `validate` accept paths too. The exit code follows the named notes, and a path that does not exist, or a path or scope option that is empty, is an error. A repair that could also change a note you did not name is reported instead of applied.
   - A list that is cut short says so, for example `Showing 20 of 26 issues; --max-issues 0 lists all`, and the JSON marks the check `truncated`. `--max-issues 0` now lists every issue. Before, it listed 20.

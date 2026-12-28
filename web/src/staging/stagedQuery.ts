@@ -180,6 +180,8 @@ export function useStagedQuery<T>({
     ? {
         ...savedSession,
         ...session,
+        outcome: savedSession.outcome ?? session?.outcome,
+        plan: session?.plan ?? savedSession.plan,
         ops: [...(savedSession.ops ?? []), ...(session?.ops ?? [])],
         refLineage: [...(savedSession.refLineage ?? []), ...(session?.refLineage ?? [])],
       }

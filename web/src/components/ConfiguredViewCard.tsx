@@ -101,6 +101,7 @@ export const ConfiguredViewCard = memo(function ConfiguredViewCard(props: Props)
   return (
     <Card
       id={id}
+      data-row-revision={row.rowRevision}
       href={recordHref(row)}
       onOpen={({ beside }) => props.onOpenRow(row, beside ? "beside" : "activate")}
       busy={props.busy}
@@ -233,6 +234,7 @@ function CardTop(props: PartProps & { identifier: string }) {
       ) : (
         status && (
           <TagMenu
+            key={row.rowRevision}
             row={row}
             tag={status}
             editSession={props.editSession}
@@ -273,7 +275,7 @@ function CardFoot(props: PartProps & { facts: Facts }) {
       {keyInFoot(props) && <KeyText facts={facts} />}
       {tags.map((tag) => (
         <TagMenu
-          key={tag.field}
+          key={JSON.stringify([tag.field, row.rowRevision])}
           row={row}
           tag={tag}
           editSession={props.editSession}

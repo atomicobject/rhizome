@@ -202,6 +202,7 @@ export const ConfiguredViewTableRow = memo(function ConfiguredViewTableRow(props
   return (
     <Row
       id={id}
+      data-row-revision={row.rowRevision}
       className={`configured-view__row${checked ? " is-checked" : ""}${props.dragging ? " is-dragging" : ""}${props.dropClass}`}
       data-rhizome-cite={JSON.stringify(rowTarget(row, capabilities))}
       busy={pending}

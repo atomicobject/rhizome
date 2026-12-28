@@ -181,9 +181,9 @@ export function placementOps(request: PlacementRequest): OntologyEditOp[] {
   const updates = placementValues(request);
   const ops: OntologyEditOp[] = [];
 
-  const rowsByKey = new Map(
-    [request.moving, ...request.groupRows].map((row) => [configuredTableRowKey(row), row]),
-  );
+  const rowsByKey = new Map(request.groupRows.map((row) => [configuredTableRowKey(row), row]));
+  // A refresh can reuse the dragged row's address before the drop.
+  rowsByKey.set(configuredTableRowKey(request.moving), request.moving);
 
   for (const [rowKey, values] of updates) {
     const row = rowsByKey.get(rowKey);

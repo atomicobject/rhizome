@@ -147,17 +147,54 @@ func (s *Server) canonicalizeOntologyEditOpsForSessionLocked(ctx context.Context
 		if ref.Fragment != "" {
 			out[i].Path += "#" + strings.TrimPrefix(ref.Fragment, "#")
 		}
+		op := &out[i]
+		rowWitness := op.Expected != nil && op.Expected.RowRevision != ""
+		if rowWitness && (ref.Kind == ontology.NodeKindNote || !isOntologyFieldEdit(*op) || ref.Structural == "") {
+			return nil, errStaleItem
+		}
 		needsProjection := ref.Kind != ontology.NodeKindNote || strings.TrimSpace(ref.Fragment) != "" || strings.TrimSpace(out[i].Kind) == "setLinkField"
 		if !needsProjection {
 			continue
 		}
-		op := &out[i]
 		byOffset := needsItemTargetResolution(session, ref, *op)
 		var projection *ontology.NodeProjection
-		if byOffset {
+		if rowWitness || byOffset {
 			projection, err = targets.resolve(ctx, nodeScope, defs.schema, session, ref, *op)
+			if err == nil && rowWitness {
+				op.Path, op.NodeID = projection.Ref.String(), projection.Ref.NodeID
+				// The disk row may still be displayed while a newer stage
+				// refreshes. It cannot authorize replacing that staged value.
+				if session != nil && op.Expected.RowRevision == projection.Snapshot.ContentFingerprint {
+					if i := lastEditOfSameField(session.Ops, *op); i >= 0 && !sameOntologyFieldValue(session.Ops[i], *op) {
+						return nil, errStaleItem
+					}
+				}
+				op.Expected.RowRevision = ""
+				if *op.Expected == (OntologyEditExpected{}) {
+					op.Expected = nil
+				}
+			}
+		} else if isOntologyFieldEdit(*op) && matchesAcceptedSessionOp(session, *op) {
+			if strings.TrimSpace(op.Kind) == "setLinkField" {
+				if projection, resolveErr := s.resolveNodeProjection(ctx, defs, nodeScope, ref); resolveErr == nil {
+					if err := s.validateOntologyEditLinkTargets(ctx, defs, nodeScope, projection, *op); err != nil {
+						return nil, err
+					}
+				}
+			}
+			continue
 		} else {
 			projection, err = s.resolveNodeProjection(ctx, defs, nodeScope, ref)
+			if err == nil && isOntologyFieldEdit(*op) && needsPreviewTarget(session, ref) {
+				resolved, resolveErr := targets.resolveUnversioned(ctx, session, defs.schema, projection, ref)
+				if resolveErr != nil {
+					return nil, resolveErr
+				}
+				if resolved.Ref.NodeID != projection.Ref.NodeID {
+					op.Path = resolved.Ref.String()
+				}
+				projection = resolved
+			}
 		}
 		if err == nil && strings.TrimSpace(op.Kind) == "setLinkField" {
 			err = s.validateOntologyEditLinkTargets(ctx, defs, nodeScope, projection, *op)
@@ -169,19 +206,22 @@ func (s *Server) canonicalizeOntologyEditOpsForSessionLocked(ctx context.Context
 			}
 			continue
 		}
-		if byOffset || session == nil || !isOntologyFieldEdit(*op) {
+		if rowWitness || byOffset || session == nil || !isOntologyFieldEdit(*op) {
 			return nil, err
 		}
 		preview, lineage, previewScope, previewErr := s.projectOntologyEditOpFromSessionLocked(ctx, defs, session, *op)
 		if previewErr != nil {
 			return nil, err
 		}
+		if ref.Structural != "" && !matchesRenderedTarget(ref, preview.Ref) {
+			return nil, errStaleItem
+		}
 		if strings.TrimSpace(op.Kind) == "setLinkField" {
 			if validationErr := s.validateOntologyEditLinkTargets(ctx, defs, previewScope, preview, *op); validationErr != nil {
 				return nil, validationErr
 			}
 		}
-		baseRef, ok := matchingSessionBaseRef(lineage, preview.Ref)
+		baseRef, ok := matchingSessionBaseRef(lineage, ref, preview.Ref)
 		if !ok {
 			return nil, err
 		}
@@ -259,51 +299,6 @@ func ensureOntologyEditOpID(op *OntologyEditOp) {
 	}
 	sum := sha256.Sum256([]byte(identity))
 	op.ID = "op-" + hex.EncodeToString(sum[:8])
-}
-
-func (s *Server) projectOntologyEditOpFromSessionLocked(ctx context.Context, defs *ontologyDefinitions, session *ontologyEditSession, op OntologyEditOp) (*ontology.NodeProjection, []ontology.PreviewRefLineage, *noderead.Scope, error) {
-	if session == nil || defs == nil || defs.schema == nil {
-		return nil, nil, nil, fmt.Errorf("edit session preview is unavailable")
-	}
-	ref, err := ontologyNodeRefFromOp(op)
-	if err != nil {
-		return nil, nil, nil, err
-	}
-	if session.Editor == nil {
-		return nil, nil, nil, fmt.Errorf("edit session preview is unavailable")
-	}
-	plan, lineage, err := session.Editor.PreviewWithRefLineage(ctx)
-	if err != nil {
-		return nil, nil, nil, err
-	}
-	overlay := s.markdownReadOverlayFromCommitPlan(plan, OntologyEditSessionStatusDirty, false)
-	if overlay == nil {
-		return nil, nil, nil, fmt.Errorf("edit session preview does not include %s", ref.NotePath)
-	}
-	scope := s.nodeReadScopeWithOverlay(ctx, defs, overlay)
-	projection, err := scope.Projection(ctx, ref)
-	if err == nil && (projection == nil || projection.Ref.IsZero()) {
-		err = fmt.Errorf("edit session preview did not resolve %s", ref.String())
-	}
-	return projection, lineage, scope, err
-}
-
-func matchingSessionBaseRef(lineage []ontology.PreviewRefLineage, current ontology.NodeRef) (ontology.NodeRef, bool) {
-	var match ontology.NodeRef
-	for _, entry := range lineage {
-		candidate := entry.Original
-		preview := entry.Preview
-		if candidate.NotePath != current.NotePath || candidate.Kind != current.Kind ||
-			preview.NotePath != current.NotePath || preview.Kind != current.Kind ||
-			strings.TrimSpace(preview.Structural) == "" || preview.Structural != current.Structural {
-			continue
-		}
-		if match.NotePath != "" && (match.NodeID != candidate.NodeID || match.Structural != candidate.Structural || match.Fragment != candidate.Fragment) {
-			return ontology.NodeRef{}, false
-		}
-		match = candidate
-	}
-	return match, match.NotePath != ""
 }
 
 func (s *Server) reduceOntologyEditOps(ctx context.Context, defs *ontologyDefinitions, ops []OntologyEditOp) ([]OntologyEditOp, error) {

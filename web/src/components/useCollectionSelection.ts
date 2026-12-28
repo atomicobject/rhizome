@@ -140,7 +140,8 @@ export function useCollectionSelection({
 
 /** The entry `element` belongs to, found from its row or card. */
 export function entryAt(entries: ReadonlyMap<string, CollectionEntry>, element: Element | null) {
-  const id = element?.closest<HTMLElement>("[data-row]")?.dataset.row;
+  const shown = element?.closest<HTMLElement>("[data-row]")?.dataset;
+  const entry = shown?.row === undefined ? undefined : entries.get(shown.row);
 
-  return id === undefined ? undefined : entries.get(id);
+  return entry?.row.rowRevision === shown?.rowRevision ? entry : undefined;
 }

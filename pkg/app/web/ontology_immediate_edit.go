@@ -42,10 +42,22 @@ func editNeedsRecovery(err error) bool {
 	return errors.As(err, &recovery)
 }
 
+type editCommitRefusal struct{ error }
+
+func (req OntologyEditSessionCommitRequest) refusedBeforeWrite(err error) error {
+	if req.ExpectedWitness == "" || editNeedsRecovery(err) {
+		return err
+	}
+	return editCommitRefusal{err}
+}
+
 func writePublicEditCommit(w http.ResponseWriter, resp OntologyEditSessionResponse, err error) {
+	var refused editCommitRefusal
 	switch {
 	case editNeedsRecovery(err):
 		writePublicError(w, http.StatusServiceUnavailable, "EDIT_RECOVERY_REQUIRED", errors.New("Rhizome must recover the interrupted save before it can confirm which changes were written"))
+	case errors.As(err, &refused):
+		writePublicError(w, http.StatusBadRequest, "EDIT_COMMIT_REFUSED", err)
 	case err != nil:
 		writePublicError(w, http.StatusBadRequest, PublicErrorBadRequest, err)
 	case resp.Status == OntologyEditSessionStatusConflicted:
@@ -66,10 +78,10 @@ func (s *Server) applyOntologyEditsResponse(ctx context.Context, ops []OntologyE
 	if err != nil {
 		return OntologyEditSessionResponse{}, err
 	}
-	session, err := s.prepareOntologyEditSession(ctx, defs, "", ops)
+	session, err := s.prepareOntologyEditSession(ctx, defs, OntologyEditSessionCreateRequest{Ops: ops})
 	if err != nil {
 		return OntologyEditSessionResponse{}, err
 	}
 	defer s.deleteOntologyEditSession(session.ID)
-	return s.commitTransientOntologyEditSession(ctx, session, defs, "", 0)
+	return s.commitTransientOntologyEditSession(ctx, session, defs, OntologyEditSessionCommitRequest{})
 }

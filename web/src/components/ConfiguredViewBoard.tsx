@@ -63,7 +63,7 @@ export function ConfiguredViewBoard(props: Props) {
 
   const [dragged, setDragged] = useState<DraggedCard | null>(null);
   const [dropCellKey, setDropCellKey] = useState<string | null>(null);
-  const [menuCard, setMenuCard] = useState<string | null>(null);
+  const [menuCard, setMenuCard] = useState<{ id: string; row: ViewTableRow } | null>(null);
   const [pendingRowKeys, setPendingRowKeys] = useState<Set<string>>(() => new Set());
   const [announcement, setAnnouncement] = useState("");
   const [moveError, setMoveError] = useState<string | null>(null);
@@ -350,7 +350,9 @@ export function ConfiguredViewBoard(props: Props) {
 
       // A board in a set order places the card first in its own lane's column.
       const placed =
-        reorder.enabled && inLane(rowKey, lane) ? reorder.dropAtStart(column.key, rowKey) : null;
+        reorder.enabled && inLane(rowKey, lane)
+          ? reorder.dropAtStart(column.key, current.row)
+          : null;
 
       const where = lane ? `${labelFor(column)}, ${lane.label} lane` : labelFor(column);
 
@@ -381,12 +383,12 @@ export function ConfiguredViewBoard(props: Props) {
           canMove && !row.readOnlyReason ? (
             <BoardMoveMenu
               title={titleFor(row)}
-              open={menuCard === id}
+              open={menuCard?.id === id && menuCard.row.rowRevision === row.rowRevision}
               busy={busy}
               targets={columns
                 .filter((candidate) => candidate.column.key !== item.column.key)
                 .map((candidate) => ({ key: candidate.column.key, label: candidate.label }))}
-              onOpenChange={(open) => setMenuCard(open ? id : null)}
+              onOpenChange={(open) => setMenuCard(open ? { id, row } : null)}
               onChoose={(key) => {
                 const target = board?.columns.find((candidate) => candidate.key === key);
                 const op = target && columnOp(row, target);
@@ -455,7 +457,7 @@ export function ConfiguredViewBoard(props: Props) {
         if (plain && event.key.toLowerCase() === "m" && target?.matches(".rz-row-title") && entry) {
           event.preventDefault();
 
-          if (canMove && !entry.row.readOnlyReason) setMenuCard(entry.id);
+          if (canMove && !entry.row.readOnlyReason) setMenuCard(entry);
         } else if (event.key === "Escape" && chosen && !event.defaultPrevented) {
           event.preventDefault();
           selection.close();

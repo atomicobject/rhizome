@@ -247,3 +247,43 @@ it("keeps the last diff on screen and offers a retry when a read fails", async (
   fireEvent.click(screen.getByRole("button", { name: /Retry|Try again/ }));
   await waitFor(() => expect(reads).toBe(3));
 });
+
+it("sends only accepted edits to diff while a newer local edit is pending", async () => {
+  http.json("POST", DIFF_PATH, emptyDiff);
+  const draft = session(ops);
+  const readSnapshot = { version: 3, sessionId: draft.sessionId, revision: 4, ops: [ops[0]] };
+
+  const { rerender } = render(
+    <NotesModifiedHome
+      session={{ ...draft, revision: undefined }}
+      onOpenNote={vi.fn()}
+      onReplaceOps={vi.fn()}
+    />,
+  );
+
+  expect(http.count("POST", DIFF_PATH)).toBe(0);
+  expect(screen.getByText("Waiting for the server to confirm your edits")).toBeTruthy();
+  expect(screen.queryByText("Nothing staged")).toBeNull();
+  rerender(
+    <NotesModifiedHome
+      session={{ ...draft, readSnapshot }}
+      onOpenNote={vi.fn()}
+      onReplaceOps={vi.fn()}
+    />,
+  );
+  await waitFor(() => expect(http.count("POST", DIFF_PATH)).toBe(1));
+  expect(JSON.parse(http.requests("POST", DIFF_PATH)[0].body || "{}").snapshot).toEqual(
+    readSnapshot,
+  );
+});
+
+it("lets the user remove an unreadable note when the first diff fails", async () => {
+  http.on("POST", DIFF_PATH, () => jsonReply({ error: "Note not found" }, 400));
+  const onReplaceOps = vi.fn();
+  render(
+    <NotesModifiedHome session={session(ops)} onOpenNote={vi.fn()} onReplaceOps={onReplaceOps} />,
+  );
+  expect(await screen.findByText(/Note not found/)).toBeVisible();
+  fireEvent.click(screen.getByRole("button", { name: "Discard all changes to notes/alpha.md" }));
+  expect(onReplaceOps).toHaveBeenCalledWith([ops[2]]);
+});

@@ -48,7 +48,7 @@ func TestCodeOperationSchemaContracts(t *testing.T) {
 		"validate":                 "161bfdf97d18fff2ba4c7bee2454426dfa08e0a9031888749b0affefaab65e14",
 		"vault_context":            "30533e3662deffcc9dc7e78f0bd6be5f6795b08d3b922820eb680e4ed59a52f4",
 		"vault_health":             "04f7bf82759586c8a4f9882bb544d3b0ef519df1401f04d30f40a556dbe09370",
-		"view":                     "7fc93ccaf56d1a192f8f27ebba4ad37aca57d12dce439dbd403b4a9d35d5d2a2",
+		"view":                     "69a93577519d293f96bd63cb1c19f541bfaf372a52869cdcab3216b4d29a0d74",
 	}
 	require.Len(t, CodeOperationDescriptors(), len(expected))
 	for _, descriptor := range CodeOperationDescriptors() {
