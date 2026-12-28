@@ -54,6 +54,34 @@ func TestPublishFileMutationRefusesNoteChangedSinceRead(t *testing.T) {
 	require.Equal(t, saved, string(data))
 }
 
+func TestPublishFileMutationRefusesRetargetedAlias(t *testing.T) {
+	t.Parallel()
+	root := t.TempDir()
+	const original = "---\nstatus: old\n---\n"
+	writeVaultFiles(t, root, map[string]string{"first.md": original, "second.md": original})
+	alias := filepath.Join(root, "alias.md")
+	if err := os.Symlink("first.md", alias); err != nil {
+		t.Skipf("symlinks unavailable: %v", err)
+	}
+	vaultPaths, err := paths.NewVaultPaths(root)
+	require.NoError(t, err)
+	rel, abs, err := paths.ResolveNotePathInputWithVaultPaths(vaultPaths, "alias.md")
+	require.NoError(t, err)
+	require.NoError(t, os.Remove(alias))
+	require.NoError(t, os.Symlink("second.md", alias))
+	writeVaultFiles(t, root, map[string]string{
+		".rhizome/source-ownership.yml": "sources:\n  - owner: external\n    reason: Managed externally.\n    paths: [first.md]\n",
+	})
+
+	err = publishFileMutation(t.Context(), vaultPaths, rel, abs, "alias.md", original, "---\nstatus: new\n---\n")
+	require.Error(t, err)
+	for _, name := range []string{"first.md", "second.md"} {
+		data, err := os.ReadFile(filepath.Join(root, name))
+		require.NoError(t, err)
+		require.Equal(t, original, string(data))
+	}
+}
+
 func TestRunFileMutationsAggregatesInCompletionOrder(t *testing.T) {
 	t.Parallel()
 	slowStarted := make(chan struct{})
