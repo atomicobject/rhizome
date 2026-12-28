@@ -5,8 +5,10 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"maps"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 
@@ -270,6 +272,54 @@ type Plan @node(paths: ["plans/*.md"]) { steps: [Step!] @contains(level: H2) }
 	}
 	require.Zero(t, run("fix", "fragile-external", "c.md", "plans", "--apply", "--action", "upgrade-heading-link:c.md:0").IssueCount)
 	assert.Contains(t, string(readValidationProductIntegrationFile(t, root, "c.md")), "[[one#^")
+}
+
+func TestValidateFixRefusesPathsThatNormalizeToOthers(t *testing.T) {
+	files := map[string]string{
+		"target.md":     "# Target\n",
+		"a.md":          "[[target.md]]\n",
+		"docs/other.md": "[[target.md]]\n",
+	}
+	inputs := []string{"a.md/", "a.md/..", "missing/.."}
+	if runtime.GOOS != "windows" { // Windows drops the space.
+		files["docs /named.md"] = "[[target.md]]\n"
+		inputs = append(inputs, "docs /")
+	}
+	root := writeValidationProductIntegrationVault(t, files)
+	ctx := validationProductIntegrationContext(root)
+	assertFiles := func(input string) {
+		t.Helper()
+		for path, content := range files {
+			assert.Equal(t, content, string(readValidationProductIntegrationFile(t, root, path)), "%s after %q", path, input)
+		}
+	}
+	command := func(args ...string) error {
+		cmd := newRuntimeOptionsForTest(t).newValidateProductCmdWithRunner(newProductionValidationRunner())
+		cmd.SetContext(ctx)
+		_, _, err := executeValidationProductIntegrationCommand(cmd, append([]string{"fix", "link-hygiene", "--apply"}, args...)...)
+		return err
+	}
+	codeMode := func(options map[string]any) int {
+		input := map[string]any{"action": "fix", "apply": true, "selector": "link-hygiene"}
+		maps.Copy(input, options)
+		service := actions.CodeModeValidationService{Runner: newProductionValidationRunner(), ReadWrite: true}
+		return service.Call(ctx, input).ExitCode
+	}
+	for _, input := range inputs {
+		assertValidationProductIntegrationExit(t, command(input), actions.ValidationExitFailure)
+		assertValidationProductIntegrationExit(t, command("--scope-note", input), actions.ValidationExitFailure)
+		for _, options := range []map[string]any{{"selector": input}, {"scopeNote": input}, {"paths": []any{input}}} {
+			assert.Equal(t, actions.ValidationExitFailure, codeMode(options), "%v", options)
+		}
+		assertFiles(input)
+	}
+
+	require.NoError(t, command("docs/"))
+	files["docs/other.md"] = "[[target]]\n"
+	assertFiles("docs/")
+	require.Equal(t, actions.ValidationExitClean, codeMode(map[string]any{"paths": []any{"./a.md"}}))
+	files["a.md"] = "[[target]]\n"
+	assertFiles("./a.md")
 }
 
 func TestValidateSaysWhenTheIssueListIsCut(t *testing.T) {

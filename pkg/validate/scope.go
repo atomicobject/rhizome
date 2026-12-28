@@ -3,7 +3,9 @@ package validate
 import (
 	"errors"
 	"fmt"
+	"os"
 	"path"
+	"path/filepath"
 	"slices"
 	"strings"
 
@@ -31,21 +33,31 @@ func ResolveScope(vaultPath string, inputs []string) ([]string, error) {
 		if strings.TrimSpace(input) != input {
 			return nil, missingScopeError(input, vault.Root())
 		}
-		rel, err := vault.RelStrict(input)
+		name := input
+		named, exists := openAsTyped(vault.Root(), name)
+		if !exists {
+			name += ".md"
+			named, exists = openAsTyped(vault.Root(), name)
+		}
+		rel, err := vault.RelStrict(name)
 		if err != nil {
 			return nil, fmt.Errorf("%q is outside the vault at %s", input, vault.Root())
 		}
-		if rel == "" {
+		if !exists {
+			return nil, missingScopeError(input, vault.Root())
+		}
+		found, ok := rel, true
+		if rel != "" {
+			found, ok = vault.ExistingSpelling(rel)
+		}
+		// Normalizing drops spaces, final slashes and "x/..", so it can arrive at another path.
+		read, err := os.Stat(filepath.Join(vault.Root(), filepath.FromSlash(found.String())))
+		if !ok || err != nil || !os.SameFile(named, read) {
+			return nil, fmt.Errorf("%q names one file or folder, but Rhizome reads it as another in the vault at %s; name the notes you mean", input, vault.Root())
+		}
+		if found == "" {
 			wholeVault = true
 			continue
-		}
-		found, ok := vault.ExistingSpelling(rel)
-		// "docs/" names a folder, never the note docs.md.
-		if !ok && strings.HasSuffix(input, path.Base(rel.String())) {
-			found, ok = vault.ExistingSpelling(rel + ".md")
-		}
-		if !ok {
-			return nil, missingScopeError(input, vault.Root())
 		}
 		scope = append(scope, found.String())
 	}
@@ -53,6 +65,26 @@ func ResolveScope(vaultPath string, inputs []string) ([]string, error) {
 		return nil, nil
 	}
 	return sortedUnique(scope), nil
+}
+
+// openAsTyped finds what the file system opens for input, which may use
+// backslashes as separators.
+func openAsTyped(root, input string) (os.FileInfo, bool) {
+	full := paths.ResolveAgainst(root, input)
+	if _, err := os.Lstat(full); err != nil {
+		full = paths.ResolveAgainst(root, strings.ReplaceAll(input, `\`, "/"))
+	}
+	// Windows drops "x\.." without looking for x, so check each folder on the way.
+	for i := len(filepath.VolumeName(full)) + 1; i < len(full); i++ {
+		if !os.IsPathSeparator(full[i]) {
+			continue
+		}
+		if folder, err := os.Stat(full[:i]); err != nil || !folder.IsDir() {
+			return nil, false
+		}
+	}
+	info, err := os.Stat(full)
+	return info, err == nil
 }
 
 func missingScopeError(input, root string) error {
