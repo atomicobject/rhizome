@@ -27,7 +27,7 @@ These settings decide whether Rhizome works well. Change each one through its ro
 | Binary ownership | Decides who updates Rhizome and how teammates get the same version | [Binary ownership](#binary-ownership) below and `references/installation-and-integration.md` |
 | Validation suites | Decides what the team's gate checks | `validation:` in `.rhizome/config.yml`, with check names from `rzm validate list`; confirm with `rzm validate` |
 
-`rzm index` stops with an error when semantic search is on and its key is missing, so init keeps search off until a key resolves. Turning search off on purpose is recorded, and later runs do not offer to turn it back on.
+Init keeps search off until a key resolves. Turning search off on purpose is recorded, and later runs do not offer to turn it back on.
 
 ## Binary ownership
 

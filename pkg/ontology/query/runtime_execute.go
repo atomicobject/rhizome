@@ -42,6 +42,8 @@ func (e *executor) resolveOntologyRuntimeSelectionSet(ctx context.Context, set a
 		childPath := append(path, key)
 		args := e.fieldArgs(field)
 		switch field.Name {
+		case "__typename":
+			out[key] = field.ObjectDefinition.Name
 		case "schemaHash":
 			out[key] = e.schema.Hash
 		case "type":
@@ -130,6 +132,8 @@ func (e *executor) resolveCurrentUserSelectionSet(value OntologyCurrentUser, set
 	for _, field := range runtimeFields(set) {
 		key := responseKey(field)
 		switch field.Name {
+		case "__typename":
+			out[key] = field.ObjectDefinition.Name
 		case "configured":
 			out[key] = value.Configured
 		case "ref":
@@ -163,6 +167,8 @@ func (e *executor) resolveOntologyTypeSelectionSet(nt *ontoschema.NoteType, set 
 		key := responseKey(field)
 		childPath := append(path, key)
 		switch field.Name {
+		case "__typename":
+			out[key] = field.ObjectDefinition.Name
 		case "name":
 			out[key] = nt.Name
 		case "role":
@@ -194,6 +200,8 @@ func (e *executor) resolveOntologyFieldSelectionSet(f *ontoschema.Field, set ast
 		key := responseKey(field)
 		childPath := append(path, key)
 		switch field.Name {
+		case "__typename":
+			out[key] = field.ObjectDefinition.Name
 		case "name":
 			out[key] = f.Name
 		case "type":
@@ -232,6 +240,8 @@ func (e *executor) resolveOntologyFieldCapabilitySelectionSet(f *ontoschema.Fiel
 		key := responseKey(field)
 		if !ok {
 			switch field.Name {
+			case "__typename":
+				out[key] = field.ObjectDefinition.Name
 			case "filterOps", "indexedFilterOps", "residualFilterOps":
 				out[key] = []any{}
 			case "sortable", "groupable":
@@ -244,6 +254,8 @@ func (e *executor) resolveOntologyFieldCapabilitySelectionSet(f *ontoschema.Fiel
 			continue
 		}
 		switch field.Name {
+		case "__typename":
+			out[key] = field.ObjectDefinition.Name
 		case "valueKind":
 			out[key] = capability.ValueKind
 		case "filterOps":
@@ -272,6 +284,8 @@ func (e *executor) resolveIdentifierFormatSelectionSet(format *ontoschema.Identi
 	for _, field := range runtimeFields(set) {
 		key := responseKey(field)
 		switch field.Name {
+		case "__typename":
+			out[key] = field.ObjectDefinition.Name
 		case "strategy":
 			out[key] = string(format.Strategy)
 		case "prefix":

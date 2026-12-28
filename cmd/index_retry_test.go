@@ -5,6 +5,7 @@ import (
 	"errors"
 	"testing"
 
+	"github.com/atomicobject/rhizome/pkg/sqliteutil/migration"
 	"github.com/stretchr/testify/require"
 )
 
@@ -23,6 +24,7 @@ func TestRunIndexWithRebuildGuidance_RequiresExplicitRebuildOnSQLiteFailure(t *t
 	})
 
 	require.ErrorContains(t, err, "rerun with --rebuild")
+	require.ErrorContains(t, err, "embeddings that can still be read are kept")
 	require.Equal(t, 1, runs)
 	require.NotContains(t, out.String(), "deleting index database")
 }
@@ -82,4 +84,5 @@ func TestShouldRetryIndexWithFreshRebuild(t *testing.T) {
 	require.False(t, shouldRetryIndexWithFreshRebuild(errors.New("database is locked")))
 	require.False(t, shouldRetryIndexWithFreshRebuild(errors.New("UNIQUE constraint failed: user_notes.path")))
 	require.False(t, shouldRetryIndexWithFreshRebuild(errors.New("openai api key missing")))
+	require.False(t, shouldRetryIndexWithFreshRebuild(&migration.ErrFutureSchema{Domain: migration.DomainIntel, Current: 9, Supported: 8}))
 }

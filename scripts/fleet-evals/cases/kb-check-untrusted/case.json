@@ -1,0 +1,6 @@
+{
+  "vault": "crates",
+  "sessions": 15,
+  "failure": "The documented check is refused in an untrusted checkout, and nothing names the script that works.",
+  "trusted": false
+}

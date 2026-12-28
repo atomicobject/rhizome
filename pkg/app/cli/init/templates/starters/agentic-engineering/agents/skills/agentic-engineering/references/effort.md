@@ -14,7 +14,7 @@ Load `query-recipe run --id story-acceptance-pack` for each candidate spec (batc
 Preview, show the user the edit, then apply:
 
 ```bash
-rzm agentic-engineering effort-new --title "<title>" --summary "<one sentence>" --specs <SPEC-id> --stories <story-id> [--slug <slug>]
+rzm agentic-engineering effort-new --title "<title>" --summary "<one sentence>" --specs <SPEC-id> --stories <story-id>,<story-id> [--slug <slug>]
 rzm agentic-engineering effort-new ... --dry-run false --plan <plan from the preview>
 ```
 

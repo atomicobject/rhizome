@@ -6,10 +6,12 @@ import (
 	"github.com/atomicobject/rhizome/internal/testkit"
 	"os"
 	"path/filepath"
+	"reflect"
 	"runtime"
 	"testing"
 	"time"
 
+	codeanchor "github.com/atomicobject/rhizome/pkg/anchors"
 	"github.com/atomicobject/rhizome/pkg/paths"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -755,6 +757,34 @@ func TestScopeConfigHash(t *testing.T) {
 
 		withCS := &LocalConfig{Code: LocalCodeConfig{Enabled: true, CSharp: &LocalCodeLangConfig{Roots: []string{"cs"}}}}
 		assert.NotEqual(t, baseHash, withCS.ScopeConfigHash())
+	})
+
+	// The first `rzm index` writes code.enabled, which must not look like a new
+	// scope unless it changes what the next run scans.
+	t.Run("code.enabled changes the hash only when it changes the scan", func(t *testing.T) {
+		block := &LocalCodeLangConfig{Roots: []string{"src"}}
+		for name, tc := range map[string]struct {
+			code LocalCodeConfig
+			same bool
+		}{
+			"python":             {LocalCodeConfig{Python: block}, true},
+			"go":                 {LocalCodeConfig{Go: block}, true},
+			"typescript":         {LocalCodeConfig{TypeScript: block}, true},
+			"javascript":         {LocalCodeConfig{JavaScript: block}, true},
+			"php":                {LocalCodeConfig{PHP: block}, true},
+			"csharp and scan":    {LocalCodeConfig{CSharp: block, Scan: []string{"src/**"}}, true},
+			"csharp":             {LocalCodeConfig{CSharp: block}, true},
+			"timeout":            {LocalCodeConfig{TSParseTimeout: time.Second}, false},
+			"scan":               {LocalCodeConfig{Scan: []string{"src/**"}}, false},
+			"disabled languages": {LocalCodeConfig{DisabledLanguages: []string{"go"}}, false},
+		} {
+			enabled := tc.code
+			enabled.Enabled = true
+			without, with := LocalConfig{Code: tc.code}, LocalConfig{Code: enabled}
+			base := codeanchor.DefaultConfig("")
+			assert.Equal(t, tc.same, reflect.DeepEqual(mergeLocalCodeToAnchorConfig(base, tc.code), mergeLocalCodeToAnchorConfig(base, enabled)), name)
+			assert.Equal(t, tc.same, without.ScopeConfigHash() == with.ScopeConfigHash(), name)
+		}
 	})
 }
 

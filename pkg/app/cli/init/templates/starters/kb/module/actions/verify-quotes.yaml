@@ -5,6 +5,7 @@ inputs:
   locator: {kind: string}
   compute: {kind: bool}
   strict: {kind: bool}
+  baseline: {kind: string}
   json: {kind: bool}
   model-only: {kind: bool}
 run:

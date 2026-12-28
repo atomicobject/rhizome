@@ -172,6 +172,29 @@ func TestCodeModeValidationServiceBuildsNonInteractiveAgentRequest(t *testing.T)
 	}
 }
 
+func TestCodeModeValidationServiceReadsPaths(t *testing.T) {
+	t.Parallel()
+	runner := &validationProductRunnerStub{}
+	service := CodeModeValidationService{Runner: runner}
+	service.Call(context.Background(), map[string]any{"action": "run", "selector": "Notes/A.md"})
+	service.Call(context.Background(), map[string]any{"action": "run", "selector": "broken-links", "paths": []any{"Notes/A.md", "docs"}})
+	require.Len(t, runner.requests, 2)
+	require.Empty(t, runner.requests[0].Selectors)
+	require.Equal(t, []string{"Notes/A.md"}, runner.requests[0].Paths)
+	require.Equal(t, []string{"broken-links"}, runner.requests[1].Selectors)
+	require.Equal(t, []string{"Notes/A.md", "docs"}, runner.requests[1].Paths)
+
+	for _, paths := range []any{"Notes/A.md", []any{}, []any{nil}} {
+		outcome := service.Call(context.Background(), map[string]any{"action": "run", "paths": paths})
+		require.Contains(t, outcome.Stderr, "paths must be a list")
+	}
+	for _, name := range []string{"selector", "scopeNote", "scopeTarget", "scopeRef"} {
+		outcome := service.Call(context.Background(), map[string]any{"action": "run", name: " "})
+		require.Contains(t, outcome.Stderr, name+" is empty")
+	}
+	require.Len(t, runner.requests, 2, "an unreadable paths value must not check the whole vault")
+}
+
 func TestCodeModeValidationServiceRejectsApplyBeforeRunning(t *testing.T) {
 	t.Parallel()
 	runner := &validationProductRunnerStub{err: errors.New("must not run")}
@@ -226,7 +249,7 @@ func TestCodeModeOntologyQueryServicePreservesQueryDomainErrors(t *testing.T) {
 	})
 	require.Equal(t, 1, outcome.ExitCode)
 	require.Empty(t, outcome.Stdout, "payload must not be repeated as stdout")
-	require.Empty(t, outcome.Stderr)
+	require.Equal(t, "bad query\n", outcome.Stderr, "a script that checks stderr sees the reason")
 	require.Equal(t, "query Example { notes { path } }", runtime.query)
 	require.Equal(t, float64(3), runtime.variables["limit"])
 }

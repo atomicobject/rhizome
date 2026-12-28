@@ -1,0 +1,6 @@
+{
+  "vault": "crates",
+  "sessions": 25,
+  "failure": "Before writing a record, the agent reads module source and schema files to learn the allowed kinds, statuses and fields.",
+  "timeout": 1500
+}

@@ -1,8 +1,15 @@
-// Read-only action: stdin {path, product?}, stdout {content}. The runner sets cwd to the
-// vault root. Only archived KB raw evidence text (and optional legacy saved-analysis file) are allowed.
+/**
+ * Reads one archived raw evidence file. Read-only.
+ *
+ *   echo '{"path": "sources/_raw/notes.txt", "product": "core"}' | read-evidence.mjs
+ *
+ * Prints {content}. `product` is optional. Run it from the vault root. Only archived KB raw evidence
+ * text (and the optional legacy saved-analysis file) is allowed.
+ */
 import { readFile, realpath } from 'node:fs/promises';
 import { relative, resolve, sep } from 'node:path';
 import { pathToFileURL } from 'node:url';
+import { askedForHelp } from './lib/help.mjs';
 import { RAW_EVIDENCE_PATH } from './lib/locators-core.mjs';
 
 export async function readEvidence(root, path, { product = null } = {}) {
@@ -37,7 +44,7 @@ export async function readEvidence(root, path, { product = null } = {}) {
   return { content: await readFile(target, 'utf8') };
 }
 
-if (process.argv[1] && import.meta.url === pathToFileURL(resolve(process.argv[1])).href) {
+if (process.argv[1] && import.meta.url === pathToFileURL(resolve(process.argv[1])).href && !askedForHelp(import.meta.url)) {
   try {
     let input = '';
     for await (const chunk of process.stdin) input += chunk;

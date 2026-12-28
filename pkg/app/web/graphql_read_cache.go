@@ -247,8 +247,8 @@ func graphQLReadBypassed(defs *ontologyDefinitions, prepared *ontologyquery.Prep
 // field is classified here.
 var graphQLIndexFields = graphQLFieldKeys(map[string][]string{
 	"Node":              {"nodeId", "nodeKind", "path", "ref", "resolvedType", "title"},
-	"Note":              {"backlinked", "connected", "evidenceRepresentation", "format", "frontmatter", "issueCount", "linked", "nodeId", "nodeKind", "path", "ref", "resolvedType", "score", "sourceCapabilities", "sourceRepresentation", "tags", "title", "updatedAt"},
-	"NoteNode":          {"backlinked", "connected", "evidenceRepresentation", "format", "frontmatter", "issueCount", "linked", "nodeId", "nodeKind", "path", "ref", "resolvedType", "score", "sourceCapabilities", "sourceRepresentation", "tags", "title", "updatedAt"},
+	"Note":              {"backlinked", "connected", "evidenceRepresentation", "format", "frontmatter", "issueCount", "linked", "nodeId", "nodeKind", "notePath", "path", "ref", "resolvedType", "score", "sourceCapabilities", "sourceRepresentation", "tags", "title", "updatedAt"},
+	"NoteNode":          {"backlinked", "connected", "evidenceRepresentation", "format", "frontmatter", "issueCount", "linked", "nodeId", "nodeKind", "notePath", "path", "ref", "resolvedType", "score", "sourceCapabilities", "sourceRepresentation", "tags", "title", "updatedAt"},
 	"Section":           {"id", "issueCount", "nodeId", "nodeKind", "notePath", "path", "ref", "resolvedType", "title", "updatedAt"},
 	"EmbeddedRecord":    {"id", "issueCount", "nodeId", "nodeKind", "notePath", "path", "ref", "resolvedType", "title", "updatedAt"},
 	"CodeFile":          {"nodeId", "nodeKind", "path", "ref", "resolvedType", "title"},
@@ -289,7 +289,8 @@ func graphQLFieldKeys(fields map[string][]string) map[string]bool {
 
 // graphQLFieldKey keys a built-in field by its parent type, or, on an authored
 // type, by its NoteNode or Section interface or EmbeddedRecord role, since
-// authored type names come from each vault's schema.
+// authored type names come from each vault's schema. An authored interface has
+// the fields all three share.
 func graphQLFieldKey(schema *ontoschema.Schema, parent *ast.Definition, name string) string {
 	if parent == nil {
 		return ""
@@ -302,7 +303,7 @@ func graphQLFieldKey(schema *ontoschema.Schema, parent *ast.Definition, name str
 		}
 	}
 	if owner == parent.Name && schema != nil {
-		if nt := schema.Types[parent.Name]; nt != nil && nt.Record != nil {
+		if nt := schema.Types[parent.Name]; nt != nil && nt.Record != nil || schema.Interfaces[parent.Name] != nil {
 			owner = "EmbeddedRecord"
 		}
 	}

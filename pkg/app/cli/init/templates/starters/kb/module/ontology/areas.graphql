@@ -31,7 +31,7 @@ type Area @node(paths: ["areas/**/*.md"], propertyCase: AS_DEFINED) @display(gro
   pinX: Float @field(path: "pin.x")
   """Optional hand-placed vertical position in 0..1, honored for top-level areas only. Changes only at a person's request."""
   pinY: Float @field(path: "pin.y")
-  """Who the text is written for: client (the default) or team. Client areas never summarize or cite team-only or leadership claims. An existing area's audience changes only at a person's request."""
+  """Who the text is written for: client (the default) or team. Client areas never summarize or cite claims marked team-only, leadership, internal, confidential, restricted or private. An existing area's audience changes only at a person's request."""
   audience: String @field(source: "audience")
   """The ## Findings section: 3 to 5 bullets, each citing assertion notes."""
   findingsSection: AreaFindings @contains(level: H2, heading: "Findings")

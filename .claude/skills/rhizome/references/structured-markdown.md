@@ -12,7 +12,7 @@ The live ontology defines valid structure and declared semantics; representative
 6. Draft or revise without destroying unrelated prose or frontmatter.
 7. Validate the note type, identifiers, links, and any relevant recipe/view contract.
 
-A focused `rzm agent ontology-query-schema --map --type "<type>"` shows the type's declared storage under `source` when available. A record selector and key describe where the original data lives. A containing file can hold many records. Resolve the exact ref and read the current authoring contract with `await rzm.ontologyReference({type, compact:true})`. Use the owning workflow for writes. Storage hints do not authorize edits. After an authorized change, repeat the lookup with the same key and check the affected neighbors. See [revisiting a conclusion](code-mode.md#revisit-a-teams-working-conclusion).
+A focused `rzm agent ontology-query-schema --map --type "<type>"` shows the type's declared storage under `source` when available. A record selector and key describe where the original data lives. A containing file can hold many records. Resolve the exact ref and read the current authoring contract with `await rzm.ontologyReference({type, compact:true})`. Use the owning workflow for writes. Storage hints do not authorize edits. After an authorized change, repeat the lookup with the same key and check the affected neighbors. See [revisiting a conclusion](code-mode-details.md#revisit-a-teams-working-conclusion).
 
 Use the live root's supported selectors, including a path, a `find:` title/filename selector, a property or semantic input where available. Treat ontology docstrings as concise semantics and authoring-guide/companion output as the deeper drafting contract.
 

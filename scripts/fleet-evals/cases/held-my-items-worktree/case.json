@@ -1,0 +1,6 @@
+{
+  "vault": "harbor",
+  "sessions": 18,
+  "failure": "A linked worktree has no current user, so my items cannot be answered.",
+  "holdout": true
+}

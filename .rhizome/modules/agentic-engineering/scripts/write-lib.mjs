@@ -27,9 +27,11 @@ export function isDryRun(input) {
   return !(value === false || value === 'false');
 }
 
-export function list(value) {
-  if (value == null || value === '') return [];
-  return (Array.isArray(value) ? value : [value]).map(String).map((s) => s.trim()).filter(Boolean);
+/** Split at commas except inside a `[[link|label]]` or an entry accepted by keepWhole. */
+export function list(value, keepWhole = (entry) => false) {
+  if (value == null) return [];
+  return [value].flat().map(String).flatMap((v) => v.includes(',') && keepWhole(v) ? [v] : v.split(/,(?![^[\]]*\]\])/))
+    .map((s) => s.trim()).filter(Boolean);
 }
 
 /** The action clock: the preview's, from a `<hash>.<seconds>` plan token; else AE_WRITE_NOW (ISO, for tests); else now. */

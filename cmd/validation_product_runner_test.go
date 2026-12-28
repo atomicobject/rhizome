@@ -193,7 +193,7 @@ func TestValidationProductCommandsReplaceLegacyRegistrations(t *testing.T) {
 
 	validateCommand, _, err := rootCmd.Find([]string{"validate"})
 	require.NoError(t, err)
-	require.Equal(t, "validate [selector]", validateCommand.Use)
+	require.Equal(t, "validate [selector] [path...]", validateCommand.Use)
 	require.Nil(t, validateCommand.Flags().Lookup("check"))
 	require.Nil(t, validateCommand.Flags().Lookup("fix"))
 	require.NotNil(t, validateCommand.Commands())
@@ -204,7 +204,7 @@ func TestValidationProductCommandsReplaceLegacyRegistrations(t *testing.T) {
 
 	agentValidate, _, err := rootCmd.Find([]string{"agent", "validate"})
 	require.NoError(t, err)
-	require.Equal(t, "validate [selector]", agentValidate.Use)
+	require.Equal(t, "validate [selector] [path...]", agentValidate.Use)
 	require.Nil(t, agentValidate.Flags().Lookup("check"))
 	require.Nil(t, agentValidate.Flags().Lookup("fix"))
 }

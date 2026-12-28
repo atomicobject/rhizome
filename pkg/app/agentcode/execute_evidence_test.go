@@ -107,7 +107,7 @@ return {rows, refused: refused.payload?.result ?? null, errored: errored.payload
 						ExitCode: 1,
 						Payload: map[string]any{
 							"data":   map[string]any{"secret": secretRow},
-							"errors": []any{map[string]any{"message": secretMessage + " in " + secretPath}},
+							"errors": []any{map[string]any{"message": "Cannot query\n field \"kbID\""}, map[string]any{"message": secretMessage}},
 						},
 						Diagnostic: map[string]any{"error": secretMessage},
 					}, nil
@@ -139,7 +139,8 @@ return {rows, refused: refused.payload?.result ?? null, errored: errored.payload
 	require.True(t, ok, "expected ontology_query failure: %+v", ev.Events)
 	require.Equal(t, "graphql_error", qFail["code"])
 	require.EqualValues(t, 1, qFail["exitCode"])
-	require.EqualValues(t, 1, qFail["errorCount"])
+	require.EqualValues(t, 2, qFail["errorCount"])
+	require.Equal(t, `Cannot query field "kbID"`, qFail["message"], "a script that reads data alone must still see why the query failed")
 
 	fFail, ok := findEvent(ev.Events, "files", "failure")
 	require.True(t, ok, "expected files invalid_input failure: %+v", ev.Events)
@@ -468,9 +469,12 @@ while (true) {}`,
 		options := ExecuteOptions{
 			VaultPath: t.TempDir(),
 			Timeout:   2 * time.Second,
-			Code:      `await rzm.noteMove({source:"a.md", target:"b.md"});`,
+			Code:      `await rzm.files({inputs:["a.md"]}); await rzm.noteMove({source:"a.md", target:"b.md"});`,
 			OperationHost: func(ctx context.Context, input io.Reader, output io.Writer, _ bool) error {
-				return Serve(ctx, input, output, func(ctx context.Context, _ string, _ map[string]any) (CallOutcome, error) {
+				return Serve(ctx, input, output, func(ctx context.Context, name string, _ map[string]any) (CallOutcome, error) {
+					if name == "files" {
+						return CallOutcome{OK: true}, nil
+					}
 					_ = os.WriteFile(entered, []byte("started"), 0o600)
 					<-ctx.Done()
 					return CallOutcome{}, ctx.Err()
@@ -482,6 +486,7 @@ while (true) {}`,
 		require.FileExists(t, entered)
 		require.False(t, result.OK)
 		require.Equal(t, "deadline_exceeded", result.Error.Code)
+		require.Regexp(t, `Finished: files ×1\. Still waiting: noteMove \(call 2, [0-9.]+s\)\.$`, result.Error.Message)
 		ev, ok := extractOutcomeEvidence(t, result.Diagnostics)
 		require.True(t, ok, "in-flight mutation must be reported as uncertain on kill: %v", result.Diagnostics)
 		m, ok := findEvent(ev.Events, "note_move", "mutation")

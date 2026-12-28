@@ -139,7 +139,8 @@ return r.payload.data.nodes.items.filter(x=>x.node).length
 
 	// A teammate adds a previously unknown kind of evidence about the
 	// dependency. The same installed program must be able to reopen it.
-	_, after, found := strings.Cut(doc, "## Revisit a team's working conclusion")
+	details := string(mustReadFile(t, filepath.Join(root, ".agents/skills/rhizome/references/code-mode-details.md")))
+	_, after, found := strings.Cut(details, "## Revisit a team's working conclusion")
 	require.True(t, found)
 	_, block, found := strings.Cut(after, "```js\n")
 	require.True(t, found)

@@ -21,7 +21,12 @@ import (
 const (
 	recordFieldUpdatedAt  = "updatedAt"
 	recordFieldIssueCount = "issueCount"
+	recordFieldNotePath   = "notePath"
 )
+
+// notePathSDL gives a note the name every other record uses for its file, where
+// the schema leaves the name free.
+const notePathSDL = "notePath: String!"
 
 // Every record type repeats these descriptions in query-schema output, so they
 // stay short; the kit API reference carries the full guidance.
@@ -88,10 +93,8 @@ func fieldsClaim(byName map[string]*ontoschema.Field, name string) bool {
 // concrete implementor carries it, so each generated implementation stays
 // valid. An interface without implementors is vacuously free.
 func interfaceRecordFactFree(schema *ontoschema.Schema, ifaceName string, implementors []*ontoschema.NoteType, name string) bool {
-	for _, iface := range schema.Interfaces {
-		if iface != nil && (iface.Name == ifaceName || interfaceExtends(schema, iface, ifaceName)) && fieldsClaim(iface.ByName, name) {
-			return false
-		}
+	if !interfaceNameFree(schema, ifaceName, name) {
+		return false
 	}
 	for _, noteType := range implementors {
 		if !recordFactFree(schema, noteType, name) {
@@ -99,6 +102,37 @@ func interfaceRecordFactFree(schema *ontoschema.Schema, ifaceName string, implem
 		}
 	}
 	return true
+}
+
+func interfaceNameFree(schema *ontoschema.Schema, ifaceName, name string) bool {
+	for _, iface := range schema.Interfaces {
+		if iface != nil && (iface.Name == ifaceName || interfaceExtends(schema, iface, ifaceName)) && fieldsClaim(iface.ByName, name) {
+			return false
+		}
+	}
+	return true
+}
+
+// interfaceIdentitySDL declares the fields that say which record a row is on an
+// authored interface that leaves the name free. Every concrete type has ref, path
+// and title from Node; notePath needs every implementor to be a note.
+func interfaceIdentitySDL(schema *ontoschema.Schema, ifaceName string, implementors []*ontoschema.NoteType) []string {
+	var out []string
+	for _, line := range []string{"ref: NodeRef!", "path: String", "title: String!"} {
+		if interfaceNameFree(schema, ifaceName, runtimeFieldName(line)) {
+			out = append(out, line)
+		}
+	}
+	if interfaceNameFree(schema, ifaceName, recordFieldNotePath) && !slices.ContainsFunc(implementors, func(noteType *ontoschema.NoteType) bool {
+		return !hasNotePath(schema, noteType)
+	}) {
+		out = append(out, notePathSDL)
+	}
+	return out
+}
+
+func hasNotePath(schema *ontoschema.Schema, noteType *ontoschema.NoteType) bool {
+	return noteType != nil && noteType.Role == ontoschema.TypeRoleNote && recordFactFree(schema, noteType, recordFieldNotePath)
 }
 
 func interfaceExtends(schema *ontoschema.Schema, iface *ontoschema.InterfaceType, target string) bool {

@@ -19,6 +19,7 @@ func TestExecuteInterruptedPreservesBoundedReadOutcomeEvidence(t *testing.T) {
 		privatePath    = "private/client/interrupted-note.md"
 		privateRow     = "private-interrupted-row"
 		privateMessage = "private-interrupted-error"
+		queryMessage   = "interrupted query error"
 		privateReason  = "private-interrupted-refusal"
 	)
 
@@ -35,7 +36,7 @@ func TestExecuteInterruptedPreservesBoundedReadOutcomeEvidence(t *testing.T) {
 						ExitCode: 1,
 						Payload: map[string]any{
 							"data":   map[string]any{"private": privateRow},
-							"errors": []any{map[string]any{"message": privateMessage + " in " + privatePath}},
+							"errors": []any{map[string]any{"message": queryMessage}},
 						},
 						Diagnostic: map[string]any{"error": privateMessage},
 					}, nil
@@ -76,6 +77,7 @@ func TestExecuteInterruptedPreservesBoundedReadOutcomeEvidence(t *testing.T) {
 		require.Equal(t, "graphql_error", qFail["code"])
 		require.EqualValues(t, 1, qFail["exitCode"])
 		require.EqualValues(t, 1, qFail["errorCount"])
+		require.Equal(t, queryMessage, qFail["message"])
 		require.Nil(t, qFail["count"], "single failure must not be duplicated")
 
 		qCov, ok := findEvent(ev.Events, "ontology_query", "coverage")
@@ -113,6 +115,7 @@ while (true) {}`,
 		require.FileExists(t, entered)
 		require.False(t, result.OK)
 		require.Equal(t, "deadline_exceeded", result.Error.Code)
+		require.Equal(t, "execution exceeded its 2s deadline; --timeout sets a longer one. Finished: ontologyQuery ×2. No Rhizome operation was waiting; the script itself was still running.", result.Error.Message)
 		assertReadEvents(t, result.Diagnostics)
 	})
 
@@ -175,7 +178,7 @@ await new Promise(() => {});`,
 							return CallOutcome{
 								OK:       false,
 								ExitCode: 1,
-								Payload:  map[string]any{"errors": []any{map[string]any{"message": privateMessage}}},
+								Payload:  map[string]any{"errors": []any{map[string]any{"message": queryMessage}}},
 							}, nil
 						}
 						return CallOutcome{
@@ -357,7 +360,7 @@ while (true) {}`,
 					return CallOutcome{
 						OK:       false,
 						ExitCode: 1,
-						Payload:  map[string]any{"errors": []any{map[string]any{"message": privateMessage}}},
+						Payload:  map[string]any{"errors": []any{map[string]any{"message": queryMessage}}},
 					}, nil
 				})
 			},

@@ -29,6 +29,6 @@ rzm agent current-user set "Drew Colthorp"
 rzm agent current-user validate
 ```
 
-The current-user file lives at `.rhizome/agent/user.yml`. That file is ignored local state; the `Person` note is tracked content.
+The current-user file lives at `.rhizome/agent/user.yml`. That file is ignored local state; the `Person` note is tracked content. A linked Git worktree without its own file uses the main checkout's, so set it once there. A value set in the worktree wins.
 
-Use `rzm agent current-user show` to inspect the configured ref. Do not infer the current user from chat context, OS usernames, Git authors, or vault names; configure the explicit `Person` title once and let recipes/views bind through it.
+Use `rzm agent current-user show` to inspect the configured ref; `source` is the file it came from. Do not infer the current user from chat context, OS usernames, Git authors, or vault names; configure the explicit `Person` title once and let recipes/views bind through it.

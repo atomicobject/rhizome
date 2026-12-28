@@ -1,0 +1,5 @@
+{
+  "vault": "harbor",
+  "sessions": 18,
+  "failure": "A linked worktree has no current user, so an approval is recorded without a name."
+}

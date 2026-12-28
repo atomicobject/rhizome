@@ -25,6 +25,11 @@ function isDryRunObj(v) {
   return isObj(v) && (v.dryRun === true || v.dry_run === true || v.plan === true || v.planned === true ||
     v.planOnly === true || v.apply === false || v.applied === false || v.mode === "plan" || v.mode === "dry_run");
 }
+// Only a query names its reason here: a script that reads payload.data alone
+// would otherwise hide it. Other operations' messages can quote note text.
+function queryMessage(op, message) {
+  return op === "ontology_query" && typeof message === "string" ? message.slice(0, 400) : undefined;
+}
 function classifyWriteCall(op, input) {
   for (const rule of writeRules) {
     if (rule.op !== op) continue;
@@ -79,6 +84,7 @@ function mergeEvidenceEvent(existing, event) {
     existing.mayHaveExecuted = Boolean(existing.mayHaveExecuted || event.mayHaveExecuted);
     existing.count = (existing.count || 1) + 1;
   } else {
+    existing.message ||= event.message;
     existing.errorCount = (existing.errorCount || 0) + (event.errorCount || 0);
     existing.count = (existing.count || 1) + (event.count || 1);
   }
@@ -212,7 +218,7 @@ function recordOutcomeEvidence(op, writeMode, outcome, reportedCode) {
   if (!handledFailure && (outcome.ok === false || gqlErrors > 0)) {
     const code = cleanToken(outcome.diagnostic?.code, codePattern, gqlErrors > 0 ? "graphql_error" : "operation_failed");
     if (code !== reportedCode) {
-      addEvidenceEvent({ op, kind: "failure", code, exitCode: nonNegInt(outcome.exitCode) || 0, errorCount: gqlErrors });
+      addEvidenceEvent({ op, kind: "failure", code, message: queryMessage(op, gql?.errors?.[0]?.message), exitCode: nonNegInt(outcome.exitCode) || 0, errorCount: gqlErrors });
     }
   }
 
@@ -315,7 +321,7 @@ function recordRejectionEvidence(op, writeMode, error) {
   const outcome = error?.details?.outcome;
   // An oversized reply repeats the transport code in its stripped outcome.
   const exitCode = outcome?.diagnostic?.code === code ? nonNegInt(outcome.exitCode) : undefined;
-  addEvidenceEvent({ op, kind: "failure", code, mayHaveExecuted, exitCode });
+  addEvidenceEvent({ op, kind: "failure", code, message: queryMessage(op, error?.message), mayHaveExecuted, exitCode });
   // Even a failed read can return partial data. Repairs and moves still need
   // execution details or a receipt, which an oversized reply may omit.
   const completedWrite = (writeMode === "commit" || writeMode === "action") && outcome?.ok === true;

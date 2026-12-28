@@ -6,7 +6,17 @@
  * Markdown assertions (`assertions/**\/*.md`) and structured YAML `KbClaim`s
  * (`model/**\/*.yaml`, `products/*\/model/**\/*.yaml`).
  *
- * Plain Node 22.0+ with zero third-party npm packages.
+ *   verify-quotes.mjs [--product SLUG] [--model-only] [--strict] [--baseline FILE]
+ *                         prints a report of every citation. --strict exits 1 and names each quote that
+ *                         changed or cannot be found in its source. A locator this check cannot read,
+ *                         such as a timestamp, is reported and does not fail.
+ *                         --baseline takes an earlier report of this command, saved to FILE. Only
+ *                         failures it does not have count, and `sinceBaseline` lists both kinds.
+ *   verify-quotes.mjs --compute --source SOURCE --locator LOCATOR
+ *                         prints one passage and its quote_hash
+ *
+ * Plain Node 22.0+ with zero third-party npm packages. --root DIR reads another checkout. The same
+ * options also work as a JSON object on stdin.
  */
 import { createHash } from 'node:crypto';
 import { readFileSync, realpathSync } from 'node:fs';
@@ -25,6 +35,8 @@ import {
   selectLocator,
   sourceReference,
 } from './lib/locators-core.mjs';
+import { judge } from './lib/baseline.mjs';
+import { askedForHelp } from './lib/help.mjs';
 import { inSelectedProductScope } from './lib/modeling-core.mjs';
 import { findUnquotedColon, parseModelYaml, stripInlineComment } from './lib/model-yaml.mjs';
 
@@ -1218,7 +1230,13 @@ function readStdinJson() {
   }
 }
 
+/** One line per citation that is broken, as opposed to one this check cannot read. */
+const quoteFailures = (report) => report.results
+  .filter((r) => ['mismatch', 'unresolved', 'error'].includes(r.status) && r.resolutionStatus !== 'unsupported')
+  .map((r) => `${r.file} (${r.id}): ${r.status === 'mismatch' ? 'the source no longer has the quoted text' : r.reason}${r.source ? `, ${r.source} ${r.locator ?? ''}`.trimEnd() : ''}`);
+
 async function main() {
+  if (askedForHelp(import.meta.url)) return;
   const { values: flags } = parseArgs({
     allowPositionals: true,
     options: {
@@ -1228,6 +1246,7 @@ async function main() {
       locator: { type: 'string' },
       compute: { type: 'boolean' },
       strict: { type: 'boolean' },
+      baseline: { type: 'string' },
       json: { type: 'boolean' },
       'model-only': { type: 'boolean' },
     },
@@ -1263,14 +1282,13 @@ async function main() {
     return;
   }
 
-  const report = await verifyVaultQuotes(root, {
+  const { report, summary } = judge(await verifyVaultQuotes(root, {
     product: opts.product ?? null,
     modelOnly: Boolean(opts['model-only'] ?? opts.modelOnly),
-  });
+  }), quoteFailures, opts.baseline);
   process.stdout.write(`${JSON.stringify(report, null, 2)}\n`);
-  if (opts.strict && (report.mismatched > 0 || (report.errors ?? 0) > 0)) {
-    process.exitCode = 1;
-  }
+  if (opts.strict || opts.baseline) process.stderr.write(summary);
+  if (opts.strict && !report.ok) process.exitCode = 1;
 }
 
 if (process.argv[1] && import.meta.url === pathToFileURL(realpathSync(process.argv[1])).href) {

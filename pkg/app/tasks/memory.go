@@ -27,7 +27,34 @@ func writeMemory(b *strings.Builder, def Definition, loc Locations) {
 	if !def.Memory {
 		return
 	}
-	fmt.Fprintf(b, "This task keeps a handoff note between runs at %s ($RZM_TASK_DATA_DIR/%s). Read it first; it may not exist yet. Rewrite it last, before your final message, with what the next run needs to know: what you did, what is left, and anything to watch. Keep it short, under 8 KB; Rhizome cuts anything longer.\n\n", handoffPath(loc), handoffFile)
+	// Agents that knew only the cap rewrote a nearly full note, then shaved it
+	// in many small edits.
+	read, size := "There is none yet.", ""
+	if info, err := os.Lstat(handoffPath(loc)); err == nil && info.Mode().IsRegular() {
+		read, size = "Read it first.", fmt.Sprintf(" It is %.1f KB now.", float64(info.Size())/(1<<10))
+	}
+	fmt.Fprintf(b, "This task keeps a handoff note between runs at %s ($RZM_TASK_DATA_DIR/%s). %s Rewrite it last, before your final message, with what the next run needs to know: what you did, what is left, and anything to watch. Aim for about 6 KB and drop finished items first, because Rhizome cuts anything over 8 KB.%s\n\n", handoffPath(loc), handoffFile, read, size)
+}
+
+// previousRun says when and how the task's latest run ended, so a run does not
+// have to look for it in `rzm tasks status`.
+func previousRun(st State, task string) string {
+	last, ok := st.LastRun(task)
+	if !ok {
+		return "This is the task's first run on this computer."
+	}
+	how := last.Outcome
+	switch how {
+	case OutcomeReady:
+		how = "finished, with changes for the person to review"
+	case OutcomeLanded:
+		how = strings.TrimSpace("landed " + short(last.Landed))
+	case OutcomeFailed, OutcomeSkipped, OutcomeStopped, OutcomeInterrupted:
+		if reason := firstLine(last.Message); reason != "" {
+			how += ": " + truncate(reason, 300)
+		}
+	}
+	return fmt.Sprintf("The previous run ended %s: %s", last.At.Local().Format("2006-01-02 15:04 MST"), how)
 }
 
 // trimHandoff cuts a handoff note longer than the cap to its head plus a

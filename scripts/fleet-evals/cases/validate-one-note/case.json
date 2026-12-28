@@ -1,0 +1,5 @@
+{
+  "vault": "harbor",
+  "sessions": 16,
+  "failure": "There is no way to check one note. Agents pass the path to rzm validate, are refused, and read every issue in the vault."
+}

@@ -2,9 +2,52 @@
 
 ## [Unreleased]
 
+- `rzm validate` checks just the notes you name, and tells you more about what it leaves out:
+  - `rzm validate docs/a.md` runs the default checks and reports only that note, then says how many issues are elsewhere. It takes several notes or folders, also after a check, as in `rzm validate broken-links docs/`. `rzm agent validate`, `validate fix` and code mode's `validate` accept paths too. The exit code follows the named notes, and a path that does not exist, or a path or scope option that is empty, is an error. A repair that could also change a note you did not name is reported instead of applied.
+  - A list that is cut short says so, for example `Showing 20 of 26 issues; --max-issues 0 lists all`, and the JSON marks the check `truncated`. `--max-issues 0` now lists every issue. Before, it listed 20.
+  - `--scope-note` limits every check. Before, all but `fragile-external` ignored it.
+  - `rzm validate --json` prints the same JSON as `rzm agent validate`.
+  - Text output shows the notes a check adds, such as links to notes that never existed. Before, only the JSON had them.
+- A linked Git worktree uses the current user set in the main checkout, so approvals and "my action items" have a name there. A user set in the worktree wins. `rzm agent current-user show` and `validate` name the file the value came from in `source`.
+- Compounding's rule lookup (`lookup.mjs --task`) no longer says that no shard matches when the search behind it failed, as it did in a new worktree without an index. It gives the reason in one line and ranks the shards by the words they share with the task. With five shards or fewer it lists them all without searching. In a repository without shards it says so.
+- When you ask an agent to close an effort, it shows the edits and applies them without asking again. It still stops for an unresolved drift finding, an item to carry forward, a material deviation, or an owed check without an assignee.
+- `rzm agentic-engineering effort-close` names each frozen story it leaves unsettled, with its status, in the preview and after applying. It also names frozen stories that no spec has.
+- The agentic-engineering actions accept comma-separated IDs for `--stories`, `--specs`, `--satisfy` and `--pull-requests`. A comma in an existing spec path or a link label stays part of the name.
+- `rzm agentic-engineering status` counts owed checks when one of them has no assignee. Before, one incomplete item made it report that no owed checks were read and that the action-items add-on might be off.
+- `rzm agentic-engineering drift --effort` reads the effort and its stories from their files when the index is not ready, and says that the graph was not read. Before, it said that the effort does not exist.
+- The Knowledge Base starter tells agents and people more, with less to read:
+  - `node .rhizome/modules/kb/scripts/kb-graph.mjs schema` prints every record kind with its fields, links, allowed values, and an example, from the tables that writes are checked against.
+  - Every Knowledge Base script answers `--help` with its commands. Before, most of them stopped with an error.
+  - `verify-quotes.mjs --strict` fails when a quote's source is missing or its line does not exist, and names each one. Before, it counted them and passed. A locator it cannot read, such as a timestamp, still does not fail.
+  - `verify-quotes.mjs`, `areas.mjs verify`, and `neighborhoods.mjs verify` take `--baseline <file>`, an earlier report of the same command. Only failures that report does not have count, so problems you already knew about can stay.
+  - Client-facing Areas and Neighborhoods leave out claims marked `internal`, `confidential`, `restricted` or `private`, in any case, as every other client read does. Before, they left out only `team-only` and `leadership`. An Area, summary or finding that links to such a claim is withheld until the next refresh. A Neighborhood summary written before this version can still draw on one it does not cite, so refresh those summaries if you use these labels.
+  - When meaning search is off, `survey.js` finds records that share the most words with your phrases, and says that results are by words only. Before, it needed every word of a phrase in one record and showed the search engine's error.
+  - `follow-ups.js` lists open commitments as overdue, upcoming, and undated.
+  - The skill's `inquire.md` is a quarter shorter, so an agent can read it in one call. Rare recipes moved to `inquire-recipes.md`.
+- `rzm status` shows in five lines whether setup is up to date, what changed since the last index, whether semantic search works and why not, and whether the runtime is up. It only reads. `rzm doctor` and `rzm health` do the same.
+- When a command fails after parsing its arguments, the CLI shows the error once and leaves out the list of flags.
+- `rzm index` finishes notes, links and code when the embedding key or provider is missing. It warns once that embeddings are pending and why, and the next run with a provider adds them. Before, it stopped.
+- `rzm search` searches by text, with a warning, when there are no embeddings or the provider is missing. When search was turned on after the last index, it and `rzm status` say to run `rzm index --rebuild`, which adds the embeddings. In a checkout without an index it says to run `rzm index`. Before, it stopped with a metadata mismatch.
+- Without a terminal, `rzm index` prints its start, warnings and result instead of a line for every step.
+- When an index was written by a newer Rhizome, the message says so and names `rzm update`. It no longer suggests a rebuild, which would replace the newer index.
+- When a repository is not trusted, the message says that only a person may run `rzm trust`, in their own terminal.
+- A scheduled task's prompt says how large its note for the next run is, what size to aim for, and when and how the previous run ended.
+- Queries that agents write on the first try now work or say what to change:
+  - In code mode, `rzm.graphql` and `rzm.query` are other names for `rzm.ontologyQuery`, and all accept a plain query string. An unknown method's error names the closest real ones.
+  - `rzm ontology query` and `rzm agent ontology-query` accept the query as an argument, and `rzm graphql`, or `rzm query`, runs the same command. `rzm ontology query` prints a failed query or bad input as JSON on stdout and exits 1, so a pipe shows the reason.
+  - A code-mode query that fails before it runs returns `{data: null, errors: [...]}` as its payload. Before, the payload was empty.
+  - A shared interface's rows expose `title`, `path` and `ref`, and notes expose `notePath` as well as `path`. A field your schema declares with one of these names keeps its meaning.
+  - `filters` and `sort` accept one object without brackets. Before, `filters: {...}` was ignored and returned every record. `op: in` also reads its list from `value`. An unknown filter field's error lists the fields that exist, and an error about an argument or input object names what it takes. The examples in the schema map now show a filter.
+  - `__typename` works on every object, and `__type` and `__schema` work beside other roots.
+  - In a vault without embeddings, a `semantic:` root returns an error for that root only. Before, the whole query failed.
+  - Without an embedding provider, the `semantic_query` tool and `rzm.semanticQuery` search by text and add a `semantic_unavailable` warning. Before, they stopped with an error. `rzm.semanticQuery` also accepts one string or `{query: "..."}`.
+  - A query can ask for a field by the key its notes store it under, such as `sourceDate` for `recordedDate`, unless two fields share that key. Enum values match in any case, so `ASC` means `asc`.
+- When `rzm agent code execute` runs out of time, the error names the calls that finished and the ones still waiting. A longer `--timeout` now also applies to a single slow call, up to 5 minutes. Redirecting the output to a file writes the whole result there instead of a summary.
+- The `rhizome` skill's code mode guide is half as long, so agents can read it in one step. Rarely needed parts moved to `code-mode-details.md`.
 - In Problems, **Save fixes** stays available after you review a repair or reload the page, as long as the review is current and you have confirmed any required choices.
 - Rhizome rejects a Codex session when the handshake omits or garbles the Codex version. Previously, the operating system version could enable features the client did not support.
 - Rhizome keeps links from C# comments to notes when you also configure PHP or another language. It now respects `code.csharp.scan` and `code.csharp.ignore`. If `csharp` is your only language block, Rhizome now looks for note links only in C# files by default, both when indexing and when updating links. Add other file patterns to `code.scan` to keep their links in scope.
+- In desktop Chat, **Check again** finds agents installed in a new login PATH directory or missed when the login shell failed at startup. You no longer need to restart the app.
 - The AO Knowledge index check now treats `#` in a filename such as `fees#2026.md` as part of the name. Previously it looked for a fragment and reported the note as missing.
 - `rzm agent semantic-query` omits `parentNodeID` for whole-note matches. A match could previously list the note itself or one of its sections as its parent.
 - The legacy assessment tracker now finds open assumptions on every page by reading the tag on each checkbox line. Previously it looked in the display title, which omits tags.
@@ -52,7 +95,7 @@
 - Typed queries and grouped counts warn when a note's frontmatter does not parse and its records could be missing from the result. The `malformed_source` warning names the notes. Before, a filtered query left them out and still reported a complete read.
 - Query and view range filters (`gt`, `gte`, `lt`, `lte`) on number, date, timestamp, and true/false fields now report an error when the bound is not a valid value, such as `next week`, `2025-02-30`, or `lots`. Previously they compared it as text and could return every record. A date alone, such as `2026-03-20`, filters a timestamp field from midnight UTC.
 - A type page and its authoring guide load when a section type contains itself, directly or through another section type. Before, the page never loaded and memory kept growing. The guide now expands a repeated section type once.
-- `rzm index --rebuild` keeps the embeddings you already paid for, so unchanged text is no longer sent to the provider again. It prints how many it kept, and still works when the old index is damaged or unreadable. An index it could not open, for example because of its permissions, is renamed and not deleted. Add `--discard-embeddings` to pay for every embedding again. Recovering an index from an old version of Rhizome keeps them too.
+- `rzm index --rebuild` keeps the embeddings you already paid for, so unchanged text is no longer sent to the provider again. It prints how many it kept, and still works when the old index is damaged or unreadable. An index it could not open, for example because of its permissions, is renamed and not deleted. Add `--discard-embeddings` to pay for every embedding again. Recovering an index from an old version of Rhizome keeps them too. The first index run now always records which model made the code embeddings, which a rebuild needs to keep them.
 - A type's note list shows each field issue once instead of twice.
 - Rhizome Desktop on Linux adds a system tray icon that keeps scheduled tasks running in the background when you close windows or press Quit, with **Quit Completely**, **Launch at login**, and **System tray** settings matching macOS. Its application menu also drops the macOS-style app submenu in favor of standard Linux **File**, **Edit**, **View**, **Go**, **Window**, and **Help** menus.
 - Agents can find operations by topic, ask which links a vault allows and see which kinds of links a record actually has. Ordinary reads skip this exploration.

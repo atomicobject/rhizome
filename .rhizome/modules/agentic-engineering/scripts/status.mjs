@@ -22,8 +22,9 @@ const POLICY_FILES = {
 const GRAPH_SIGNALS = new Set(['decision', 'owed', 'landed-open', 'settle']);
 
 /**
- * Read every plane once and build the model context.
- * @param {string} root @param {{ refresh?: boolean, now?: string }} [opts]
+ * Read every plane once and build the model context. `fallback` gives graph-shaped data read from the
+ * files, used only when the graph was not read.
+ * @param {string} root @param {{ refresh?: boolean, now?: string, fallback?: () => any }} [opts]
  */
 export async function loadContext(root, opts = {}) {
   const graphP = graphRead(root, PORTFOLIO_QUERY, [ACTION_ITEMS_QUERY]);
@@ -32,13 +33,13 @@ export async function loadContext(root, opts = {}) {
   const graph = await graphP;
   // Owed checks come from the optional action-items add-on; their failure leaves the portfolio intact.
   const [owed] = graph.extra;
-  const owedReason = owed.reason && `owed checks not read (${owed.reason}); the action-items add-on may be off`;
+  const owedReason = owed.reason && `owed checks not read (${owed.reason})${/cannot query field/i.test(owed.reason) ? '; the action-items add-on may be off' : ''}`;
   const partial = [...PORTFOLIO_ROOTS.filter(r => graph.typedRoots[r]?.hasMore), ...ACTION_ITEMS_ROOTS.filter(r => owed.typedRoots[r]?.hasMore)];
   const data = graph.data && owed.data ? { ...graph.data, ...owed.data } : graph.data;
-  const ctx = buildContext(normalizePortfolio(data), live, hist, { now: opts.now, owedReason });
+  const ctx = buildContext(normalizePortfolio(data ?? opts.fallback?.()), live, hist, { now: opts.now, owedReason });
   const read = {
-    graph: !graph.reason, graphReason: graph.reason ?? (partial.length ? `more than 5000 rows in ${partial.join(', ')}; totals are partial` : null),
-    owed: !graph.reason && ctx.reads.owed, owedReason: graph.reason ?? ctx.reads.owedReason,
+    graph: !graph.reason, graphReason: graph.reason ?? (partial.length ? `more than 5000 rows in ${partial.join(', ')}; totals are partial` : graph.incomplete),
+    owed: !graph.reason && ctx.reads.owed, owedReason: graph.reason ?? ctx.reads.owedReason ?? owed.incomplete,
     git: ctx.reads.git, gh: ctx.reads.gh, liveReason: ctx.reads.liveReason, historyReason: ctx.reads.historyReason,
   };
   return { ctx, user: graph.user, read };
@@ -90,7 +91,7 @@ function suggestRoute(changed, waiting, gaps, read) {
   const first = waiting.rows[0];
   if (first) return { route: first.request.route, reason: `${first.title}: ${first.reason}`, request: first.request.text };
   if (!read.graph) {
-    return { route: null, reason: `No effort changes on this branch. What is waiting is unknown: the graph was not read (${read.graphReason}). Run status again, or classify the request.` };
+    return { route: null, reason: `No effort changes on this branch. What is waiting is unknown: the graph was not read (${read.graphReason}). Run rzm index and then status again, or classify the request.` };
   }
   return {
     route: null,

@@ -14,15 +14,15 @@ When reusable knowledge changed, update its smallest durable home (the governing
 
 1. Fill Actual Delivered with verified outcomes, including partial ones, and Deviations with each difference from the plan and its authority.
 2. Check each Closure Checklist item that is true. An item left unchecked needs a carry-forward reason and the authority for it.
-3. Turn every check only a person can do (click-through, live run, install, soak, a pending decision) into an owed check under `## Owed Checks`: `- [ ] **<Kind>**: <what to do> #action-item` with `assignee::` and, when known, `due::`. The kinds are the team's, from the Owed check kinds table in `docs/engineering/review-and-approval.md`.
-4. Preview, then apply after the user has seen the edits:
+3. Turn every check only a person can do (click-through, live run, install, soak, a pending decision) into an owed check under `## Owed Checks`: `- [ ] **<Kind>**: <what to do> #action-item` with `assignee::` and, when known, `due::`. The kinds are the team's, from the Owed check kinds table in `docs/engineering/review-and-approval.md`. An owed check with an assignee does not block closing: it stays open and assigned, and you name it when you report.
+4. Run the preview and check that it matches what was verified as delivered. When the user asked to close this effort ("close it out", "mark it done"), that approves the edits: apply them without asking again, then report what changed. When they did not ask, show the edits and wait for approval. In both cases stop first for a decision only a person can make: an unresolved Align or `frozen-scope-drift` finding, an item to carry forward, a material deviation, or an owed check without an assignee.
 
 ```bash
-rzm agentic-engineering effort-close --effort <id or path> --satisfy <story-id> [--pull-requests <N>] [--carry-forward "<reason and authority>"]
+rzm agentic-engineering effort-close --effort <id or path> --satisfy <story-id>,<story-id> [--pull-requests <N>] [--carry-forward "<reason and authority>"]
 rzm agentic-engineering effort-close ... --dry-run false --plan <plan from the preview>
 ```
 
-Closing comes before the pull request exists, so leave out `--pull-requests` then and rerun `effort-close --effort <id> --pull-requests <N>` once the number exists; it only adds the number. Pass the bare number (`41`): in a shell, `#41` starts a comment and drops the rest of the line. It refuses while Actual Delivered is empty, closure items are unchecked without a carry-forward reason, or an owed check has no assignee. Name in `satisfy` only stories whose whole applicable scope was delivered and accepted; a partial slice stays as it is.
+Closing comes before the pull request exists, so leave out `--pull-requests` then and rerun `effort-close --effort <id> --pull-requests <N>` once the number exists; it only adds the number. Pass the bare number (`41`): in a shell, `#41` starts a comment and drops the rest of the line. It refuses while Actual Delivered is empty, closure items are unchecked without a carry-forward reason, or an owed check has no assignee. Name in `satisfy` only stories whose whole applicable scope was delivered and accepted; it lists the ones left open.
 
    `effort-close` closes Markdown `EffortNote` records only. For an HTML `EffortWorkspace`, do steps 1 to 3 in the work log its entry links, then edit the entry's `rhizome-metadata` JSON by hand on the branch: `status` to `complete`, `closed-at` to the UTC time, and `pull-requests` once the number exists. Set each fully delivered frozen story to `status:: satisfied` in its spec yourself; after the merge, `settle` lists any you missed.
 
@@ -32,4 +32,4 @@ Closing comes before the pull request exists, so leave out `--pull-requests` the
 
 When the effort hit the same friction more than once, name the recurrence, the evidence, and the smallest durable improvement (a test, script, template, validation rule, or skill change) in the pull request body. When the compounding add-on is installed, its skill owns capturing it.
 
-Decision boundaries: the human accepts completion, material deviations, and carried-forward items. Present closure-blocking decisions one at a time with a recommendation; settle mechanical updates yourself.
+Decision boundaries: the human accepts completion, material deviations and carried-forward items. A request to close accepts completion only. Present closure-blocking decisions one at a time with a recommendation; settle mechanical updates yourself.

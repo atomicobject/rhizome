@@ -20,7 +20,7 @@ Proposals for a person: a Concept whose unassigned pool reaches 6 or more claims
 - **Unassigned:** an eligible member of a split Concept absent from every one of its neighborhoods' `members`. Reads always report the Concept's live `unassignedCount`, so partial coverage is never mistaken for the whole Concept.
 - **Many-to-many across Concepts:** a claim in two Concepts may belong to one neighborhood in each, but to only one neighborhood per Concept.
 - **Stable id:** `nbhd-<12 hex>`, derived once from the Concept and the earliest initial member, then kept across renames.
-- **Audience:** `client` (default) neighborhoods exclude `team-only` and `leadership` claims from naming, packets, and citations, while counting them in `restrictedCount`. If a member becomes restricted after `summarizedAt`, client reads withhold the summary and affected findings ("Summary withheld pending client-safe refresh") until the next refresh.
+- **Audience:** `client` (default) neighborhoods exclude restricted claims (sensitivity `team-only`, `leadership`, `internal`, `confidential`, `restricted`, or `private`) from naming, packets, and citations, while counting them in `restrictedCount`. If a member becomes restricted after `summarizedAt`, or the summary links to a restricted claim, client reads withhold the summary and affected findings ("Summary withheld pending client-safe refresh") until the next refresh.
 
 ## 3. Note Shape
 
@@ -51,7 +51,7 @@ rzm agent code execute --input '{"concept": "concepts/clm.md", "audience": "clie
 rzm agent code execute --input '{"concept": "concepts/clm.md", "includeCitations": true}' < .rhizome/modules/kb/scripts/reads/neighborhoods.js
 ```
 
-It returns the Concept's `split`, `eligibleCount`, `unassignedCount` (with `unassigned` headlines when 30 or fewer, and a `proposal` at 6 or more), and per neighborhood the summary, compact findings (`text`, `ok`, `citationCount` by default so 4–8 neighborhood concepts stay inline under 6 KiB; pass `"includeCitations": true` when drilling down into full per-finding `citations` objects with `target`, `path`, and `headline`), `memberCount`, and the freshness flags `newSince`, `editedMembers`, `retiredMembers`, `newlyRestrictedMembers`, `failingFindings`, `clientWithheld`, `tooBig`, and `fresh`. `references/inquire.md` §0 says when to answer from summaries and when to drill into delta or member leaves. Ordinary questions never need §5 or §6.
+It returns the Concept's `split`, `eligibleCount`, `unassignedCount` (with `unassigned` headlines when 30 or fewer, and a `proposal` at 6 or more), and per neighborhood its `title`, cross-kind `summary` (facts, decisions, risks and open questions together), compact `findings` (`text`, `ok`, `citationCount` by default so 4–8 neighborhood concepts stay inline under 6 KiB; pass `"includeCitations": true` when drilling down into full per-finding `citations` objects with `target`, `path`, and `headline`), `memberCount`, `restrictedCount`, `summarizedAt`, `membershipUpdatedAt`, and the freshness flags `membershipStale`, `newSince`, `editedMembers`, `retiredMembers`, `newlyRestrictedMembers`, `failingFindings`, `clientWithheld`, `tooBig`, and `fresh`. `references/inquire.md` §7 says when to answer from summaries and when to drill into delta or member leaves. Ordinary questions never need §5 or §6.
 
 ## 5. Maintain Neighborhoods (mutation and audit gate)
 

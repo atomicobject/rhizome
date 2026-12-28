@@ -122,6 +122,39 @@ func checkOntologyCurrent(
 	}, nil
 }
 
+// Outdated reports whether the settings or publication state require a new
+// index run. The caller checks each file's version alongside its content hash.
+func (d Discovery) Outdated(ctx context.Context, request Request, store *sqlite.Store) (bool, error) {
+	stamps, err := inspectFullDiscoveryStamps(ctx, request, store, d.hasPersistedCode)
+	if err != nil {
+		return false, err
+	}
+	if stamps.parserConfigChanged || stamps.scopeConfigChanged || stamps.codeVersionUpgrade || !d.baseline.Eligible() || d.baseline.State().LoadedAt <= 0 {
+		return true, nil
+	}
+	runtime, err := request.NoteMetadata.FormatRuntime()
+	if err != nil {
+		return false, err
+	}
+	current, _, _, err := checkOntologyCurrent(ctx, request.VaultDefinition, store, runtime, d.baseline.State())
+	if err != nil || current {
+		return false, err
+	}
+	_, schemaErr := ontoschema.LoadSchema(request.VaultDefinition.BasePath())
+	if schemaErr == nil || errors.Is(schemaErr, ontoschema.ErrNoOntologyFiles) {
+		return true, nil
+	}
+	// A broken schema is never current. Once a run has recorded its error,
+	// another run changes nothing.
+	state, err := store.GetOntologySchemaState(ctx)
+	if err != nil {
+		return false, err
+	}
+	issues := ontology.ValidationIssuesFromJSON(state.ErrorJSON)
+	recorded := !state.Ready && len(issues) == 1 && issues[0].Message == schemaErr.Error()
+	return !recorded, nil
+}
+
 func ontologyProviderHashChanged(ctx context.Context, store *sqlite.Store, providerHash string) bool {
 	var stored string
 	err := store.DB().QueryRowContext(ctx, `SELECT COALESCE(provider_hash, '') FROM ontology_readiness WHERE id = 1`).Scan(&stored)

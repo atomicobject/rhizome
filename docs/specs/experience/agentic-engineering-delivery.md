@@ -143,7 +143,7 @@ This contract replaces the buckets with two rules. **Evidence places the record*
 #### Acceptance Criteria
 
 - `status`, `in-flight`, `history`, `show`, and `drift` return JSON with what was and was not read. `in-flight` finishes in a few seconds on a repository with hundreds of refs by skipping refs whose specs and efforts match the default branch.
-- `effort-new`, `effort-close`, `settle`, and `decision-record` default to a dry run that lists every edit, apply exactly that list, and refuse with reasons. `effort-close` refuses an empty Actual Delivered, unchecked closure items without a carry-forward note, and open checks without an assignee, and flips only stories frozen into that effort.
+- `effort-new`, `effort-close`, `settle`, and `decision-record` default to a dry run that lists every edit, apply exactly that list, and refuse with reasons. `effort-close` refuses an empty Actual Delivered, unchecked closure items without a carry-forward note, and open checks without an assignee, and flips only stories frozen into that effort. It names each frozen story it leaves unsettled.
 - No action writes `plan-approved-by` or merges.
 - Views and scripts import one model module for positions, delivery states, ranking, and thresholds.
 

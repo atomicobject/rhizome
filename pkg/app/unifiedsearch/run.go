@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"slices"
 	"strings"
 	"time"
 
@@ -59,6 +60,7 @@ func Run(ctx context.Context, opts Options) (Result, error) {
 		}
 	}
 	generationWarning := func(warnings []search.Warning) []search.Warning {
+		warnings = append(slices.Clone(resources.warnings), warnings...)
 		if !generationUnavailable {
 			return warnings
 		}

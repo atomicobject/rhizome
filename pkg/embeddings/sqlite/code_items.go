@@ -26,10 +26,10 @@ func validateCodeExisting(ctx context.Context, db *sql.DB, expected embeddings.I
 	var dimensions int
 	err := db.QueryRowContext(ctx, `SELECT provider, model, dimensions FROM `+codeTableIndexMeta+` WHERE id = 1`).Scan(&provider, &model, &dimensions)
 	if errors.Is(err, sql.ErrNoRows) {
-		return embeddings.MetadataError{Err: errors.New("code embedding metadata is missing")}
+		return embeddings.MetadataError{Err: fmt.Errorf("%w: code embedding metadata is missing", embeddings.ErrNotEmbedded)}
 	}
 	if err != nil {
-		return embeddings.MetadataError{Err: err}
+		return embeddings.MetadataError{Err: notEmbeddedWithoutTable(err)}
 	}
 	if expected.Dimensions > 0 && dimensions > 0 && dimensions != expected.Dimensions {
 		return embeddings.MetadataError{Err: fmt.Errorf("dimensions mismatch: have %d, expected %d", dimensions, expected.Dimensions)}

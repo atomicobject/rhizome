@@ -471,12 +471,16 @@ func (s *Service) failWith(ctx context.Context, def Definition, a attempt, itemI
 }
 
 func (s *Service) locations(def Definition, commit string) Locations {
-	return Locations{
+	loc := Locations{
 		TaskID:       def.ID,
 		MainCheckout: s.opts.Repo.MainCheckout,
 		Commit:       commit,
 		DataDir:      filepath.Join(s.stateDir, "data", taskdef.PathKey(def.ID)),
 	}
+	if st, err := s.store.Load(); err == nil {
+		loc.Previous = previousRun(st, def.ID)
+	}
+	return loc
 }
 
 func (s *Service) lockRun(ctx context.Context, wait time.Duration) (func() error, error) {

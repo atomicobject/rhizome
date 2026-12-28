@@ -76,7 +76,7 @@ test.afterEach(async ({ request }) => {
   pace("");
   fs.rmSync(viewFolder(), { recursive: true, force: true });
   fs.writeFileSync(schemaPath(), schema);
-  // The next test starts once the index has caught up with the restored schema.
+  // Remove the probe from the active schema before the next test.
   await expect
     .poll(async () => (await request.get("/api/v1/ontology/summary")).text(), { timeout: 20_000 })
     .not.toContain("Probe");
@@ -90,6 +90,19 @@ const barValue = async (display: Locator) =>
   Number(await display.getByRole("progressbar").getAttribute("aria-valuenow"));
 
 async function openBlockedView(page: Page) {
+  // A validation refresh can publish the new type before the paused indexer does.
+  await expect
+    .poll(
+      async () => {
+        const { health, refreshPending } = await (
+          await page.request.get("/api/v2/validate")
+        ).json();
+
+        return { health, refreshPending, index: (await indexProgress(page))?.state };
+      },
+      { timeout: 20_000 },
+    )
+    .toEqual({ health: expect.stringMatching(/^current_/), refreshPending: false, index: "idle" });
   pace("hold");
   addView(addType());
   // The write waits its turn behind other index work.

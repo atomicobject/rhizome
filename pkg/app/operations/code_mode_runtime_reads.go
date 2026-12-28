@@ -195,10 +195,13 @@ func (q codeModeRuntimeQuery) Execute(ctx context.Context, rawQuery string, vari
 }
 
 func (q codeModeRuntimeQuery) executePrepared(ctx context.Context, defs codeModeDefinitions, prepared *ontologyquery.PreparedQuery) (ontologyquery.Result, error) {
-	// The host's providers decide semantic availability, as they did before.
+	// The host's providers decide semantic availability, and a failure there
+	// costs only the roots that ask for it.
+	var semanticErr error
 	if prepared.UsesSemantic {
-		if err := q.r.Runtime.WaitForSemantic(ctx); err != nil {
-			return ontologyquery.Result{}, err
+		semanticErr = q.r.Runtime.WaitForSemantic(ctx)
+		if ctx.Err() != nil {
+			return ontologyquery.Result{}, ctx.Err()
 		}
 	}
 	current, err := q.r.projectionCurrent(ctx, defs.schema)
@@ -212,6 +215,7 @@ func (q codeModeRuntimeQuery) executePrepared(ctx context.Context, defs codeMode
 	if err != nil {
 		return ontologyquery.Result{}, err
 	}
+	deps.SemanticErr = semanticErr
 	engine, err := queryengine.New(defs.schema, defs.exec, deps)
 	if err != nil {
 		return ontologyquery.Result{}, err

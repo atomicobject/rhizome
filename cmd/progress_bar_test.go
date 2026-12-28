@@ -3,6 +3,7 @@ package cmd
 import (
 	"bytes"
 	"context"
+	"fmt"
 	"io"
 	"log"
 	"log/slog"
@@ -34,34 +35,20 @@ func TestProgressLoggingPreservesDiagnosticBridgeAndConsoleWarning(t *testing.T)
 	require.Equal(t, "legacy.log", events.Events[0].Name)
 }
 
-func TestProgressBarUpdateNonTTYLogsMilestones(t *testing.T) {
+func TestProgressBarWithoutTerminalPrintsStartAndEnd(t *testing.T) {
 	t.Parallel()
 
 	var out bytes.Buffer
-	bar := newProgressBar(&out)
-	bar.Update(0, 100)
-	bar.Update(1, 100)
-	bar.Update(5, 100)
-	bar.Update(10, 100)
+	bar := newProgressBarWithLabel(&out, "Indexing")
+	bar.showCounts = false
+	for i := range 100 {
+		bar.SetLabelAndUpdate(fmt.Sprintf("Step %d", i/10), i, 100)
+	}
+	bar.SetLabelAndUpdate("Index complete", 100, 100)
 	bar.Update(100, 100)
+	bar.Close()
 
-	text := out.String()
-	require.Contains(t, text, "Indexing 0/100 (0%)")
-	require.Contains(t, text, "Indexing 5/100 (5%)")
-	require.Contains(t, text, "Indexing 10/100 (10%)")
-	require.Contains(t, text, "Indexing 100/100 (100%)")
-}
-
-func TestProgressBarUpdateNonTTYDoesNotSpamGrowingZeroProgressTotals(t *testing.T) {
-	t.Parallel()
-
-	var out bytes.Buffer
-	bar := newProgressBar(&out)
-	bar.Update(0, 1)
-	bar.Update(0, 2)
-	bar.Update(0, 3)
-
-	require.Equal(t, "Indexing 0/1 (0%)\n", out.String())
+	require.Equal(t, "Step 0\nIndex complete\n", out.String())
 }
 
 func TestProgressBarNormalizesLegacyOntologyLabel(t *testing.T) {
@@ -72,7 +59,7 @@ func TestProgressBarNormalizesLegacyOntologyLabel(t *testing.T) {
 	bar.SetLabel("Refreshing ontology")
 	bar.Update(5, 100)
 
-	require.Contains(t, out.String(), "Ontology graph refresh 5/100 (5%)")
+	require.Contains(t, out.String(), "Ontology graph refresh 5/100")
 	require.NotContains(t, out.String(), "Refreshing ontology")
 }
 
@@ -169,7 +156,7 @@ func TestProgressDiagnosticsKeepsDiscardedStderrQuiet(t *testing.T) {
 
 func TestProgressBarUpdatePercentOnly(t *testing.T) {
 	var out bytes.Buffer
-	bar := newProgressBar(&out)
+	bar := newProgressBarWithLabel(fakeTerminalWriter{Writer: &out}, "Indexing")
 	bar.showCounts = false
 	bar.Update(5, 10)
 
@@ -203,19 +190,6 @@ func TestProgressBarSetLabelAndUpdateRendersAtomicallyWithoutStalePercentage(t *
 		require.Equal(t, beforeThrottled, raw.String())
 	})
 
-	t.Run("non-tty", func(t *testing.T) {
-		var out bytes.Buffer
-		bar := newProgressBarWithLabel(&out, "Finalizing metadata")
-		bar.Update(970, 1000)
-		bar.SetLabelAndUpdate("Validating index", 989, 1000)
-
-		lines := strings.Split(strings.TrimSpace(out.String()), "\n")
-		require.Equal(t, []string{
-			"Finalizing metadata 970/1000 (97%)",
-			"Validating index 989/1000 (98%)",
-		}, lines)
-		require.NotContains(t, out.String(), "\r")
-	})
 }
 
 func TestProgressLogFilterWriterKeepsFailuresWhileDroppingNoise(t *testing.T) {

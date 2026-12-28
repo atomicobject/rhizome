@@ -202,6 +202,24 @@ func (s *Store) NoteEmbeddingCacheBackfillPending(ctx context.Context) (bool, er
 	return !ok, err
 }
 
+// KeepUnverifiedNoteVectors copies published plain-note vectors into the cache
+// for a later BackfillNoteEmbeddingCache to accept or drop, when nothing can say
+// yet which section limit embedded them.
+func (s *Store) KeepUnverifiedNoteVectors(ctx context.Context) error {
+	return s.withEmbeddingWriteTx(ctx, func(tx *sql.Tx) error {
+		queries, err := PublishedVectorRows(ctx, tx, false)
+		if err != nil {
+			return err
+		}
+		for _, query := range queries {
+			if err := cacheVectorRows(ctx, tx, query); err != nil {
+				return err
+			}
+		}
+		return nil
+	})
+}
+
 // BackfillNoteEmbeddingCache runs once per database: it copies published
 // plain-note vectors into the cache under their stored chunk hashes, taking
 // provider and model from the note embedding index metadata, and records that

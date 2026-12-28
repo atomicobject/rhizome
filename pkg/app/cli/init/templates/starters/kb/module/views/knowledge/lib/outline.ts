@@ -48,7 +48,7 @@ export type AreaStats = {
   members: number;
   /** Members matched by this area's own concepts or domains. */
   direct: number;
-  /** Members marked team-only or leadership; counted, never summarized for a client area. */
+  /** Members with a label clients never see; counted, never summarized for a client area. */
   restricted: number;
   kinds: Record<string, number>;
   confidence: Record<string, number>;

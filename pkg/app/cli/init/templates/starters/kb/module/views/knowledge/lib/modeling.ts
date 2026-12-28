@@ -53,7 +53,10 @@ export type ClaimKind =
   | "decision"
   | "specimen"
   | "falsifier"
-  | "relation";
+  | "relation"
+  | "follow-up"
+  | "question"
+  | "risk";
 
 export type RuleKind =
   | "invariant"

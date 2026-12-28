@@ -2,6 +2,9 @@
 /**
  * Migrate an existing `ao-kb` repository to the standalone `kb` starter.
  *
+ *   migrate-from-ao-kb.mjs [--dry-run] [--root DIR]     prints the plan as JSON and writes nothing
+ *   migrate-from-ao-kb.mjs --apply [--root DIR]         carries it out
+ *
  * Deterministic, zero-dependency Node 22+ ESM script.
  * - Defaults to `--dry-run` (makes ZERO filesystem writes unless `--apply` is passed).
  * - Never writes `.rhizome/config.yml`, `.rhizome/workflows.yml`, `AGENTS.md`, or `CLAUDE.md`
@@ -24,6 +27,7 @@ import { rmdir, unlink } from 'node:fs/promises';
 import { isAbsolute, join, relative, resolve, sep } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { parseArgs, promisify } from 'node:util';
+import { askedForHelp } from './lib/help.mjs';
 
 const execFileAsync = promisify(execFile);
 
@@ -1180,6 +1184,7 @@ function readStdinJson() {
 }
 
 async function main() {
+  if (askedForHelp(import.meta.url)) return;
   const { values: flags } = parseArgs({
     allowPositionals: false,
     options: {

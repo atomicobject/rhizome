@@ -63,6 +63,20 @@ func TestReadOnlyConfiguredOpenRejectsOlderProofWithoutMigration(t *testing.T) {
 	closeWriter()
 }
 
+func TestReadOnlyOpenOfNewerIndexDoesNotAdviseReindexing(t *testing.T) {
+	root := t.TempDir()
+	cfg := codeanchor.DefaultConfig(root)
+	cfg.IndexPath = filepath.Join(root, "index.db")
+	writer, closeWriter, err := Open(root, Options{Access: ReadWrite, Create: true, Config: &cfg})
+	require.NoError(t, err)
+	_, err = writer.DB().ExecContext(t.Context(), `UPDATE rzm_migration_state SET version=version+1 WHERE domain='intel'`)
+	require.NoError(t, err)
+	closeWriter()
+	_, _, err = Open(root, Options{Access: ReadOnly, Config: &cfg})
+	require.ErrorContains(t, err, "rzm update")
+	require.NotContains(t, err.Error(), "rzm index")
+}
+
 func TestReadOnlyConfiguredOpenLeavesMissingIndexAbsent(t *testing.T) {
 	root := t.TempDir()
 	cfg := codeanchor.DefaultConfig(root)

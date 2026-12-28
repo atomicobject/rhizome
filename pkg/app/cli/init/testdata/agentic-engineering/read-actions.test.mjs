@@ -8,7 +8,7 @@ import { fileURLToPath } from 'node:url';
 import { checksOf, inFlight, lastInFlight, recordKind, snapshot } from '../../templates/starters/agentic-engineering/module/scripts/in-flight.mjs';
 import { githubOrigin, history } from '../../templates/starters/agentic-engineering/module/scripts/history.mjs';
 import { Refused, catFile, graphRead } from '../../templates/starters/agentic-engineering/module/scripts/lib/git.mjs';
-import { summarize } from '../../templates/starters/agentic-engineering/module/scripts/drift.mjs';
+import { drift, summarize } from '../../templates/starters/agentic-engineering/module/scripts/drift.mjs';
 import { show } from '../../templates/starters/agentic-engineering/module/scripts/show.mjs';
 import { setupGaps, status } from '../../templates/starters/agentic-engineering/module/scripts/status.mjs';
 
@@ -275,9 +275,9 @@ test('in-flight: an unfetched pull-request head is unread, never read from a loc
   assert.equal(s.needsYou.counts['merge-ready'], 0, 'pull-request signals were read');
 });
 
-/** A fake rzm whose code-mode call returns these effort rows and no action items. */
-const fakeRzm = (t, efforts) => {
-  const body = { ok: true, result: { graph: { ok: true, payload: { data: { effort: efforts } } }, user: { ok: false }, extra: [{ ok: true, payload: { data: { actionItem: [] } } }] } };
+/** A fake rzm whose code-mode call returns these effort rows and, unless given, no action items. */
+const fakeRzm = (t, efforts, owed = { ok: true, payload: { data: { actionItem: [] } } }) => {
+  const body = { ok: true, result: { graph: { ok: true, payload: { data: { effort: efforts } } }, user: { ok: false }, extra: [owed] } };
   writeFileSync(join(bin, 'body.json'), JSON.stringify(body));
   writeFileSync(join(bin, 'rzm'), `#!/bin/sh\nexec /bin/cat '${join(bin, 'body.json')}'\n`);
   chmodSync(join(bin, 'rzm'), 0o755);
@@ -326,6 +326,52 @@ test('status narrows what needs you to the configured Person, and to no one else
   ]) {
     assert.deepEqual(await answer({ configured: true, ref: 'people/ann.md' }, failure), { user: { name: null, path: null, filtered: false, reason }, waiting: everyone }, reason);
   }
+});
+
+test('one incomplete record leaves its rows readable, and a query that did not run says why', { skip: shellStubs }, async t => {
+  const { root, write, commit } = repo(t);
+  write('docs/efforts/a.md', effort('EFF-A', 'complete'));
+  commit('start');
+  const answer = async owed => {
+    fakeRzm(t, [{ id: 'EFF-A', name: 'Effort EFF-A', status: 'complete', ref: { notePath: 'docs/efforts/a.md', typeName: 'EffortNote' } }], owed);
+    const { read, counts } = await status(root);
+    return { graph: read.graph, owed: read.owed, reason: read.owedReason, count: counts.owed };
+  };
+  const item = (title, rest) => ({ content: `- [ ] #action-item ${title}`, done: false, ref: { notePath: 'docs/efforts/a.md' }, ...rest });
+  const missing = 'required relation ActionItem.assignee is missing';
+  assert.deepEqual(await answer({ ok: false, payload: { data: { actionItem: [item('Watch it'), item('Try it', { assignee: { displayName: 'Ann Lee' } })] }, errors: [{ message: missing, path: ['actionItem', 'assignee'] }] } }),
+    { graph: true, owed: true, reason: `1 value is missing or invalid in the records read: ${missing}`, count: 2 });
+  assert.deepEqual(await answer({ ok: false, payload: { data: null, errors: [{ message: 'Cannot query field "actionItem" on type "Query".' }] } }),
+    { graph: true, owed: false, reason: 'owed checks not read (graph query: Cannot query field "actionItem" on type "Query".); the action-items add-on may be off', count: null });
+  assert.deepEqual(await answer({ ok: false, payload: { data: {}, errors: [{ message: 'database is busy', path: ['actionItem'] }] } }),
+    { graph: true, owed: false, reason: 'owed checks not read (graph query: database is busy)', count: null }, 'a root that failed is not an empty list');
+});
+
+test('drift reads an effort from its file when the graph was not read, and never denies one on disk', { skip: shellStubs }, async t => {
+  const { root, write, commit } = repo(t);
+  write('docs/specs/s.md', '---\ntype: TechnicalSpec\nid: SPEC-0001\n---\n\n### US1\n\n- id:: ^SPEC-0001-US1\n- summary:: First\n- status:: ready\n');
+  const governed = status => effort('EFF-A', status).replace('name:', 'governing-specs: ["[[docs/specs/s.md|SPEC-0001]]"]\nname:');
+  write('docs/efforts/a.md', governed('active'));
+  commit('start');
+  // Closed by hand, without settling its story.
+  write('docs/efforts/a.md', governed('complete'));
+  commit('close a (#4)');
+  writeFileSync(join(bin, 'rzm'), '#!/bin/sh\necho \'{"ok":false,"error":{"message":"call deadline exceeded"}}\'\n', { mode: 0o755 });
+  t.after(() => rmSync(join(bin, 'rzm'), { force: true }));
+  for (const name of ['EFF-A', 'docs/efforts/a.md']) {
+    const d = await drift(root, { effort: name });
+    assert.deepEqual([d.read.graph, d.read.graphReason], [false, 'code mode: call deadline exceeded']);
+    assert.match(d.read.source, /the graph was not read/);
+    assert.equal(d.derived.gates[0].detail, '1 story, 1 spec');
+    assert.deepEqual([d.effort.path, d.authored.status, d.owed], ['docs/efforts/a.md', 'complete', null]);
+    assert.deepEqual(d.stories.map(s => [s.id, s.authored, s.derived, s.agrees]), [['SPEC-0001-US1', 'ready', 'delivered', false]]);
+  }
+  await assert.rejects(drift(root, { effort: 'EFF-NONE' }), e => e instanceof Refused && /^the graph was not read \(code mode: call deadline exceeded\)/.test(e.message));
+  const whole = await drift(root);
+  assert.deepEqual([whole.read.graph, whole.grid, whole.statusByPosition, whole.upkeep], [false, null, null, null]);
+  fakeRzm(t, []);
+  await assert.rejects(drift(root, { effort: 'EFF-A' }), /docs\/efforts\/a\.md is on disk but not in the graph yet; run rzm index/);
+  await assert.rejects(drift(root, { effort: 'EFF-NONE' }), /^Error: no effort with id or path EFF-NONE$/);
 });
 
 test('graphRead reads inline results and results rzm spilled to a file', { skip: shellStubs }, async t => {

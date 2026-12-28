@@ -40,6 +40,16 @@ func ValidateSuiteConfig(config SuiteConfig) error {
 	return nil
 }
 
+// IsSelector reports whether raw names a suite or a check.
+func IsSelector(raw string) bool {
+	switch CheckSuite(validationcatalog.Normalize(raw)) {
+	case SuiteDefault, SuiteAll, SuiteAudit:
+		return true
+	}
+	_, ok := CanonicalCheck(raw)
+	return ok
+}
+
 // ResolveSelection accepts omitted/default, all, audit, or one named check.
 // Explicit checks bypass configured suite composition.
 func ResolveSelection(raw []string, config SuiteConfig) (Selection, error) {

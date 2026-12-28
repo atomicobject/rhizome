@@ -12,7 +12,7 @@
  * unassigned. A claim in two concepts may sit in one neighborhood of each. Findings links never
  * feed membership: they are read only by the shared `verifyFindings`.
  */
-import { CITED_SELECTION, RESTRICTED, hash32, isSuperseded, isWithdrawn, parseAreaBody, readCitedRows, resolveTargets, verifyFindings } from './areas-core.mjs';
+import { CITED_SELECTION, hash32, isRestricted, isSuperseded, isWithdrawn, linksUnchecked, parseAreaBody, readCitedRows, resolveTargets, restrictedInText, verifyFindings } from './areas-core.mjs';
 
 /** A neighborhood with more eligible members than this shows a "too big" flag (no recursive split in v1). */
 export const TOO_BIG = 35;
@@ -37,7 +37,7 @@ const stem = (p) => String(p ?? '').replace(/\.md$/i, '');
 const base = (p) => stem(p).split('/').pop();
 const after = (a, b) => !!a && !!b && Date.parse(a) > Date.parse(b);
 const sortedUnique = (xs) => [...new Set((xs ?? []).filter((x) => x !== null && x !== undefined && x !== '').map(String))].sort();
-export const isRestricted = (row) => RESTRICTED.includes(row?.sensitivity ?? '');
+export { isRestricted };
 const isConceptMember = (row, concept) => (row.memberConcepts ?? []).some((c) => c.path === concept);
 /** Whether a record is in a product scope: an empty scope or a record with no products is shared. */
 export const inProducts = (row, products) => !products?.length || !row.products?.length || row.products.some((p) => products.includes(p));
@@ -59,6 +59,7 @@ export function neighborhoodFromRow(row) {
     rewrittenAt: row.rewrittenAt || null,
     patches: Number.isInteger(row.patches) ? row.patches : 0,
     membershipUpdatedAt: row.membershipUpdatedAt || null,
+    unchecked: linksUnchecked({ summary, findings }, row.content ?? ''),
     summary,
     findings,
     content: typeof row.content === 'string' ? row.content : null,
@@ -102,13 +103,15 @@ const tally = (rows, key) => {
 /** Live facts for one concept's neighborhoods (US2): eligible and unassigned members, per
  * neighborhood member-wide freshness, verified findings and client redaction.
  * - `rows`: the concept's member rows (MEMBER_SELECTION); `cited`: extra cited rows (outside the
- *   concept); `resolved`: finding target resolutions (`resolveTargets`).
+ *   concept); `resolved`: finding target resolutions (`resolveTargets`); `restrictedText`:
+ *   neighborhoods a client reads whose summary, or a finding the verifier cannot resolve, links to a
+ *   claim clients may not see.
  * - `products`: the active product scope; each neighborhood's own `products` narrows it further.
  * - `audience`: the reader. `client` withholds a `team` neighborhood's text and applies client
  *   restriction rules to every neighborhood; otherwise each neighborhood's own audience applies.
  * Errors are hard (verify fails): duplicate kbIds across this concept's neighborhoods and kbIds
  * that name more than one member row. Stale member ids are warnings. */
-export function computeCity({ concept, neighborhoods, rows, cited = [], resolved = {}, products = [], audience = null }) {
+export function computeCity({ concept, neighborhoods, rows, cited = [], resolved = {}, restrictedText = [], products = [], audience = null }) {
   const conceptPath = typeof concept === 'string' ? concept : concept.path;
   const byPath = new Map(rows.map((r) => [r.path, r]));
   const byKbId = new Map();
@@ -157,8 +160,15 @@ export function computeCity({ concept, neighborhoods, rows, cited = [], resolved
     const findings = verifyFindings({ ...n, audience: client ? 'client' : 'team', resolved }, null, allRows, undefined, { isMember: (r) => memberPaths.has(r.path) });
     const failingFindings = findings.filter((f) => !f.ok).length;
     const restrictedFinding = (f) => f.problems.some((p) => p.reason === 'restricted');
-    const clientWithheld = teamHidden || (client && (newlyRestrictedMembers > 0 || findings.some(restrictedFinding)));
-    const shownFindings = findings.map((f) => (teamHidden || (clientWithheld && restrictedFinding(f))
+    // A link the index does not record could lead to any claim, so a client sees none of that text.
+    const unchecked = client && n.unchecked;
+    const inText = client && restrictedText.includes(n.path);
+    // The index follows a link however it is spelled, so its word counts even when no finding resolves to the claim.
+    const citesRestricted = inText || (client && allRows.some((r) => n.cited.includes(r.path) && isRestricted(r)));
+    const textProblem = unchecked ? 'not-wikilink' : inText || (citesRestricted && !findings.some(restrictedFinding)) ? 'restricted' : null;
+    const hidden = (f) => restrictedFinding(f) || (citesRestricted && f.problems.some((p) => p.reason === 'unresolved'));
+    const clientWithheld = teamHidden || !!textProblem || (client && (newlyRestrictedMembers > 0 || findings.some(restrictedFinding)));
+    const shownFindings = findings.map((f) => (teamHidden || unchecked || (clientWithheld && hidden(f))
       ? { ...f, text: null, withheld: true, citations: f.citations.map((c) => ({ ...c, headline: null })) }
       : f));
     return {
@@ -175,8 +185,8 @@ export function computeCity({ concept, neighborhoods, rows, cited = [], resolved
       restrictedCount: members.filter(isRestricted).length,
       kinds: tally(members, 'kind'), confidence: tally(members, 'confidence'),
       tooBig: members.length > TOO_BIG,
-      clientWithheld,
-      fresh: !!n.summary && !!summarized && newSince === 0 && !membershipStale && editedMembers === 0 && staleMembers.length === 0 && newlyRestrictedMembers === 0 && failingFindings === 0,
+      clientWithheld, textProblem,
+      fresh: !!n.summary && !textProblem && !!summarized && newSince === 0 && !membershipStale && editedMembers === 0 && staleMembers.length === 0 && newlyRestrictedMembers === 0 && failingFindings === 0,
     };
   });
   // Derive scoped assignment from the same filtered membership used for counts and sectors.
@@ -212,8 +222,8 @@ async function readMissingMemberRows(gql, kbIds) {
 }
 
 /** Cited rows outside the member set, missing saved member rows, and finding target resolutions, for `computeCity`. */
-async function citations(gql, neighborhoods, rows) {
-  if (!neighborhoods.length) return { cited: [], resolved: {} };
+async function citations(gql, neighborhoods, rows, audience) {
+  if (!neighborhoods.length) return {};
   const have = new Set(rows.map((r) => r.path));
   const haveKbIds = new Set(rows.map((r) => r.kbId).filter(Boolean));
   const outside = [...new Set(neighborhoods.flatMap((n) => n.cited))].filter((p) => !have.has(p));
@@ -223,8 +233,12 @@ async function citations(gql, neighborhoods, rows) {
     missingIds.length ? readMissingMemberRows(gql, missingIds) : [],
     resolveTargets(gql, neighborhoods),
   ]);
+  // A finding can spell a link so that the index follows it and the verifier does not, or the reverse.
+  const unlisted = (n) => n.findings.filter((f) => f.targets.some((t) => !n.cited.includes(resolved[t]))).map((f) => f.text);
+  const client = neighborhoods.filter((n) => audience === 'client' || n.audience === 'client');
+  const restricted = await restrictedInText(gql, client.map((n) => ({ path: n.path, text: [n.summary ?? '', ...unlisted(n)].join('\n') })));
   const merged = [...new Map([...citedPaths, ...missingRows].map((r) => [r.path, r])).values()];
-  return { cited: merged, resolved };
+  return { cited: merged, resolved, restrictedText: client.filter((_, i) => restricted[i].length).map((n) => n.path) };
 }
 
 /** The city-scoped read (US4) Atlas and `reads/neighborhoods.js` share: one concept's
@@ -236,8 +250,7 @@ export async function readConceptNeighborhoods(gql, conceptPath, { products = []
   if (!c) throw new Error(`no Concept note at ${conceptPath}`);
   const neighborhoods = (d.n ?? []).map(neighborhoodFromRow).filter((n) => n.concept === c.path);
   const rows = conceptMembers(c);
-  const { cited, resolved } = await citations(gql, neighborhoods, rows);
-  return { ...computeCity({ concept: c, neighborhoods, rows, cited, resolved, products, audience }), conceptRow: { path: c.path, kbId: c.kbId ?? null, name: c.name ?? null }, notes: neighborhoods, rows };
+  return { ...computeCity({ concept: c, neighborhoods, rows, ...(await citations(gql, neighborhoods, rows, audience)), products, audience }), conceptRow: { path: c.path, kbId: c.kbId ?? null, name: c.name ?? null }, notes: neighborhoods, rows };
 }
 
 /** Every Neighborhood note, paged. */
@@ -275,8 +288,7 @@ export async function readAllCities(gql, { concept = null, memberSelection = MEM
     const entry = byConcept.get(path);
     if (!entry) continue;
     const mine = chosen.filter((n) => n.concept === path);
-    const { cited, resolved } = await citations(gql, mine, entry.rows);
-    cities.push({ ...computeCity({ concept: entry.concept, neighborhoods: mine, rows: entry.rows, cited, resolved, products, audience }), conceptRow: entry.concept, notes: mine, rows: entry.rows });
+    cities.push({ ...computeCity({ concept: entry.concept, neighborhoods: mine, rows: entry.rows, ...(await citations(gql, mine, entry.rows, audience)), products, audience }), conceptRow: entry.concept, notes: mine, rows: entry.rows });
   }
   return { notes, cities, orphans };
 }

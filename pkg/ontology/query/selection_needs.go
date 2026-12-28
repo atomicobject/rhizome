@@ -87,7 +87,7 @@ func (e *executor) compileNoteSelectionNeeds(set ast.SelectionSet, sourceTypes [
 							addAuthoredField(sf)
 						}
 					}
-				case recordFieldUpdatedAt, recordFieldIssueCount:
+				case recordFieldUpdatedAt, recordFieldIssueCount, recordFieldNotePath:
 					// Record facts need no note hydration unless an authored field shadows the name.
 					candidateTypes := types
 					if len(candidateTypes) == 0 {

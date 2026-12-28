@@ -229,12 +229,23 @@ test('the CLI exits non-zero when verify fails or apply refuses', { skip: proces
     chmodSync(fake, 0o755);
     const r = spawnSync(process.execPath, [SCRIPT, 'verify'], { cwd: dir, env: { ...process.env, RZM: fake }, encoding: 'utf8' });
     assert.equal(r.status, 1, r.stderr);
-    assert.match(r.stderr, /1 finding fail: areas\/area-system\.md/);
+    assert.match(r.stderr, /1 failure\n- areas\/area-system\.md: .*\(unresolved\)/);
     assert.equal(JSON.parse(r.stdout).areas[0].findings[0].problems[0].reason, 'unresolved');
     assert.equal(JSON.parse(r.stdout).areas.length, 1, 'only the failing area');
     const full = spawnSync(process.execPath, [SCRIPT, 'verify', '--full'], { cwd: dir, env: { ...process.env, RZM: fake }, encoding: 'utf8' });
     assert.equal(full.status, 1, full.stderr);
     assert.equal(JSON.parse(full.stdout).areas.length, 2, '--full lists every area');
+    const saved = join(outside, 'before.json');
+    writeFileSync(saved, r.stdout);
+    const known = spawnSync(process.execPath, [SCRIPT, 'verify', '--baseline', saved], { cwd: dir, env: { ...process.env, RZM: fake }, encoding: 'utf8' });
+    assert.equal(known.status, 0, 'a failure the saved report has does not count');
+    assert.deepEqual([JSON.parse(known.stdout).failing, JSON.parse(known.stdout).sinceBaseline.new, JSON.parse(known.stdout).sinceBaseline.existing.length], [1, [], 1]);
+    writeFileSync(saved, JSON.stringify({ ok: true, failing: 0, areas: [] }));
+    const fresh = spawnSync(process.execPath, [SCRIPT, 'verify', '--stdin'], { cwd: dir, env: { ...process.env, RZM: fake }, encoding: 'utf8', input: JSON.stringify({ baseline: saved }) });
+    assert.equal(fresh.status, 1);
+    assert.match(fresh.stderr, /1 new failure, 0 already in/);
+    writeFileSync(saved, '{}');
+    assert.match(spawnSync(process.execPath, [SCRIPT, 'verify', '--baseline', saved], { cwd: dir, env: { ...process.env, RZM: fake }, encoding: 'utf8' }).stderr, /is not a saved report of this command/);
     const input = join(outside, 'area.json');
     writeFileSync(input, JSON.stringify({ summary: 'New.', findings: ['Gone ([[gone]]).'] }));
     const applied = spawnSync(process.execPath, [SCRIPT, 'apply', '--area', 'areas/area-system.md', '--input', input], { cwd: dir, env: { ...process.env, RZM: fake }, encoding: 'utf8' });
@@ -634,9 +645,18 @@ test('a claim restricted after it was summarized never reaches a client parent, 
   const own = await packets(fixture(AREAS, restricted).gql, { area: SYS });
   assert.deepEqual([own.selected[0].mode, own.packets[0].mode], ['rewrite', 'rewrite']);
   assert.ok(!JSON.stringify(own.packets[0]).includes('rders by email') && !JSON.stringify(own.packets[0]).includes('Orders arrive'), 'the old text is withheld from its own packet');
+  const uncited = [{ ...AREAS[0], content: SYSTEM_BODY.replace('[[a-1]]', 'no link'), findingsSection: { citedAssertions: [] } }, AREAS[1]];
+  const [closed] = (await packets(fixture(uncited, CLAIMS, { ...COUNTS, live: topicCounts([[SYS, 1, 1]]) }).gql, { area: SYS })).packets;
+  assert.deepEqual([closed.mode, closed.text.summary, closed.failingFindings[0].text], ['rewrite', null, null], 'an area with nothing to cite shows no old text at all');
+  const summaryless = [{ ...uncited[0], content: uncited[0].content.replace('Takes orders by email.', '') }, AREAS[1]];
+  const [bare] = (await packets(fixture(summaryless, CLAIMS, { ...COUNTS, live: topicCounts([[SYS, 1, 1]]) }).gql, { area: SYS })).packets;
+  assert.deepEqual([bare.mode, bare.text.findings, bare.failingFindings[0].text], ['rewrite', [], null], 'findings alone are withheld too');
   // A spelling the verifier cannot resolve still counts as a citation of the claim.
   areas[1] = { ...areas[1], content: SYSTEM_BODY.replace('[[a-1]]', '[[../assertions/a-1]]') };
   assert.equal((await childOf(restricted)).summary, null);
+  const finding = (await verify(fixture(areas, restricted).gql, { area: SYS })).areas[0].findings.at(-1);
+  assert.equal(finding.problems[0].reason, 'restricted');
+  assert.match(finding.text, /findings/);
   // So does one outside the findings, which starts a refresh and fails verify.
   const outside = [{ ...AREAS[0], content: SYSTEM_BODY.replace('[[a-1]]', '[[a-3]]').replace('by email.', 'by email ([[a-1]]).'), findingsSection: { citedAssertions: [] }, linked: [{ path: 'assertions/a-1.md' }] }, AREAS[1]];
   const quiet = { ...COUNTS, since0: counts([]) };
@@ -1008,7 +1028,7 @@ test('evolve refuses a batch whole, naming every problem, and writes nothing', a
     ['unplaced domain', edit(LEFT, { removeDomains: ['domain/x'] }), /domain\/x: would be left in no area/],
     ['add and remove', edit(LEFT, { addConcepts: ['concepts/c5.md'], removeConcepts: ['concepts/c5.md'] }), /both added and removed/],
     ['listed twice', { areas: [{ area: LEFT }, { area: LEFT }] }, /listed twice/],
-    ['only restricted claims', create(), /areas\/area-new\.md: every claim it would hold, child areas included, is team-only or leadership/, { gql: heldGql([NEW, 3, 3]) }],
+    ['only restricted claims', create(), /areas\/area-new\.md: every claim it would hold, child areas included, is restricted/, { gql: heldGql([NEW, 3, 3]) }],
     ['a name only the index knows', create(), /areas\/area-new\.md: links to its file name already open docs\/area-new\.html; pick/, { gql: async (q, v) => (q.includes('n0: resolve(ref: "area-new")') ? { n0: { path: 'docs/area-new.html', candidates: [] } } : heldGql()(q, v)) }],
     ['areas Rhizome does not index', create(), /leaves out areas\/.*rzm config add-note-includes "areas\/\*\*\/\*\.md"/, { files: { '.rhizome/config.yml': 'notes:\n  includes: ["assertions/**", "concepts/**"]\n' } }],
     ['merge into itself', merge(LEFT, LEFT), /into itself/],

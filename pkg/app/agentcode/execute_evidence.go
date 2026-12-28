@@ -23,6 +23,7 @@ const (
 	maxOutcomeEvidenceBytes   = 4096
 	maxOutcomeEvidenceCodes   = 8
 	maxOutcomeEvidenceReasons = 6
+	maxOutcomeEvidenceMessage = 240
 )
 
 type outcomeEvidence struct {
@@ -35,6 +36,7 @@ type outcomeEvidenceEvent struct {
 	Op                 string         `json:"op"`
 	Kind               string         `json:"kind"`
 	Code               string         `json:"code,omitempty"`
+	Message            string         `json:"message,omitempty"`
 	Status             string         `json:"status,omitempty"`
 	Path               []string       `json:"path,omitempty"`
 	Alias              string         `json:"alias,omitempty"`
@@ -196,6 +198,9 @@ func sanitizeOutcomeEvidenceEvent(in outcomeEvidenceEvent) (outcomeEvidenceEvent
 		if out.Code == "" {
 			out.Code = "operation_failed"
 		}
+		if op == "ontology_query" {
+			out.Message = utf8Prefix(strings.Join(strings.Fields(in.Message), " "), maxOutcomeEvidenceMessage)
+		}
 		out.ExitCode, out.ErrorCount, out.MayHaveExecuted = max(0, in.ExitCode), max(0, in.ErrorCount), in.MayHaveExecuted
 	case "action":
 		if in.Status != "refused" && in.Status != "error" {
@@ -312,6 +317,7 @@ func mergeOutcomeEvidenceEvent(dst *outcomeEvidenceEvent, src outcomeEvidenceEve
 		dst.MayHaveExecuted = dst.MayHaveExecuted || src.MayHaveExecuted
 		dst.Count = max(1, dst.Count) + max(1, src.Count)
 	default:
+		dst.Message = cmp.Or(dst.Message, src.Message)
 		dst.ErrorCount += src.ErrorCount
 		dst.Count = max(1, dst.Count) + max(1, src.Count)
 	}
@@ -332,6 +338,13 @@ func formatOutcomeEvidenceDiagnostic(ev *outcomeEvidence, maxBytes int) string {
 		if len(current.Events) == 0 {
 			encoded, _ := encodeCompactJSON(outcomeEvidence{Omitted: max(1, current.Omitted), Truncated: true})
 			return OutcomeEvidencePrefix + string(encoded)
+		}
+		// The fact that something failed outlasts the reason for it.
+		if i := slices.IndexFunc(current.Events, func(e outcomeEvidenceEvent) bool { return e.Message != "" }); i >= 0 {
+			for ; i < len(current.Events); i++ {
+				current.Events[i].Message = ""
+			}
+			continue
 		}
 		current.Events = current.Events[:len(current.Events)-1]
 		current.Omitted++

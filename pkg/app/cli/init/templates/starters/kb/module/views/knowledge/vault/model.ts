@@ -28,7 +28,7 @@ export type AreaStats = {
   perWeek?: { week: string; count: number }[];
   openRisks: number;
   decisions: number;
-  /** Members with sensitivity team-only or leadership (included in the counts above). */
+  /** Members with a sensitivity clients never see (included in the counts above). */
   restricted: number;
   /** Since `summarizedAt`: new member claims, cited claims edited/superseded/withdrawn, sources newly contributing. */
   newSince: number;

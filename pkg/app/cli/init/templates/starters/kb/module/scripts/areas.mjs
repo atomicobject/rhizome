@@ -8,9 +8,11 @@
  *   areas.mjs packet [--top K] [--area PATH]
  *                                       one bounded packet per area to refresh, leaves first:
  *                                       every area with no summary, plus the top K others
- *   areas.mjs verify [--area PATH] [--full]
+ *   areas.mjs verify [--area PATH] [--full] [--baseline FILE]
  *                                       checks every finding's citations; exits 1 on a failure.
- *                                       Prints only failing findings unless --full
+ *                                       Prints only failing findings unless --full. --baseline
+ *                                       takes an earlier verify report, saved to FILE: only
+ *                                       failures it does not have count
  *   areas.mjs apply --area PATH --input FILE|JSON [--rewrite]
  *                                       writes {summary, findings} to the note and stamps it,
  *                                       refusing findings that fail verification
@@ -31,12 +33,13 @@ import { pathToFileURL } from 'node:url';
 import { parseArgs } from 'node:util';
 import * as core from './lib/areas-core.mjs';
 import { areaPaths, areasUnindexed, evolve, writeAtomic } from './lib/areas-evolve.mjs';
+import { findingFailures, judge } from './lib/baseline.mjs';
+import { askedForHelp } from './lib/help.mjs';
 import { resolveRzm } from './lib/model-calls.mjs';
 import { assertWritableBySourceOwnership } from './lib/source-ownership.mjs';
 
 /** Packets stay under about 4,000 tokens. */
 export const PACKET_BYTES = 16000;
-const RESTRICTED = new Set(core.RESTRICTED);
 
 const TRANSIENT_QUERY_ERROR = /context canceled|yielded to an external priority/i;
 const MUTATION_QUERY = /^(?:\s|#[^\n]*\n)*mutation\b/i;
@@ -160,7 +163,7 @@ export async function verify(gql, { area, full = false } = {}) {
     const findings = core.verifyFindings(a, tree, cited, member);
     const known = new Set(findings.flatMap((f) => f.problems.filter((p) => p.reason === 'restricted').map((p) => p.path)));
     const { ours, outside } = core.restrictedLinks(a, cited);
-    const extra = [['In the summary', ours.filter((path) => !known.has(path))], ['Outside the summary and findings, so only a person can fix it', outside]]
+    const extra = [['In the summary or findings', ours.filter((path) => !known.has(path))], ['Outside the summary and findings, so only a person can fix it', outside]]
       .filter(([, paths]) => paths.length)
       .map(([text, paths]) => ({ text, ok: false, problems: paths.map((path) => ({ target: path, path, reason: 'restricted' })), citations: [] }));
     return { path: a.path, title: a.title, findings: [...findings, ...extra, ...(a.unchecked ? [UNCHECKED] : [])] };
@@ -245,24 +248,25 @@ export async function packets(gql, { top = core.DEFAULT_TOP, area } = {}) {
     const a = byPath.get(pick.path);
     if (!a) throw new Error(`no Area note at ${pick.path}`);
     // Old text can carry a claim restricted since it was written: write it afresh, and show it to no one.
-    if (a.citesRestricted) pick.mode = 'rewrite';
+    const withheld = (c) => a.audience === 'client' && core.textWithheld(c);
+    const hideText = a.citesRestricted || withheld(a);
+    if (hideText) pick.mode = 'rewrite';
     const rewrite = pick.mode === 'rewrite' || !a.summarizedAt;
     const members = await memberRows(gql, areas, a.path);
     // Superseded and withdrawn claims can't be cited (verify refuses them), so they never enter a packet.
-    const eligible = members.rows.filter((r) => !(a.audience === 'client' && RESTRICTED.has(r.sensitivity ?? '')) && !core.isWithdrawn(r) && !core.isSuperseded(r));
+    const eligible = members.rows.filter((r) => !(a.audience === 'client' && core.isRestricted(r)) && !core.isWithdrawn(r) && !core.isSuperseded(r));
     const { claims: chosen, selection } = core.pickClaims(eligible, members, { since: rewrite ? null : a.summarizedAt });
     const detail = chosen.length ? (await gql(`{ r: assertion(filters: [{field: "path", op: in, values: ${JSON.stringify(chosen.map((r) => r.path))}}], first: ${chosen.length}) { path kbId headline kind confidence validFrom provenanceSource content } }`)).r : [];
     const byClaim = new Map(detail.map((c) => [c.path, c]));
     const visibleChildren = a.children.filter((p) => a.audience !== 'client' || byPath.get(p).audience !== 'team');
     const fresh = visibleChildren.filter((p) => selected.some((s) => s.path === p)).map((p) => byPath.get(p).title);
-    const withheld = (c) => a.audience === 'client' && !!c.summary && (c.citable === 0 || c.citesRestricted);
     const redactFinding = (f) => {
       if (a.audience !== 'client') return f;
       const restrictedTargets = new Set(f.problems.filter((p) => p.reason === 'restricted').map((p) => p.target));
-      if (!restrictedTargets.size && !a.citesRestricted) return f;
+      if (!restrictedTargets.size && !hideText) return f;
       return {
         ...f,
-        ...(a.citesRestricted ? { text: null } : {}),
+        ...(hideText ? { text: null } : {}),
         citations: f.citations.map((c) => (restrictedTargets.has(c.target) ? { ...c, headline: null } : c)),
       };
     };
@@ -274,7 +278,7 @@ export async function packets(gql, { top = core.DEFAULT_TOP, area } = {}) {
         members: a.members, restricted: a.restricted, kinds: a.kinds, confidence: a.confidence, risks: a.risks, decisions: a.decisions,
         tooBig: a.tooBig, since: a.since, related: a.related.map((r) => ({ title: byPath.get(r.path)?.title, shared: r.shared })),
       },
-      text: a.citesRestricted ? { summary: null, findings: [], withheld: 'it cites, or may cite, claims this audience cannot see; write new text from the claims here' } : { summary: a.summary, findings: a.findings.map((f) => f.text) },
+      text: hideText ? { summary: null, findings: [], withheld: 'it cites, or may cite, claims this audience cannot see; write new text from the claims here' } : { summary: a.summary, findings: a.findings.map((f) => f.text) },
       failingFindings: a.findings.filter((f) => !f.ok).map(redactFinding),
       selection,
       claims: chosen.map((r, i) => [byClaim.get(r.path), i < (selection.changed ?? 0)]).filter(([c]) => c).map(([c, changed]) => ({
@@ -340,8 +344,7 @@ export async function apply(root, gql, { area, summary, findings, rewrite = fals
   draft.cited = [...new Set(Object.values(resolved).filter(Boolean))];
   const tree = core.buildTree(areas.map((a) => (a.path === area ? draft : a)));
   const checks = core.verifyFindings(draft, tree, await core.readCitedRows(gql, draft.cited));
-  const quoted = await core.resolveText(gql, { ...draft, summary, findings: [], resolved: {} });
-  const { ours } = core.restrictedLinks({ ...quoted, links: Object.values(quoted.resolved) }, await core.readCitedRows(gql, [...new Set(Object.values(quoted.resolved).filter(Boolean))]));
+  const ours = current.audience === 'client' ? (await core.restrictedInText(gql, [{ path: area, text: summary }]))[0] : [];
   const inSummary = ours.length ? [{ text: summary, ok: false, problems: ours.map((path) => ({ target: path, path, reason: 'restricted' })), citations: [] }] : [];
   const failing = [...checks.filter((c) => !c.ok), ...inSummary];
   if (failing.length) return { ok: false, refused: 'findings fail verification', findings: failing };
@@ -367,26 +370,25 @@ function readInput(value) {
 }
 
 const isMain = process.argv[1] && import.meta.url === pathToFileURL(resolve(process.argv[1])).href;
-if (isMain) {
-  const { positionals, values } = parseArgs({
-    allowPositionals: true,
-    options: { top: { type: 'string' }, area: { type: 'string' }, input: { type: 'string' }, rewrite: { type: 'boolean' }, full: { type: 'boolean' }, stdin: { type: 'boolean' } },
-  });
-  const opts = { ...(values.stdin ? JSON.parse(readStdin() || '{}') : {}), ...values };
-  const root = process.cwd();
-  const command = positionals[0];
-  const checked = (command === 'check' && process.env.RZM_TASK_MAIN_CHECKOUT) || root;
-  const gql = rzmQuery(checked);
+if (isMain && !askedForHelp(import.meta.url)) {
   try {
+    const { positionals, values } = parseArgs({
+      allowPositionals: true,
+      options: { top: { type: 'string' }, area: { type: 'string' }, input: { type: 'string' }, baseline: { type: 'string' }, rewrite: { type: 'boolean' }, full: { type: 'boolean' }, stdin: { type: 'boolean' } },
+    });
+    const opts = { ...(values.stdin ? JSON.parse(readStdin() || '{}') : {}), ...values };
+    const root = process.cwd();
+    const command = positionals[0];
+    const checked = (command === 'check' && process.env.RZM_TASK_MAIN_CHECKOUT) || root;
+    const gql = rzmQuery(checked);
     let out;
     if (command === 'check') out = await check(gql, checked);
     else if (command === 'packet') out = await packets(gql, { top: opts.top ? Number(opts.top) : core.DEFAULT_TOP, area: opts.area });
     else if (command === 'verify') {
-      out = await verify(gql, { area: opts.area, full: Boolean(opts.full) });
-      if (!out.ok) {
-        process.exitCode = 1;
-        process.stderr.write(`${plural(out.failing, 'finding')} fail: ${out.areas.filter((a) => a.findings.some((f) => !f.ok)).map((a) => a.path).join(', ')}\n`);
-      }
+      const judged = judge(await verify(gql, { area: opts.area, full: Boolean(opts.full) }), (report) => findingFailures(report.areas), opts.baseline);
+      out = judged.report;
+      if (!out.ok) process.exitCode = 1;
+      if (!out.ok || opts.baseline) process.stderr.write(judged.summary);
     } else if (command === 'apply') {
       const input = readInput(opts.input);
       out = await apply(root, gql, { area: opts.area ?? input.area, summary: input.summary, findings: input.findings, rewrite: Boolean(opts.rewrite ?? input.rewrite) });
@@ -395,7 +397,7 @@ if (isMain) {
     else if (command === 'evolve') {
       out = await evolve(root, gql, readInput(opts.input));
       if (!out.ok) process.exitCode = 1;
-    } else throw new Error('usage: areas.mjs <check|packet|verify|apply|structure|evolve> [--top K] [--area PATH] [--input FILE|JSON] [--rewrite] [--full]');
+    } else throw new Error('usage: areas.mjs <check|packet|verify|apply|structure|evolve> [--top K] [--area PATH] [--input FILE|JSON] [--rewrite] [--full] [--baseline FILE]');
     process.stdout.write(`${JSON.stringify(out, null, ['check', 'structure'].includes(command) ? 0 : 2)}\n`);
   } catch (err) {
     process.stderr.write(`${err.message}\n`);

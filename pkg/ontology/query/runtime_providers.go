@@ -11,6 +11,10 @@ func (e *executor) resolveCodeRuntimeSelectionSet(ctx context.Context, set ast.S
 	out := map[string]any{}
 	for _, field := range runtimeFields(set) {
 		key := responseKey(field)
+		if field.Name == "__typename" {
+			out[key] = field.ObjectDefinition.Name
+			continue
+		}
 		childPath := append(path, key)
 		args := e.fieldArgs(field)
 		req := CodeRuntimeRequest{Path: stringValue(args["path"]), First: boundedFirst(args["first"], 20, 100)}
@@ -48,6 +52,8 @@ func (e *executor) resolveAuthoringGuideSelectionSet(guide OntologyAuthoringGuid
 	for _, field := range runtimeFields(set) {
 		key := responseKey(field)
 		switch field.Name {
+		case "__typename":
+			out[key] = field.ObjectDefinition.Name
 		case "type":
 			out[key] = guide.Type
 		case "markdown":
@@ -68,6 +74,8 @@ func (e *executor) resolveNextIDSelectionSet(next OntologyNextID, set ast.Select
 	for _, field := range runtimeFields(set) {
 		key := responseKey(field)
 		switch field.Name {
+		case "__typename":
+			out[key] = field.ObjectDefinition.Name
 		case "type":
 			out[key] = next.Type
 		case "identifierField":
@@ -132,6 +140,8 @@ func (e *executor) resolveIDAllocations(items []OntologyIDAllocation, set ast.Se
 		for _, field := range runtimeFields(set) {
 			key := responseKey(field)
 			switch field.Name {
+			case "__typename":
+				row[key] = field.ObjectDefinition.Name
 			case "path":
 				row[key] = item.Path
 			case "id":
@@ -155,6 +165,8 @@ func (e *executor) resolveCodePackSelectionSet(pack CodeContextPack, set ast.Sel
 		key := responseKey(field)
 		childPath := append(path, key)
 		switch field.Name {
+		case "__typename":
+			out[key] = field.ObjectDefinition.Name
 		case "inputPath":
 			out[key] = pack.InputPath
 		case "normalizedPath":
@@ -185,6 +197,8 @@ func (e *executor) resolveRuntimePaths(items []RuntimePath, set ast.SelectionSet
 		for _, field := range runtimeFields(set) {
 			key := responseKey(field)
 			switch field.Name {
+			case "__typename":
+				row[key] = field.ObjectDefinition.Name
 			case "path":
 				row[key] = item.Path
 			case "title":
@@ -217,6 +231,8 @@ func (e *executor) resolveWarnings(items []diag.Warning, set ast.SelectionSet, p
 		for _, field := range runtimeFields(set) {
 			key := responseKey(field)
 			switch field.Name {
+			case "__typename":
+				row[key] = field.ObjectDefinition.Name
 			case "code":
 				row[key] = item.Code
 			case "message":

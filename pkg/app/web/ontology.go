@@ -124,6 +124,9 @@ func (s *Server) ontologyQueryDeps(defs *ontologyDefinitions, store *semdb.Store
 			deps.ExactNoteTags = exactSnapshot.tags
 		}
 	}
+	if s.runtime != nil && s.runtime.Live != nil {
+		deps.SemanticErr = s.runtime.Live.Snapshot().Semantic.Err
+	}
 	_, noteProvider := s.runtime.NoteEmbeddings()
 	_, codeProvider := s.runtime.CodeEmbeddings()
 	deps, err := queryengine.Dependencies(deps, unifiedsearch.Options{VaultPath: s.cfg.VaultPath, VaultDef: vaultDef, IntelStore: store, OntologySchema: schema, NoteProvider: noteProvider, CodeProvider: codeProvider})

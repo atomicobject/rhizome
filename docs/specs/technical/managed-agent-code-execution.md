@@ -21,7 +21,7 @@ An agent submits JavaScript, calls Rhizome operations through an available `rzm`
 
 ## Requirements
 
-- Keep bounded evidence of material operation outcomes outside the script's selected return value. Preserve observed failures, partial reads and write outcomes even if later code throws. Limit this evidence to safe metadata. A successful script alone cannot certify completion or authorize replay.
+- Keep bounded evidence of material operation outcomes outside the script's selected return value. Preserve observed failures, partial reads and write outcomes even if later code throws. Limit this evidence to safe metadata, plus the first message of a failed `ontology_query`, cut to 240 bytes: a script that reads only the data would otherwise never learn why it is empty, and the message goes to the caller who wrote the query. A successful script alone cannot certify completion or authorize replay.
 - On request, compact a uniform array of flat objects as named columns and ordered rows when doing so meaningfully reduces output. Preserve scalar values, nulls, row order and material omissions. Leave other shapes and the ordinary return contract unchanged.
 
 - `rzm agent code execute` accepts JavaScript through `--code` or standard input. The script supports top-level `await` and `return`, with the catalog's camel-cased operation methods on `rzm`. Agents need no imports, generated files, connection manifest, interactive driver, or lifecycle calls.

@@ -21,8 +21,10 @@
  *                         one bounded packet per neighborhood to refresh, with full member prose
  *   neighborhoods.mjs apply --neighborhood PATH --input FILE|JSON [--rewrite]
  *                         writes {summary, findings} and stamps the note, refusing failing findings
- *   neighborhoods.mjs verify [--concept PATH] [--neighborhood PATH] [--full]
- *                         concept, member and citation checks; exits 1 on an error or failing finding
+ *   neighborhoods.mjs verify [--concept PATH] [--neighborhood PATH] [--full] [--baseline FILE]
+ *                         concept, member and citation checks; exits 1 on an error or failing finding.
+ *                         --baseline takes an earlier verify report, saved to FILE: only failures it
+ *                         does not have count
  *
  * Run from the repository root. A scheduled run sits in a detached checkout, so queries and the
  * state under .rhizome/state/ go to $RZM_TASK_MAIN_CHECKOUT when it is set. $RZM picks the
@@ -34,7 +36,9 @@ import { dirname, join, resolve, sep } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { parseArgs } from 'node:util';
 import { claimExcerpt, rzmQuery } from './areas.mjs';
-import { DEFAULT_TOP, REWRITE_AFTER_PATCHES, SCORE_THRESHOLD, parseAreaBody, pickClaims, readCitedRows, resolveTargets, verifyFindings } from './lib/areas-core.mjs';
+import { DEFAULT_TOP, REWRITE_AFTER_PATCHES, SCORE_THRESHOLD, linksUnchecked, parseAreaBody, pickClaims, readCitedRows, resolveTargets, restrictedInText, verifyFindings } from './lib/areas-core.mjs';
+import { findingFailures, judge } from './lib/baseline.mjs';
+import { askedForHelp } from './lib/help.mjs';
 import { makeModelCaller, parseBudget, resolveRzm, rzmModelClients } from './lib/model-calls.mjs';
 import * as core from './lib/neighborhoods-core.mjs';
 import { assertWritableBySourceOwnership } from './lib/source-ownership.mjs';
@@ -53,6 +57,8 @@ const sha = (v) => createHash('sha256').update(typeof v === 'string' ? v : JSON.
 const plural = (n, noun) => `${n} ${noun}${n === 1 ? '' : 's'}`;
 const round2 = (n) => Math.round(n * 100) / 100;
 const base = (p) => String(p ?? '').replace(/\.md$/i, '').split('/').pop();
+/** A client neighborhood whose text links to a claim its readers may not see, or in a way that cannot be checked. */
+const TEXT_PROBLEM = (reason) => ({ text: 'In the summary or findings', ok: false, problems: [{ target: null, reason }], citations: [] });
 const noul = (instructions) => ({ type: 'noul', instructions });
 
 // ---------------------------------------------------------------- ranking (check, packet)
@@ -160,7 +166,7 @@ export async function verify(gql, { concept, neighborhood, full = false } = {}) 
   const ids = [...new Set(notes.filter((n) => scoped.has(n.path)).flatMap((n) => n.members))].sort();
   for (const id of await ambiguousIds(gql, ids)) errors.push({ reason: 'ambiguous-member', kbId: id, neighborhoods: notes.filter((n) => scoped.has(n.path) && n.members.includes(id)).map((n) => n.path) });
   const warnings = cities.flatMap((c) => c.warnings.map((w) => ({ reason: 'stale-members', ...w })));
-  const report = cities.flatMap((c) => c.neighborhoods.map((n) => ({ path: n.path, title: n.title, concept: c.concept, findings: n.findings })));
+  const report = cities.flatMap((c) => c.neighborhoods.map((n) => ({ path: n.path, title: n.title, concept: c.concept, findings: [...n.findings, ...(n.textProblem ? [TEXT_PROBLEM(n.textProblem)] : [])] })));
   const failing = report.reduce((k, n) => k + n.findings.filter((f) => !f.ok).length, 0);
   const shown = full ? report : report.map((n) => ({ ...n, findings: n.findings.filter((f) => !f.ok) })).filter((n) => n.findings.length);
   return { ok: !errors.length && failing === 0, errors, warnings, failing, neighborhoods: shown };
@@ -299,13 +305,15 @@ export async function apply(root, gql, { neighborhood, summary, findings, rewrit
   draft.resolved = await resolveTargets(gql, [draft]);
   draft.cited = [...new Set(Object.values(draft.resolved).filter(Boolean))];
   const checks = verifyFindings(draft, null, await readCitedRows(gql, draft.cited), undefined, { isMember: (r) => members.has(r.path) });
-  const failing = checks.filter((c) => !c.ok);
+  const restricted = current.audience === 'client' ? (await restrictedInText(gql, [{ path: neighborhood, text: summary }]))[0] : [];
+  const failing = [...checks.filter((c) => !c.ok), ...(restricted.length ? [{ text: summary, ok: false, problems: restricted.map((path) => ({ target: path, path, reason: 'restricted' })), citations: [] }] : [])];
   if (failing.length) return { ok: false, refused: 'findings fail verification', findings: failing };
 
   let text = readFileSync(file, 'utf8').replace(/\r\n?/g, '\n');
   text = setFrontmatter(text, rewrite ? { summarizedAt: now, rewrittenAt: now, patches: 0 } : { summarizedAt: now, patches: current.patches + 1 });
   text = setSection(text, 'Summary', summary.trim());
   text = setSection(text, 'Findings', bullets(items));
+  if (current.audience === 'client' && linksUnchecked(parseAreaBody(text), text)) return { ok: false, refused: 'findings fail verification', findings: [TEXT_PROBLEM('not-wikilink')] };
   writeAtomic(file, text);
   return { ok: true, neighborhood, summarizedAt: now, mode: rewrite ? 'rewrite' : 'patch', findings: items.length };
 }
@@ -834,25 +842,31 @@ function readStdin() {
   try { return readFileSync(0, 'utf8'); } catch { return ''; }
 }
 
-const USAGE = 'usage: neighborhoods.mjs <propose-split|attach|check|packet|apply|verify> [--concept PATH] [--neighborhood PATH] [--apply] [--from FILE] [--force] [--budget USD] [--out FILE] [--top K] [--input FILE|JSON] [--rewrite] [--full]';
+const USAGE = 'usage: neighborhoods.mjs <propose-split|attach|check|packet|apply|verify> [--concept PATH] [--neighborhood PATH] [--apply] [--from FILE] [--force] [--budget USD] [--out FILE] [--top K] [--input FILE|JSON] [--rewrite] [--full] [--baseline FILE]';
+
+/** One line per error and failing finding of a verify report. */
+export const verifyFailures = (report) => [
+  ...report.errors.map((e) => `${e.reason}: ${[e.path, e.concept, e.kbId, ...(e.neighborhoods ?? [])].filter(Boolean).join(' ')}`),
+  ...findingFailures(report.neighborhoods),
+];
 
 const COMMANDS = new Set(['check', 'verify', 'packet', 'apply', 'attach', 'propose-split']);
 
 const isMain = process.argv[1] && import.meta.url === pathToFileURL(resolve(process.argv[1])).href;
-if (isMain) {
-  const { positionals, values } = parseArgs({
-    allowPositionals: true,
-    options: {
-      concept: { type: 'string', multiple: true }, neighborhood: { type: 'string' }, apply: { type: 'boolean' }, from: { type: 'string' }, force: { type: 'boolean' }, budget: { type: 'string' }, out: { type: 'string' },
-      top: { type: 'string' }, input: { type: 'string' }, rewrite: { type: 'boolean' }, full: { type: 'boolean' }, stdin: { type: 'boolean' },
-    },
-  });
-  const opts = { ...(values.stdin ? JSON.parse(readStdin() || '{}') : {}), ...values };
-  const concepts = opts.concept == null ? [] : Array.isArray(opts.concept) ? opts.concept : [opts.concept];
-  const root = process.cwd();
-  const main = process.env.RZM_TASK_MAIN_CHECKOUT || root;
-  const command = positionals[0];
+if (isMain && !askedForHelp(import.meta.url)) {
   try {
+    const { positionals, values } = parseArgs({
+      allowPositionals: true,
+      options: {
+        concept: { type: 'string', multiple: true }, neighborhood: { type: 'string' }, apply: { type: 'boolean' }, from: { type: 'string' }, force: { type: 'boolean' }, budget: { type: 'string' }, out: { type: 'string' },
+        top: { type: 'string' }, input: { type: 'string' }, baseline: { type: 'string' }, rewrite: { type: 'boolean' }, full: { type: 'boolean' }, stdin: { type: 'boolean' },
+      },
+    });
+    const opts = { ...(values.stdin ? JSON.parse(readStdin() || '{}') : {}), ...values };
+    const concepts = opts.concept == null ? [] : Array.isArray(opts.concept) ? opts.concept : [opts.concept];
+    const root = process.cwd();
+    const main = process.env.RZM_TASK_MAIN_CHECKOUT || root;
+    const command = positionals[0];
     if (!COMMANDS.has(command)) throw new Error(USAGE);
     const rzm = resolveRzm(root);
     process.stderr.write(`using rzm: ${rzm}\n`);
@@ -869,11 +883,10 @@ if (isMain) {
     if (command === 'check') out = await check(gql, { stateRoot: main });
     else if (command === 'verify') {
       if (concepts.length > 1) throw new Error('verify accepts at most one --concept');
-      out = await verify(gql, { concept: concepts[0], neighborhood: opts.neighborhood, full: Boolean(opts.full) });
-      if (!out.ok) {
-        process.exitCode = 1;
-        process.stderr.write(`${plural(out.errors.length, 'error')} and ${plural(out.failing, 'failing finding')}\n`);
-      }
+      const judged = judge(await verify(gql, { concept: concepts[0], neighborhood: opts.neighborhood, full: Boolean(opts.full) }), verifyFailures, opts.baseline);
+      out = judged.report;
+      if (!out.ok) process.exitCode = 1;
+      if (!out.ok || opts.baseline) process.stderr.write(judged.summary);
     } else if (command === 'packet') out = await packets(gql, { top: opts.top ? Number(opts.top) : DEFAULT_TOP, neighborhood: opts.neighborhood });
     else if (command === 'apply') {
       const raw = String(opts.input ?? '').trim();

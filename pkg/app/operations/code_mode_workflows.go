@@ -210,16 +210,33 @@ func (s CodeModeValidationService) Call(ctx context.Context, input map[string]an
 	if apply && !s.ReadWrite {
 		return codeModeValidationFailure(fmt.Errorf("validate fix apply requires a read-write code-mode connection"))
 	}
-	selector := codeModeString(input, "selector")
-	selectors := []string(nil)
-	if selector != "" {
-		selectors = []string{selector}
+	var selectors, scope []string
+	if input["selector"] != nil {
+		// Untrimmed, because a selector can be a path.
+		selector, _ := input["selector"].(string)
+		if err := CheckScopeOption("selector", selector); err != nil {
+			return codeModeValidationFailure(err)
+		}
+		selectors, scope = SplitValidationArgs([]string{selector})
+	}
+	scopeNote, _ := input["scopeNote"].(string)
+	paths, err := codeModePaths(input["paths"])
+	if err != nil {
+		return codeModeValidationFailure(err)
+	}
+	for _, name := range []string{"scopeNote", "scopeTarget", "scopeRef"} {
+		if input[name] == nil {
+			continue
+		}
+		if err := CheckScopeOption(name, codeModeString(input, name)); err != nil {
+			return codeModeValidationFailure(err)
+		}
 	}
 	request := ValidationProductRequest{
-		Selectors: selectors, Surface: validate.SurfaceAgent,
+		Selectors: selectors, Paths: append(scope, paths...), Surface: validate.SurfaceAgent,
 		MaxIssues: codeModeIntDefault(input, "maxIssues", 20), SkipAnchors: codeModeBool(input, "skipAnchors"),
 		SkipEmbeds: codeModeBool(input, "skipEmbeds"), IncludeImages: codeModeBool(input, "includeImages"),
-		ScopeNote: codeModeString(input, "scopeNote"), ScopeTarget: codeModeString(input, "scopeTarget"), ScopeRef: codeModeString(input, "scopeRef"),
+		ScopeNote: scopeNote, ScopeTarget: codeModeString(input, "scopeTarget"), ScopeRef: codeModeString(input, "scopeRef"),
 		Repair: action == "fix", Apply: apply, AllowHistorical: codeModeBool(input, "allowHistorical"), NonInteractive: true,
 	}
 	request.ApplyCommand = BuildValidationProductApplyCommand(request)
@@ -228,6 +245,25 @@ func (s CodeModeValidationService) Call(ctx context.Context, input map[string]an
 		return codeModeValidationFailure(err)
 	}
 	return codeModeOutcome(result, result.ExitCode())
+}
+
+// codeModePaths refuses a paths value it cannot read. Dropping one would turn a
+// scoped repair into a repair of the whole vault.
+func codeModePaths(raw any) ([]string, error) {
+	if raw == nil {
+		return nil, nil
+	}
+	items, ok := raw.([]any)
+	if !ok || len(items) == 0 {
+		return nil, fmt.Errorf("paths must be a list of at least one vault path; leave it out to cover the whole vault")
+	}
+	paths := make([]string, len(items))
+	for i, item := range items {
+		if paths[i], ok = item.(string); !ok {
+			return nil, fmt.Errorf("paths must be a list of vault paths")
+		}
+	}
+	return paths, nil
 }
 
 func codeModeValidationFailure(err error) CodeModeOutcome {

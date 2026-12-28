@@ -16,7 +16,7 @@ type Neighborhood @node(paths: ["neighborhoods/**/*.md"], propertyCase: AS_DEFIN
   members: [String!] @field(source: "members")
   """KB authored products; absent and unknown values are preserved without inferred defaults."""
   products: [String!] @field(source: "products")
-  """Who the text is written for: client (the default) or team. Client neighborhoods never summarize or cite team-only or leadership claims."""
+  """Who the text is written for: client (the default) or team. Client neighborhoods never summarize or cite claims marked team-only, leadership, internal, confidential, restricted or private."""
   audience: String @field(source: "audience")
   """When the summary and findings text was last written (ISO timestamp). Set by `neighborhoods.mjs apply`."""
   summarizedAt: String @field(source: "summarizedAt")
