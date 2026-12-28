@@ -13,29 +13,35 @@ import (
 )
 
 func (e *executor) sectionMatchesRootFilters(section *sectionRecord, raw any) (bool, error) {
-	return matchesRootFilters(raw, "embedded", e.schema.Types[section.TypeName], func(field string) []string {
+	return matchesRootFilters(raw, "embedded", e.schema.Types[section.TypeName], func(field, _ string) []string {
 		return e.sectionRootFieldValues(section, field)
 	})
 }
 
 func (e *executor) noteMatchesRootFilters(note *noteRecord, raw any, linkTargets map[string]map[string][]string) (bool, error) {
-	return matchesRootFilters(raw, "note", e.schema.Types[note.TypeName], func(field string) []string {
-		if noteType := e.schema.Types[note.TypeName]; noteType != nil {
-			if schemaField := noteType.ByName[field]; schemaField != nil && schemaField.Kind == ontoschema.FieldKindLink {
-				return linkTargets[note.Path][field]
+	return matchesRootFilters(raw, "note", e.schema.Types[note.TypeName], func(field, op string) []string {
+		if op != "exists" {
+			if noteType := e.schema.Types[note.TypeName]; noteType != nil {
+				if schemaField := noteType.ByName[field]; schemaField != nil && schemaField.Kind == ontoschema.FieldKindLink {
+					return linkTargets[note.Path][field]
+				}
 			}
 		}
 		return e.noteRootFieldValues(note, field)
 	})
 }
 
-func matchesRootFilters(raw any, kind string, noteType *ontoschema.NoteType, fieldValues func(string) []string) (bool, error) {
+func matchesRootFilters(raw any, kind string, noteType *ontoschema.NoteType, fieldValues func(string, string) []string) (bool, error) {
 	for _, filter := range rootFilterInputs(raw) {
 		field := strings.TrimSpace(filter.Field)
 		if field == "" {
 			continue
 		}
-		matches, err := rootFilterMatches(fieldValues(field), filter, kind, rootSchemaField(noteType, field))
+		op := strings.ToLower(strings.TrimSpace(filter.Op))
+		if op == "" {
+			op = "eq"
+		}
+		matches, err := rootFilterMatches(fieldValues(field, op), filter, kind, rootSchemaField(noteType, field))
 		if err != nil || !matches {
 			return false, err
 		}

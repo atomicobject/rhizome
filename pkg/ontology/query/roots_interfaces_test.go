@@ -262,3 +262,146 @@ type CoachingSession implements Meeting @node(paths: ["coaching/*.md"]) { owner:
 		require.Empty(t, result.Data["meeting"], value)
 	}
 }
+
+func TestNoteLinkPresenceAcrossRootSelectors(t *testing.T) {
+	env := newCustomQueryTestEnv(t, `
+type Person @node(paths: ["people/*.md"]) { name: String }
+interface Owned { owner: Person @link(source: "owner", includeBodyLinks: false) }
+type Project implements Owned @node(paths: ["projects/*.md"]) {
+  owner: Person @link(source: "owner", includeBodyLinks: false)
+}
+`, map[string]string{
+		"people/Nia.md":               "# Nia\n",
+		"people/Pat Q.md":             "# Pat Q\n",
+		"projects/Alpha.md":           "---\nowner: [\"[[mo's plan]]\", \"[[Nia]]\", \"[[Pat Q]]\"]\n---\nowner:: [[pat q]]\n",
+		"projects/Alpha Missing.md":   "---\nowner: '[[Missing]]'\n---\n",
+		"projects/Alpha Valid.md":     "---\nowner: '[[Nia]]'\n---\n",
+		"projects/Alpha Inline.md":    "# Alpha Inline\nowner:: [[Pat Q]]\n",
+		"projects/Alpha Empty.md":     "---\nowner: []\n---\n",
+		"projects/Alpha Blank.md":     "---\nowner: '   '\n---\n",
+		"projects/Alpha EmptyLink.md": "---\nowner: '[[]]'\n---\n",
+		"projects/Alpha AliasLink.md": "---\nowner: '[[ | alias]]'\n---\n",
+		"projects/Alpha Null.md":      "---\nowner: null\n---\n",
+		"projects/Alpha Absent.md":    "# Alpha Absent\n",
+	})
+	const exists = `{field: "owner", op: exists}`
+	for _, root := range []string{"project", "owned"} {
+		t.Run(root, func(t *testing.T) {
+			prepared, errs := Prepare(env.execSchema, fmt.Sprintf(`{
+			  indexed: %[1]s(filters: [%[2]s]) { ... on Project { path } }
+			  indexedWithOwner: %[1]s(filters: [%[2]s]) { ... on Project { path owner { path } } }
+			  found: %[1]s(find: "Alpha", filters: [%[2]s]) { ... on Project { path } }
+			  foundWithOwner: %[1]s(find: "Alpha", filters: [%[2]s]) { ... on Project { path owner { path } } }
+			  exact: %[1]s(path: "projects/Alpha.md", filters: [%[2]s]) { ... on Project { path owner { path } } }
+			  exactAbsent: %[1]s(path: "projects/Alpha Absent.md", filters: [%[2]s]) { ... on Project { path } }
+			  eq: %[1]s(find: "Alpha", filters: [%[2]s, {field: "owner", op: eq, value: "people/Nia.md"}]) { ... on Project { path } }
+			  member: %[1]s(find: "Alpha", filters: [%[2]s, {field: "owner", op: in, values: ["people/Nia.md"]}]) { ... on Project { path } }
+			}`, root, exists))
+			require.Empty(t, errs)
+			for _, overlay := range append([]*ReadOverlay{nil}, scalarParityOverlays(t, env)...) {
+				deps := env.deps(nil)
+				deps.ReadOverlay = overlay
+				result := Execute(context.Background(), deps, env.schema, prepared)
+				require.Empty(t, result.Errors)
+				valid := map[string]any{"path": "projects/Alpha Valid.md"}
+				want := []any{valid, map[string]any{"path": "projects/Alpha.md"}, map[string]any{"path": "projects/Alpha Missing.md"}}
+				wantWithOwner := []any{
+					map[string]any{"path": "projects/Alpha Valid.md", "owner": map[string]any{"path": "people/Nia.md"}},
+					map[string]any{"path": "projects/Alpha.md", "owner": nil},
+					map[string]any{"path": "projects/Alpha Missing.md", "owner": nil},
+				}
+				require.ElementsMatch(t, want, result.Data["indexed"])
+				require.ElementsMatch(t, wantWithOwner, result.Data["indexedWithOwner"])
+				require.ElementsMatch(t, want, result.Data["found"])
+				require.ElementsMatch(t, wantWithOwner, result.Data["foundWithOwner"])
+				require.Equal(t, []any{map[string]any{"path": "projects/Alpha.md", "owner": nil}}, result.Data["exact"])
+				require.Empty(t, result.Data["exactAbsent"])
+				require.Equal(t, []any{valid}, result.Data["eq"])
+				require.Equal(t, []any{valid}, result.Data["member"])
+			}
+		})
+	}
+}
+
+func TestNoteLinkPresenceEdgeCasesAcrossQueryPlans(t *testing.T) {
+	env := newCustomQueryTestEnv(t, `
+type Person @node(paths: ["people/*.md"]) { name: String }
+interface Tracked {
+  owner: Person @link(includeBodyLinks: false)
+  code: String
+}
+type Project implements Tracked @node(paths: ["projects/*.md"]) {
+  owner: Person @link(sources: ["owner", "lead"], includeBodyLinks: false)
+  bodyOwner: Person @link(source: "owner", sourceKind: INLINE, includeBodyLinks: false)
+  code: String @identifier
+  projectLead: Person @link(sourceKind: INLINE, includeBodyLinks: false)
+  manager: Person @link(sources: ["manager", "project-lead"], sourceKind: INLINE, includeBodyLinks: false)
+  nestedOwner: Person @link(path: "meta.owner", includeBodyLinks: false)
+  sponsor: Person @link(source: "sponsor", includeBodyLinks: true)
+}
+type Initiative implements Tracked @node(paths: ["initiatives/*.md"]) {
+  owner: Person @link(source: "lead", includeBodyLinks: false)
+  code: String @field
+}
+`, map[string]string{
+		"people/Nia.md":                 "# Nia\n",
+		"projects/Alpha Alias.md":       "---\nowner: null\nlead: '[[Nia]]'\ncode: '[[A]]'\n---\nproject-lead:: [[Missing]]\n",
+		"projects/Alpha Manager.md":     "---\nowner: '[[Nia]]'\ncode: '[[C]]'\n---\nmanager:: [[Nia]]\n",
+		"projects/Alpha Nested.md":      "---\ncode: '[[B]]'\nmeta:\n  owner: ['[[Missing]]', '[[Nia]]']\nsponsor: '[[Missing]]'\n---\n",
+		"projects/Alpha BodyOnly.md":    "---\ncode: '[[A]]'\nmeta:\n  owner: []\n---\nSee [[Nia]] in prose.\n",
+		"initiatives/Alpha Init.md":     "---\nlead: '[[Missing]]'\ncode: '[[A]]'\n---\n",
+		"initiatives/Alpha InitNone.md": "---\ncode: '[[A]]'\n---\n# No owner\n",
+	})
+
+	prepared, errs := Prepare(env.execSchema, `{
+	  aliasIndexed: project(filters: [{field: "owner", op: exists}]) { path }
+	  aliasFound: project(find: "Alpha", filters: [{field: "owner", op: exists}]) { path }
+	  bodyOwnerIndexed: project(filters: [{field: "bodyOwner", op: exists}]) { path }
+	  bodyOwnerFound: project(find: "Alpha", filters: [{field: "bodyOwner", op: exists}]) { path }
+	  inlineIndexed: project(filters: [{field: "projectLead", op: exists}]) { path }
+	  inlineFound: project(find: "Alpha", filters: [{field: "projectLead", op: exists}]) { path }
+	  managerIndexed: project(filters: [{field: "manager", op: exists}]) { path }
+	  managerFound: project(find: "Alpha", filters: [{field: "manager", op: exists}]) { path }
+	  nestedIndexed: project(filters: [{field: "nestedOwner", op: exists}]) { path }
+	  nestedFound: project(find: "Alpha", filters: [{field: "nestedOwner", op: exists}]) { path }
+	  bodyLinksIndexed: project(filters: [{field: "sponsor", op: exists}]) { path }
+	  bodyLinksFound: project(find: "Alpha", filters: [{field: "sponsor", op: exists}]) { path }
+	  divergentInterface: tracked(filters: [{field: "owner", op: exists}, {field: "code", value: "[[A]]"}]) { ... on NoteNode { path } }
+	  divergentPlan: ontology { queryPlan(type: "Tracked", filters: [{field: "owner", op: exists}, {field: "code", value: "[[A]]"}], select: ["path"]) { execution pushedFilters } }
+	}`)
+	require.Empty(t, errs)
+
+	for _, overlay := range append([]*ReadOverlay{nil}, scalarParityOverlays(t, env)...) {
+		deps := env.deps(nil)
+		deps.ReadOverlay = overlay
+		result := Execute(context.Background(), deps, env.schema, prepared)
+		require.Empty(t, result.Errors)
+
+		aliasRow := map[string]any{"path": "projects/Alpha Alias.md"}
+		managerRow := map[string]any{"path": "projects/Alpha Manager.md"}
+		ownerWant := []any{aliasRow, managerRow}
+		inlineWant := []any{aliasRow}
+		managerWant := []any{aliasRow, managerRow}
+		nestedWant := []any{map[string]any{"path": "projects/Alpha Nested.md"}}
+		interfaceWant := []any{
+			aliasRow,
+			map[string]any{"path": "initiatives/Alpha Init.md"},
+		}
+		require.ElementsMatch(t, ownerWant, result.Data["aliasIndexed"])
+		require.ElementsMatch(t, ownerWant, result.Data["aliasFound"])
+		require.Empty(t, result.Data["bodyOwnerIndexed"])
+		require.Empty(t, result.Data["bodyOwnerFound"])
+		require.ElementsMatch(t, inlineWant, result.Data["inlineIndexed"])
+		require.ElementsMatch(t, inlineWant, result.Data["inlineFound"])
+		require.ElementsMatch(t, managerWant, result.Data["managerIndexed"])
+		require.ElementsMatch(t, managerWant, result.Data["managerFound"])
+		require.ElementsMatch(t, nestedWant, result.Data["nestedIndexed"])
+		require.ElementsMatch(t, nestedWant, result.Data["nestedFound"])
+		require.ElementsMatch(t, nestedWant, result.Data["bodyLinksIndexed"])
+		require.ElementsMatch(t, nestedWant, result.Data["bodyLinksFound"])
+		require.ElementsMatch(t, interfaceWant, result.Data["divergentInterface"])
+		plan := result.Data["divergentPlan"].(map[string]any)["queryPlan"].(map[string]any)
+		require.Equal(t, "indexed_with_residual", plan["execution"])
+		require.Empty(t, plan["pushedFilters"])
+	}
+}

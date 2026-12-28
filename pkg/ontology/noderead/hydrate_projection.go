@@ -244,18 +244,52 @@ func temporalText(value any, field *ontoschema.Field) any {
 }
 
 func projectionInlineProps(projection *ontology.NodeProjection) map[string][]string {
-	if projection == nil || len(projection.Fields) == 0 {
+	if projection == nil {
 		return nil
 	}
 	out := map[string][]string{}
+	sectionSummaries := map[string]bool{}
 	for name, binding := range projection.Fields {
 		if strings.TrimSpace(name) == "" || len(binding.Values) == 0 {
 			continue
 		}
-		if field := projection.Type.ByName[name]; ontoschema.IsSectionSummary(field) {
+		var field *ontoschema.Field
+		if projection.Type != nil {
+			field = projection.Type.ByName[name]
+		}
+		if ontoschema.IsSectionSummary(field) {
 			out[name] = ontology.SectionSummaryValues(projection, field)
+			sectionSummaries[strings.ToLower(strings.TrimSpace(name))] = true
 		} else {
 			out[name] = append([]string(nil), binding.Values...)
+		}
+	}
+	if projection.Type != nil && (projection.Ref.Kind == "" || projection.Ref.Kind == ontology.NodeKindNote) {
+		var authored map[string][]string
+		switch {
+		case projection.Snapshot != nil:
+			authored = projection.Snapshot.SelectorFacts().Inline
+		case projection.RootSnapshot != nil:
+			authored = projection.RootSnapshot.InlineProperties
+		}
+		for _, field := range projection.Type.Fields {
+			if field == nil || field.SourceKind != ontoschema.FieldSourceInline {
+				continue
+			}
+			for _, sourceName := range ontoschema.FieldSourceNames(field) {
+				norm := strings.ToLower(strings.TrimSpace(sourceName))
+				if norm == "" || sectionSummaries[norm] {
+					continue
+				}
+				for existingKey := range out {
+					if strings.ToLower(strings.TrimSpace(existingKey)) == norm && !sectionSummaries[strings.ToLower(strings.TrimSpace(existingKey))] {
+						delete(out, existingKey)
+					}
+				}
+				if values, ok := caseInsensitiveValue(authored, sourceName); ok && len(values) > 0 {
+					out[sourceName] = append([]string(nil), values...)
+				}
+			}
 		}
 	}
 	if len(out) == 0 {
