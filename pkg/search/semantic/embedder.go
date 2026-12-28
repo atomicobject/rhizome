@@ -127,13 +127,14 @@ func (e *QueryEmbedder) compute(ctx context.Context, text string) (QueryEmbeddin
 // embedOnce embeds a single text and returns the embedding, from memory when
 // the provider is a RecentQueries that has it.
 func embedOnce(ctx context.Context, provider embeddings.Provider, text string) (embeddings.Embedding, error) {
-	recent, _ := provider.(*RecentQueries)
-	// A canceled request gets the provider's own error.
-	if recent != nil && ctx.Err() == nil {
-		if vector, ok := recent.get(text); ok {
-			return vector, nil
-		}
+	// Preserve the provider's own error for an already canceled request.
+	if recent, ok := provider.(*RecentQueries); ok && ctx.Err() == nil {
+		return recent.embed(ctx, text)
 	}
+	return sendQuery(ctx, provider, text)
+}
+
+func sendQuery(ctx context.Context, provider embeddings.Provider, text string) (embeddings.Embedding, error) {
 	indexingperf.AddCount(ctx, indexingperf.ProviderCalls, 1)
 	vecs, err := provider.EmbedTexts(embeddings.ForQuery(ctx), []string{text})
 	if err != nil {
@@ -141,10 +142,6 @@ func embedOnce(ctx context.Context, provider embeddings.Provider, text string) (
 	}
 	if len(vecs) != 1 {
 		return nil, fmt.Errorf("unexpected vector count: want 1, got %d", len(vecs))
-	}
-	// A provider can answer after its caller gave up; the request memo drops that answer too.
-	if recent != nil && ctx.Err() == nil {
-		recent.put(text, vecs[0])
 	}
 	return vecs[0], nil
 }
