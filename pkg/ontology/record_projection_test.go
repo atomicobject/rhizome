@@ -270,8 +270,9 @@ func TestPreparedRecordHostContainmentHasOptionalEdge(t *testing.T) {
 			p, err := PrepareDocument(recordFixtureRoot(t, "model.native", map[string]any{"rows": []any{map[string]any{"id": "A"}, map[string]any{"id": "B"}}}), schema)
 			require.NoError(t, err)
 			require.Len(t, p.rootProjection.Fields["rows"].ChildRefs, 2)
-			edges, err := buildNodeScopedEdges(nil, p.rootProjection, schema, nil, nil, 1)
+			edges, issues, err := buildNodeScopedEdges(nil, p.rootProjection, schema, nil, nil, 1)
 			require.NoError(t, err)
+			require.Empty(t, issues)
 			if edge == "" {
 				require.Empty(t, edges)
 			} else {

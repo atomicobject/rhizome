@@ -86,7 +86,8 @@ import (
 // keeps its own node, instead of replacing that one.
 // v43: a number without quotes in a text or ID field that loses its spelling
 // carries an unquoted_number issue.
-const OntologyMaterializationVersion = 43
+// v44: embedded link fields report missing and wrong-type targets.
+const OntologyMaterializationVersion = 44
 
 // ErrFutureOntologyMaterialization means the persisted ontology projection was
 // produced by a newer materializer than this binary understands.

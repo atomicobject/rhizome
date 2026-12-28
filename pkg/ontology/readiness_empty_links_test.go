@@ -147,9 +147,13 @@ type Team implements Section @node(locator: EMBEDDED) { lead: Person @link(inclu
 			runtime, err := PublishedRuntimeWithStore(ctx, indexer, vault, store)
 			require.NoError(t, err)
 			require.True(t, runtime.Ready)
-			require.Len(t, result.Issues, 1, "reported like any other link that finds no note")
-			require.Equal(t, "link_target_missing", result.Issues[0].Code)
-			require.Equal(t, "notes/empty.md", result.Issues[0].NotePath)
+			var fields []string
+			for _, issue := range result.Issues {
+				require.Equal(t, "link_target_missing", issue.Code)
+				require.Equal(t, "notes/empty.md", issue.NotePath)
+				fields = append(fields, issue.TypeName+"."+issue.FieldName)
+			}
+			require.ElementsMatch(t, []string{"Project.owners", "Team.lead"}, fields)
 
 			var links int
 			require.NoError(t, store.DB().QueryRowContext(ctx, `SELECT COUNT(*) FROM ontology_edges WHERE dst_path='people/owner.md' AND provenance='field'`).Scan(&links))
