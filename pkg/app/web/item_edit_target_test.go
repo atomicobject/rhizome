@@ -45,6 +45,7 @@ type ActionItem implements Section @node(locator: EMBEDDED) {
 
 type Party @node(paths: ["docs/playground/*.md"]) {
   title: String!
+  status: String
   actionItems: [ActionItem!] @contains(shape: CHECKBOX_ITEM, marker: "#action-item")
 }
 `)...), 0o644))

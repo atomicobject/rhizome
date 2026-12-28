@@ -191,6 +191,7 @@ func (s *Scope) hydrateStoreNotesLocked(ctx context.Context, pathsList []string,
 				rec.Title = firstNonEmptyString(row.Title, noteTitle(path, nil))
 			}
 			rec.UpdatedAt = row.Mtime
+			rec.ContentFingerprint = row.ContentHash
 			rec.Format = noteformat.FormatID(row.FormatID)
 			rec.SourceRepresentation = ontology.SourceRepresentationUTF8
 			rec.EvidenceRepresentation = ontology.EvidenceRepresentationProviderProjection

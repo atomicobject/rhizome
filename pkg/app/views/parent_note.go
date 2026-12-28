@@ -28,14 +28,16 @@ func hydrateParentNoteTitles(ctx context.Context, scope *noderead.Scope, rows []
 	if err != nil {
 		return rows, err
 	}
-	titles := make(map[string]string, len(notes))
+	type parent struct{ title, revision string }
+	parents := make(map[string]parent, len(notes))
 	for _, note := range notes {
-		titles[note.Ref.NotePath] = note.Title
+		parents[note.Ref.NotePath] = parent{note.Title, note.ContentFingerprint}
 	}
 	out := append([]TableRow(nil), rows...)
 	for i := range out {
 		if out[i].Ref.Kind == ontology.NodeKindEmbedded {
-			out[i].NoteTitle = titles[out[i].Ref.NotePath]
+			note := parents[out[i].Ref.NotePath]
+			out[i].NoteTitle, out[i].RowRevision = note.title, note.revision
 		}
 	}
 	return out, nil

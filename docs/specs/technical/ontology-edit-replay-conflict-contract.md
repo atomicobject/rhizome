@@ -3,7 +3,7 @@ type: TechnicalSpec
 summary: "Defines ontology edit replay invariants: canonical locator capture, safe rebase boundaries, conflict taxonomy, span ownership, restored-session behavior, and regression surfaces for source-preserving markdown edits."
 id: SPEC-0046
 spec-status: active
-last-updated: 2026-12-25
+last-updated: 2026-12-28
 aliases:
   - SPEC-0046
   - ontology-edit-replay-conflict-contract
@@ -77,6 +77,8 @@ Related governing specs, listed as paths instead of wikilinks so this spec does 
 - Before an operation is persisted in a web edit session, the server MUST resolve non-root node locators and copy the resolved `NodeID` and `Structural` fingerprint onto the operation.
 - Stored operations MUST keep enough identity to distinguish note roots, structural sections, and embedded nodes after headings or byte offsets drift.
 - A list-item offset MUST resolve in the exact source text and hash supplied by the caller. Accept the current file or the session’s current field-only preview if the source spans still correspond in order, shape, block ID and parent. Otherwise ask the caller to reload. A fingerprint in the path MUST agree with the item at that offset. Canonical operations replay by their separate structural fingerprint or block ID.
+- Embedded view rows carry an optional opaque `rowRevision` for the exact host source rendered, whether committed or staged. Forward it unchanged as `expected.rowRevision` from the first edit through draft recovery. Verify the locator and fingerprint together against that revision before mapping to a unique base target. A stale revision requires refresh even if another row now matches both identifiers. Once admitted, the canonical operation carries its base identity and field expectation. The row revision is consumed and cannot replace a raw offset's full source witness.
+- When edits to the same note are staged, a structural fingerprint can match a different sibling on disk. If the resolved node disagrees with the rendered identity, verify the fingerprint and locator together in the current preview and map through the corresponding source spans. Refuse stale or ambiguous targets.
 - `NodeRef.String()` MUST remain an author-facing locator only; conflict detection and session dirty state must use canonical identity that includes `NodeID`, `Kind`, and structural fingerprint when available.
 - Replaying a structural ref MUST reject a projection whose resolved structural fingerprint no longer matches the requested fingerprint.
 - Replaying a node-id ref without structural identity MUST reject a projection whose resolved node id changes.
@@ -131,6 +133,28 @@ Related governing specs, listed as paths instead of wikilinks so this spec does 
 - After a clean rebased preview, additional operations MUST capture their expected target state from that accepted current projection while preserving the session's verified original file base for recovery and final review.
 - Successful commits MUST clear session ops and refresh touched node workspaces; conflicted commits MUST keep ops available for review and retry.
 - Commit responses MUST use one `committed`, `unchanged`, `conflicted`, or `failed` outcome. Rebase remains an independent boolean and validation or publication details remain typed failure information; an empty change set MUST NOT imply failure.
+
+#### Guarded Save and recovery
+
+A guarded Save confirms one server-accepted draft. The server compares the exact submission while it owns the session lock. A revision alone cannot identify the draft because a restart can rebuild a different session at the same revision.
+
+| Exchange | Contract |
+| --- | --- |
+| Create | The client generates a unique `requestId`. The live session echoes it as `createRequestId` only at revision 1. A preview can confirm a lost create reply even when canonicalization changed the operation. A session rebuilt from a snapshot never echoes a create ID. |
+| Create, stage, get, preview | Return a positive `revision` and an opaque, nonempty `sessionWitness` for the session ID, revision, ordered canonical operations and verified base documents. The client stores the returned state intact. |
+| Stage | Send `requestId`, `expectedRevision`, `expectedWitness`, `ops` and the optional `replace` flag. A retry may add the previous accepted snapshot to rebuild a missing session. The same ID must retain the same guard, operations and replacement mode. |
+| Commit | Send `requestId`, `expectedRevision`, `expectedWitness` and the corresponding version 3 `snapshot`. Its session ID, revision, operations and bases must match the witness. An existing session must also match. |
+| Successful commit | Return `committed` or `unchanged`, `committedWitness` equal to the submitted witness, and a clean session with the next revision and its own `sessionWitness`. Retain `refLineage` for subsequent edits. A conflict or failure cannot confirm a Save. |
+| Refusal | HTTP 400 with `EDIT_COMMIT_REFUSED` confirms the server checked for an earlier success and refused the guarded Save before writing. Keep the draft and release the submitted request so the user can correct it. A generic bad request, receipt read error, or recovery error cannot establish that outcome. |
+| Replay | A matching commit retry returns the original result even after restart or subsequent edits. The receipt confirms a historical write. It cannot replace later staged work. Changed submissions under the same request ID fail. |
+
+Compare the guard before mutation, after checking for an exact retry. If two requests both miss the durable receipt, check again under the session lock. A material write publishes its compact receipt in the same repair journal as the files. An unchanged Save has no file transaction. If its separate receipt publication fails, the response warns that retry evidence may be lost on restart. Stage receipts last for the live session only.
+
+Keep local edits, the accepted snapshot and the unresolved request separate. Restore only the accepted snapshot. Recheck pending operations through stage. A local draft stays visible if recovery fails and supplies no overlay to unrelated reads. A clean preview alone cannot clear that draft. An unresolved Save keeps its original request and blocks later stages on that session. Retry confirms only the saved boundary. If newer edits remain, show **Saved earlier changes** and keep them for the next Save. A competing draft must never be replaced solely because the client learned its revision.
+
+Operation IDs correlate requests with local revisions. A preview offset can move to a sibling, so the client must preserve distinct target evidence even if their generated IDs collide. Resolve each reference against its source or verified lineage before combining field edits. Return the complete canonical operation list after stage, including any removals when an undo arrives under a new address. The client accepts those removals for the submitted edits and unchanged prior edits, preserving later local revisions.
+
+The witness is an equality check. Source admission, target witnesses, base verification and conflict checks still apply. Backends may encode witnesses differently. Each backend must recognize its own accepted states after restart. Older clients omit `expectedWitness` and retain the existing revision protocol. Older servers omit `sessionWitness` and provide no exact-state guarantee. A guarded request cannot fall back to unguarded success.
 
 ### Typed Values And Source Preservation
 

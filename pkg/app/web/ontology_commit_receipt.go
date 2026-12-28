@@ -21,8 +21,8 @@ type ontologyCommitReceipt struct {
 	Response       OntologyEditSessionResponse `json:"response"`
 }
 
-func (s *Server) readOntologyCommitReceipt(sessionID, requestID string, expectedRevision uint64, snapshot *OntologyEditSessionSnapshot) (OntologyEditSessionResponse, bool, error) {
-	path, err := s.ontologyCommitReceiptPath(sessionID, requestID)
+func (s *Server) readOntologyCommitReceipt(sessionID string, req OntologyEditSessionCommitRequest) (OntologyEditSessionResponse, bool, error) {
+	path, err := s.ontologyCommitReceiptPath(sessionID, req.RequestID)
 	if err != nil || path == "" {
 		return OntologyEditSessionResponse{}, false, err
 	}
@@ -37,13 +37,39 @@ func (s *Server) readOntologyCommitReceipt(sessionID, requestID string, expected
 	if err := json.Unmarshal(data, &receipt); err != nil {
 		return OntologyEditSessionResponse{}, false, fmt.Errorf("read edit commit receipt: %w", err)
 	}
-	if receipt.SessionID != sessionID || receipt.RequestID != strings.TrimSpace(requestID) {
+	if receipt.SessionID != sessionID || receipt.RequestID != strings.TrimSpace(req.RequestID) {
 		return OntologyEditSessionResponse{}, false, fmt.Errorf("edit commit receipt identity mismatch")
 	}
-	if snapshot != nil && receipt.SubmissionHash != ontologyCommitSubmissionHash(sessionID, expectedRevision, snapshot.Ops, snapshot.BaseDocuments) {
-		return OntologyEditSessionResponse{}, false, fmt.Errorf("commit request id %q was reused for a different submission", requestID)
+	if err := req.checkReceipt(sessionID, receipt.SubmissionHash, receipt.Response); err != nil {
+		return OntologyEditSessionResponse{}, false, err
 	}
 	return receipt.Response, true, nil
+}
+
+func (req OntologyEditSessionCommitRequest) checkReceipt(id, hash string, response OntologyEditSessionResponse) error {
+	if req.ExpectedWitness != "" || response.CommittedWitness != "" {
+		if req.ExpectedWitness == "" || req.ExpectedWitness != response.CommittedWitness || string(req.ExpectedWitness) != hash ||
+			response.SessionID != id || response.Revision != req.ExpectedRevision+1 ||
+			response.Status != OntologyEditSessionStatusClean || response.HasUncommittedChanges ||
+			(response.Outcome != ontology.CommitOutcomeCommitted && response.Outcome != ontology.CommitOutcomeUnchanged) ||
+			response.SessionWitness != editSessionWitness(id, response.Revision, nil, nil) {
+			return fmt.Errorf("edit session witness changed: commit request id %q was reused for a different submission", req.RequestID)
+		}
+		return req.ExpectedWitness.checkSnapshot(id, req.ExpectedRevision, req.Snapshot)
+	} else if snapshot := req.Snapshot; snapshot != nil && hash != ontologyCommitSubmissionHash(id, req.ExpectedRevision, snapshot.Ops, snapshot.BaseDocuments) {
+		return fmt.Errorf("commit request id %q was reused for a different submission", req.RequestID)
+	}
+	return nil
+}
+
+func (req OntologyEditSessionCommitRequest) cleanCommitResponse(response OntologyEditSessionResponse) OntologyEditSessionResponse {
+	response.SessionWitness = editSessionWitness(response.SessionID, response.Revision, nil, nil)
+	response.CommittedWitness = req.ExpectedWitness
+	if req.ExpectedWitness != "" {
+		response.BaseDocuments = nil
+		response.BaseFingerprints = nil
+	}
+	return response
 }
 
 func (s *Server) writeOntologyCommitReceipt(ctx context.Context, sessionID, requestID, submissionHash string, response OntologyEditSessionResponse) error {
@@ -75,6 +101,8 @@ func compactOntologyCommitReceiptResponse(response OntologyEditSessionResponse) 
 	return OntologyEditSessionResponse{
 		SessionID:              response.SessionID,
 		Revision:               response.Revision,
+		SessionWitness:         response.SessionWitness,
+		CommittedWitness:       response.CommittedWitness,
 		Status:                 response.Status,
 		Outcome:                response.Outcome,
 		TouchedPaths:           append([]string(nil), response.TouchedPaths...),

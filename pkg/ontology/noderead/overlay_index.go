@@ -284,17 +284,18 @@ func nodeRecordFromOverlayProjection(projection *ontology.NodeProjection, update
 		content = strings.TrimSpace(projection.Snapshot.Content[projection.Ref.StartByte:projection.Ref.EndByte])
 	}
 	return NodeRecord{
-		Ref:             projection.Ref,
-		Path:            projection.Ref.NotePath,
-		Title:           ontology.NodeTitle(projection),
-		Content:         content,
-		Frontmatter:     frontmatterWithTemporalText(projection.Snapshot.Frontmatter, projection.Type),
-		InlineProps:     projectionInlineProps(projection),
-		Tags:            snapshotTags(projection.Snapshot),
-		FieldValues:     nil,
-		projectedFields: captureProjectedFieldValues(projection),
-		TypeName:        projection.ResolvedType,
-		UpdatedAt:       updatedAt,
+		Ref:                projection.Ref,
+		ContentFingerprint: projection.Snapshot.ContentFingerprint,
+		Path:               projection.Ref.NotePath,
+		Title:              ontology.NodeTitle(projection),
+		Content:            content,
+		Frontmatter:        frontmatterWithTemporalText(projection.Snapshot.Frontmatter, projection.Type),
+		InlineProps:        projectionInlineProps(projection),
+		Tags:               snapshotTags(projection.Snapshot),
+		FieldValues:        nil,
+		projectedFields:    captureProjectedFieldValues(projection),
+		TypeName:           projection.ResolvedType,
+		UpdatedAt:          updatedAt,
 	}
 }
 

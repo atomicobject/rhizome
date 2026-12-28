@@ -174,6 +174,9 @@ func (s *Scope) nodeRecordFromProjectionLocked(ctx context.Context, projection *
 		UpdatedAt:       s.noteRowByPath[projection.Ref.NotePath].Mtime,
 		HasIssues:       s.issueByPath[projection.Ref.NotePath],
 	}
+	if projection.Snapshot != nil {
+		record.ContentFingerprint = projection.Snapshot.ContentFingerprint
+	}
 	if projection.Record != nil {
 		native := projection.SourceContent()
 		record.Content = native.Text

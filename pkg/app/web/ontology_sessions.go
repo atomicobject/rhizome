@@ -9,6 +9,7 @@ import (
 	"fmt"
 	ontoschema "github.com/atomicobject/rhizome/pkg/ontology/schema"
 	"path/filepath"
+	"slices"
 	"sort"
 	"strings"
 	"sync"
@@ -21,18 +22,19 @@ import (
 )
 
 type ontologyEditSession struct {
-	mu         sync.Mutex
-	deleted    atomic.Bool
-	ID         string
-	Revision   uint64
-	CreatedAt  time.Time
-	UpdatedAt  time.Time
-	Ops        []OntologyEditOp
-	Editor     *ontology.EditSession
-	Rebased    bool
-	StalePaths []string
-	Overlay    *ontologyEditSessionReadOverlayCache
-	Receipts   map[string]ontologyEditRequestReceipt
+	mu              sync.Mutex
+	deleted         atomic.Bool
+	ID              string
+	CreateRequestID string
+	Revision        uint64
+	CreatedAt       time.Time
+	UpdatedAt       time.Time
+	Ops             []OntologyEditOp
+	Editor          *ontology.EditSession
+	Rebased         bool
+	StalePaths      []string
+	Overlay         *ontologyEditSessionReadOverlayCache
+	Receipts        map[string]ontologyEditRequestReceipt
 }
 
 type ontologyEditSessionReadOverlayCache struct {
@@ -56,22 +58,33 @@ type ontologyEditSessionReadOverlayCacheKey struct {
 }
 
 func (s *Server) createOntologyEditSession(now time.Time, preferredID string, ops []OntologyEditOp, editor *ontology.EditSession) (*ontologyEditSession, error) {
+	return s.registerOntologyEditSession(now, preferredID, ops, editor, nil, "")
+}
+
+func (s *Server) registerOntologyEditSession(now time.Time, preferredID string, ops []OntologyEditOp, editor *ontology.EditSession, restored *OntologyEditSessionSnapshot, createRequestID string) (*ontologyEditSession, error) {
 	id := strings.TrimSpace(preferredID)
 	if id == "" {
 		id = newOntologyEditSessionID()
 	}
 	session := &ontologyEditSession{
-		ID:        id,
-		Revision:  1,
-		CreatedAt: now,
-		UpdatedAt: now,
-		Ops:       cloneOntologyEditOps(ops),
-		Editor:    editor,
-		Receipts:  make(map[string]ontologyEditRequestReceipt),
+		ID:              id,
+		CreateRequestID: createRequestID,
+		Revision:        1,
+		CreatedAt:       now,
+		UpdatedAt:       now,
+		Ops:             cloneOntologyEditOps(ops),
+		Editor:          editor,
+		Receipts:        make(map[string]ontologyEditRequestReceipt),
+	}
+	if restored != nil {
+		session.Revision = max(1, restored.Revision)
 	}
 	s.editSessionsMu.Lock()
 	defer s.editSessionsMu.Unlock()
-	if _, exists := s.editSessions[session.ID]; exists {
+	if existing, exists := s.editSessions[session.ID]; exists {
+		if restored != nil {
+			return existing, nil
+		}
 		return nil, fmt.Errorf("edit session %q already exists", session.ID)
 	}
 	if coordinator := s.runtime.RepairPathCoordinator(); coordinator != nil {
@@ -127,6 +140,10 @@ func (session *ontologyEditSession) lockLive() error {
 }
 
 func (s *Server) ensureOntologyEditSession(ctx context.Context, defs *ontologyDefinitions, sessionID string, snapshot *OntologyEditSessionSnapshot) (*ontologyEditSession, error) {
+	return s.ensureEditSessionWithWitness(defs, sessionID, snapshot, 0, "")
+}
+
+func (s *Server) ensureEditSessionWithWitness(defs *ontologyDefinitions, sessionID string, snapshot *OntologyEditSessionSnapshot, expectedRevision uint64, witness OntologyEditWitness) (*ontologyEditSession, error) {
 	if session, ok := s.ontologyEditSession(sessionID); ok {
 		return session, nil
 	}
@@ -138,6 +155,11 @@ func (s *Server) ensureOntologyEditSession(ctx context.Context, defs *ontologyDe
 	}
 	if err := s.admitOntologyEditOps(snapshot.Ops); err != nil {
 		return nil, err
+	}
+	if witness != "" {
+		if err := witness.checkSnapshot(sessionID, expectedRevision, snapshot); err != nil {
+			return nil, err
+		}
 	}
 	if err := validateOntologyEditSnapshotBases(snapshot); err != nil {
 		return nil, err
@@ -157,16 +179,10 @@ func (s *Server) ensureOntologyEditSession(ctx context.Context, defs *ontologyDe
 	if err != nil {
 		return nil, err
 	}
-	restored, err := s.createOntologyEditSession(time.Now(), restoredID, canonicalOps, editor)
-	if err != nil {
-		return nil, err
+	if witness != "" && !slices.Equal(snapshot.BaseDocuments, editor.BaseDocuments()) {
+		return nil, fmt.Errorf("edit session witness changed: restored edits differ from the snapshot")
 	}
-	restored.mu.Lock()
-	if snapshot.Revision > restored.Revision {
-		restored.Revision = snapshot.Revision
-	}
-	restored.mu.Unlock()
-	return restored, nil
+	return s.registerOntologyEditSession(time.Now(), restoredID, canonicalOps, editor, snapshot, "")
 }
 
 func newOntologyEditSessionID() string {
@@ -210,13 +226,13 @@ func (s *Server) buildOntologyEditSessionResponse(ctx context.Context, session *
 		return OntologyEditSessionResponse{}, err
 	}
 	defer session.mu.Unlock()
-	return s.buildOntologyEditSessionResponseLocked(ctx, session, defs, revalidate, includePlan)
+	return s.buildOntologyEditSessionResponseLocked(ctx, session, defs, revalidate, includePlan, nil)
 }
 
 // buildOntologyEditSessionResponseLocked requires session.mu. Keeping response
 // construction under the same lease as a mutation prevents a later request
 // from being mistaken for the acknowledgement of an earlier client revision.
-func (s *Server) buildOntologyEditSessionResponseLocked(ctx context.Context, session *ontologyEditSession, defs *ontologyDefinitions, revalidate bool, includePlan bool) (OntologyEditSessionResponse, error) {
+func (s *Server) buildOntologyEditSessionResponseLocked(ctx context.Context, session *ontologyEditSession, defs *ontologyDefinitions, revalidate bool, includePlan bool, precomputedPlan *ontology.CommitPlan) (OntologyEditSessionResponse, error) {
 	response := OntologyEditSessionResponse{
 		SessionID:              session.ID,
 		Revision:               session.Revision,
@@ -231,15 +247,21 @@ func (s *Server) buildOntologyEditSessionResponseLocked(ctx context.Context, ses
 		CreatedAt:              session.CreatedAt,
 		UpdatedAt:              session.UpdatedAt,
 	}
+	if session.Revision == 1 {
+		response.CreateRequestID = session.CreateRequestID
+	}
 	if !revalidate {
-		if session.Editor != nil && len(response.Ops) > 0 {
+		if precomputedPlan != nil {
+			response.BaseFingerprints = baseFingerprintsFromPlan(*precomputedPlan)
+		} else if session.Editor != nil && len(response.Ops) > 0 {
 			plan, err := session.Editor.Preview(ctx)
 			if err != nil {
 				return OntologyEditSessionResponse{}, err
 			}
 			response.BaseFingerprints = baseFingerprintsFromPlan(plan)
-			response.BaseDocuments = session.Editor.BaseDocuments()
 		}
+		response.BaseDocuments = session.Editor.BaseDocuments()
+		response.SessionWitness = editSessionWitness(session.ID, session.Revision, session.Ops, response.BaseDocuments)
 		response.Rebased = session.Rebased
 		response.StalePaths = append([]string(nil), session.StalePaths...)
 		if len(response.Ops) == 0 {
@@ -258,6 +280,7 @@ func (s *Server) buildOntologyEditSessionResponseLocked(ctx context.Context, ses
 	response.Status = ontologyEditSessionStatus(response.Ops, plan, conflicts)
 	response.BaseFingerprints = baseFingerprintsFromPlan(plan)
 	response.BaseDocuments = session.Editor.BaseDocuments()
+	response.SessionWitness = editSessionWitness(session.ID, session.Revision, session.Ops, response.BaseDocuments)
 	response.StalePaths = stalePathsFromPlan(plan)
 	response.Rebased = planHasRebased(plan)
 	response.Conflicts = attachOntologyConflictOperationIDs(conflicts, response.Ops)

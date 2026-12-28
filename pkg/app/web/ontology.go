@@ -853,16 +853,16 @@ func (s *Server) createOntologyEditSessionResponse(ctx context.Context, req Onto
 	if err != nil {
 		return OntologyEditSessionResponse{}, err
 	}
-	session, err := s.prepareOntologyEditSession(ctx, defs, req.SessionID, req.Ops)
+	session, err := s.prepareOntologyEditSession(ctx, defs, req)
 	if err != nil {
 		return OntologyEditSessionResponse{}, err
 	}
 	return s.buildOntologyEditSessionResponse(ctx, session, defs, false, false)
 }
 
-func (s *Server) prepareOntologyEditSession(ctx context.Context, defs *ontologyDefinitions, sessionID string, ops []OntologyEditOp) (*ontologyEditSession, error) {
+func (s *Server) prepareOntologyEditSession(ctx context.Context, defs *ontologyDefinitions, req OntologyEditSessionCreateRequest) (*ontologyEditSession, error) {
 	now := time.Now()
-	canonicalOps, err := s.canonicalizeOntologyEditOps(ctx, defs, ops)
+	canonicalOps, err := s.canonicalizeOntologyEditOps(ctx, defs, req.Ops)
 	if err != nil {
 		return nil, err
 	}
@@ -874,7 +874,12 @@ func (s *Server) prepareOntologyEditSession(ctx context.Context, defs *ontologyD
 	if err != nil {
 		return nil, err
 	}
-	return s.createOntologyEditSession(now, sessionID, canonicalOps, editor)
+	if len(canonicalOps) > 0 {
+		if _, err := editor.Preview(ctx); err != nil {
+			return nil, err
+		}
+	}
+	return s.registerOntologyEditSession(now, req.SessionID, canonicalOps, editor, nil, req.RequestID)
 }
 
 func (s *Server) getOntologyEditSessionResponse(ctx context.Context, sessionID string) (OntologyEditSessionResponse, error) {
@@ -904,7 +909,14 @@ func (s *Server) stageOntologyEditSessionResponse(ctx context.Context, sessionID
 	if len(req.Ops) == 0 {
 		return OntologyEditSessionResponse{}, fmt.Errorf("ops are required")
 	}
-	session, err := s.ensureOntologyEditSession(ctx, defs, sessionID, stageRecoverySnapshot(req.Snapshot))
+	if err := req.ExpectedWitness.validateRequest(req.RequestID, req.ExpectedRevision); err != nil {
+		return OntologyEditSessionResponse{}, err
+	}
+	snapshot := req.Snapshot
+	if req.ExpectedWitness == "" {
+		snapshot = stageRecoverySnapshot(snapshot)
+	}
+	session, err := s.ensureEditSessionWithWitness(defs, sessionID, snapshot, req.ExpectedRevision, req.ExpectedWitness)
 	if err != nil {
 		return OntologyEditSessionResponse{}, err
 	}
@@ -914,6 +926,9 @@ func (s *Server) stageOntologyEditSessionResponse(ctx context.Context, sessionID
 	defer session.mu.Unlock()
 	receiptKey := ontologyEditRequestReceiptKey("stage", req.RequestID)
 	requestHash := ontologyEditOpsHash(req.Ops) + fmt.Sprintf("|replace=%t", req.Replace)
+	if req.ExpectedWitness != "" {
+		requestHash += fmt.Sprintf("|revision=%d|witness=%s", req.ExpectedRevision, req.ExpectedWitness)
+	}
 	if receiptKey != "" {
 		if receipt, ok := session.Receipts[receiptKey]; ok {
 			if receipt.RequestHash != requestHash {
@@ -922,10 +937,10 @@ func (s *Server) stageOntologyEditSessionResponse(ctx context.Context, sessionID
 			return receipt.Response, nil
 		}
 	}
-	if req.ExpectedRevision != 0 && req.ExpectedRevision != session.Revision {
-		return OntologyEditSessionResponse{}, fmt.Errorf("edit session revision changed: expected %d, current %d", req.ExpectedRevision, session.Revision)
-	}
 	baseDocuments := session.Editor.BaseDocuments()
+	if err := session.checkEditGuardLocked(req.ExpectedRevision, req.ExpectedWitness, baseDocuments); err != nil {
+		return OntologyEditSessionResponse{}, err
+	}
 	canonicalOps, err := s.canonicalizeOntologyEditOpsForSessionLocked(ctx, defs, session, req.Ops)
 	if err != nil {
 		return OntologyEditSessionResponse{}, err
@@ -942,6 +957,14 @@ func (s *Server) stageOntologyEditSessionResponse(ctx context.Context, sessionID
 	if err != nil {
 		return OntologyEditSessionResponse{}, err
 	}
+	var previewPlan *ontology.CommitPlan
+	if len(effectiveOps) > 0 {
+		plan, err := editor.Preview(ctx)
+		if err != nil {
+			return OntologyEditSessionResponse{}, err
+		}
+		previewPlan = &plan
+	}
 	if coordinator := s.runtime.RepairPathCoordinator(); coordinator != nil {
 		if err := coordinator.SetManualPaths(s.validationVaultIdentity(), session.ID, touchedPathsFromOps(effectiveOps)); err != nil {
 			return OntologyEditSessionResponse{}, err
@@ -954,7 +977,7 @@ func (s *Server) stageOntologyEditSessionResponse(ctx context.Context, sessionID
 	session.invalidateReadOverlayCacheLocked()
 	session.Revision++
 	session.UpdatedAt = time.Now()
-	resp, err := s.buildOntologyEditSessionResponseLocked(ctx, session, defs, false, false)
+	resp, err := s.buildOntologyEditSessionResponseLocked(ctx, session, defs, false, false, previewPlan)
 	if err != nil {
 		return OntologyEditSessionResponse{}, err
 	}
@@ -992,10 +1015,16 @@ func (s *Server) previewOntologyEditSessionResponse(ctx context.Context, session
 }
 
 func (s *Server) commitOntologyEditSessionResponse(ctx context.Context, sessionID string, req OntologyEditSessionCommitRequest) (OntologyEditSessionResponse, error) {
+	if err := req.ExpectedWitness.validateRequest(req.RequestID, req.ExpectedRevision); err != nil {
+		return OntologyEditSessionResponse{}, err
+	}
+	if req.ExpectedWitness != "" && req.Snapshot == nil {
+		return OntologyEditSessionResponse{}, fmt.Errorf("edit session witness changed: missing version 3 snapshot")
+	}
 	if err := s.recoverPendingOntologyEditRepairs(ctx); err != nil {
 		return OntologyEditSessionResponse{}, err
 	}
-	if receipt, ok, err := s.readOntologyCommitReceipt(sessionID, req.RequestID, req.ExpectedRevision, req.Snapshot); err != nil {
+	if receipt, ok, err := s.readOntologyCommitReceipt(sessionID, req); err != nil {
 		return OntologyEditSessionResponse{}, err
 	} else if ok {
 		return receipt, nil
@@ -1004,61 +1033,11 @@ func (s *Server) commitOntologyEditSessionResponse(ctx context.Context, sessionI
 	if err != nil {
 		return OntologyEditSessionResponse{}, err
 	}
-	session, err := s.ensureOntologyEditSession(ctx, defs, sessionID, req.Snapshot)
+	session, err := s.ensureEditSessionWithWitness(defs, sessionID, req.Snapshot, req.ExpectedRevision, req.ExpectedWitness)
 	if err != nil {
 		return OntologyEditSessionResponse{}, err
 	}
-	if err := session.lockLive(); err != nil {
-		return OntologyEditSessionResponse{}, err
-	}
-	// An unchanged commit clears its operations before the separate retry
-	// receipt is published. If that publication was canceled, a retry must use
-	// the original submission hash retained in memory, not hash the now-clean
-	// session and misclassify the same request ID as a different submission.
-	var cachedUnchanged *ontologyEditRequestReceipt
-	if key := ontologyEditRequestReceiptKey("commit", req.RequestID); key != "" {
-		if cached, ok := session.Receipts[key]; ok && cached.Response.Outcome == ontology.CommitOutcomeUnchanged {
-			if req.Snapshot != nil {
-				if ontologyCommitSubmissionHash(sessionID, req.ExpectedRevision, req.Snapshot.Ops, req.Snapshot.BaseDocuments) != cached.RequestHash {
-					session.mu.Unlock()
-					return OntologyEditSessionResponse{}, fmt.Errorf("commit request id %q was reused for a different submission", req.RequestID)
-				}
-				cachedUnchanged = &cached
-			} else if len(session.Ops) == 0 && session.Revision == cached.Response.Revision &&
-				(req.ExpectedRevision == 0 || req.ExpectedRevision+1 == session.Revision) {
-				cachedUnchanged = &cached
-			}
-		}
-	}
-	commitBases := []ontology.EditBaseDocument(nil)
-	if session.Editor != nil {
-		commitBases = session.Editor.BaseDocuments()
-	}
-	if len(commitBases) == 0 {
-		commitBases, err = editBaseDocumentsFromOps(session.Ops)
-		if err != nil {
-			session.mu.Unlock()
-			return OntologyEditSessionResponse{}, err
-		}
-	}
-	commitSubmissionHash := ontologyCommitSubmissionHash(session.ID, req.ExpectedRevision, session.Ops, commitBases)
-	session.mu.Unlock()
-	var resp OntologyEditSessionResponse
-	if cachedUnchanged != nil {
-		resp = cachedUnchanged.Response
-		commitSubmissionHash = cachedUnchanged.RequestHash
-	} else {
-		resp, err = s.commitTransientOntologyEditSession(ctx, session, defs, req.RequestID, req.ExpectedRevision)
-		if err != nil {
-			return OntologyEditSessionResponse{}, err
-		}
-	}
-	if resp.Outcome == ontology.CommitOutcomeUnchanged && strings.TrimSpace(req.RequestID) != "" {
-		if err := s.writeOntologyCommitReceipt(ctx, sessionID, req.RequestID, commitSubmissionHash, resp); err != nil {
-			resp.Warnings = append(resp.Warnings, fmt.Sprintf("saved, but could not persist the retry receipt: %v", err))
-		}
-	}
-	return resp, nil
+	return s.commitTransientOntologyEditSession(ctx, session, defs, req)
 }
 
 func (s *Server) recoverPendingOntologyEditRepairs(ctx context.Context) error {
@@ -1097,15 +1076,44 @@ func (s *Server) recoverPendingOntologyEditRepairs(ctx context.Context) error {
 	return nil
 }
 
-func (s *Server) commitTransientOntologyEditSession(ctx context.Context, session *ontologyEditSession, defs *ontologyDefinitions, requestID string, expectedRevision uint64) (OntologyEditSessionResponse, error) {
+func (s *Server) commitTransientOntologyEditSession(ctx context.Context, session *ontologyEditSession, defs *ontologyDefinitions, req OntologyEditSessionCommitRequest) (OntologyEditSessionResponse, error) {
 	if err := session.lockLive(); err != nil {
 		return OntologyEditSessionResponse{}, err
 	}
-	defer session.mu.Unlock()
-	bases := []ontology.EditBaseDocument(nil)
-	if session.Editor != nil {
-		bases = session.Editor.BaseDocuments()
+	receiptKey := ontologyEditRequestReceiptKey("commit", req.RequestID)
+	resp, err := s.commitOntologyEditSessionLocked(ctx, session, defs, req, receiptKey)
+	// An unchanged save has no source transaction. Keep its original hash for
+	// retries even if publication is canceled after the session was cleared.
+	submissionHash := session.Receipts[receiptKey].RequestHash
+	session.mu.Unlock()
+	if err == nil && resp.Outcome == ontology.CommitOutcomeUnchanged && receiptKey != "" {
+		if err := s.writeOntologyCommitReceipt(ctx, session.ID, req.RequestID, submissionHash, resp); err != nil {
+			resp.Warnings = append(resp.Warnings, fmt.Sprintf("saved, but could not persist the retry receipt: %v", err))
+		}
 	}
+	return resp, err
+}
+
+func (s *Server) commitOntologyEditSessionLocked(ctx context.Context, session *ontologyEditSession, defs *ontologyDefinitions, req OntologyEditSessionCommitRequest, receiptKey string) (OntologyEditSessionResponse, error) {
+	cached, found := session.Receipts[receiptKey]
+	if found && (cached.Response.Outcome == ontology.CommitOutcomeCommitted || cached.Response.Outcome == ontology.CommitOutcomeUnchanged) {
+		if err := req.checkReceipt(session.ID, cached.RequestHash, cached.Response); err != nil {
+			return OntologyEditSessionResponse{}, err
+		}
+		if cached.Response.Outcome == ontology.CommitOutcomeCommitted {
+			return compactOntologyCommitReceiptResponse(cached.Response), nil
+		}
+		if req.Snapshot != nil || (len(session.Ops) == 0 && session.Revision == cached.Response.Revision &&
+			(req.ExpectedRevision == 0 || req.ExpectedRevision+1 == session.Revision)) {
+			return cached.Response, nil
+		}
+	}
+	if req.ExpectedWitness != "" {
+		if err := req.ExpectedWitness.checkSnapshot(session.ID, req.ExpectedRevision, req.Snapshot); err != nil {
+			return OntologyEditSessionResponse{}, err
+		}
+	}
+	bases := session.Editor.BaseDocuments()
 	if len(bases) == 0 {
 		var err error
 		bases, err = editBaseDocumentsFromOps(session.Ops)
@@ -1113,33 +1121,33 @@ func (s *Server) commitTransientOntologyEditSession(ctx context.Context, session
 			return OntologyEditSessionResponse{}, err
 		}
 	}
-	receiptKey := ontologyEditRequestReceiptKey("commit", requestID)
-	requestHash := ontologyCommitSubmissionHash(session.ID, expectedRevision, session.Ops, bases)
-	if receiptKey != "" {
-		if receipt, ok := session.Receipts[receiptKey]; ok {
-			if receipt.RequestHash != requestHash {
-				return OntologyEditSessionResponse{}, fmt.Errorf("commit request id %q was reused for a different submission", requestID)
-			}
-			return receipt.Response, nil
-		}
+	if err := session.checkEditGuardLocked(req.ExpectedRevision, req.ExpectedWitness, bases); err != nil {
+		return OntologyEditSessionResponse{}, err
 	}
-	if expectedRevision != 0 && expectedRevision != session.Revision {
-		return OntologyEditSessionResponse{}, fmt.Errorf("edit session revision changed: expected %d, current %d", expectedRevision, session.Revision)
+	requestHash := string(req.ExpectedWitness)
+	if requestHash == "" {
+		requestHash = ontologyCommitSubmissionHash(session.ID, req.ExpectedRevision, session.Ops, bases)
+	}
+	if found {
+		if cached.RequestHash != requestHash {
+			return OntologyEditSessionResponse{}, fmt.Errorf("commit request id %q was reused for a different submission", req.RequestID)
+		}
+		return cached.Response, nil
 	}
 	editor, err := s.replayOntologyEditOpsWithBases(defs, session.Ops, bases)
 	if err != nil {
-		return OntologyEditSessionResponse{}, fmt.Errorf("revalidate edits against the current ontology: %w", err)
+		return OntologyEditSessionResponse{}, req.refusedBeforeWrite(fmt.Errorf("revalidate edits against the current ontology: %w", err))
 	}
 	session.Editor = editor
 	ops := cloneOntologyEditOps(session.Ops)
 	validationPlan, refLineage, replayConflicts, err := session.Editor.PreviewCurrentWithRefLineage(ctx)
 	if err != nil {
-		return OntologyEditSessionResponse{}, err
+		return OntologyEditSessionResponse{}, req.refusedBeforeWrite(err)
 	}
 	if len(replayConflicts) == 0 {
 		replayConflicts, err = s.validateOntologyRelationOpsAgainstPlan(ctx, defs, ops, validationPlan)
 		if err != nil {
-			return OntologyEditSessionResponse{}, err
+			return OntologyEditSessionResponse{}, req.refusedBeforeWrite(err)
 		}
 	}
 	if len(replayConflicts) > 0 {
@@ -1189,8 +1197,8 @@ func (s *Server) commitTransientOntologyEditSession(ctx context.Context, session
 				NoteMetadata: s.noteMetadata, NoteReader: noteReader,
 			},
 		}
-		if strings.TrimSpace(requestID) != "" {
-			artifact, artifactErr := s.ontologyCommitReceiptArtifact(session.ID, requestID, requestHash, resp)
+		if receiptKey != "" {
+			artifact, artifactErr := s.ontologyCommitReceiptArtifact(session.ID, req.RequestID, requestHash, req.cleanCommitResponse(resp))
 			if artifactErr != nil {
 				return OntologyEditSessionResponse{}, artifactErr
 			}
@@ -1226,6 +1234,7 @@ func (s *Server) commitTransientOntologyEditSession(ctx context.Context, session
 	session.Revision++
 	session.UpdatedAt = time.Now()
 	resp.Revision = session.Revision
+	resp = req.cleanCommitResponse(resp)
 	if coordinator := s.runtime.RepairPathCoordinator(); coordinator != nil {
 		coordinator.ReleaseManualSession(s.validationVaultIdentity(), session.ID)
 	}

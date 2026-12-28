@@ -3,6 +3,7 @@ package web
 import (
 	"context"
 	"errors"
+	"slices"
 	"strings"
 	"time"
 
@@ -11,7 +12,10 @@ import (
 	ontoschema "github.com/atomicobject/rhizome/pkg/ontology/schema"
 )
 
-var errStaleItem = errors.New("This note changed. Please reload it and try again.")
+var (
+	errStaleItem          = errors.New("This note changed. Please reload it and try again.")
+	errPreviewUnavailable = errors.New("Save the staged text edits on this note before editing its embedded rows, or reload and try again.")
+)
 
 // A #struct: path accompanies browser clicks, but only the separate Structural
 // field makes the resolver prefer a fingerprint over an offset.
@@ -61,8 +65,9 @@ func retainStagedItemTarget(op *OntologyEditOp, ops []OntologyEditOp) {
 // An offset is valid only in the rendered source. A request can refer to disk
 // or to a verified preview that preserves item order. Never try the offset in both.
 type itemEditTargets struct {
-	preview *ontology.CommitPlan
-	staged  map[string]*stagedItems
+	preview   *ontology.CommitPlan
+	conflicts []ontology.ConflictReport
+	staged    map[string]*stagedItems
 }
 
 type stagedItems struct {
@@ -72,7 +77,7 @@ type stagedItems struct {
 
 func (targets *itemEditTargets) resolve(ctx context.Context, scope *noderead.Scope, schema *ontoschema.Schema, session *ontologyEditSession, ref ontology.NodeRef, op OntologyEditOp) (*ontology.NodeProjection, error) {
 	expected := op.Expected
-	if expected == nil || expected.SourceHash == "" {
+	if expected == nil || expected.SourceHash == "" && expected.RowRevision == "" {
 		return nil, errStaleItem
 	}
 	note, err := scope.Projection(ctx, ontology.NodeRef{NotePath: ref.NotePath, Kind: ontology.NodeKindNote})
@@ -85,30 +90,105 @@ func (targets *itemEditTargets) resolve(ctx context.Context, scope *noderead.Sco
 	current := note.Snapshot
 	shown := current
 	var ids map[string]string
-	if expected.SourceHash != current.ContentFingerprint {
+	revision := expected.RowRevision
+	if revision == "" {
+		revision = expected.SourceHash
+	}
+	if revision != current.ContentFingerprint {
 		staged, err := targets.stagedItems(ctx, session, current, op)
 		if err != nil {
 			return nil, err
 		}
 		shown, ids = staged.shown, staged.currentIDs
 	}
-	if shown.ContentFingerprint != expected.SourceHash || shown.Content != expected.SourceContent {
+	if shown.ContentFingerprint != revision || expected.SourceHash != "" && (revision != expected.SourceHash || shown.Content != expected.SourceContent) {
 		return nil, errStaleItem
 	}
-	item, err := ontology.ProjectNodeFromSnapshot(shown, schema, ref)
-	if err != nil || ref.NodeID != "" && ref.NodeID != item.Ref.NodeID {
+	// Resolve the rendered position first. Identical preview rows can share
+	// a fingerprint even though they map back to distinct durable items.
+	locator := ref
+	locator.Structural = ""
+	item, err := ontology.ProjectNodeFromSnapshot(shown, schema, locator)
+	if err != nil || ref.NodeID != "" && ref.NodeID != item.Ref.NodeID ||
+		ref.Structural != "" && !matchesRenderedTarget(ref, item.Ref) {
 		return nil, errStaleItem
 	}
 	if fingerprint, ok := strings.CutPrefix(ref.Fragment, "struct:"); ok && fingerprint != item.Ref.Structural {
 		return nil, errStaleItem
 	}
 	if ids != nil {
-		item, err = ontology.ProjectNodeFromSnapshot(current, schema, ontology.NodeRef{
-			NotePath: ref.NotePath, NodeID: ids[item.Ref.NodeID], Kind: ontology.NodeKindEmbedded,
-		})
-		if err != nil {
-			return nil, err
+		return projectPairedItem(current, schema, ids[item.Ref.NodeID])
+	}
+	return ontology.ProjectNodeFromSnapshot(current, schema, item.Ref)
+}
+
+func matchesRenderedTarget(ref, resolved ontology.NodeRef) bool {
+	if ref.Structural != resolved.Structural {
+		return false
+	}
+	if ref.NodeID != "" {
+		return ref.NodeID == resolved.NodeID
+	}
+	return !ontology.NamesListItem(ref.Fragment) || ref.Fragment == resolved.Fragment
+}
+
+func needsPreviewTarget(session *ontologyEditSession, ref ontology.NodeRef) bool {
+	if session == nil || ref.Kind == ontology.NodeKindNote || ref.Structural == "" || strings.Contains(ref.NodeID, "#^") || strings.HasPrefix(ref.Fragment, "^") {
+		return false
+	}
+	return slices.ContainsFunc(session.Ops, func(op OntologyEditOp) bool {
+		return modifiedOpNotePath(op) == ref.NotePath
+	})
+}
+
+// Without a row revision, a fingerprint at a new offset can be a stale
+// click on a sibling. Never resolve the same rendered address two ways.
+func (targets *itemEditTargets) resolveUnversioned(ctx context.Context, session *ontologyEditSession, schema *ontoschema.Schema, disk *ontology.NodeProjection, ref ontology.NodeRef) (*ontology.NodeProjection, error) {
+	if disk.Snapshot == nil {
+		return nil, errStaleItem
+	}
+	onDisk := matchesRenderedTarget(ref, disk.Ref)
+	staged, err := targets.stagedItems(ctx, session, disk.Snapshot, OntologyEditOp{})
+	if err != nil {
+		if errors.Is(err, errPreviewUnavailable) && onDisk {
+			return disk, nil
 		}
+		return nil, err
+	}
+	locator := ref
+	locator.Structural = ""
+	shown, err := ontology.ProjectNodeFromSnapshot(staged.shown, schema, locator)
+	if err != nil || !matchesRenderedTarget(ref, shown.Ref) {
+		if onDisk {
+			return disk, nil
+		}
+		return nil, errStaleItem
+	}
+	original := staged.currentIDs[shown.Ref.NodeID]
+	if onDisk && original == disk.Ref.NodeID {
+		return disk, nil
+	}
+	if onDisk || original == disk.Ref.NodeID {
+		return nil, errStaleItem
+	}
+	// A rename can take a sibling's old title. Only an exact, unique
+	// preview ref can identify the renamed item for an undo.
+	unique, err := ontology.ProjectNodeFromSnapshot(staged.shown, schema, ref)
+	if err != nil || unique.Ref.NodeID != shown.Ref.NodeID {
+		return nil, errStaleItem
+	}
+	return projectPairedItem(disk.Snapshot, schema, original)
+}
+
+func projectPairedItem(current *ontology.DocumentSnapshot, schema *ontoschema.Schema, id string) (*ontology.NodeProjection, error) {
+	if id == "" {
+		return nil, errStaleItem
+	}
+	item, err := ontology.ProjectNodeFromSnapshot(current, schema, ontology.NodeRef{
+		NotePath: current.NotePath, NodeID: id, Kind: ontology.NodeKindEmbedded,
+	})
+	if err != nil {
+		return nil, err
 	}
 	// The durable identity must resolve uniquely, even when an offset was exact.
 	return ontology.ProjectNodeFromSnapshot(current, schema, item.Ref)
@@ -130,12 +210,12 @@ func (targets *itemEditTargets) stagedItems(ctx context.Context, session *ontolo
 			continue
 		}
 		if strings.TrimSpace(op.Kind) != "ensureBlockID" {
-			return nil, errStaleItem
+			return nil, errPreviewUnavailable
 		}
 		if id := strings.TrimPrefix(strings.TrimSpace(op.BlockID), "^"); id != "" {
 			addedIDs[id] = true
 		}
-		if link && op.Expected != nil && op.Expected.SourceHash == incoming.Expected.SourceHash {
+		if link && incoming.Expected != nil && op.Expected != nil && op.Expected.SourceHash == incoming.Expected.SourceHash {
 			priorSource = true
 		}
 	}
@@ -144,11 +224,12 @@ func (targets *itemEditTargets) stagedItems(ctx context.Context, session *ontolo
 		if err != nil {
 			return nil, err
 		}
-		if len(conflicts) != 0 {
-			return nil, errStaleItem
-		}
 		targets.preview = &plan
+		targets.conflicts = conflicts
 		targets.staged = make(map[string]*stagedItems)
+	}
+	if slices.ContainsFunc(targets.conflicts, func(c ontology.ConflictReport) bool { return c.NotePath == path }) {
+		return nil, errPreviewUnavailable
 	}
 	for _, file := range targets.preview.Files {
 		if file.NotePath != path || file.CurrentFingerprint != current.ContentFingerprint {

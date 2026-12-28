@@ -39,6 +39,7 @@ type HydrateOptions struct {
 // NodeRecord is the hydrated read-side representation of a note, section, or
 // embedded ontology node.
 type NodeRecord struct {
+	ContentFingerprint     string `json:"-"`
 	Ref                    ontology.NodeRef
 	Path                   string
 	Title                  string
