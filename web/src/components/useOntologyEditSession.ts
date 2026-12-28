@@ -46,6 +46,11 @@ import {
 } from "./editing/editSessionState";
 import { clearPersistedEditorDraft, EDITOR_REJECTED_EVENT } from "./editing/draftStorage";
 
+type StageBase = {
+  ops: OntologyEditOp[];
+  revisions: Map<string, number>;
+};
+
 function useOntologyEditSessionState(vaultKey: string | null) {
   const queryClient = useQueryClient();
   const [session, setSession] = useState<OntologyEditSessionResponse | null>(null);
@@ -84,7 +89,7 @@ function useOntologyEditSessionState(vaultKey: string | null) {
   // Rendered mirror of transportDirtyRef: local edits the server rows do not reflect yet.
   const [transportDirty, setTransportDirty] = useState(false);
   const pendingCommitRef = useRef<PendingCommitSubmission | undefined>(undefined);
-  const actionChainRef = useRef(Promise.resolve());
+  const actionChainRef = useRef<Promise<StageBase | void>>(Promise.resolve());
   const mountedRef = useRef(true);
 
   useEffect(() => {
@@ -371,62 +376,79 @@ function useOntologyEditSessionState(vaultKey: string | null) {
       setSavedWorkspaces(NO_WORKSPACES);
       const previous = sessionRef.current;
 
-      const consolidated = consolidateSourceOperations(
-        localOpsRef.current.length > 0 ? localOpsRef.current : previous?.ops || [],
-        ops,
-        previous?.baseDocuments,
-      );
+      let base: StageBase = {
+        ops: localOpsRef.current.length > 0 ? localOpsRef.current : previous?.ops || [],
+        revisions: new Map(localRevisionsRef.current),
+      };
 
-      const sourceConsolidated = consolidated.incoming.some((op) => op.kind === "setSource");
+      const prepare = () => {
+        const { current, incoming } = consolidateSourceOperations(
+          options.replace ? [] : base.ops,
+          ops,
+          previous?.baseDocuments,
+        );
 
-      const optimisticOps = options.replace
-        ? [...consolidated.incoming]
-        : compactOperations(consolidated.current, consolidated.incoming);
+        return {
+          incoming,
+          optimisticOps: options.replace ? incoming : compactOperations(current, incoming),
+        };
+      };
 
-      const opsBefore = localOpsRef.current.length > 0 ? localOpsRef.current : previous?.ops || [];
-      const revisionsBefore = new Map(localRevisionsRef.current);
+      let { incoming, optimisticOps } = prepare();
+      const sourceConsolidated = incoming.some((op) => op.kind === "setSource");
       localOpsRef.current = optimisticOps;
 
-      for (const op of consolidated.incoming) {
+      const ownRevisions = new Map<string, number>();
+
+      for (const op of incoming) {
+        const key = operationKey(op);
         localRevisionClockRef.current += 1;
-        localRevisionsRef.current.set(operationKey(op), localRevisionClockRef.current);
+        ownRevisions.set(key, localRevisionClockRef.current);
+        localRevisionsRef.current.set(key, localRevisionClockRef.current);
       }
 
-      const stagedRevisions = new Map(localRevisionsRef.current);
+      const stagedRevision = (key: string) => ownRevisions.get(key) ?? base.revisions.get(key);
 
       // The server refused these edits, so retrying cannot help. Put back what
       // they replaced, unless a newer local edit already did, so the rest of
       // the session still saves and the edited controls show the saved value.
       const rollBack = () => {
-        const beforeByKey = new Map(opsBefore.map((op) => [operationKey(op), op]));
+        const superseded = (key: string) =>
+          localRevisionsRef.current.get(key) !== stagedRevision(key);
+
         const afterKeys = new Set(optimisticOps.map(operationKey));
 
         const keys = new Set([
-          ...consolidated.incoming.map(operationKey),
-          ...[...beforeByKey.keys()].filter((key) => !afterKeys.has(key)),
+          ...incoming.map(operationKey),
+          ...base.ops.map(operationKey).filter((key) => !afterKeys.has(key)),
         ]);
 
-        const superseded = (key: string) =>
-          localRevisionsRef.current.get(key) !== stagedRevisions.get(key);
-
-        // Restore replaced edits in place so the session replays in the same order.
-        const restored = localOpsRef.current.flatMap((op) => {
+        const retained = localOpsRef.current.filter((op) => {
           const key = operationKey(op);
 
-          if (!keys.has(key) || superseded(key)) return [op];
-          const before = beforeByKey.get(key);
-
-          return before ? [before] : [];
+          return !keys.has(key) || superseded(key);
         });
 
-        const restoredKeys = new Set(restored.map(operationKey));
+        const laterSources = retained.filter(
+          (op) => op.kind === "setSource" && superseded(operationKey(op)),
+        );
+
+        const stillPresent = new Set(retained.map(operationKey));
+
+        const before = base.ops.filter((op) => {
+          const key = operationKey(op);
+
+          return stillPresent.has(key) || (keys.has(key) && !superseded(key));
+        });
+
+        const restored = compactOperations(
+          consolidateSourceOperations(before, laterSources, previous?.baseDocuments).current,
+          retained,
+        );
 
         for (const key of keys) {
           if (superseded(key)) continue;
-          const before = beforeByKey.get(key);
-
-          if (before && !restoredKeys.has(key)) restored.push(before);
-          const revision = revisionsBefore.get(key);
+          const revision = base.revisions.get(key);
 
           if (revision === undefined) localRevisionsRef.current.delete(key);
           else localRevisionsRef.current.set(key, revision);
@@ -450,16 +472,6 @@ function useOntologyEditSessionState(vaultKey: string | null) {
         );
       };
 
-      const submittedOps =
-        !previous?.sessionId || sourceConsolidated ? optimisticOps : consolidated.incoming;
-
-      const submittedRevisions = new Map(
-        submittedOps.map((op) => [
-          operationKey(op),
-          localRevisionsRef.current.get(operationKey(op)) || 0,
-        ]),
-      );
-
       const optimisticSessionID = previous?.sessionId || newEditSessionID();
       const now = new Date().toISOString();
       applySession({
@@ -474,15 +486,30 @@ function useOntologyEditSessionState(vaultKey: string | null) {
       });
       beginOperation();
 
+      let recovery: StageBase | undefined;
+
       const pending = actionChainRef.current
         .catch(() => undefined)
-        .then(async () => {
+        .then(async (restored) => {
+          // A queued edit needs the restored draft for both rollback and whole-file staging.
+          if (restored) {
+            base = restored;
+            ({ incoming, optimisticOps } = prepare());
+            recovery = {
+              ops: optimisticOps,
+              revisions: new Map([...base.revisions, ...ownRevisions]),
+            };
+          }
+
           const currentSession = sessionRef.current;
           const pendingByKey = new Map(localOpsRef.current.map((op) => [operationKey(op), op]));
+          const batch = !previous?.sessionId || sourceConsolidated ? optimisticOps : incoming;
 
-          const transportOps = (
-            sourceConsolidated || !previous?.sessionId ? optimisticOps : consolidated.incoming
-          ).map((op) => {
+          const submittedRevisions = new Map(
+            batch.map((op) => [operationKey(op), stagedRevision(operationKey(op)) || 0]),
+          );
+
+          const transportOps = batch.map((op) => {
             const pending = pendingByKey.get(operationKey(op));
 
             // A save ahead of this queued stage already rebound its local op.
@@ -533,6 +560,7 @@ function useOntologyEditSessionState(vaultKey: string | null) {
             }
           }
 
+          if (recovery) recovery.ops = next.ops || [];
           acknowledgeServerSession(next, submittedRevisions);
           setError(null);
           setWarnings(next.warnings || []);
@@ -547,8 +575,9 @@ function useOntologyEditSessionState(vaultKey: string | null) {
             err.status !== 408 &&
             err.status !== 429
           ) {
+            if (options.replace || recovery) recovery = base;
             rollBack();
-            setError(`Couldn't stage ${describeOps(consolidated.incoming)}: ${err.message}`);
+            setError(`Couldn't stage ${describeOps(incoming)}: ${err.message}`);
             throw err;
           }
 
@@ -559,10 +588,11 @@ function useOntologyEditSessionState(vaultKey: string | null) {
         })
         .finally(finishOperation);
 
-      actionChainRef.current = pending.then(
-        () => undefined,
-        () => undefined,
-      );
+      const nextBase = (): StageBase | undefined =>
+        actionChainRef.current === chain ? undefined : recovery;
+
+      const chain = pending.then(nextBase, nextBase);
+      actionChainRef.current = chain;
 
       return pending;
     },
@@ -799,8 +829,6 @@ function useOntologyEditSessionState(vaultKey: string | null) {
 
         return null;
       }
-
-      localOpsRef.current = nextOps;
 
       return stageOps(nextOps, { replace: true });
     },
