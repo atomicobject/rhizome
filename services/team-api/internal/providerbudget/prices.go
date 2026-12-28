@@ -9,11 +9,10 @@ import (
 )
 
 const (
-	Voyage                     = "voyage"
-	TypeSafe                   = "typesafe"
-	PriceVersion               = "2026-11-03-v1"
-	ReviewedAt                 = "2026-11-03"
-	NanodollarsPerDollar int64 = 1_000_000_000
+	Voyage       = "voyage"
+	TypeSafe     = "typesafe"
+	PriceVersion = "2026-11-03-v1"
+	ReviewedAt   = "2026-11-03"
 )
 
 // Price records the assumptions used for one receipt, not a vendor invoice.

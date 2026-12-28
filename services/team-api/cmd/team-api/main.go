@@ -150,7 +150,6 @@ func run(ctx context.Context, cfg config.Config, keys providerKeys, mux *http.Se
 
 	idle := newIdleTracker()
 	srv := &http.Server{
-		Addr:              cfg.Listen,
 		Handler:           idle.wrap(requestDiagnostics(rec, trustedForwardedAddress(cfg.TrustedProxyCIDRs, mux))),
 		ReadHeaderTimeout: 5 * time.Second,
 		// A backstop for requests rejected before their handler reads the

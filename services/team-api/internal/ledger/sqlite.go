@@ -21,9 +21,6 @@ type SQLite struct {
 
 // Open creates the ledger_ tables if needed.
 func Open(ctx context.Context, db *sql.DB, now func() time.Time) (*SQLite, error) {
-	if now == nil {
-		now = time.Now
-	}
 	l := &SQLite{db: db, now: now, owner: newOwner()}
 	err := l.tx(ctx, func(ctx context.Context, c *sql.Conn) error {
 		_, err := c.ExecContext(ctx, `

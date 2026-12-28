@@ -90,7 +90,7 @@ func devWithReady(ctx context.Context, args []string, ready chan<- string) error
 	}
 
 	mux := http.NewServeMux()
-	idp, err := devidp.New(devidp.Config{Issuer: cfg.Issuer, ClientID: devClientID, Identities: devidp.DefaultIdentities()})
+	idp, err := devidp.New(devidp.Config{Issuer: cfg.Issuer, ClientID: devClientID})
 	if err != nil {
 		return err
 	}

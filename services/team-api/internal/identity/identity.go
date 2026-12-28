@@ -23,14 +23,11 @@ type Identity struct {
 	runtime *auth.Runtime
 }
 
-// New wires the identity side onto the selected store. usage and
-// rec may be nil; now defaults to time.Now.
+// New wires the identity side onto the selected store. It requires a clock.
+// The usage reader and recorder may be nil.
 func New(cfg config.Config, st store.Store, usage core.UsageReader, rec *diagnostics.Recorder, now func() time.Time) (*Identity, error) {
 	if err := cfg.Validate(); err != nil {
 		return nil, err
-	}
-	if now == nil {
-		now = time.Now
 	}
 	rt, err := auth.NewRuntime(context.Background(), st, cfg, now)
 	if err != nil {

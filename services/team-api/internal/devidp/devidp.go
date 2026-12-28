@@ -39,8 +39,8 @@ type Identity struct {
 	HostedDomain string
 }
 
-// DefaultIdentities are used when Config.Identities is empty. Their subs are
-// stable across runs so local state keyed by sub survives restarts.
+// DefaultIdentities returns the people offered on the development sign-in page.
+// Their stable subject IDs preserve local state across restarts.
 func DefaultIdentities() []Identity {
 	return []Identity{
 		{Name: "member", Sub: "110000000000000000001", Email: "dev-member@atomicobject.com", EmailVerified: true, HostedDomain: "atomicobject.com"},
@@ -54,9 +54,8 @@ func DefaultIdentities() []Identity {
 type Config struct {
 	// Issuer is the exact iss value and the URL the handler is served under,
 	// for example http://127.0.0.1:8788/dev-idp.
-	Issuer     string
-	ClientID   string
-	Identities []Identity
+	Issuer   string
+	ClientID string
 	// Now defaults to time.Now. Tests inject it to expire codes.
 	Now func() time.Time
 }
@@ -97,17 +96,6 @@ func New(cfg Config) (*IdP, error) {
 	if cfg.ClientID == "" {
 		return nil, fmt.Errorf("devidp: client ID is required")
 	}
-	identities := cfg.Identities
-	if len(identities) == 0 {
-		identities = DefaultIdentities()
-	}
-	seen := map[string]bool{}
-	for _, id := range identities {
-		if id.Name == "" || id.Sub == "" || id.Email == "" || seen[id.Name] {
-			return nil, fmt.Errorf("devidp: identity %q needs a unique name, a sub, and an email", id.Name)
-		}
-		seen[id.Name] = true
-	}
 	now := cfg.Now
 	if now == nil {
 		now = time.Now
@@ -124,7 +112,7 @@ func New(cfg Config) (*IdP, error) {
 	}
 	return &IdP{
 		issuer: issuer, basePath: u.Path, clientID: cfg.ClientID,
-		identities: append([]Identity(nil), identities...), now: now,
+		identities: DefaultIdentities(), now: now,
 		key: key, kid: kid, signer: signer,
 		pending: map[string]authRequest{}, codes: map[string]codeGrant{},
 	}, nil
@@ -140,9 +128,6 @@ func loopbackHost(host string) bool {
 
 // Issuer returns the normalized issuer URL (no trailing slash).
 func (p *IdP) Issuer() string { return p.issuer }
-
-// Identities returns a copy of the offered identities.
-func (p *IdP) Identities() []Identity { return append([]Identity(nil), p.identities...) }
 
 // Handler serves the issuer's endpoints under the issuer URL's path.
 func (p *IdP) Handler() http.Handler {

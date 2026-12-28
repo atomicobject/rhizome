@@ -342,7 +342,7 @@ func TestMintIDTokenRoundTrips(t *testing.T) {
 	if _, err := provider.Verifier(&oidc.Config{ClientID: testClient}).Verify(h.ctx, wrongIss); err == nil {
 		t.Fatal("verifier accepted a wrong issuer")
 	}
-	if len(h.idp.Identities()) != 5 {
-		t.Fatalf("identities = %v", h.idp.Identities())
+	if len(h.idp.identities) != 5 {
+		t.Fatalf("identities = %v", h.idp.identities)
 	}
 }

@@ -31,9 +31,6 @@ type storedReceipt struct {
 }
 
 func OpenDynamoDB(ctx context.Context, table *dynamotable.Table, now func() time.Time) (*DynamoDB, error) {
-	if now == nil {
-		now = time.Now
-	}
 	l := &DynamoDB{table: table, owner: newOwner(), now: now}
 	put, err := table.Put(dynamotable.NewItem("owners", l.owner), ownerLease{ExpiresAt: now().Add(LeaseDuration)})
 	if err != nil {

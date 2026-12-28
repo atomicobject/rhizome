@@ -33,11 +33,9 @@ type Item struct {
 func key(pk, sk string) map[string]types.AttributeValue {
 	return map[string]types.AttributeValue{"pk": &types.AttributeValueMemberS{Value: pk}, "sk": &types.AttributeValueMemberS{Value: sk}}
 }
-func token() string {
+func ID() string {
 	var b [16]byte
-	if _, err := cryptorand.Read(b[:]); err != nil {
-		panic(err)
-	}
+	_, _ = cryptorand.Read(b[:])
 	return hex.EncodeToString(b[:])
 }
 func decode(v map[string]types.AttributeValue) Item {
@@ -76,7 +74,7 @@ func (t *Table) Put(i Item, body any) (types.TransactWriteItem, error) {
 		return types.TransactWriteItem{}, err
 	}
 	attrs := key(i.PK, i.SK)
-	attrs["rev"] = &types.AttributeValueMemberS{Value: token()}
+	attrs["rev"] = &types.AttributeValueMemberS{Value: ID()}
 	attrs["body"] = &types.AttributeValueMemberS{Value: string(b)}
 	cond, vals := condition(i)
 	return types.TransactWriteItem{Put: &types.Put{TableName: aws.String(t.Name), Item: attrs, ConditionExpression: aws.String(cond), ExpressionAttributeValues: vals}}, nil
@@ -96,7 +94,7 @@ func condition(i Item) (string, map[string]types.AttributeValue) {
 // transport errors escape unchanged. The token makes SDK transport retries
 // of this exact transaction idempotent; durable receipts outlive that token.
 func (t *Table) Write(ctx context.Context, writes ...types.TransactWriteItem) error {
-	_, err := t.Client.TransactWriteItems(ctx, &dynamodb.TransactWriteItemsInput{TransactItems: writes, ClientRequestToken: aws.String(token())})
+	_, err := t.Client.TransactWriteItems(ctx, &dynamodb.TransactWriteItemsInput{TransactItems: writes, ClientRequestToken: aws.String(ID())})
 	var canceled *types.TransactionCanceledException
 	if errors.As(err, &canceled) {
 		conflict := false
@@ -167,4 +165,3 @@ func (t *Table) Query(ctx context.Context, pk string, reverse bool, limit int) (
 
 // NewItem is a known-absent key for an insert-only transaction.
 func NewItem(pk, sk string) Item { return Item{PK: pk, SK: sk} }
-func ID() string                 { return token() }
