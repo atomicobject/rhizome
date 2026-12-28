@@ -45,6 +45,7 @@
 - When `rzm agent code execute` runs out of time, the error names the calls that finished and the ones still waiting. A longer `--timeout` now also applies to a single slow call, up to 5 minutes. Redirecting the output to a file writes the whole result there instead of a summary.
 - The `rhizome` skill's code mode guide is half as long, so agents can read it in one step. Rarely needed parts moved to `code-mode-details.md`.
 - In Problems, **Save fixes** stays available after you review a repair or reload the page, as long as the review is current and you have confirmed any required choices.
+- Chat now treats Codex as ready without prompting you to sign in when your configured provider requires no OpenAI login.
 - Rhizome rejects a Codex session when the handshake omits or garbles the Codex version. Previously, the operating system version could enable features the client did not support.
 - Rhizome keeps links from C# comments to notes when you also configure PHP or another language. It now respects `code.csharp.scan` and `code.csharp.ignore`. If `csharp` is your only language block, Rhizome now looks for note links only in C# files by default, both when indexing and when updating links. Add other file patterns to `code.scan` to keep their links in scope.
 - In desktop Chat, **Check again** finds agents installed in a new login PATH directory or missed when the login shell failed at startup. You no longer need to restart the app.

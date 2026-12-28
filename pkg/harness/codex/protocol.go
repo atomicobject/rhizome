@@ -103,7 +103,7 @@ type accountResponse struct {
 		Email    string `json:"email"`
 		PlanType string `json:"planType"`
 	} `json:"account"`
-	RequiresOpenAIAuth bool `json:"requiresOpenaiAuth"`
+	RequiresOpenAIAuth json.RawMessage `json:"requiresOpenaiAuth"`
 }
 
 type modelListResponse struct {
