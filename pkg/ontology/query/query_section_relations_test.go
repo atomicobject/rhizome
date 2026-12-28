@@ -292,6 +292,63 @@ type Spec @node(paths: ["notes/specs/*.md"]) {
 	require.False(t, ok)
 }
 
+func TestExecute_EmbeddedRootsPreserveHeadingChildren(t *testing.T) {
+	env := newCustomQueryTestEnv(t, `
+type Project @node(paths: ["projects/*.md"]) {
+  tasks: Tasks @contains(level: H2, heading: "Tasks")
+}
+
+type Tasks implements Section @node(locator: EMBEDDED) {
+  primary: Task @contains(level: H3, heading: "Zulu")
+}
+
+type Task implements Section @node(locator: EMBEDDED) {
+  kind: String @field
+}
+`, map[string]string{
+		"projects/a.md": `---
+type: Project
+---
+
+## Tasks
+
+### Zulu
+
+kind:: bug
+
+#### Deeper
+
+Details.
+
+### Alpha
+
+Unmatched.
+`,
+	})
+
+	prepared, errs := Prepare(env.execSchema, `{
+  project(path: "projects/a.md") { tasks { children { title __typename } } }
+  tasks(first: 1) {
+    children { title __typename }
+    leading: children(first: 1) { title __typename }
+  }
+  task(first: 1) { children { title __typename } }
+}`)
+	require.Empty(t, errs)
+	result := Execute(context.Background(), env.deps(nil), env.schema, prepared)
+	require.Empty(t, result.Errors)
+
+	children := []any{
+		map[string]any{"title": "Zulu", "__typename": "Task"},
+		map[string]any{"title": "Alpha", "__typename": "UntypedSection"},
+	}
+	require.Equal(t, []any{map[string]any{"tasks": map[string]any{"children": children}}}, result.Data["project"])
+	require.Equal(t, []any{map[string]any{"children": children, "leading": children[:1]}}, result.Data["tasks"])
+	require.Equal(t, []any{map[string]any{"children": []any{
+		map[string]any{"title": "Deeper", "__typename": "UntypedSection"},
+	}}}, result.Data["task"])
+}
+
 func TestExecute_ChildrenFallBackToSectionWhenMatchIsAmbiguous(t *testing.T) {
 	env := newCustomQueryTestEnv(t, `
 type DetailSection implements Section {

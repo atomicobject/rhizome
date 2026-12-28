@@ -60,6 +60,7 @@
 - If the server refuses to discard one change, the edit bar and the browser backup now keep all the edits that Save will write.
 - GraphQL `groupCounts` treats a link to the wrong type as missing. For example, a task assigned to a project instead of a person no longer counts toward a required assignee group.
 - GraphQL `linked` now includes notes named in declared link fields, including plain note paths. `backlinked` follows the same links in reverse, and `connected` lists each note once across both directions. Results now follow path order, so the first page can change.
+- GraphQL `Section.children` now returns the same child headings whether you query an embedded Markdown section directly or through its note.
 - A GraphQL query now uses one validation run for all scopes and record issue counts, even if a new run finishes while the query is running.
 - The index takes about a quarter less disk space, because two tables no longer give every note a page of its own that is mostly empty. An index of 5,000 notes shrinks from 151 MB to 110 MB. Existing indexes are converted once, the first time this version opens them. Nothing is sent to an embedding provider again.
 - A first `rzm index`, and one after a large change, reads and prepares several notes at once where it took them one by one. In a vault of 5,000 notes a first index takes about 3.6 s instead of 4.0 s.
