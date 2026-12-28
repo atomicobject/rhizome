@@ -7,6 +7,7 @@ import (
 	"context"
 	"encoding/json"
 	"io"
+	"net/http"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -19,6 +20,86 @@ import (
 	"github.com/atomicobject/rhizome/pkg/vault/version"
 	"github.com/stretchr/testify/require"
 )
+
+func TestDesktopOpenPreservesAnotherInstallationUntilRestart(t *testing.T) {
+	first := copyIntoTestBundle(t, rzmBinary(t))
+	second := copyIntoTestBundle(t, rzmBinary(t))
+	vault := newRuntimeVault(t, "")
+	owner := openTestDesktopRuntime(t, vault, first, "")
+	require.Equal(t, first, owner.Executable)
+	require.Equal(t, string(appruntime.ModeHeadless), owner.Mode)
+	require.NotEmpty(t, owner.RunID)
+
+	shared := openTestDesktopRuntime(t, vault, second, "")
+	require.False(t, shared.Spawned)
+	require.Equal(t, owner.RunID, shared.RunID, "installations with the same build can share")
+
+	info, err := os.Stat(second)
+	require.NoError(t, err)
+	stamp := info.ModTime().Add(-time.Hour)
+	require.NoError(t, os.Chtimes(second, stamp, stamp))
+	want := appruntime.BuildID(owner.Version, second)
+	require.NotEqual(t, owner.BuildID, want)
+
+	stream, err := http.NewRequestWithContext(t.Context(), http.MethodGet, owner.URL+"/api/v1/events", nil)
+	require.NoError(t, err)
+	resp, err := http.DefaultClient.Do(stream)
+	require.NoError(t, err)
+	defer resp.Body.Close()
+	require.Equal(t, http.StatusOK, resp.StatusCode)
+	require.Contains(t, resp.Header.Get("Content-Type"), "text/event-stream")
+	closed := make(chan struct{})
+	go func() {
+		_, _ = io.Copy(io.Discard, resp.Body)
+		close(closed)
+	}()
+
+	requireConflict := func(req desktop.Request) {
+		t.Helper()
+		req.Operation, req.Folder = "open", vault.root
+		reply, err := runTestDesktopBridge(t, vault, second, req)
+		require.Error(t, err, "ordinary Open must leave the other installation running")
+		require.NotNil(t, reply.Error)
+		require.Equal(t, "runtime_error", reply.Error.Code)
+		require.Contains(t, reply.Error.Message, "Restart Rhizome")
+		require.Contains(t, reply.Error.Message, "Try again")
+		client, live, err := appruntime.LiveManifest(t.Context(), vault.root)
+		require.NoError(t, err)
+		require.Equal(t, owner.PID, live.PID)
+		require.Equal(t, owner.RunID, live.RunID)
+		require.Equal(t, first, client.Manifest.Executable)
+		select {
+		case <-closed:
+			t.Fatal("Open disconnected the original UI event stream")
+		default:
+		}
+	}
+
+	requireConflict(desktop.Request{})
+	requireConflict(desktop.Request{Executable: second})
+	requireConflict(desktop.Request{GlobalExecutable: vault.binary})
+
+	plist := filepath.Join(filepath.Dir(filepath.Dir(first)), "Info.plist")
+	require.NoError(t, os.Remove(plist))
+	requireConflict(desktop.Request{})
+
+	reply, err := runTestDesktopBridge(t, vault, second, desktop.Request{
+		Operation: "open", Folder: vault.root, Restart: true,
+	})
+	require.NoError(t, err, "%+v", reply.Error)
+	var restarted desktop.OpenResult
+	require.NoError(t, json.Unmarshal(reply.Result, &restarted))
+	require.True(t, restarted.Spawned)
+	require.NotEqual(t, owner.RunID, restarted.RunID)
+	require.Equal(t, second, restarted.Executable)
+	require.Equal(t, want, restarted.BuildID)
+	require.Equal(t, restarted.RunID, openTestDesktopRuntime(t, vault, second, "").RunID)
+	select {
+	case <-closed:
+	case <-time.After(5 * time.Second):
+		t.Fatal("Restart did not disconnect the original UI event stream")
+	}
+}
 
 func TestDesktopOpenEnforcesSameVersionBundledBuild(t *testing.T) {
 	bundled := copyIntoTestBundle(t, rzmBinary(t))
