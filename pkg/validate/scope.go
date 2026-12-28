@@ -207,16 +207,10 @@ func (r RunContext) scopeCheckResult(name string, result CheckResult) CheckResul
 		if !inScope {
 			continue
 		}
-		others := slices.DeleteFunc(actionPaths(action), func(path string) bool { return r.inScope(path) })
-		switch {
-		case rewritesIdentifier[action.ID]:
+		if rewritesIdentifier[action.ID] {
 			action.Safety = FixSafetyAgent
 			action.Question = ""
 			action.Summary = "this repair changes every note that uses the identifier; run `rzm validate fix identifiers` without a path to review it"
-		case len(others) > 0 && action.Safety != FixSafetyAgent:
-			action.Safety = FixSafetyAgent
-			action.Question = ""
-			action.Summary = fmt.Sprintf("this repair can also change %s; name that too, or run it without a path", strings.Join(others, ", "))
 		}
 		fixes = append(fixes, action)
 	}
@@ -224,4 +218,19 @@ func (r RunContext) scopeCheckResult(name string, result CheckResult) CheckResul
 	result.identifierRepair = nil
 	result.identifierReconciliation = nil
 	return result
+}
+
+// scopeRepairs leaves a repair that can write a note the run was not asked about
+// to an agent. It must run after the last step that adds repairs to a check.
+func (r RunContext) scopeRepairs(fixes []FixAction) {
+	for i := range fixes {
+		action := &fixes[i]
+		others := slices.DeleteFunc(actionPaths(*action), func(path string) bool { return r.inScope(path) })
+		if len(others) == 0 || action.Safety == FixSafetyAgent {
+			continue
+		}
+		action.Safety = FixSafetyAgent
+		action.Question = ""
+		action.Summary = fmt.Sprintf("this repair can also change %s; name that too, or run it without a path", strings.Join(others, ", "))
+	}
 }

@@ -234,14 +234,18 @@ type Spec @node(paths: ["specs/*.md"], propertyCase: AS_DEFINED) {
 }
 type Step implements Section @node(locator: EMBEDDED) { note: String @field }
 type Plan @node(paths: ["plans/*.md"]) { steps: [Step!] @contains(level: H2) }
+type Epic @node(paths: ["epics/*.md"]) { features: [Feature!] @link(inverse: "epics") }
+type Feature @node(paths: ["features/*.md"]) { epics: [Epic!] @link(inverse: "features") }
 `,
-		"Fitting Guide.md": "# Fitting Guide\n",
-		"plans/one.md":     "# One\n\n## Measure the frame\n",
-		"c.md":             "[[plans/one#Measure the fram]]\n",
-		"a.md":             "[[fitting-guide]]\n",
-		"b.md":             "[[fitting-guide]]\n",
-		"specs/a.md":       "---\nid: SPEC-0001\naliases: [SPEC-0001]\n---\n# A\n",
-		"specs/b.md":       "---\nid: SPEC-0001\naliases: [SPEC-0001]\n---\n# B\n",
+		"epics/auth.md":     "---\ntype: Epic\nfeatures:\n  - features/login.md\n---\n# Auth\n",
+		"features/login.md": "---\ntype: Feature\n---\n# Login\n",
+		"Fitting Guide.md":  "# Fitting Guide\n",
+		"plans/one.md":      "# One\n\n## Measure the frame\n",
+		"c.md":              "[[plans/one#Measure the fram]]\n",
+		"a.md":              "[[fitting-guide]]\n",
+		"b.md":              "[[fitting-guide]]\n",
+		"specs/a.md":        "---\nid: SPEC-0001\naliases: [SPEC-0001]\n---\n# A\n",
+		"specs/b.md":        "---\nid: SPEC-0001\naliases: [SPEC-0001]\n---\n# B\n",
 	}
 	root := writeValidationProductIntegrationVault(t, files)
 	run := func(args ...string) actions.ValidationResult {
@@ -269,9 +273,19 @@ type Plan @node(paths: ["plans/*.md"]) { steps: [Step!] @contains(level: H2) }
 	result = run("fix", "fragile-external", "c.md", "--apply")
 	require.Equal(t, 1, result.FixPlan.AgentCount)
 	require.Contains(t, result.FixPlan.Actions[0].Summary, "can also change plans/one.md")
-	for _, path := range []string{"specs/a.md", "specs/b.md", "plans/one.md", "c.md"} {
+	// The missing half of an inverse link belongs in the note at the other end.
+	for _, args := range [][]string{{"epics/auth.md"}, {"epics/auth.md", "--apply"}} {
+		result = run(append([]string{"fix", "ontology"}, args...)...)
+		require.Equal(t, 1, result.IssueCount)
+		require.Zero(t, result.FixPlan.SafeCount)
+		require.Contains(t, result.FixPlan.Actions[0].Summary, "can also change features/login.md")
+	}
+	require.Zero(t, result.FixExecution.AppliedWrites)
+	for _, path := range []string{"specs/a.md", "specs/b.md", "plans/one.md", "c.md", "epics/auth.md", "features/login.md"} {
 		assert.Equal(t, files[path], string(readValidationProductIntegrationFile(t, root, path)))
 	}
+	require.Zero(t, run("fix", "ontology", "epics/auth.md", "features/login.md", "--apply").IssueCount)
+	assert.Contains(t, string(readValidationProductIntegrationFile(t, root, "features/login.md")), "[[epics/auth.md]]")
 	require.Zero(t, run("fix", "fragile-external", "c.md", "plans", "--apply", "--action", "upgrade-heading-link:c.md:0").IssueCount)
 	assert.Contains(t, string(readValidationProductIntegrationFile(t, root, "c.md")), "[[one#^")
 }

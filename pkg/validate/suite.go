@@ -167,6 +167,7 @@ func RunSuiteOncePrepared(ctx context.Context, opts ScanOptions, preparedRuntime
 
 	for i := range results {
 		foldIdentifierAliasMirrorActions(&results[i])
+		executionCtx.scopeRepairs(results[i].Fixes)
 	}
 	fixPlan, err := BuildFixPlan(results)
 	if err != nil {
