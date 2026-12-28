@@ -55,6 +55,7 @@
 - `rzm agent next-id` reports an unknown type, unsupported identifier, or invalid path before it builds or refreshes the index. Valid requests still check the latest identifiers.
 - `rzm validate ontology` now reports missing or wrong-type targets in embedded link fields, including assignees on open and completed action items. Existing ontology indexes refresh once on upgrade.
 - When a typed text search finds a note whose fields are unavailable during a save, GraphQL now warns and the Knowledge inquiry marks the result incomplete. Other matches stay visible. Retry after indexing finishes.
+- If the server refuses to discard one change, the edit bar and the browser backup now keep all the edits that Save will write.
 - GraphQL `linked` now includes notes named in declared link fields, including plain note paths. `backlinked` follows the same links in reverse, and `connected` lists each note once across both directions. Results now follow path order, so the first page can change.
 - A GraphQL query now uses one validation run for all scopes and record issue counts, even if a new run finishes while the query is running.
 - The index takes about a quarter less disk space, because two tables no longer give every note a page of its own that is mostly empty. An index of 5,000 notes shrinks from 151 MB to 110 MB. Existing indexes are converted once, the first time this version opens them. Nothing is sent to an embedding provider again.

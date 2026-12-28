@@ -155,6 +155,33 @@ test("Reopen after a sibling grows saves only the sibling edit", async ({ page, 
   await saveAndCheck(page, note.file, note.blocked);
 });
 
+test("Save includes both visible edits after a refused partial discard", async ({ page, note }) => {
+  await moveCheckedTarget(page);
+  await page.getByRole("button", { name: "Review" }).click();
+  const change = page.getByRole("listitem").filter({ hasText: "done" });
+
+  await page.route(stage, async (route) => {
+    const request = route.request().postDataJSON();
+    expect(request.replace).toBe(true);
+    expect(request.ops).toHaveLength(1);
+    await route.continue({
+      postData: JSON.stringify({ ...request, expectedRevision: request.expectedRevision - 1 }),
+    });
+  });
+  await change.getByRole("button", { name: "Discard this change" }).click();
+  await expect(page.getByRole("alert")).toContainText("edit session revision changed");
+  await expect(save(page)).toBeEnabled();
+  const count = await page.locator(".ontology-edit-bar__stats").innerText();
+  const saved = await clickAndWait(save(page), `${sessions}/*/commit`);
+  expect(saved.ok(), await saved.text()).toBe(true);
+  const expected = note.blocked.replace(`- [ ] ${target}`, `- [x] ${target}`);
+  expect(readFileSync(note.file, "utf8")).toBe(expected);
+  await page.reload();
+  await expect(save(page)).toHaveCount(0);
+  expect(count).toContain("2 changes");
+  expect(saved.request().postDataJSON().snapshot.ops).toHaveLength(2);
+});
+
 async function reloadDuringStage(button: Locator, interrupt: (route: Route) => Promise<void>) {
   const page = button.page();
   let hold!: (route: Route) => void;
