@@ -359,7 +359,11 @@ func (e *executor) resolvedNoteLinkFilters(ctx context.Context, records []*noteR
 			resolved[i] = filter
 			continue
 		}
-		if strings.EqualFold(filter.Op, "in") {
+		op := strings.ToLower(strings.TrimSpace(filter.Op))
+		if op == "exists" {
+			continue
+		}
+		if op == "in" {
 			canonical := make([]string, 0, len(filter.Values))
 			for _, value := range filter.Values {
 				path, warning := e.linkTargetResolver.ResolveLinkTarget(ctx, field, value)
@@ -369,7 +373,7 @@ func (e *executor) resolvedNoteLinkFilters(ctx context.Context, records []*noteR
 				canonical = append(canonical, path)
 			}
 			resolved[i].Values = canonical
-		} else if !strings.EqualFold(filter.Op, "exists") {
+		} else {
 			path, warning := e.linkTargetResolver.ResolveLinkTarget(ctx, field, filter.Value)
 			if path == "" {
 				return nil, nil, fmt.Errorf("%s.%s: %s", records[0].TypeName, field.Name, warning.Message)

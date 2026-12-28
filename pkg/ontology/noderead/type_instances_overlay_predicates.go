@@ -18,7 +18,7 @@ func (s *Scope) recordMatchesPredicates(ctx context.Context, record NodeRecord, 
 		field := s.recordSchemaField(record, predicate.FieldName)
 		rows := s.scalarFieldRows(record, predicate.FieldName, field)
 		if field != nil && field.Kind == ontoschema.FieldKindLink {
-			values := s.FieldValues(record, predicate.FieldName)
+			values := s.scalarFieldValues(record, predicate.FieldName, field)
 			rows = make([]readmodel.FieldValueRow, 0, len(values))
 			for _, value := range values {
 				row := ontology.FieldValueRow(field, value)

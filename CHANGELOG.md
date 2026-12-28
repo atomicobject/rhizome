@@ -63,6 +63,7 @@
 - When a typed text search finds a note whose fields are unavailable during a save, GraphQL now warns and the Knowledge inquiry marks the result incomplete. Other matches stay visible. Retry after indexing finishes.
 - If the server refuses to discard one change, the edit bar and the browser backup now keep all the edits that Save will write.
 - GraphQL `groupCounts` treats a link to the wrong type as missing. For example, a task assigned to a project instead of a person no longer counts toward a required assignee group.
+- GraphQL `exists` filters on note link fields now check authored link values consistently across indexed and selector-filtered queries, so notes with unresolved or multiple targets are no longer dropped by `find` or `path`.
 - Edit sessions now save each list value as a separate inline property. Commas within a value stay intact, and clearing a list removes its properties. Existing ontology indexes refresh once on upgrade.
 - GraphQL `linked` now includes notes named in declared link fields, including plain note paths. `backlinked` follows the same links in reverse, and `connected` lists each note once across both directions. Results now follow path order, so the first page can change.
 - GraphQL `Section.children` now returns the same child headings whether you query an embedded Markdown section directly or through its note.

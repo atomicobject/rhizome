@@ -123,19 +123,26 @@ func (s *Scope) schemaFieldValues(record NodeRecord, field *ontoschema.Field) ([
 	}
 	switch field.SourceKind {
 	case ontoschema.FieldSourceInline:
+		var out []string
+		present := false
 		for _, name := range ontoschema.FieldSourceNames(field) {
-			if values, present := caseInsensitiveValue(record.InlineProps, name); present {
-				return append([]string(nil), values...), true, true
+			if values, ok := caseInsensitiveValue(record.InlineProps, name); ok {
+				present = true
+				out = append(out, values...)
 			}
 		}
-		return nil, false, true
+		return out, present, true
 	case ontoschema.FieldSourceFrontmatter, "":
+		present := false
 		for _, name := range ontoschema.FieldSourceNames(field) {
-			if value, present := caseInsensitiveValue(record.Frontmatter, name); present {
-				return ontology.FieldTextValues(field, value), true, true
+			if value, ok := caseInsensitiveValue(record.Frontmatter, name); ok {
+				present = true
+				if value != nil {
+					return ontology.FieldTextValues(field, value), true, true
+				}
 			}
 		}
-		return nil, false, true
+		return nil, present, true
 	default:
 		return nil, false, false
 	}
