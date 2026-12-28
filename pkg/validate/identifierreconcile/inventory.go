@@ -51,12 +51,12 @@ func BuildInventory(input []Claim) (*Inventory, error) {
 	}
 	collisions := make([]Collision, 0)
 	for key, group := range groups {
-		claimants := distinctNodeClaimants(group)
-		if len(claimants) < 2 {
+		claimants, kind := ClassifyCollision(group)
+		if len(claimants) == 0 {
 			continue
 		}
 		collisions = append(collisions, Collision{
-			Pool: key.Pool, Value: key.Value, Kind: collisionKind(claimants), Claimants: claimants,
+			Pool: key.Pool, Value: key.Value, Kind: kind, Claimants: claimants,
 		})
 	}
 	sort.Slice(collisions, func(i, j int) bool {
@@ -170,7 +170,10 @@ func (i *Inventory) ReservationInventory(pool PoolKey) ontoschema.IdentifierRese
 	}
 }
 
-func distinctNodeClaimants(group []Claim) []Claim {
+// ClassifyCollision returns the canonical claimants and collision kind for one identifier.
+// Preferred claims take precedence over aliases on the same node. Fewer than
+// two distinct nodes yield no claimants and an empty kind.
+func ClassifyCollision(group []Claim) ([]Claim, CollisionKind) {
 	byNode := make(map[string]Claim, len(group))
 	for _, claim := range group {
 		key := claim.Node.String()
@@ -179,12 +182,15 @@ func distinctNodeClaimants(group []Claim) []Claim {
 			byNode[key] = claim
 		}
 	}
+	if len(byNode) < 2 {
+		return nil, ""
+	}
 	out := make([]Claim, 0, len(byNode))
 	for _, claim := range byNode {
 		out = append(out, claim)
 	}
 	sortClaims(out)
-	return out
+	return out, collisionKind(out)
 }
 
 func collisionKind(claims []Claim) CollisionKind {

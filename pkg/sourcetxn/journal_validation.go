@@ -2,6 +2,7 @@ package sourcetxn
 
 import (
 	"fmt"
+	"slices"
 	"strings"
 )
 
@@ -46,10 +47,10 @@ func validateRepairJournalPaths(runCtx writerContext, manifest Manifest) error {
 	if err := validateRepairArtifactManifest(manifest); err != nil {
 		return err
 	}
-	return validateRepairJournalDelta(runCtx, manifest)
+	return validateRepairJournalDelta(manifest)
 }
 
-func validateRepairJournalDelta(runCtx writerContext, manifest Manifest) error {
+func validateRepairJournalDelta(manifest Manifest) error {
 	if manifest.Source && (manifest.Namespace != nil || len(manifest.Checks)+len(manifest.OperationIDs)+len(manifest.ActionIDs)+len(manifest.IssueKeys)+len(manifest.Renamed)+len(manifest.Deleted) > 0) {
 		return fmt.Errorf("source journal has mixed repair authority")
 	}
@@ -62,12 +63,6 @@ func validateRepairJournalDelta(runCtx writerContext, manifest Manifest) error {
 	}
 	if len(sortedUnique(manifest.Checks)) != len(manifest.Checks) {
 		return fmt.Errorf("journal originating checks are not unique")
-	}
-	for _, check := range manifest.Checks {
-		canonical, ok := runCtx.canonicalCheck(check)
-		if !ok || canonical != check {
-			return fmt.Errorf("journal originating check is not canonical: %s", check)
-		}
 	}
 	if manifest.Namespace == nil {
 		if err := validateRepairJournalMembership(manifest); err != nil {
@@ -115,17 +110,11 @@ func validateRepairInternalEntryPath(runCtx writerContext, entry Entry, abs stri
 	return nil
 }
 
-func canonicalRepairJournalReportingManifest(runCtx writerContext, manifest Manifest) Manifest {
-	var checks []string
-	for _, check := range manifest.Checks {
-		canonical, ok := runCtx.canonicalCheck(check)
-		if !ok {
-			checks = nil
-			break
-		}
-		checks = append(checks, canonical)
+func canonicalRepairJournalReportingManifest(manifest Manifest) Manifest {
+	if slices.Contains(manifest.Checks, "") {
+		manifest.Checks = nil
 	}
-	manifest.Checks = sortedUnique(checks)
+	manifest.Checks = sortedUnique(manifest.Checks)
 	if err := validateRepairJournalOperationMembership(manifest); err != nil {
 		manifest.OperationIDs = nil
 	}

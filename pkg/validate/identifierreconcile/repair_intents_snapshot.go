@@ -81,7 +81,6 @@ func (a *RepairAssembly) ValidatedSnapshot() (*RepairAssembly, error) {
 	if actual := hex.EncodeToString(sum[:]); actual != expected {
 		return nil, fmt.Errorf("identifier repair assembly members do not match fingerprint")
 	}
-	snapshot.Fingerprint = expected
 	snapshot.sealed = expected
 	return &snapshot, nil
 }

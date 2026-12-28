@@ -11,7 +11,6 @@ import (
 	"github.com/atomicobject/rhizome/pkg/vault/obsidian"
 	"sort"
 	"strings"
-	"time"
 )
 
 type identifierFileWork struct {
@@ -82,18 +81,7 @@ func buildIdentifierRepairPlan(ctx context.Context, runCtx RunContext, assembly 
 		RequiresLeaseHeldReplan: true,
 		Actions:                 authority.actions, Operations: operations, FollowUps: followUps,
 	}
-	for _, action := range plan.Actions {
-		plan.IssueKeys = append(plan.IssueKeys, action.IssueKeys...)
-		plan.TotalCount++
-		switch action.Safety {
-		case FixSafetySafe:
-			plan.SafeCount++
-		case FixSafetyConfirm:
-			plan.ConfirmationCount++
-		case FixSafetyAgent:
-			plan.AgentCount++
-		}
-	}
+	recountRepairPlan(&plan)
 	finalized, err := FinalizeRepairPlan(plan)
 	if err != nil {
 		return nil, err
@@ -223,21 +211,15 @@ func mapIdentifierFileWork(
 		return RepairOperation{}, false, err
 	}
 	operationID := repairOperationID(strings.Join(actionIDs, "\x00"), work.path, "identifier-write")
-	finalContent := overlay
+	var edits []OntologyEdit
 	if len(semanticFields) > 0 {
-		edits, err := identifierOntologyEdits(ctx, runCtx, schema, original, overlay, semanticFields, links)
+		edits, err = identifierOntologyEdits(ctx, runCtx, schema, original, overlay, semanticFields, links)
 		if err != nil {
 			return RepairOperation{}, false, err
 		}
-		if len(edits) == 0 {
-			if string(finalContent) == string(original) {
-				return RepairOperation{}, false, nil
-			}
-			return newIdentifierFileOperation(
-				operationID, work.path, original, finalContent, claims,
-				actionIDs, issueKeys, requiredChecks, memberships,
-			), true, nil
-		}
+	}
+	finalContent := overlay
+	if len(edits) > 0 {
 		primaryEdits, aliasEdits := partitionIdentifierOntologyEdits(edits, semanticFields)
 		previewContent := overlay
 		var previewConflicts []OntologyPreviewConflict
@@ -323,8 +305,8 @@ func previewIdentifierOntologyPhase(
 ) ([]byte, []OntologyPreviewConflict, error) {
 	overlayCtx := runCtx
 	overlayCtx.NoteReader = &identifierOverlayReader{
-		delegate: runCtx.NoteReader,
-		content:  map[string]string{notePath: string(content)},
+		NoteReader: runCtx.NoteReader,
+		content:    map[string]string{notePath: string(content)},
 	}
 	result, err := previewer.Preview(ctx, overlayCtx, schema, OntologyPreviewRequest{
 		OperationID:           operationID,
@@ -389,24 +371,15 @@ func mapIdentifierMoveWork(runCtx RunContext, sourceHashes map[string]string, wo
 }
 
 type identifierOverlayReader struct {
-	delegate obsidian.NoteReader
-	content  map[string]string
+	obsidian.NoteReader
+	content map[string]string
 }
 
 func (r *identifierOverlayReader) GetContents(v obsidian.VaultDefinition, notePath string) (string, error) {
 	if content, ok := r.content[notePath]; ok {
 		return content, nil
 	}
-	return r.delegate.GetContents(v, notePath)
-}
-func (r *identifierOverlayReader) GetNotesList(v obsidian.VaultDefinition) ([]string, error) {
-	return r.delegate.GetNotesList(v)
-}
-func (r *identifierOverlayReader) GetModTime(v obsidian.VaultDefinition, notePath string) (time.Time, error) {
-	return r.delegate.GetModTime(v, notePath)
-}
-func (r *identifierOverlayReader) Title(notePath string) (string, bool) {
-	return r.delegate.Title(notePath)
+	return r.NoteReader.GetContents(v, notePath)
 }
 
 func readAuthoritativeIdentifierSource(runCtx RunContext, sourceHashes map[string]string, notePath string) ([]byte, error) {

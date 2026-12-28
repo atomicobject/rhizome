@@ -89,12 +89,9 @@ func commitPreparedRepairTransaction(runCtx writerContext, prepared *preparedTra
 				}
 				return fmt.Errorf("install repair path %s: %w", entry.Path, installErr)
 			}
-			if entry.CasePath == "" {
-				prepared.Installed = index + 1
-				if hooks != nil && hooks.AfterMutation != nil {
-					if err := hooks.AfterMutation(index, entry.Path); err != nil {
-						return err
-					}
+			if entry.CasePath == "" && hooks != nil && hooks.AfterMutation != nil {
+				if err := hooks.AfterMutation(index, entry.Path); err != nil {
+					return err
 				}
 			}
 			if entry.CasePath != "" {
@@ -111,7 +108,6 @@ func commitPreparedRepairTransaction(runCtx writerContext, prepared *preparedTra
 				}
 			}
 		}
-		prepared.Installed = index + 1
 		if hooks != nil && hooks.AfterInstall != nil {
 			if err := hooks.AfterInstall(index, entry.Path); err != nil {
 				return err

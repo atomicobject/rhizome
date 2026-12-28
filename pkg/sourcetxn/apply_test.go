@@ -64,20 +64,17 @@ func TestSourceLeaseAndCompletePreflight(t *testing.T) {
 }
 
 func TestSourceRecoversEverySurvivingRepairHook(t *testing.T) {
-	tests := []struct {
+	type interruptionCase struct {
 		name      string
 		committed bool
 		hook      func(*Hooks)
-	}{
+	}
+	tests := []interruptionCase{
 		{"journal", false, func(h *Hooks) { h.AfterJournalPublished = func(string) error { return ErrSimulatedInterruption } }},
 	}
 	for _, index := range []int{0, 1} {
 		i := index
-		tests = append(tests, struct {
-			name      string
-			committed bool
-			hook      func(*Hooks)
-		}{"before install " + string(rune('0'+i)), false, func(h *Hooks) {
+		tests = append(tests, interruptionCase{"before install " + string(rune('0'+i)), false, func(h *Hooks) {
 			h.BeforeInstall = func(n int, _ string) error {
 				if n == i {
 					return ErrSimulatedInterruption
@@ -85,11 +82,7 @@ func TestSourceRecoversEverySurvivingRepairHook(t *testing.T) {
 				return nil
 			}
 		}})
-		tests = append(tests, struct {
-			name      string
-			committed bool
-			hook      func(*Hooks)
-		}{"after mutation " + string(rune('0'+i)), false, func(h *Hooks) {
+		tests = append(tests, interruptionCase{"after mutation " + string(rune('0'+i)), false, func(h *Hooks) {
 			h.AfterMutation = func(n int, _ string) error {
 				if n == i {
 					return ErrSimulatedInterruption
@@ -97,11 +90,7 @@ func TestSourceRecoversEverySurvivingRepairHook(t *testing.T) {
 				return nil
 			}
 		}})
-		tests = append(tests, struct {
-			name      string
-			committed bool
-			hook      func(*Hooks)
-		}{"after install " + string(rune('0'+i)), false, func(h *Hooks) {
+		tests = append(tests, interruptionCase{"after install " + string(rune('0'+i)), false, func(h *Hooks) {
 			h.AfterInstall = func(n int, _ string) error {
 				if n == i {
 					return ErrSimulatedInterruption
@@ -112,11 +101,7 @@ func TestSourceRecoversEverySurvivingRepairHook(t *testing.T) {
 	}
 	for _, boundary := range []string{cleanupAfterArtifactRemoved, cleanupBeforeDetach, cleanupAfterDetach, cleanupAfterCommittedRemoved, cleanupAfterManifestRemoved, cleanupAfterDirectoryRemoved} {
 		b := boundary
-		tests = append(tests, struct {
-			name      string
-			committed bool
-			hook      func(*Hooks)
-		}{b, true, func(h *Hooks) {
+		tests = append(tests, interruptionCase{b, true, func(h *Hooks) {
 			h.AfterCleanupBoundary = func(boundary, _ string) error {
 				if boundary == b {
 					return ErrSimulatedInterruption

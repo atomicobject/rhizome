@@ -132,10 +132,7 @@ type Plan @node(paths: ["plans/*.md"]) {
 
 func identifierFieldDiscoveryFixture(t *testing.T, notes map[string]string) (string, *ontoschema.Schema) {
 	t.Helper()
-	root := t.TempDir()
-	schemaPath := filepath.Join(root, ".rhizome", "ontology", "schema.graphql")
-	require.NoError(t, os.MkdirAll(filepath.Dir(schemaPath), 0o755))
-	require.NoError(t, os.WriteFile(schemaPath, []byte(`
+	root := writeDiscoveryFixture(t, `
 type Spec @node(paths: ["specs/*.md"]) {
   id: String! @field @identifier(preferred: true)
   aliases: [String!] @field
@@ -145,12 +142,7 @@ type Plan @node(paths: ["plans/*.md"]) {
   id: String @field @identifier(preferred: true)
   related: [Spec!] @link
 }
-`), 0o644))
-	for path, content := range notes {
-		absolute := filepath.Join(root, filepath.FromSlash(path))
-		require.NoError(t, os.MkdirAll(filepath.Dir(absolute), 0o755))
-		require.NoError(t, os.WriteFile(absolute, []byte(content), 0o644))
-	}
+`, notes)
 	schema, err := ontoschema.LoadSchema(root)
 	require.NoError(t, err)
 	return root, schema

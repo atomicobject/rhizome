@@ -36,10 +36,7 @@ func BuildNextActions(result Result) *NextActions {
 		evidenceIssueKeys := resultRemediationIssueKeySet(result)
 		coveredIssueKeys := repairPlanCoveredIssueKeys(result.FixPlan, evidenceIssueKeys)
 		if result.FixPlan.SafeCount > 0 {
-			next.SafeAutoFixCommand = strings.TrimSpace(result.ApplyCommand)
-			if next.SafeAutoFixCommand == "" {
-				next.SafeAutoFixCommand = buildSafeAutoFixCommand(result.VaultName, result.SelectedChecks)
-			}
+			next.SafeAutoFixCommand = exactScopedRepairCommand(result)
 			issueKeys := repairPlanIssueKeysBySafety(result.FixPlan, FixSafetySafe, evidenceIssueKeys)
 			next.Actions = append(next.Actions, NextAction{
 				Category:  "safe_auto_fix",
@@ -85,9 +82,6 @@ func BuildNextActions(result Result) *NextActions {
 
 func repairPlanCoveredIssueKeys(plan *FixPlan, evidence map[string]struct{}) map[string]struct{} {
 	covered := make(map[string]struct{})
-	if plan == nil {
-		return covered
-	}
 	for _, action := range plan.Actions {
 		for _, issueKey := range action.IssueKeys {
 			if _, exact := evidence[issueKey]; exact {
@@ -99,9 +93,6 @@ func repairPlanCoveredIssueKeys(plan *FixPlan, evidence map[string]struct{}) map
 }
 
 func repairPlanIssueKeysBySafety(plan *FixPlan, safety FixSafety, evidence map[string]struct{}) []string {
-	if plan == nil {
-		return nil
-	}
 	var keys []string
 	for _, action := range plan.Actions {
 		if action.Safety == safety {

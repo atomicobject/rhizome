@@ -11,8 +11,8 @@ import (
 	"testing"
 	"time"
 
+	"github.com/atomicobject/rhizome/internal/testkit"
 	"github.com/atomicobject/rhizome/pkg/app/validationrun"
-	"github.com/atomicobject/rhizome/pkg/noteformat/builtin"
 	"github.com/atomicobject/rhizome/pkg/notemeta"
 	"github.com/atomicobject/rhizome/pkg/ontology"
 	semdb "github.com/atomicobject/rhizome/pkg/store"
@@ -473,7 +473,6 @@ func TestRunWithProjectionRejectsUnsafeTarget(t *testing.T) {
 		name    string
 		surface validate.ExecutionSurface
 		target  ValidationProjectionTarget
-		options validate.ScanOptions
 		wantErr string
 	}{
 		{name: "CI cannot use live", surface: validate.SurfaceCI, target: ValidationProjectionLive, wantErr: "CI validation requires a scratch projection"},
@@ -483,7 +482,7 @@ func TestRunWithProjectionRejectsUnsafeTarget(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
-			_, err := RunWithProjection(context.Background(), validationrun.ValidationRunRequest{Surface: tt.surface}, ValidationProjectionRequest{Target: tt.target}, tt.options)
+			_, err := RunWithProjection(context.Background(), validationrun.ValidationRunRequest{Surface: tt.surface}, ValidationProjectionRequest{Target: tt.target}, validate.ScanOptions{})
 			require.ErrorContains(t, err, tt.wantErr)
 		})
 	}
@@ -491,25 +490,12 @@ func TestRunWithProjectionRejectsUnsafeTarget(t *testing.T) {
 
 func writeProjectionVault(t *testing.T) string {
 	t.Helper()
-	root := t.TempDir()
-	require.NoError(t, os.MkdirAll(filepath.Join(root, ".rhizome", "ontology"), 0o755))
-	require.NoError(t, os.MkdirAll(filepath.Join(root, "notes"), 0o755))
-	require.NoError(t, os.WriteFile(filepath.Join(root, ".rhizome", "ontology", "schema.graphql"), []byte(`
-type ExampleNote @node(paths: ["notes/*.md"]) {
-  name: String!
-}
-`), 0o644))
-	require.NoError(t, os.WriteFile(filepath.Join(root, "notes", "one.md"), []byte("---\ntype: ExampleNote\nname: One\n---\n# One\n"), 0o644))
-	return root
+	return writeProjectionVaultWithBody(t, "# One\n")
 }
 
 func testProjectionNoteMetadata(t *testing.T) notemeta.Indexer {
 	t.Helper()
-	runtime, err := builtin.NewRuntime()
-	require.NoError(t, err)
-	indexer, err := notemeta.NewIndexer(runtime)
-	require.NoError(t, err)
-	return indexer
+	return testkit.NoteMetadataIndexer(t)
 }
 
 func writePendingProjectionRepairJournal(t *testing.T, root, transactionID string, checks []string) {

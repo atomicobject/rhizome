@@ -2,11 +2,6 @@ package validate
 
 import (
 	"context"
-	"github.com/atomicobject/rhizome/pkg/ontology"
-	ontoschema "github.com/atomicobject/rhizome/pkg/ontology/schema"
-	"github.com/atomicobject/rhizome/pkg/validate/identifierreconcile"
-	identifierrewrite "github.com/atomicobject/rhizome/pkg/validate/identifierreconcile/rewrite"
-	"github.com/atomicobject/rhizome/pkg/vault/obsidian"
 	"github.com/stretchr/testify/require"
 	"os"
 	"path/filepath"
@@ -147,65 +142,13 @@ type EffortNote @node(paths: ["efforts/*.md"]) {
 		writeIdentifierAdapterFile(t, root, "notes/inbound.md", "[[efforts/EFF-0001-loser]]\n")
 	}
 
-	format := &ontoschema.IdentifierFormat{Strategy: ontoschema.IdentifierStrategySequential, Prefix: "EFF", Separator: "-", Pad: 4}
-	pool, err := identifierreconcile.NewPoolKey(format)
-	require.NoError(t, err)
-	claim := func(notePath string) identifierreconcile.Claim {
-		node, nodeErr := identifierreconcile.NewCanonicalNodeKey(notePath, "", "EffortNote", "id")
-		require.NoError(t, nodeErr)
-		return identifierreconcile.Claim{Node: node, Pool: pool, Value: "EFF-0001", Kind: identifierreconcile.ClaimPreferred}
-	}
-	inventory, err := identifierreconcile.BuildInventory([]identifierreconcile.Claim{claim("efforts/000-keeper.md"), claim(oldPath)})
-	require.NoError(t, err)
-	identifierPlan, err := identifierreconcile.BuildPlan(inventory, nil)
-	require.NoError(t, err)
-	require.Len(t, identifierPlan.Collisions, 1)
-	collision := identifierPlan.Collisions[0]
-	require.Len(t, collision.Losers, 1)
-	require.Equal(t, oldPath, collision.Losers[0].Claim.Node.NotePath)
-	require.Equal(t, "EFF-0002", collision.Losers[0].Replacement)
-
-	const newPath = "efforts/EFF-0002-loser.md"
-	oldRef := ontology.NodeRef{NotePath: oldPath, TypeName: "EffortNote", Kind: ontology.NodeKindNote}
-	newRef := ontology.NodeRef{NotePath: newPath, TypeName: "EffortNote", Kind: ontology.NodeKindNote}
-	rewrite := identifierrewrite.IdentifierRewrite{
-		Mode: identifierrewrite.IdentifierRewritePreferredRekey, OldRef: oldRef, NewRef: newRef,
-		OldIdentifier: "EFF-0001", NewIdentifier: "EFF-0002", PreferredField: "id", AliasesField: "aliases",
-	}
-	moveRequest := obsidian.GovernedMoveRequest{
-		SourcePath: oldPath, OldID: "EFF-0001", NewID: "EFF-0002",
-		SiblingPaths: []string{"efforts/000-keeper.md", oldPath},
-	}
-	movePlan, conflict, err := obsidian.PlanGovernedIdentifierMove(moveRequest)
-	require.NoError(t, err)
-	require.Nil(t, conflict)
-	vaultDef := obsidian.VaultDefinition{Path: root}
-	fields, err := identifierreconcile.DiscoverIdentifierFields(context.Background(), identifierreconcile.IdentifierFieldDiscoveryRequest{NoteMetadata: testNoteMetadata(t),
-		VaultDef: vaultDef, RootRewrites: []identifierrewrite.IdentifierRewrite{rewrite},
-	})
-	require.NoError(t, err)
-	links, err := identifierreconcile.DiscoverIdentifierLinks(context.Background(), identifierreconcile.IdentifierLinkDiscoveryRequest{FieldDiscovery: fields})
-	require.NoError(t, err)
-	assembly, err := identifierreconcile.AssembleRekeyRepairIntents(identifierreconcile.RekeyRepairAssemblyInput{
-		Plan: identifierPlan,
-		Collisions: []identifierreconcile.CollisionRepairInput{{
-			CollisionKey: collision.Key, Rewrites: []identifierrewrite.IdentifierRewrite{rewrite},
-			Moves: []identifierreconcile.GovernedMoveResult{{Request: moveRequest, Plan: movePlan}},
-		}},
-		FieldDiscovery: fields, LinkDiscovery: links,
-	})
-	require.NoError(t, err)
-	action := FixAction{
-		ID: "action:duplicate-effort-identifier", Check: CheckIdentifiers, Kind: "resolve_duplicate_identifier",
-		Safety: FixSafetySafe, Title: "Resolve duplicate effort identifier", IssueKeys: []string{"issue:duplicate-effort-identifier"},
-	}
-	return identifierRepairAdapterFixture{
-		root: root, oldPath: oldPath, newPath: newPath, membership: collision.Key,
-		runCtx: RunContext{
-			VaultDef: vaultDef, VaultPath: root,
-			NoteReader: &obsidian.Note{}, NoteMetadata: testNoteMetadata(t),
+	return buildIdentifierCollisionFixture(t, root, false, identifierCollisionCase{
+		prefix: "EFF", typeName: "EffortNote", keeperPath: "efforts/000-keeper.md",
+		oldPath: oldPath, newPath: "efforts/EFF-0002-loser.md",
+		oldID: "EFF-0001", newID: "EFF-0002",
+		action: FixAction{
+			ID: "action:duplicate-effort-identifier", Check: CheckIdentifiers, Kind: "resolve_duplicate_identifier",
+			Safety: FixSafetySafe, Title: "Resolve duplicate effort identifier", IssueKeys: []string{"issue:duplicate-effort-identifier"},
 		},
-		assembly: assembly,
-		bindings: []IdentifierRepairActionBinding{{MembershipKey: collision.Key, Action: action}},
-	}
+	})
 }

@@ -8,6 +8,7 @@ import (
 	"github.com/atomicobject/rhizome/pkg/ontology"
 	identifierrewrite "github.com/atomicobject/rhizome/pkg/validate/identifierreconcile/rewrite"
 	"github.com/atomicobject/rhizome/pkg/vault/obsidian"
+	"slices"
 	"sort"
 	"strings"
 )
@@ -168,7 +169,7 @@ func AssembleRekeyRepairIntents(input RekeyRepairAssemblyInput) (*RepairAssembly
 		return nil, fmt.Errorf("at least one collision or migration component is required")
 	}
 
-	expected := make(map[string]PlannedCollision)
+	var expected map[string]PlannedCollision
 	if plan != nil {
 		expected = make(map[string]PlannedCollision, len(plan.Collisions))
 		for _, collision := range plan.Collisions {
@@ -198,8 +199,7 @@ func AssembleRekeyRepairIntents(input RekeyRepairAssemblyInput) (*RepairAssembly
 			if !ok {
 				return nil, fmt.Errorf("missing collision input %q", collision.Key)
 			}
-			collisionCopy := collision
-			components = append(components, rekeyComponentInput{key: collision.Key, kind: "collision", collision: &collisionCopy, rewrites: collisionInput.Rewrites, moves: collisionInput.Moves})
+			components = append(components, rekeyComponentInput{key: collision.Key, kind: "collision", collision: &collision, rewrites: collisionInput.Rewrites, moves: collisionInput.Moves})
 		}
 	}
 
@@ -282,15 +282,7 @@ func AssembleRekeyRepairIntents(input RekeyRepairAssemblyInput) (*RepairAssembly
 	assembly := &RepairAssembly{PlanFingerprint: planFingerprint, SchemaHash: fieldDiscovery.SchemaHash, SourcePreconditions: sourcePreconditions, Components: make([]CollisionRepairIntent, 0, len(components))}
 	for _, componentInput := range components {
 		expanded := expandedByKey[componentInput.key]
-		var component CollisionRepairIntent
-		switch componentInput.kind {
-		case "collision":
-			component, err = assembleCollisionRepair(*componentInput.collision, expanded, fieldDiscovery, linkDiscovery)
-		case "migration":
-			component, err = assembleMigrationRepair(componentInput.migration, expanded, fieldDiscovery, linkDiscovery)
-		default:
-			err = fmt.Errorf("unsupported rekey component kind %q", componentInput.kind)
-		}
+		component, err := assembleRekeyComponent(componentInput, expanded, fieldDiscovery, linkDiscovery)
 		if err != nil {
 			return nil, fmt.Errorf("%s %s: %w", componentInput.kind, componentInput.key, err)
 		}
@@ -330,29 +322,34 @@ func rekeyAssemblyPlanFingerprint(plan *Plan, migrations []migrationAssemblyAuth
 	return hex.EncodeToString(sum[:]), nil
 }
 
-func assembleCollisionRepair(collision PlannedCollision, input CollisionRepairInput, fieldDiscovery *identifierFieldDiscoverySnapshot, linkDiscovery *identifierLinkDiscoverySnapshot) (CollisionRepairIntent, error) {
+func assembleRekeyComponent(source rekeyComponentInput, input CollisionRepairInput, fieldDiscovery *identifierFieldDiscoverySnapshot, linkDiscovery *identifierLinkDiscoverySnapshot) (CollisionRepairIntent, error) {
 	rewrites, err := canonicalRepairRewriteSet(input.Rewrites)
 	if err != nil {
 		return CollisionRepairIntent{}, err
 	}
-	rootIndexes, err := validateCollisionRewrites(collision, rewrites)
+	var rootIndexes, moveRootIndexes map[int]struct{}
+	switch source.kind {
+	case "collision":
+		rootIndexes, err = validateCollisionRewrites(*source.collision, rewrites)
+		moveRootIndexes = rootIndexes
+	case "migration":
+		rootIndexes, moveRootIndexes, err = validateMigrationRewrites(source.migration, rewrites)
+	default:
+		return CollisionRepairIntent{}, fmt.Errorf("unsupported rekey component kind %q", source.kind)
+	}
 	if err != nil {
 		return CollisionRepairIntent{}, err
 	}
 
-	component := CollisionRepairIntent{MembershipKeys: singletonMembership(collision.Key)}
+	component := CollisionRepairIntent{MembershipKeys: singletonMembership(source.key)}
 	for _, rewrite := range rewrites {
-		component.Rewrites = append(component.Rewrites, IdentifierRepairIntent{MembershipKeys: singletonMembership(collision.Key), Rewrite: rewrite})
+		component.Rewrites = append(component.Rewrites, IdentifierRepairIntent{MembershipKeys: singletonMembership(source.key), Rewrite: rewrite})
 	}
-	if err := appendMoveIntents(&component, rewrites, rootIndexes, input.Moves); err != nil {
+	if err := appendMoveIntents(&component, rewrites, moveRootIndexes, input.Moves); err != nil {
 		return CollisionRepairIntent{}, err
 	}
-	if err := appendFieldDiscovery(&component, rewrites, fieldDiscovery); err != nil {
-		return CollisionRepairIntent{}, err
-	}
-	if err := appendLinkDiscovery(&component, rewrites, linkDiscovery); err != nil {
-		return CollisionRepairIntent{}, err
-	}
+	appendFieldDiscovery(&component, rewrites, fieldDiscovery)
+	appendLinkDiscovery(&component, rewrites, linkDiscovery)
 	if err := validateRequiredFieldObligations(component, rewrites, rootIndexes, fieldDiscovery.SynthesizedDerived); err != nil {
 		return CollisionRepairIntent{}, err
 	}
@@ -364,46 +361,7 @@ func assembleCollisionRepair(collision PlannedCollision, input CollisionRepairIn
 		checks = append(checks, PostcheckFragileExternal)
 	}
 	for _, check := range checks {
-		component.Postchecks = append(component.Postchecks, RepairPostcheckIntent{MembershipKeys: singletonMembership(collision.Key), Check: check})
-	}
-	return component, nil
-}
-
-func assembleMigrationRepair(plan *MigrationPlan, input CollisionRepairInput, fieldDiscovery *identifierFieldDiscoverySnapshot, linkDiscovery *identifierLinkDiscoverySnapshot) (CollisionRepairIntent, error) {
-	rewrites, err := canonicalRepairRewriteSet(input.Rewrites)
-	if err != nil {
-		return CollisionRepairIntent{}, err
-	}
-	rootIndexes, noteRootIndexes, err := validateMigrationRewrites(plan, rewrites)
-	if err != nil {
-		return CollisionRepairIntent{}, err
-	}
-
-	component := CollisionRepairIntent{MembershipKeys: singletonMembership(plan.Key)}
-	for _, rewrite := range rewrites {
-		component.Rewrites = append(component.Rewrites, IdentifierRepairIntent{MembershipKeys: singletonMembership(plan.Key), Rewrite: rewrite})
-	}
-	if err := appendMoveIntents(&component, rewrites, noteRootIndexes, input.Moves); err != nil {
-		return CollisionRepairIntent{}, err
-	}
-	if err := appendFieldDiscovery(&component, rewrites, fieldDiscovery); err != nil {
-		return CollisionRepairIntent{}, err
-	}
-	if err := appendLinkDiscovery(&component, rewrites, linkDiscovery); err != nil {
-		return CollisionRepairIntent{}, err
-	}
-	if err := validateRequiredFieldObligations(component, rewrites, rootIndexes, fieldDiscovery.SynthesizedDerived); err != nil {
-		return CollisionRepairIntent{}, err
-	}
-
-	sortCollisionIntents(&component)
-	component.Blocked = hasBlockingDiagnostic(component.Diagnostics)
-	checks := []RepairPostcheck{PostcheckIdentifiers, PostcheckOntology, PostcheckBrokenLinks}
-	if rewritesNonBlockHeading(component.LinkEdits) {
-		checks = append(checks, PostcheckFragileExternal)
-	}
-	for _, check := range checks {
-		component.Postchecks = append(component.Postchecks, RepairPostcheckIntent{MembershipKeys: singletonMembership(plan.Key), Check: check})
+		component.Postchecks = append(component.Postchecks, RepairPostcheckIntent{MembershipKeys: singletonMembership(source.key), Check: check})
 	}
 	return component, nil
 }
@@ -633,23 +591,13 @@ func appendMoveIntents(component *CollisionRepairIntent, rewrites []identifierre
 	return nil
 }
 
-func appendFieldDiscovery(component *CollisionRepairIntent, rewrites []identifierrewrite.IdentifierRewrite, discovery *identifierFieldDiscoverySnapshot) error {
+func appendFieldDiscovery(component *CollisionRepairIntent, rewrites []identifierrewrite.IdentifierRewrite, discovery *identifierFieldDiscoverySnapshot) {
 	for _, edit := range discovery.Edits {
-		rewrite, ok := fieldEditRewrite(edit, rewrites)
-		if !ok {
+		if _, ok := fieldEditRewrite(edit, rewrites); !ok {
 			continue
 		}
 		intent := FieldRepairIntent{MembershipKeys: append([]string(nil), component.MembershipKeys...), Edit: edit}
 		if edit.Kind == identifierrewrite.StructuredFieldAliasIdentifier {
-			if edit.Operation != identifierrewrite.StructuredFieldEditAppend && edit.Operation != identifierrewrite.StructuredFieldEditRemove {
-				return fmt.Errorf("semantic alias edit must append or remove")
-			}
-			if edit.Operation == identifierrewrite.StructuredFieldEditRemove && IdentifierComparisonKey(edit.Expected) != IdentifierComparisonKey(rewrite.OldIdentifier) {
-				return fmt.Errorf("alias removal does not match semantic rewrite membership")
-			}
-			if edit.Operation == identifierrewrite.StructuredFieldEditAppend && IdentifierComparisonKey(edit.Replacement) != IdentifierComparisonKey(rewrite.NewIdentifier) {
-				return fmt.Errorf("alias append does not match semantic rewrite membership")
-			}
 			component.AliasEdits = append(component.AliasEdits, intent)
 		} else {
 			component.FieldEdits = append(component.FieldEdits, intent)
@@ -663,7 +611,6 @@ func appendFieldDiscovery(component *CollisionRepairIntent, rewrites []identifie
 		blocking := diagnostic.Kind != identifierrewrite.IdentifierRewriteDiagnosticReviewOnly
 		component.Diagnostics = append(component.Diagnostics, RepairDiagnostic{MembershipKeys: append([]string(nil), component.MembershipKeys...), Kind: string(diagnostic.Kind), Blocking: blocking, Field: &diagnostic})
 	}
-	return nil
 }
 
 func sortCollisionIntents(component *CollisionRepairIntent) {
@@ -678,9 +625,12 @@ func sortCollisionIntents(component *CollisionRepairIntent) {
 	})
 	sort.Slice(component.Moves, func(i, j int) bool { return jsonKey(component.Moves[i].Move) < jsonKey(component.Moves[j].Move) })
 	sort.Slice(component.Diagnostics, func(i, j int) bool { return jsonKey(component.Diagnostics[i]) < jsonKey(component.Diagnostics[j]) })
-	component.FieldEdits = dedupeFieldIntents(component.FieldEdits)
-	component.AliasEdits = dedupeFieldIntents(component.AliasEdits)
-	component.LinkEdits = dedupeLinkIntents(component.LinkEdits)
+	sameFieldEdit := func(a, b FieldRepairIntent) bool { return jsonKey(a.Edit) == jsonKey(b.Edit) }
+	component.FieldEdits = slices.CompactFunc(component.FieldEdits, sameFieldEdit)
+	component.AliasEdits = slices.CompactFunc(component.AliasEdits, sameFieldEdit)
+	component.LinkEdits = slices.CompactFunc(component.LinkEdits, func(a, b LinkRepairIntent) bool {
+		return jsonKey(a.Edit) == jsonKey(b.Edit)
+	})
 }
 
 func rewritesNonBlockHeading(edits []LinkRepairIntent) bool {

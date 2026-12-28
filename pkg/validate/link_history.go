@@ -288,7 +288,7 @@ func (h linkHistory) linkPredatesRename(ctx context.Context, metadata notemeta.I
 	if err != nil || projection.Status != noteformat.ProjectionStatusCurrent {
 		return false, nil
 	}
-	targetPath, _ := splitFragment(target)
+	targetPath, _, _ := strings.Cut(target, "#")
 	for _, link := range projection.Facts.Links {
 		if link.Resolution == noteformat.LinkResolutionNoteReference && strings.EqualFold(strings.TrimSpace(link.Path), strings.TrimSpace(targetPath)) {
 			return true, nil

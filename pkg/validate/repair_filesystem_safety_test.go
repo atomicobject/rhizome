@@ -509,23 +509,19 @@ type finalBatchRefresher struct {
 	err     error
 	calls   int
 	changed []string
-	renamed []PathRename
-	deleted []string
 }
 
 func (r *finalBatchRefresher) Refresh(
 	_ context.Context,
 	lease *indexlock.Lease,
 	changed []string,
-	renamed []PathRename,
-	deleted []string,
+	_ []PathRename,
+	_ []string,
 ) (PostApplyRefreshResult, error) {
 	if lease == nil {
 		return PostApplyRefreshResult{}, fmt.Errorf("lease is absent")
 	}
 	r.calls++
 	r.changed = append([]string(nil), changed...)
-	r.renamed = append([]PathRename(nil), renamed...)
-	r.deleted = append([]string(nil), deleted...)
 	return r.result, r.err
 }

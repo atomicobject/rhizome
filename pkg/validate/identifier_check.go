@@ -94,35 +94,26 @@ func RunIdentifiersWithRuntime(ctx context.Context, runCtx RunContext, runtime *
 	result.identifierReconciliation = &identifierreconcile.ReconciliationResult{Plan: reconciliationPlan, Diagnostics: diagnostics}
 	migrationAssessments := assessIdentifierMigrations(runtimeInventory)
 
-	plannedIssues, plannedActions, bindings, outputErr := plannedIdentifierCollisionOutput(reconciliationPlan, runtimeInventory)
-	if outputErr != nil {
+	outputFailure := func(message string) CheckResult {
 		result.OK = false
-		result.Error = fmt.Sprintf("identify planned identifier collision issue: %v", outputErr)
+		result.Error = message
 		result.IssueCount = 0
 		result.Summary = ""
 		result.Issues = nil
 		result.Fixes = nil
 		return result
+	}
+	plannedIssues, plannedActions, bindings, outputErr := plannedIdentifierCollisionOutput(reconciliationPlan, runtimeInventory)
+	if outputErr != nil {
+		return outputFailure(fmt.Sprintf("identify planned identifier collision issue: %v", outputErr))
 	}
 	manualIssues, manualActions, outputErr := manualIdentifierCollisionOutput(runtimeInventory.manualClaims)
 	if outputErr != nil {
-		result.OK = false
-		result.Error = fmt.Sprintf("identify manual identifier collision issue: %v", outputErr)
-		result.IssueCount = 0
-		result.Summary = ""
-		result.Issues = nil
-		result.Fixes = nil
-		return result
+		return outputFailure(fmt.Sprintf("identify manual identifier collision issue: %v", outputErr))
 	}
 	migrationIssues, migrationActions, migrationBindings, outputErr := identifierMigrationOutput(migrationAssessments)
 	if outputErr != nil {
-		result.OK = false
-		result.Error = fmt.Sprintf("identify identifier strategy migration issue: %v", outputErr)
-		result.IssueCount = 0
-		result.Summary = ""
-		result.Issues = nil
-		result.Fixes = nil
-		return result
+		return outputFailure(fmt.Sprintf("identify identifier strategy migration issue: %v", outputErr))
 	}
 	result.Issues = append(result.Issues, plannedIssues...)
 	result.Issues = append(result.Issues, manualIssues...)
@@ -288,44 +279,18 @@ func buildManualIdentifierCollisions(claims []identifierreconcile.Claim) []manua
 	}
 	var collisions []manualIdentifierCollision
 	for _, group := range groups {
-		byNode := make(map[string]identifierreconcile.Claim)
-		for _, claim := range group {
-			key := claim.Node.String()
-			current, found := byNode[key]
-			if !found || (current.Kind == identifierreconcile.ClaimAlias && claim.Kind == identifierreconcile.ClaimPreferred) {
-				byNode[key] = claim
-			}
-		}
-		if len(byNode) < 2 {
+		claimants, kind := identifierreconcile.ClassifyCollision(group)
+		if len(claimants) == 0 {
 			continue
 		}
-		claimants := make([]identifierreconcile.Claim, 0, len(byNode))
-		for _, claim := range byNode {
-			claimants = append(claimants, claim)
-		}
-		sort.Slice(claimants, func(i, j int) bool { return claimants[i].Node.String() < claimants[j].Node.String() })
-		collisions = append(collisions, manualIdentifierCollision{value: identifierreconcile.IdentifierComparisonKey(claimants[0].Value), kind: identifierClaimsCollisionKind(claimants), claimants: claimants})
+		collisions = append(collisions, manualIdentifierCollision{
+			value:     identifierreconcile.IdentifierComparisonKey(claimants[0].Value),
+			kind:      kind,
+			claimants: claimants,
+		})
 	}
 	sort.Slice(collisions, func(i, j int) bool { return collisions[i].value < collisions[j].value })
 	return collisions
-}
-
-func identifierClaimsCollisionKind(claims []identifierreconcile.Claim) identifierreconcile.CollisionKind {
-	preferred, aliases := 0, 0
-	for _, claim := range claims {
-		if claim.Kind == identifierreconcile.ClaimPreferred {
-			preferred++
-		} else {
-			aliases++
-		}
-	}
-	if preferred > 0 && aliases > 0 {
-		return identifierreconcile.CollisionPreferredAlias
-	}
-	if preferred > 0 {
-		return identifierreconcile.CollisionPreferredPreferred
-	}
-	return identifierreconcile.CollisionAliasAlias
 }
 
 func identifierRepairRequired(plan *identifierreconcile.Plan, migrations []identifierMigrationAssessment) bool {

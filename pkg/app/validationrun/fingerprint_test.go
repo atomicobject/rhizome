@@ -11,6 +11,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/atomicobject/rhizome/internal/testkit"
 	ontologytest "github.com/atomicobject/rhizome/internal/testkit/ontology"
 	semdb "github.com/atomicobject/rhizome/pkg/store"
 	"github.com/atomicobject/rhizome/pkg/validate"
@@ -25,12 +26,23 @@ func setupIndexedFingerprintVault(t *testing.T, files map[string]string) (string
 	require.NoError(t, writeFixtureFiles(root, files))
 	store := openTestStore(t, root)
 	vaultDef := obsidian.VaultDefinition{Path: root, Links: obsidian.LinkTypeBoth}
-	meta := testNoteMetadata(t)
+	meta := testkit.NoteMetadataIndexer(t)
 	_, err := meta.EnsureIndexed(t.Context(), vaultDef, &obsidian.Note{}, store)
 	require.NoError(t, err)
 	_, err = ontologytest.Publish(t.Context(), meta, vaultDef, &obsidian.Note{}, store)
 	require.NoError(t, err)
 	return root, vaultDef, store, func() *semdb.Store { return store }
+}
+
+func runGit(t *testing.T, repoRoot string, args ...string) {
+	t.Helper()
+	cmd := exec.Command("git", append([]string{"-C", repoRoot}, args...)...)
+	cmd.Env = append(os.Environ(),
+		"GIT_AUTHOR_NAME=Test", "GIT_AUTHOR_EMAIL=test@example.com",
+		"GIT_COMMITTER_NAME=Test", "GIT_COMMITTER_EMAIL=test@example.com",
+	)
+	out, err := cmd.CombinedOutput()
+	require.NoError(t, err, "git %v failed: %s", args, string(out))
 }
 
 func TestComputeInputFingerprintReactsToEveryInputClass(t *testing.T) {
@@ -85,7 +97,7 @@ func TestComputeInputFingerprintReactsToEveryInputClass(t *testing.T) {
 		require.NoError(t, writeFixtureFiles(root, map[string]string{
 			"notes/a.md": "# A\n\nUpdated body.\n",
 		}))
-		_, err = testNoteMetadata(t).EnsureIndexed(ctx, vaultDef, &obsidian.Note{}, store)
+		_, err = testkit.NoteMetadataIndexer(t).EnsureIndexed(ctx, vaultDef, &obsidian.Note{}, store)
 		require.NoError(t, err)
 		fp2, err := ComputeInputFingerprint(ctx, InputFingerprintOptions{VaultDef: vaultDef, Store: store})
 		require.NoError(t, err)
@@ -139,7 +151,7 @@ func TestComputeInputFingerprintReactsToEveryInputClass(t *testing.T) {
 			"ignored/ref.md":      "# Old\n",
 		}
 		root, vaultDef, store, _ := setupIndexedFingerprintVault(t, files)
-		meta := testNoteMetadata(t)
+		meta := testkit.NoteMetadataIndexer(t)
 		fp1, err := ComputeInputFingerprint(ctx, InputFingerprintOptions{VaultDef: vaultDef, Store: store, NoteMetadata: meta})
 		require.NoError(t, err)
 
@@ -164,7 +176,7 @@ func TestComputeInputFingerprintReactsToEveryInputClass(t *testing.T) {
 			"starters/demo/agents/AGENTS.md": "See [[Recipient]].\n",
 		}
 		root, vaultDef, store, _ := setupIndexedFingerprintVault(t, files)
-		meta := testNoteMetadata(t)
+		meta := testkit.NoteMetadataIndexer(t)
 		fp1, err := ComputeInputFingerprint(ctx, InputFingerprintOptions{VaultDef: vaultDef, Store: store, NoteMetadata: meta})
 		require.NoError(t, err)
 
@@ -182,28 +194,18 @@ func TestComputeInputFingerprintReactsToEveryInputClass(t *testing.T) {
 
 	t.Run("git evidence for nested repo, index, and shallow status", func(t *testing.T) {
 		repoRoot := t.TempDir()
-		runGit := func(args ...string) {
-			t.Helper()
-			cmd := exec.Command("git", append([]string{"-C", repoRoot}, args...)...)
-			cmd.Env = append(os.Environ(),
-				"GIT_AUTHOR_NAME=Test", "GIT_AUTHOR_EMAIL=test@example.com",
-				"GIT_COMMITTER_NAME=Test", "GIT_COMMITTER_EMAIL=test@example.com",
-			)
-			out, err := cmd.CombinedOutput()
-			require.NoError(t, err, "git %v failed: %s", args, string(out))
-		}
-		runGit("init")
+		runGit(t, repoRoot, "init")
 		vaultRoot := filepath.Join(repoRoot, "docs", "vault")
 		require.NoError(t, writeFixtureFiles(vaultRoot, map[string]string{
 			".rhizome/config.yml": "notes:\n  includes: ['notes/*.md']\n",
 			"notes/a.md":          "# A\n\nSee [[Missing]].\n",
 		}))
-		runGit("add", "docs/vault/notes/a.md", "docs/vault/.rhizome/config.yml")
-		runGit("commit", "-m", "initial")
+		runGit(t, repoRoot, "add", "docs/vault/notes/a.md", "docs/vault/.rhizome/config.yml")
+		runGit(t, repoRoot, "commit", "-m", "initial")
 
 		store := openTestStore(t, vaultRoot)
 		vaultDef := obsidian.VaultDefinition{Path: vaultRoot, Links: obsidian.LinkTypeBoth}
-		meta := testNoteMetadata(t)
+		meta := testkit.NoteMetadataIndexer(t)
 		_, err := meta.EnsureIndexed(ctx, vaultDef, &obsidian.Note{}, store)
 		require.NoError(t, err)
 
@@ -212,7 +214,7 @@ func TestComputeInputFingerprintReactsToEveryInputClass(t *testing.T) {
 
 		// Staging a file changes .git/index without changing HEAD.
 		require.NoError(t, writeFixtureFiles(repoRoot, map[string]string{"staged.txt": "hello\n"}))
-		runGit("add", "staged.txt")
+		runGit(t, repoRoot, "add", "staged.txt")
 		fp2, err := ComputeInputFingerprint(ctx, InputFingerprintOptions{VaultDef: vaultDef, Store: store, NoteMetadata: meta})
 		require.NoError(t, err)
 		require.NotEqual(t, fp1.InternalFilesDigest, fp2.InternalFilesDigest)
@@ -234,7 +236,7 @@ func TestComputeInputFingerprintReactsToEveryInputClass(t *testing.T) {
 			"scripts/check.sh":                 "#!/bin/sh\necho one\n",
 		}
 		root, vaultDef, store, _ := setupIndexedFingerprintVault(t, files)
-		meta := testNoteMetadata(t)
+		meta := testkit.NoteMetadataIndexer(t)
 		fp1, err := ComputeInputFingerprint(ctx, InputFingerprintOptions{VaultDef: vaultDef, Store: store, NoteMetadata: meta})
 		require.NoError(t, err)
 
@@ -249,7 +251,7 @@ func TestComputeInputFingerprintReactsToEveryInputClass(t *testing.T) {
 
 	t.Run("ontology_readiness invalidation", func(t *testing.T) {
 		_, vaultDef, store, _ := setupIndexedFingerprintVault(t, baseFiles)
-		meta := testNoteMetadata(t)
+		meta := testkit.NoteMetadataIndexer(t)
 		fp1, err := ComputeInputFingerprint(ctx, InputFingerprintOptions{VaultDef: vaultDef, Store: store, NoteMetadata: meta})
 		require.NoError(t, err)
 
@@ -263,7 +265,7 @@ func TestComputeInputFingerprintReactsToEveryInputClass(t *testing.T) {
 
 	t.Run("unrelated dotfiles and mtime-only touches keep fingerprint unchanged", func(t *testing.T) {
 		root, vaultDef, store, _ := setupIndexedFingerprintVault(t, baseFiles)
-		meta := testNoteMetadata(t)
+		meta := testkit.NoteMetadataIndexer(t)
 		fp1, err := ComputeInputFingerprint(ctx, InputFingerprintOptions{VaultDef: vaultDef, Store: store, NoteMetadata: meta})
 		require.NoError(t, err)
 
@@ -292,7 +294,7 @@ func TestComputeInputFingerprintMatchesAcrossDistinctRootsAndRuntimeModes(t *tes
 	_, defB, storeB, _ := setupIndexedFingerprintVault(t, files)
 
 	// Runtime-populated (indexing path) vs store-only (RefreshCoordinator path) must agree.
-	meta := testNoteMetadata(t)
+	meta := testkit.NoteMetadataIndexer(t)
 	runtimeA, err := ontologytest.Publish(ctx, meta, defA, &obsidian.Note{}, storeA)
 	require.NoError(t, err)
 	fpWithRuntime, err := ComputeInputFingerprint(ctx, InputFingerprintOptions{VaultDef: defA, Store: storeA, Runtime: runtimeA, NoteMetadata: meta})
@@ -319,7 +321,7 @@ func TestComputeInputFingerprintAgreesWithInvalidSchema(t *testing.T) {
 	}))
 	store := openTestStore(t, root)
 	vaultDef := obsidian.VaultDefinition{Path: root, Links: obsidian.LinkTypeBoth}
-	meta := testNoteMetadata(t)
+	meta := testkit.NoteMetadataIndexer(t)
 	_, err := meta.EnsureIndexed(ctx, vaultDef, &obsidian.Note{}, store)
 	require.NoError(t, err)
 
@@ -402,7 +404,7 @@ func TestDiskNotesMatchStore(t *testing.T) {
 		".rhizome/config.yml": "notes:\n  includes: ['notes/*.md']\nvalidation:\n  brokenLinks:\n    placeholders: strict\n",
 		"notes/a.md":          "# A\n\nBody.\n",
 	})
-	meta := testNoteMetadata(t)
+	meta := testkit.NoteMetadataIndexer(t)
 
 	matched, err := DiskNotesMatchStore(ctx, meta, vaultDef, &obsidian.Note{}, store)
 	require.NoError(t, err)
@@ -438,33 +440,23 @@ func TestDiskNotesMatchStore(t *testing.T) {
 func TestComputeInputFingerprintReadsIncludedGitPartialCloneConfig(t *testing.T) {
 	ctx := t.Context()
 	repoRoot := t.TempDir()
-	runGit := func(args ...string) {
-		t.Helper()
-		cmd := exec.Command("git", append([]string{"-C", repoRoot}, args...)...)
-		cmd.Env = append(os.Environ(),
-			"GIT_AUTHOR_NAME=Test", "GIT_AUTHOR_EMAIL=test@example.com",
-			"GIT_COMMITTER_NAME=Test", "GIT_COMMITTER_EMAIL=test@example.com",
-		)
-		out, err := cmd.CombinedOutput()
-		require.NoError(t, err, "git %v failed: %s", args, string(out))
-	}
-	runGit("init")
+	runGit(t, repoRoot, "init")
 	require.NoError(t, writeFixtureFiles(repoRoot, map[string]string{
 		".rhizome/config.yml": "notes:\n  includes: ['notes/*.md']\n",
 		"notes/a.md":          "# A\n\nSee [[Missing]].\n",
 	}))
-	runGit("add", ".rhizome/config.yml", "notes/a.md")
-	runGit("commit", "-m", "initial")
+	runGit(t, repoRoot, "add", ".rhizome/config.yml", "notes/a.md")
+	runGit(t, repoRoot, "commit", "-m", "initial")
 
 	// Point .git/config to an included config file so extensions.partialClone is
 	// only visible through effective Git config evaluation (`git config --get`).
 	includedPath := filepath.Join(repoRoot, ".git", "included.cfg")
 	require.NoError(t, os.WriteFile(includedPath, []byte("# empty\n"), 0o644))
-	runGit("config", "--local", "include.path", "included.cfg")
+	runGit(t, repoRoot, "config", "--local", "include.path", "included.cfg")
 
 	store := openTestStore(t, repoRoot)
 	vaultDef := obsidian.VaultDefinition{Path: repoRoot, Links: obsidian.LinkTypeBoth}
-	meta := testNoteMetadata(t)
+	meta := testkit.NoteMetadataIndexer(t)
 	_, err := meta.EnsureIndexed(ctx, vaultDef, &obsidian.Note{}, store)
 	require.NoError(t, err)
 
@@ -497,7 +489,7 @@ func TestComputeInputFingerprintExcludesCustomVaultLocalIndexPath(t *testing.T) 
 
 	store := openTestStore(t, root)
 	vaultDef := obsidian.VaultDefinition{Path: root, Links: obsidian.LinkTypeBoth}
-	meta := testNoteMetadata(t)
+	meta := testkit.NoteMetadataIndexer(t)
 	_, err := meta.EnsureIndexed(ctx, vaultDef, &obsidian.Note{}, store)
 	require.NoError(t, err)
 
@@ -530,17 +522,7 @@ func TestComputeInputFingerprintExcludesCustomVaultLocalIndexPath(t *testing.T) 
 func TestComputeInputFingerprintParallelDeterministicParity(t *testing.T) {
 	ctx := t.Context()
 	repoRoot := t.TempDir()
-	runGit := func(args ...string) {
-		t.Helper()
-		cmd := exec.Command("git", append([]string{"-C", repoRoot}, args...)...)
-		cmd.Env = append(os.Environ(),
-			"GIT_AUTHOR_NAME=Test", "GIT_AUTHOR_EMAIL=test@example.com",
-			"GIT_COMMITTER_NAME=Test", "GIT_COMMITTER_EMAIL=test@example.com",
-		)
-		out, err := cmd.CombinedOutput()
-		require.NoError(t, err, "git %v failed: %s", args, string(out))
-	}
-	runGit("init")
+	runGit(t, repoRoot, "init")
 	require.NoError(t, writeFixtureFiles(repoRoot, map[string]string{
 		".rhizome/config.yml":              "notes:\n  includes: ['notes/*.md', 'starters/*/agents/AGENTS.md']\ncode:\n  enabled: false\n  scan: ['scripts/*.sh']\nvalidation:\n  default:\n    add: [link-hygiene, views, tasks, actions, companion-docs, query-recipes]\n",
 		".rhizome/ignore":                  "ignored/\n",
@@ -552,12 +534,12 @@ func TestComputeInputFingerprintParallelDeterministicParity(t *testing.T) {
 		"starters/demo/template.yaml":      "id: demo\n",
 		"scripts/check.sh":                 "#!/bin/sh\necho ok\n",
 	}))
-	runGit("add", ".")
-	runGit("commit", "-m", "initial")
+	runGit(t, repoRoot, "add", ".")
+	runGit(t, repoRoot, "commit", "-m", "initial")
 
 	store := openTestStore(t, repoRoot)
 	vaultDef := obsidian.VaultDefinition{Path: repoRoot, Links: obsidian.LinkTypeBoth}
-	meta := testNoteMetadata(t)
+	meta := testkit.NoteMetadataIndexer(t)
 	_, err := meta.EnsureIndexed(ctx, vaultDef, &obsidian.Note{}, store)
 	require.NoError(t, err)
 	runtime, err := ontologytest.Publish(ctx, meta, vaultDef, &obsidian.Note{}, store)

@@ -36,9 +36,6 @@ type FixPlan = RepairPlan
 func BuildFixPlan(checks []CheckResult) (*FixPlan, error) {
 	var actions []FixAction
 	for _, check := range checks {
-		if len(check.Fixes) == 0 {
-			continue
-		}
 		actions = append(actions, check.Fixes...)
 	}
 	if len(actions) == 0 {
@@ -46,18 +43,7 @@ func BuildFixPlan(checks []CheckResult) (*FixPlan, error) {
 	}
 	sort.SliceStable(actions, func(i, j int) bool { return actions[i].ID < actions[j].ID })
 	plan := &FixPlan{Actions: actions}
-	for _, action := range actions {
-		plan.IssueKeys = append(plan.IssueKeys, action.IssueKeys...)
-		plan.TotalCount++
-		switch action.Safety {
-		case FixSafetySafe:
-			plan.SafeCount++
-		case FixSafetyConfirm:
-			plan.ConfirmationCount++
-		case FixSafetyAgent:
-			plan.AgentCount++
-		}
-	}
+	recountRepairPlan(plan)
 	finalized, err := FinalizeRepairPlan(*plan)
 	if err != nil {
 		return nil, err

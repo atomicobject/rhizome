@@ -302,9 +302,8 @@ func TestIndexedSnapshotReusedByLiveRefreshCoordinator(t *testing.T) {
 	require.Equal(t, int32(1), runs.Load(), "manual Refresh must always run the suite")
 }
 
-func TestRepairReviewWorksAfterRestartThatSkippedSuite(t *testing.T) {
-	t.Parallel()
-	ctx := t.Context()
+func openLinkHygieneVault(t *testing.T) (string, obsidian.VaultDefinition, *semdb.Store) {
+	t.Helper()
 	root := t.TempDir()
 	require.NoError(t, os.MkdirAll(filepath.Join(root, ".rhizome"), 0o755))
 	require.NoError(t, repoconfig.SaveLocalConfig(root, repoconfig.LocalConfig{
@@ -319,10 +318,17 @@ func TestRepairReviewWorksAfterRestartThatSkippedSuite(t *testing.T) {
 
 	vaultDef, err := repoconfig.LoadDefinitionFromPath(root)
 	require.NoError(t, err)
-	metadata := testProjectionNoteMetadata(t)
 	store, err := sqlitefixture.Open(repoconfig.UnifiedIndexPath(root, ""))
 	require.NoError(t, err)
 	t.Cleanup(func() { require.NoError(t, store.Close()) })
+	return root, vaultDef, store
+}
+
+func TestRepairReviewWorksAfterRestartThatSkippedSuite(t *testing.T) {
+	t.Parallel()
+	ctx := t.Context()
+	root, vaultDef, store := openLinkHygieneVault(t)
+	metadata := testProjectionNoteMetadata(t)
 
 	// Process 1 runs validation and publishes generation 1 with a safe repair action.
 	first := NewRefreshCoordinator(RefreshCoordinatorOptions{
@@ -387,24 +393,8 @@ func TestRepairReviewWorksAfterRestartThatSkippedSuite(t *testing.T) {
 func TestRepairReviewAfterRestartRejectsExternallyModifiedSource(t *testing.T) {
 	t.Parallel()
 	ctx := t.Context()
-	root := t.TempDir()
-	require.NoError(t, os.MkdirAll(filepath.Join(root, ".rhizome"), 0o755))
-	require.NoError(t, repoconfig.SaveLocalConfig(root, repoconfig.LocalConfig{
-		Notes: repoconfig.LocalVaultConfig{Includes: []string{"*.md"}, Links: obsidian.LinkTypeBoth},
-		Validation: repoconfig.LocalValidationConfig{
-			Default:     repoconfig.LocalValidationSuiteConfig{Add: []string{"link-hygiene"}},
-			BrokenLinks: repoconfig.LocalBrokenLinksConfig{Placeholders: repoconfig.PlaceholderLinksStrict},
-		},
-	}))
-	require.NoError(t, os.WriteFile(filepath.Join(root, "source.md"), []byte("See [[target.md]].\n"), 0o644))
-	require.NoError(t, os.WriteFile(filepath.Join(root, "target.md"), []byte("# Target\n"), 0o644))
-
-	vaultDef, err := repoconfig.LoadDefinitionFromPath(root)
-	require.NoError(t, err)
+	root, vaultDef, store := openLinkHygieneVault(t)
 	metadata := testProjectionNoteMetadata(t)
-	store, err := sqlitefixture.Open(repoconfig.UnifiedIndexPath(root, ""))
-	require.NoError(t, err)
-	t.Cleanup(func() { require.NoError(t, store.Close()) })
 
 	first := NewRefreshCoordinator(RefreshCoordinatorOptions{
 		Store: store, VaultDef: vaultDef, NoteMetadata: metadata, MaxIssues: 100,

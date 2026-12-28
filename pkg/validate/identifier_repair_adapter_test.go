@@ -382,22 +382,41 @@ func buildIdentifierRepairAdapterAssembly(t *testing.T, root string, withGitEvid
 
 func buildIdentifierRepairAdapterFixtureFromRoot(t *testing.T, root string, withGitEvidence bool) identifierRepairAdapterFixture {
 	t.Helper()
-	const oldPath = "specs/SPEC-0001-loser.md"
+	return buildIdentifierCollisionFixture(t, root, withGitEvidence, identifierCollisionCase{
+		prefix: "SPEC", typeName: "Spec", keeperPath: "specs/000-keeper.md",
+		oldPath: "specs/SPEC-0001-loser.md", newPath: "specs/SPEC-0002-loser.md",
+		oldID: "SPEC-0001", newID: "SPEC-0002",
+		action: FixAction{
+			ID: "action:duplicate-identifier", Check: CheckIdentifiers, Kind: "resolve_duplicate_identifier",
+			Safety: FixSafetySafe, Title: "Resolve duplicate identifier", IssueKeys: []string{"issue:duplicate-identifier"},
+		},
+	})
+}
 
-	format := &ontoschema.IdentifierFormat{Strategy: ontoschema.IdentifierStrategySequential, Prefix: "SPEC", Separator: "-", Pad: 4}
+type identifierCollisionCase struct {
+	prefix, typeName             string
+	keeperPath, oldPath, newPath string
+	oldID, newID                 string
+	action                       FixAction
+}
+
+func buildIdentifierCollisionFixture(t *testing.T, root string, withGitEvidence bool, c identifierCollisionCase) identifierRepairAdapterFixture {
+	t.Helper()
+	oldPath, newPath := c.oldPath, c.newPath
+	format := &ontoschema.IdentifierFormat{Strategy: ontoschema.IdentifierStrategySequential, Prefix: c.prefix, Separator: "-", Pad: 4}
 	pool, err := identifierreconcile.NewPoolKey(format)
 	require.NoError(t, err)
 	claim := func(notePath string) identifierreconcile.Claim {
-		node, nodeErr := identifierreconcile.NewCanonicalNodeKey(notePath, "", "Spec", "id")
+		node, nodeErr := identifierreconcile.NewCanonicalNodeKey(notePath, "", c.typeName, "id")
 		require.NoError(t, nodeErr)
-		return identifierreconcile.Claim{Node: node, Pool: pool, Value: "SPEC-0001", Kind: identifierreconcile.ClaimPreferred}
+		return identifierreconcile.Claim{Node: node, Pool: pool, Value: c.oldID, Kind: identifierreconcile.ClaimPreferred}
 	}
-	inventory, err := identifierreconcile.BuildInventory([]identifierreconcile.Claim{claim("specs/000-keeper.md"), claim(oldPath)})
+	inventory, err := identifierreconcile.BuildInventory([]identifierreconcile.Claim{claim(c.keeperPath), claim(oldPath)})
 	require.NoError(t, err)
 	var evidence map[string]identifierreconcile.ProvenanceEvidence
 	if withGitEvidence {
 		evidence = map[string]identifierreconcile.ProvenanceEvidence{
-			claim("specs/000-keeper.md").ID(): {
+			claim(c.keeperPath).ID(): {
 				AuthorDate: time.Date(2026, time.July, 1, 12, 0, 0, 0, time.UTC),
 				FullOID:    strings.Repeat("1", 40), Complete: true,
 			},
@@ -413,17 +432,16 @@ func buildIdentifierRepairAdapterFixtureFromRoot(t *testing.T, root string, with
 	collision := identifierPlan.Collisions[0]
 	require.Len(t, collision.Losers, 1)
 	require.Equal(t, oldPath, collision.Losers[0].Claim.Node.NotePath)
-	require.Equal(t, "SPEC-0002", collision.Losers[0].Replacement)
-	newPath := "specs/SPEC-0002-loser.md"
-	oldRef := ontology.NodeRef{NotePath: oldPath, TypeName: "Spec", Kind: ontology.NodeKindNote}
-	newRef := ontology.NodeRef{NotePath: newPath, TypeName: "Spec", Kind: ontology.NodeKindNote}
+	require.Equal(t, c.newID, collision.Losers[0].Replacement)
+	oldRef := ontology.NodeRef{NotePath: oldPath, TypeName: c.typeName, Kind: ontology.NodeKindNote}
+	newRef := ontology.NodeRef{NotePath: newPath, TypeName: c.typeName, Kind: ontology.NodeKindNote}
 	rewrite := identifierrewrite.IdentifierRewrite{
 		Mode: identifierrewrite.IdentifierRewritePreferredRekey, OldRef: oldRef, NewRef: newRef,
-		OldIdentifier: "SPEC-0001", NewIdentifier: "SPEC-0002", PreferredField: "id", AliasesField: "aliases",
+		OldIdentifier: c.oldID, NewIdentifier: c.newID, PreferredField: "id", AliasesField: "aliases",
 	}
 	moveRequest := obsidian.GovernedMoveRequest{
-		SourcePath: oldPath, OldID: "SPEC-0001", NewID: "SPEC-0002",
-		SiblingPaths: []string{"specs/000-keeper.md", oldPath},
+		SourcePath: oldPath, OldID: c.oldID, NewID: c.newID,
+		SiblingPaths: []string{c.keeperPath, oldPath},
 	}
 	movePlan, conflict, err := obsidian.PlanGovernedIdentifierMove(moveRequest)
 	require.NoError(t, err)
@@ -442,10 +460,6 @@ func buildIdentifierRepairAdapterFixtureFromRoot(t *testing.T, root string, with
 		FieldDiscovery: fields, LinkDiscovery: links,
 	})
 	require.NoError(t, err)
-	action := FixAction{
-		ID: "action:duplicate-identifier", Check: CheckIdentifiers, Kind: "resolve_duplicate_identifier",
-		Safety: FixSafetySafe, Title: "Resolve duplicate identifier", IssueKeys: []string{"issue:duplicate-identifier"},
-	}
 	return identifierRepairAdapterFixture{
 		root: root, oldPath: oldPath, newPath: newPath, membership: collision.Key,
 		runCtx: RunContext{
@@ -453,7 +467,7 @@ func buildIdentifierRepairAdapterFixtureFromRoot(t *testing.T, root string, with
 			NoteReader: &obsidian.Note{}, NoteMetadata: testNoteMetadata(t),
 		},
 		assembly: assembly,
-		bindings: []IdentifierRepairActionBinding{{MembershipKey: collision.Key, Action: action}},
+		bindings: []IdentifierRepairActionBinding{{MembershipKey: collision.Key, Action: c.action}},
 	}
 }
 

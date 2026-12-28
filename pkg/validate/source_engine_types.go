@@ -15,7 +15,6 @@ type repairExecutionHooks = sourcetxn.Hooks
 type RepairJournalEvidence = sourcetxn.JournalEvidence
 
 const (
-	repairJournalVersion         = 1
 	repairJournalPrepared        = "prepared"
 	repairJournalCommitted       = "committed"
 	repairJournalRestored        = "restored"
@@ -44,9 +43,6 @@ type repairJournalRecovery struct {
 func sourceChanges(states []repairFileState) []sourcetxn.Change {
 	out := make([]sourcetxn.Change, 0, len(states))
 	for _, s := range states {
-		if s.omit {
-			continue
-		}
 		out = append(out, sourcetxn.Change{Path: s.rel, OriginalPath: s.originalRel, Before: sourcetxn.Snapshot{Exists: s.originalExists, Content: s.originalContent, Mode: s.originalMode}, After: sourcetxn.Snapshot{Exists: s.finalExists, Content: s.finalContent, Mode: s.finalMode}})
 	}
 	return out

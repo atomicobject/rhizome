@@ -18,7 +18,7 @@ type hashWriter interface {
 	Write([]byte) (int, error)
 }
 
-func hashOntologySchemaFiles(root string) (string, error) {
+func hashOntologySchemaFiles(root string) string {
 	h := sha256.New()
 	_, _ = h.Write([]byte("ontology-files:v1\n"))
 	buf := make([]byte, 32*1024)
@@ -28,7 +28,7 @@ func hashOntologySchemaFiles(root string) (string, error) {
 	}
 	for _, assetRoot := range roots {
 		writeFingerprintField(h, "root", assetRoot.Rel)
-		if err := hashMatchingTree(h, root, assetRoot.Abs(root), buf, func(_ string, d fs.DirEntry) (bool, error) {
+		hashMatchingTree(h, root, assetRoot.Abs(root), buf, func(_ string, d fs.DirEntry) (bool, error) {
 			if d.IsDir() {
 				if strings.HasPrefix(d.Name(), ".") {
 					return false, filepath.SkipDir
@@ -36,11 +36,9 @@ func hashOntologySchemaFiles(root string) (string, error) {
 				return false, nil
 			}
 			return strings.EqualFold(filepath.Ext(d.Name()), ".graphql"), nil
-		}); err != nil {
-			return "", err
-		}
+		})
 	}
-	return fmt.Sprintf("sha256:%x", h.Sum(nil)), nil
+	return fmt.Sprintf("sha256:%x", h.Sum(nil))
 }
 
 func hashSingleFile(h hashWriter, root, rel string, buf []byte) {
@@ -67,7 +65,7 @@ func hashStreamedFile(h hashWriter, key, rel, abs, root string, buf []byte) {
 	writeFingerprintField(h, key, fmt.Sprintf("%s:%x", rel, sum.Sum(nil)))
 }
 
-func hashMatchingTree(h hashWriter, vaultRoot, dirAbs string, buf []byte, include func(rel string, d fs.DirEntry) (bool, error)) error {
+func hashMatchingTree(h hashWriter, vaultRoot, dirAbs string, buf []byte, include func(rel string, d fs.DirEntry) (bool, error)) {
 	var files []string
 	var errs []string
 	walkErr := filepath.WalkDir(dirAbs, func(p string, d fs.DirEntry, err error) error {
@@ -103,7 +101,6 @@ func hashMatchingTree(h hashWriter, vaultRoot, dirAbs string, buf []byte, includ
 	for _, rel := range files {
 		hashSingleFile(h, vaultRoot, rel, buf)
 	}
-	return nil
 }
 
 func sanitizeRootError(root string, err error) string {

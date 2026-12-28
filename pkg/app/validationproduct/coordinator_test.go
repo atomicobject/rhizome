@@ -37,8 +37,8 @@ func TestRefreshCoordinatorPublishesMatchingAuthority(t *testing.T) {
 	require.ErrorContains(t, err, "no longer has live repair authority")
 }
 
-func TestRefreshCoordinatorCreatesReviewFromPublishedInMemoryAuthority(t *testing.T) {
-	t.Parallel()
+func repairCoordinatorFixture(t *testing.T) (*RefreshCoordinator, validate.RepairPlan) {
+	t.Helper()
 	root := t.TempDir()
 	before := []byte("before\n")
 	require.NoError(t, os.WriteFile(filepath.Join(root, "note.md"), before, 0o644))
@@ -72,7 +72,12 @@ func TestRefreshCoordinatorCreatesReviewFromPublishedInMemoryAuthority(t *testin
 	store := openCoordinatorStore(t)
 	opts := optionsForCoordinatorTest(store, root, func(context.Context) (AuthoritativeRun, error) { return run, nil })
 	opts.ApplyOptions = validate.ApplyOptions{PostApplyRefresher: coordinatorPostApplyRefresher{}}
-	coordinator := NewRefreshCoordinator(opts)
+	return NewRefreshCoordinator(opts), plan
+}
+
+func TestRefreshCoordinatorCreatesReviewFromPublishedInMemoryAuthority(t *testing.T) {
+	t.Parallel()
+	coordinator, plan := repairCoordinatorFixture(t)
 
 	require.NoError(t, coordinator.Refresh(context.Background()))
 	review, err := coordinator.CreateRepairReview(context.Background(), 1, plan.Fingerprint, []string{"action"})
@@ -121,40 +126,7 @@ func TestRefreshCoordinatorOlderAcceptedPublicationCannotReplaceNewerAuthority(t
 
 func TestRefreshCoordinatorReturnsAppliedTerminalOutcomeAfterLaterRefresh(t *testing.T) {
 	t.Parallel()
-	root := t.TempDir()
-	before := []byte("before\n")
-	require.NoError(t, os.WriteFile(filepath.Join(root, "note.md"), before, 0o644))
-	plan, err := validate.FinalizeRepairPlan(validate.RepairPlan{
-		Actions: []validate.FixAction{{
-			ID: "action", Check: validate.CheckLinkHygiene, Kind: validate.FixKindRewriteLinkGroup,
-			Safety: validate.FixSafetySafe, Title: "Repair note", IssueKeys: []string{"issue"},
-		}},
-		Operations: []validate.RepairOperation{{
-			ID: "operation", ActionIDs: []string{"action"}, IssueKeys: []string{"issue"},
-			RequiredChecks: []string{validate.CheckLinkHygiene}, Kind: validate.RepairOperationWrite,
-			Path: "note.md", SourceHash: validate.SourceHash(before), Content: []byte("after\n"),
-		}},
-	})
-	require.NoError(t, err)
-	run := cleanAuthoritativeRun()
-	run.Result.Result.OK = false
-	run.Result.Result.IssueCount = 1
-	run.Result.Result.SelectedChecks = []string{validate.CheckLinkHygiene}
-	run.Result.Result.Checks = []validate.CheckResult{{
-		Name: validate.CheckLinkHygiene, IssueCount: 1,
-		Issues: []validate.Issue{{Key: "issue", Code: "broken", Path: "note.md", Message: "Broken link"}},
-	}}
-	run.Result.EffectiveChecks = []string{validate.CheckLinkHygiene}
-	run.Result.Outcomes = []validationrun.ValidationCheckOutcome{{CheckApplicabilityResult: validate.CheckApplicabilityResult{Check: validate.CheckLinkHygiene, Outcome: validate.CheckOutcomeCompleted}}}
-	run.Result.Result.FixPlan = &plan
-	vaultDef := obsidian.VaultDefinition{Name: "test", Path: root}
-	run.RunContext = validate.RunContext{
-		VaultDef: vaultDef, VaultPath: root, NoteReader: &obsidian.Note{}, NoteMetadata: testProjectionNoteMetadata(t), MaxIssues: 20,
-	}
-	store := openCoordinatorStore(t)
-	opts := optionsForCoordinatorTest(store, root, func(context.Context) (AuthoritativeRun, error) { return run, nil })
-	opts.ApplyOptions = validate.ApplyOptions{PostApplyRefresher: coordinatorPostApplyRefresher{}}
-	coordinator := NewRefreshCoordinator(opts)
+	coordinator, plan := repairCoordinatorFixture(t)
 	require.NoError(t, coordinator.Refresh(context.Background()))
 	review, err := coordinator.CreateRepairReview(context.Background(), 1, plan.Fingerprint, []string{"action"})
 	require.NoError(t, err)

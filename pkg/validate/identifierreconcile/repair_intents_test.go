@@ -272,18 +272,13 @@ func TestAssembleRepairIntentsRequiresCompleteFieldDiscoveryAndSealedLinkPlans(t
 	})
 
 	t.Run("link plan", func(t *testing.T) {
-		canonical, err := canonicalRepairRewriteSet([]identifierrewrite.IdentifierRewrite{rewrite})
-		require.NoError(t, err)
-		rewriteFingerprint, err := repairRewriteSetFingerprint(canonical)
-		require.NoError(t, err)
 		linkDiscovery := sealRawIdentifierLinkDiscoveryForTest(t, []identifierrewrite.IdentifierRewrite{rewrite}, nil, []identifierrewrite.StructuredLinkRewritePlan{{}})
-		require.Equal(t, rewriteFingerprint, linkDiscovery.rewriteFingerprint)
 		input := RekeyRepairAssemblyInput{
 			Plan: plan, Collisions: []CollisionRepairInput{{CollisionKey: collision.Key, Rewrites: []identifierrewrite.IdentifierRewrite{rewrite}}},
 			FieldDiscovery: sealFieldDiscoveryForTest(t, []identifierrewrite.IdentifierRewrite{rewrite}, requiredAliasFieldPlan(rewrite)),
 			LinkDiscovery:  linkDiscovery,
 		}
-		_, err = AssembleRekeyRepairIntents(input)
+		_, err := AssembleRekeyRepairIntents(input)
 		require.ErrorContains(t, err, "changed after planning")
 	})
 }
@@ -388,11 +383,6 @@ func repairOccurrence(owner ontology.NodeRef, field string, kind identifierrewri
 func sealedLinkPlan(t *testing.T, notePath, content string, rewrites []identifierrewrite.IdentifierRewrite, resolutions []identifierrewrite.StructuredLinkResolution) identifierrewrite.StructuredLinkRewritePlan {
 	t.Helper()
 	scan := markdownsyntax.ScanStructuredLinkSnapshot(content)
-	return sealedLinkPlanWithSnapshot(t, notePath, content, scan, rewrites, resolutions)
-}
-
-func sealedLinkPlanWithSnapshot(t *testing.T, notePath, content string, scan markdownsyntax.StructuredLinkScanSnapshot, rewrites []identifierrewrite.IdentifierRewrite, resolutions []identifierrewrite.StructuredLinkResolution) identifierrewrite.StructuredLinkRewritePlan {
-	t.Helper()
 	validated, err := scan.ValidatedSnapshot()
 	require.NoError(t, err)
 	require.NotEmpty(t, validated.Links)

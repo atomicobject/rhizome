@@ -178,7 +178,6 @@ func ComputeInputFingerprint(ctx context.Context, opts InputFingerprintOptions) 
 		readinessReady      bool
 		schemaDBErr         error
 		schemaOnDiskDigest  string
-		schemaDiskErr       error
 		codeIndexDigest     = "no-store"
 		codeErr             error
 		internalFilesDigest string
@@ -206,10 +205,7 @@ func ComputeInputFingerprint(ctx context.Context, opts InputFingerprintOptions) 
 	wg.Add(1)
 	go func() {
 		defer wg.Done()
-		schemaOnDiskDigest, schemaDiskErr = hashOntologySchemaFiles(root)
-		if schemaDiskErr != nil {
-			cancel()
-		}
+		schemaOnDiskDigest = hashOntologySchemaFiles(root)
 	}()
 
 	if store != nil {
@@ -236,7 +232,7 @@ func ComputeInputFingerprint(ctx context.Context, opts InputFingerprintOptions) 
 
 	wg.Wait()
 
-	if err := firstFingerprintError(ctx, metaErr, schemaDBErr, schemaDiskErr, codeErr, internalErr); err != nil {
+	if err := firstFingerprintError(ctx, metaErr, schemaDBErr, codeErr, internalErr); err != nil {
 		return InputFingerprint{}, err
 	}
 

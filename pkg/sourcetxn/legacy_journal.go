@@ -73,9 +73,6 @@ func removeIfPresent(path string) error {
 }
 
 func markEditWriteJournalCommitted(journalPath string) error {
-	if journalPath == "" {
-		return nil
-	}
 	journal, err := readEditWriteJournal(journalPath)
 	if err != nil {
 		return err
@@ -89,14 +86,18 @@ func writeEditWriteJournal(journalPath string, journal editWriteJournal) error {
 	if err != nil {
 		return err
 	}
-	temp, err := os.CreateTemp(filepath.Dir(journalPath), ".journal-*")
+	return publishJournalFile(journalPath, ".journal-*", payload, removeIfPresent)
+}
+
+func publishJournalFile(target, pattern string, payload []byte, removeTemp func(string) error) error {
+	temp, err := os.CreateTemp(filepath.Dir(target), pattern)
 	if err != nil {
 		return err
 	}
 	tempPath := temp.Name()
 	defer func() {
 		_ = temp.Close()
-		_ = removeIfPresent(tempPath)
+		_ = removeTemp(tempPath)
 	}()
 	if err := temp.Chmod(0o600); err != nil {
 		return err
@@ -110,10 +111,10 @@ func writeEditWriteJournal(journalPath string, journal editWriteJournal) error {
 	if err := temp.Close(); err != nil {
 		return err
 	}
-	if err := publishRepairJournalManifest(tempPath, journalPath); err != nil {
+	if err := publishRepairJournalManifest(tempPath, target); err != nil {
 		return err
 	}
-	return syncDirectory(filepath.Dir(journalPath))
+	return syncDirectory(filepath.Dir(target))
 }
 
 func readEditWriteJournal(journalPath string) (editWriteJournal, error) {

@@ -69,16 +69,6 @@ func RunFragileExternal(ctx context.Context, runCtx RunContext, opts ScanOptions
 
 	scopeTarget := normalizeScopePath(opts.ScopeTarget)
 	scopeRef := strings.TrimSpace(opts.ScopeRef)
-	contentByPath := make(map[string]string, len(inventory.sources))
-	for notePath, source := range inventory.sources {
-		contentByPath[notePath] = source.Content
-	}
-	getContent := func(p string) string {
-		if c, ok := contentByPath[p]; ok {
-			return c
-		}
-		return ""
-	}
 
 	var refs []fragileHeadingRef
 	for _, link := range inventory.links {
@@ -115,7 +105,7 @@ func RunFragileExternal(ctx context.Context, runCtx RunContext, opts ScanOptions
 		if cached, ok := sectionsByPath[notePath]; ok {
 			return cached
 		}
-		body := getContent(notePath)
+		body := inventory.sources[notePath].Content
 		snapshot, _ := ontology.BuildDocumentSnapshot(notePath, body, time.Time{})
 		headingLine := map[int]markdownsyntax.HeadingInfo{}
 		for _, h := range markdownsyntax.EnumerateHeadings(body) {
@@ -290,7 +280,7 @@ func matchingTargets(targets []FragileExternalTarget, normalized string) []Fragi
 
 func nearHeadingTarget(targets []FragileExternalTarget, normalized string) (FragileExternalTarget, bool) {
 	for _, target := range targets {
-		if levenshteinAtMost(markdownsyntax.NormalizeMarkdownHeadingFragment(target.Heading), normalized, fuzzyNearMatchDistance) {
+		if LevenshteinAtMost(markdownsyntax.NormalizeMarkdownHeadingFragment(target.Heading), normalized, fuzzyNearMatchDistance) {
 			return target, true
 		}
 	}

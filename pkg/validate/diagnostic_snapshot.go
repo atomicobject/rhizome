@@ -108,7 +108,6 @@ func BuildDiagnosticSnapshot(result Result, build DiagnosticSnapshotContext) (se
 					}
 				}
 			}
-			notes = sortedUnique(notes)
 			for _, path := range affected {
 				if path != "" {
 					filePaths[path] = struct{}{}

@@ -10,6 +10,7 @@ import (
 	"strings"
 
 	"github.com/atomicobject/rhizome/pkg/paths"
+	"github.com/atomicobject/rhizome/pkg/sourcetxn"
 )
 
 type compiledNamespacePlan struct {
@@ -25,7 +26,7 @@ type namespaceEndpoint struct {
 }
 
 func compileNamespacePlan(runCtx RunContext, plan NamespaceMutationPlan) (compiledNamespacePlan, error) {
-	if err := validateNamespaceSummary(plan.Summary); err != nil {
+	if err := sourcetxn.ValidateNamespaceSummary(plan.Summary); err != nil {
 		return compiledNamespacePlan{}, err
 	}
 	var token [16]byte
@@ -83,7 +84,7 @@ func compileNamespacePlan(runCtx RunContext, plan NamespaceMutationPlan) (compil
 	}
 	for i, source := range sources {
 		for j := 0; j < i; j++ {
-			if sameNamespaceEndpoint(source, sources[j]) || sameNamespaceEndpoint(destinations[i], destinations[j]) || namespaceEndpointAncestry(destinations[i], destinations[j]) || sameNamespaceEndpoint(source, destinations[j]) || sameNamespaceEndpoint(destinations[i], sources[j]) {
+			if sameNamespaceEndpoint(source, sources[j]) || sameNamespaceEndpoint(destinations[i], destinations[j]) || NamespaceEndpointsHaveAncestry(destinations[i].abs, destinations[j].abs) || sameNamespaceEndpoint(source, destinations[j]) || sameNamespaceEndpoint(destinations[i], sources[j]) {
 				return compiledNamespacePlan{}, fmt.Errorf("namespace move endpoints overlap: %s and %s", source.rel, sources[j].rel)
 			}
 		}
@@ -186,13 +187,16 @@ func sameNamespaceEndpoint(a, b namespaceEndpoint) bool {
 	return paths.CaseEqual(a.abs, b.abs) || (a.info != nil && b.info != nil && os.SameFile(a.info, b.info))
 }
 
-func namespaceEndpointAncestry(a, b namespaceEndpoint) bool {
-	aParts, bParts := strings.Split(filepath.ToSlash(a.abs), "/"), strings.Split(filepath.ToSlash(b.abs), "/")
+// NamespaceEndpointsHaveAncestry reports whether either resolved absolute path
+// is a strict ancestor of the other under the platform's case rules.
+func NamespaceEndpointsHaveAncestry(a, b string) bool {
+	a, b = filepath.ToSlash(a), filepath.ToSlash(b)
+	aParts, bParts := strings.Split(a, "/"), strings.Split(b, "/")
 	if len(aParts) < len(bParts) {
-		return paths.CaseEqual(filepath.ToSlash(a.abs), strings.Join(bParts[:len(aParts)], "/"))
+		return paths.CaseEqual(a, strings.Join(bParts[:len(aParts)], "/"))
 	}
 	if len(bParts) < len(aParts) {
-		return paths.CaseEqual(filepath.ToSlash(b.abs), strings.Join(aParts[:len(bParts)], "/"))
+		return paths.CaseEqual(b, strings.Join(aParts[:len(bParts)], "/"))
 	}
 	return false
 }

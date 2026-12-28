@@ -5,6 +5,7 @@ import (
 	"path/filepath"
 	"testing"
 
+	"github.com/atomicobject/rhizome/internal/testkit"
 	ontologytest "github.com/atomicobject/rhizome/internal/testkit/ontology"
 	"github.com/atomicobject/rhizome/pkg/vault/obsidian"
 	"github.com/stretchr/testify/require"
@@ -37,7 +38,7 @@ func TestIndexValidationSnapshotRejectsNotesChangedWhileChecksRun(t *testing.T) 
 			require.NoError(t, writeFixtureFiles(root, map[string]string{"a.md": "# A\n\n[[b]]\n"}))
 			store := openTestStore(t, root)
 			vaultDef := obsidian.VaultDefinition{Path: root, Links: obsidian.LinkTypeBoth}
-			meta := testNoteMetadata(t)
+			meta := testkit.NoteMetadataIndexer(t)
 			_, err := meta.EnsureIndexed(t.Context(), vaultDef, &obsidian.Note{}, store)
 			require.NoError(t, err)
 			runtime, err := ontologytest.Publish(t.Context(), meta, vaultDef, &obsidian.Note{}, store)

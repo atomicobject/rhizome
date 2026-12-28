@@ -4,6 +4,7 @@ import (
 	"context"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 
 	ontologytest "github.com/atomicobject/rhizome/internal/testkit/ontology"
@@ -246,8 +247,7 @@ type Spec @node(paths: ["specs/*.md"]) {
 
 func TestRunSuiteOncePreparedWiresInverseSuggestionThroughOntologyPreview(t *testing.T) {
 	t.Parallel()
-	root := t.TempDir()
-	require.NoError(t, writeFixtureFiles(root, map[string]string{
+	_, _, result := runPreparedOntologySuite(t, map[string]string{
 		".rhizome/ontology/schema.graphql": `
 type Team @node(paths: ["teams/*.md"]) {
   name: String!
@@ -271,50 +271,19 @@ type: Person
 name: Alice
 ---
 `,
-	}))
-	store := openTestStore(t, root)
-	vaultDef := obsidian.VaultDefinition{Path: root, Links: obsidian.LinkTypeBoth}
-	runtime, err := ontologytest.Publish(context.Background(), testNoteMetadata(t), vaultDef, &obsidian.Note{}, store)
-	require.NoError(t, err)
-	runCtx := &RunContext{VaultDef: vaultDef, VaultPath: root, NoteReader: &obsidian.Note{}, NoteMetadata: testNoteMetadata(t), MaxIssues: 100}
-	result, _, err := RunSuiteOncePrepared(context.Background(), ScanOptions{
-		Checks: []string{CheckOntology}, RunContext: runCtx,
-	}, runtime, nil)
-	require.NoError(t, err)
-	result, err = PrepareRepair(t.Context(), result, *runCtx)
-	require.NoError(t, err)
-	require.NotNil(t, result.FixPlan)
+	})
 
-	var action *FixAction
-	for index := range result.FixPlan.Actions {
-		if result.FixPlan.Actions[index].IssueCode == "inverse_mismatch" {
-			action = &result.FixPlan.Actions[index]
-			break
-		}
-	}
-	require.NotNil(t, action)
+	action, operation := repairActionByCode(t, result.FixPlan, "inverse_mismatch")
 	require.Equal(t, FixKindOntologySetLink, action.Kind)
 	require.Len(t, action.IssueKeys, 1)
-	require.Len(t, action.OperationIDs, 1)
-
-	var operation *RepairOperation
-	for index := range result.FixPlan.Operations {
-		if result.FixPlan.Operations[index].ID == action.OperationIDs[0] {
-			operation = &result.FixPlan.Operations[index]
-			break
-		}
-	}
-	require.NotNil(t, operation)
 	require.Contains(t, string(operation.Content), "teams/Eng.md")
 }
 
 func indexRequired(t *testing.T, value, fragment string) int {
 	t.Helper()
-	for index := 0; index+len(fragment) <= len(value); index++ {
-		if value[index:index+len(fragment)] == fragment {
-			return index
-		}
+	index := strings.Index(value, fragment)
+	if index < 0 {
+		t.Fatalf("%q not found", fragment)
 	}
-	t.Fatalf("%q not found", fragment)
-	return -1
+	return index
 }

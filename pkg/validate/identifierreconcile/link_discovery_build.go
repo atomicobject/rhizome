@@ -42,7 +42,7 @@ func discoverIdentifierLinks(ctx context.Context, req IdentifierLinkDiscoveryReq
 		return nil, fmt.Errorf("production identifier field discovery is required")
 	}
 	canonicalRewrites := cloneIdentifierRewrites(req.FieldDiscovery.rewrites)
-	rewriteFingerprint, err := repairRewriteSetFingerprint(canonicalRewrites)
+	rewriteFingerprint, err := discoveryFingerprint(canonicalRewrites)
 	if err != nil {
 		return nil, err
 	}
@@ -56,9 +56,6 @@ func discoverIdentifierLinks(ctx context.Context, req IdentifierLinkDiscoveryReq
 	sources := req.FieldDiscovery.source.sources
 	preconditions := append([]SourcePrecondition(nil), fieldSnapshot.SourcePreconditions...)
 	projections := req.FieldDiscovery.source.projections
-	if !sameSourcePreconditions(preconditions, fieldSnapshot.SourcePreconditions) {
-		return nil, fmt.Errorf("identifier link and field discoveries do not share one complete source snapshot")
-	}
 	inventory, err := newIdentifierLinkResolutionInventory(sources, projections, fieldSnapshot.Occurrences, canonicalRewrites)
 	if err != nil {
 		return nil, err
@@ -106,18 +103,6 @@ func discoverIdentifierLinks(ctx context.Context, req IdentifierLinkDiscoveryReq
 	return sealIdentifierLinkDiscovery(preconditions, req.FieldDiscovery.source.schema.Hash, rewriteFingerprint, plans, reviewPlans, provenanceDecisions)
 }
 
-func sameSourcePreconditions(left, right []SourcePrecondition) bool {
-	if len(left) != len(right) {
-		return false
-	}
-	for index := range left {
-		if left[index] != right[index] {
-			return false
-		}
-	}
-	return true
-}
-
 func handledFieldRangesByNote(occurrences []identifierrewrite.StructuredFieldOccurrence) map[string][]ontology.ByteRange {
 	out := make(map[string][]ontology.ByteRange)
 	for _, occurrence := range occurrences {
@@ -152,7 +137,7 @@ func sealIdentifierLinkDiscovery(sources []SourcePrecondition, schemaHash, rewri
 		}
 		return snapshot.ProvenanceDecisions[i].LinkIndex < snapshot.ProvenanceDecisions[j].LinkIndex
 	})
-	sealed, err := identifierLinkDiscoveryFingerprint(snapshot)
+	sealed, err := discoveryFingerprint(snapshot)
 	if err != nil {
 		return nil, err
 	}

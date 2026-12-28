@@ -14,9 +14,6 @@ func prepareRepairCompletionState(runCtx writerContext, artifact *CompletionArti
 	if err := runCtx.Lease.Validate(runCtx.VaultPath); err != nil {
 		return nil, err
 	}
-	if artifact == nil {
-		return nil, nil
-	}
 	target, rel, err := repairCompletionTarget(runCtx, artifact.Path)
 	if err != nil {
 		return nil, err

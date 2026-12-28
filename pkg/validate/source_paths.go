@@ -2,7 +2,6 @@ package validate
 
 import (
 	"encoding/hex"
-	"encoding/json"
 	"os"
 
 	"github.com/atomicobject/rhizome/pkg/sourcetxn"
@@ -28,7 +27,4 @@ func validRepairJournalDigest(value string) bool {
 	}
 	_, err := hex.DecodeString(value)
 	return err == nil
-}
-func validateNamespaceSummary(summary json.RawMessage) error {
-	return sourcetxn.ValidateNamespaceSummary(summary)
 }

@@ -73,7 +73,7 @@ func (w *Writer) Apply(ctx context.Context, intent Intent) error {
 	files := append([]FilePatch(nil), intent.Files...)
 	sort.Slice(files, func(i, j int) bool { return files[i].Path < files[j].Path })
 	affected := make([]string, 0, len(files))
-	states := make([]fileState, 0, len(files))
+	changes := make([]Change, 0, len(files))
 	seen := map[string]bool{}
 	var identities []os.FileInfo
 	run := w.run
@@ -108,19 +108,20 @@ func (w *Writer) Apply(ctx context.Context, intent Intent) error {
 			continue
 		}
 		affected = append(affected, file.Path)
-		states = append(states, fileState{Path: file.Path, Absolute: absolute, OriginalPath: file.Path, OriginalExists: true, OriginalContent: file.Original, OriginalMode: file.OriginalMode, FinalExists: true, FinalContent: file.Updated, FinalMode: file.OriginalMode})
+		changes = append(changes, Change{
+			Path: file.Path, OriginalPath: file.Path,
+			Before: Snapshot{Exists: true, Content: file.Original, Mode: file.OriginalMode},
+			After:  Snapshot{Exists: true, Content: file.Updated, Mode: file.OriginalMode},
+		})
 	}
-	if len(states) == 0 {
+	if len(changes) == 0 {
 		return nil
 	}
 	id := intent.TransactionID
 	if strings.TrimSpace(id) == "" {
 		id = "source:" + Hash([]byte(intent.Fingerprint+"\x00"+strings.Join(affected, "\x00")))
 	}
-	request := RepairRequest{TransactionID: id, Fingerprint: intent.Fingerprint, Changed: affected}
-	for _, state := range states {
-		request.Files = append(request.Files, Change{Path: state.Path, OriginalPath: state.OriginalPath, Before: Snapshot{Exists: state.OriginalExists, Content: state.OriginalContent, Mode: state.OriginalMode}, After: Snapshot{Exists: state.FinalExists, Content: state.FinalContent, Mode: state.FinalMode}})
-	}
+	request := RepairRequest{TransactionID: id, Fingerprint: intent.Fingerprint, Changed: affected, Files: changes}
 	t, err := w.prepare(request, nil, true)
 	if err != nil {
 		return err

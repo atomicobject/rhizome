@@ -23,31 +23,25 @@ func settlementHash(dir string) (string, error) {
 	return Hash(content), nil
 }
 
-func sourceIsSettled(dir string, m Manifest) (bool, error) {
+func sourceIsSettled(dir string, m Manifest) bool {
 	path := filepath.Join(dir, sourceSettledMarker)
 	info, err := os.Lstat(path)
-	if os.IsNotExist(err) {
-		return false, nil
-	}
-	if err != nil {
-		return false, nil
-	}
-	if !info.Mode().IsRegular() {
-		return false, nil
+	if err != nil || !info.Mode().IsRegular() {
+		return false
 	}
 	content, err := os.ReadFile(path)
 	if err != nil {
-		return false, nil
+		return false
 	}
 	hash, err := settlementHash(dir)
 	if err != nil {
-		return false, nil
+		return false
 	}
 	var proof sourceSettlement
 	if json.Unmarshal(content, &proof) != nil || proof.Version != 1 || proof.ManifestHash != hash || m.Namespace != nil || filepath.Base(dir) != strings.TrimPrefix(Hash([]byte(m.TransactionID)), "sha256:") {
-		return false, nil
+		return false
 	}
-	return true, nil
+	return true
 }
 func rejectSourceSettlement(run writerContext, m Manifest) error {
 	dir, err := repairJournalDir(run, m.TransactionID)
@@ -73,7 +67,7 @@ func settledEvidence(root, evidence string) (bool, error) {
 	if err != nil {
 		return false, nil
 	}
-	return sourceIsSettled(evidence, m)
+	return sourceIsSettled(evidence, m), nil
 }
 
 // Unknown artifact bytes stay untouched. Ordinary source can be released only
@@ -152,11 +146,9 @@ func settleUnpublishedSources(run writerContext, dir string, m Manifest, hooks *
 }
 
 func classifySourceSettlement(run writerContext, dir string, m Manifest, preflightErr error, hooks *Hooks) (bool, error) {
-	settled, err := sourceIsSettled(dir, m)
-	if err != nil {
-		return false, err
-	}
+	settled := sourceIsSettled(dir, m)
 	if !settled && preflightErr != nil {
+		var err error
 		settled, err = settleUnpublishedSources(run, dir, m, hooks)
 		if err != nil {
 			return settled, err

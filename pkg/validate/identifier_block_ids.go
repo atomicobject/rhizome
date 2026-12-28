@@ -43,12 +43,6 @@ func RunIdentifierBlockIDMigration(ctx context.Context, runCtx RunContext, runti
 		allNotes = append(allNotes, source.Path.String())
 	}
 	contentByPath := markdownSourceContentByPath(sources)
-	getContent := func(notePath string) string {
-		if c, ok := contentByPath[notePath]; ok {
-			return c
-		}
-		return ""
-	}
 
 	migrations := make([]identifierBlockIDMigration, 0)
 	for _, notePath := range allNotes {
@@ -58,7 +52,7 @@ func RunIdentifierBlockIDMigration(ctx context.Context, runCtx RunContext, runti
 		if !runCtx.inPostcheckScope(notePath) {
 			continue
 		}
-		content := getContent(notePath)
+		content := contentByPath[notePath]
 		if !mayAuthorProperty(content, propertyNames) {
 			continue
 		}
@@ -100,7 +94,7 @@ func RunIdentifierBlockIDMigration(ctx context.Context, runCtx RunContext, runti
 					continue
 				}
 				current := strings.TrimSpace(strings.TrimPrefix(node.BlockID, "^"))
-				fieldName := identifierFieldName(projection)
+				fieldName := identifierFieldNameOf(preferredIdentifierFieldFor(projection))
 				hasIdentifierBlockID := projectionHasIdentifierBlockID(projection, fieldName, canonical) || sectionHasIdentifierBlockID(node, fieldName, canonical)
 				if hasIdentifierBlockID && current == "" {
 					walk(node.Children)
@@ -279,10 +273,6 @@ func firstIdentifierValue(projection *ontology.NodeProjection) string {
 		}
 	}
 	return ""
-}
-
-func identifierFieldName(projection *ontology.NodeProjection) string {
-	return identifierFieldNameOf(preferredIdentifierFieldFor(projection))
 }
 
 // preferredIdentifierFieldFor returns the schema field that owns the

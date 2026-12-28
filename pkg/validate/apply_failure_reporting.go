@@ -25,10 +25,3 @@ func recordLeaseHeldReplanFailure(exec *FixExecution, plan *FixPlan, selected ma
 		exec.Transactions = append(exec.Transactions, record)
 	}
 }
-
-func closePostApplyRefresh(refresh *PostApplyRefreshResult) error {
-	if refresh == nil {
-		return nil
-	}
-	return refresh.Close()
-}

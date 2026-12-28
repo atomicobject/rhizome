@@ -149,20 +149,12 @@ func TestDiscoverIdentifierLinksConsumesTheSealedFieldSourceSnapshotWithoutRerea
 
 func identifierLinkDiscoveryFixture(t *testing.T, notes map[string]string) (string, *ontoschema.Schema) {
 	t.Helper()
-	root := t.TempDir()
-	schemaPath := filepath.Join(root, ".rhizome", "ontology", "schema.graphql")
-	require.NoError(t, os.MkdirAll(filepath.Dir(schemaPath), 0o755))
-	require.NoError(t, os.WriteFile(schemaPath, []byte(`
+	root := writeDiscoveryFixture(t, `
 type Spec @node(paths: ["specs/*.md"]) {
   id: String! @field @identifier(preferred: true, prefix: "SPEC", separator: "-", pad: 4)
   aliases: [String!] @field
 }
-`), 0o644))
-	for notePath, content := range notes {
-		absolute := filepath.Join(root, filepath.FromSlash(notePath))
-		require.NoError(t, os.MkdirAll(filepath.Dir(absolute), 0o755))
-		require.NoError(t, os.WriteFile(absolute, []byte(content), 0o644))
-	}
+`, notes)
 	schema, err := ontoschema.LoadSchema(root)
 	require.NoError(t, err)
 	return root, schema

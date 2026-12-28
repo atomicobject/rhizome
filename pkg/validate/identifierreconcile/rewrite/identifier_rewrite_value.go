@@ -26,11 +26,11 @@ func validDerivedCascade(parent, child IdentifierRewrite) bool {
 		(strings.TrimSpace(child.NewRef.Fragment) == "" && strings.TrimSpace(child.NewRef.NodeID) == "") {
 		return false
 	}
-	oldSuffix, ok := boundedIdentifierSuffix(child.OldIdentifier, parent.OldIdentifier)
+	oldSuffix, ok := BoundedIdentifierSuffix(child.OldIdentifier, parent.OldIdentifier)
 	if !ok {
 		return false
 	}
-	newSuffix, ok := boundedIdentifierSuffix(child.NewIdentifier, parent.NewIdentifier)
+	newSuffix, ok := BoundedIdentifierSuffix(child.NewIdentifier, parent.NewIdentifier)
 	return ok && oldSuffix == newSuffix
 }
 
@@ -45,7 +45,8 @@ func effectiveRewriteMode(rewrite IdentifierRewrite) IdentifierRewriteMode {
 	}
 }
 
-func boundedIdentifierSuffix(child, parent string) (string, bool) {
+// BoundedIdentifierSuffix returns the normalized suffix after parent if it begins with neither a letter nor a digit.
+func BoundedIdentifierSuffix(child, parent string) (string, bool) {
 	child = ontoschema.NormalizeIdentifierSemanticValue(child)
 	parent = ontoschema.NormalizeIdentifierSemanticValue(parent)
 	if !strings.HasPrefix(child, parent) || len(child) == len(parent) {

@@ -4,9 +4,10 @@ import (
 	"errors"
 	"fmt"
 	ontoschema "github.com/atomicobject/rhizome/pkg/ontology/schema"
+	"maps"
 	"os"
 	"path/filepath"
-	"sort"
+	"slices"
 	"strings"
 
 	"github.com/atomicobject/rhizome/pkg/paths"
@@ -119,14 +120,14 @@ func collectCompanionDocUses(schema *ontoschema.Schema) []companionDocUse {
 		return nil
 	}
 	var out []companionDocUse
-	for _, name := range sortedNoteTypeNames(schema.Types) {
+	for _, name := range slices.Sorted(maps.Keys(schema.Types)) {
 		noteType := schema.Types[name]
 		out = appendCompanionDocUses(out, name, noteType.CompanionDocs)
 		for _, field := range noteType.Fields {
 			out = appendCompanionDocUses(out, name+"."+field.Name, field.CompanionDocs)
 		}
 	}
-	for _, name := range sortedInterfaceNames(schema.Interfaces) {
+	for _, name := range slices.Sorted(maps.Keys(schema.Interfaces)) {
 		iface := schema.Interfaces[name]
 		out = appendCompanionDocUses(out, name, iface.CompanionDocs)
 		for _, field := range iface.Fields {
@@ -146,22 +147,4 @@ func appendCompanionDocUses(out []companionDocUse, owner string, docs []ontosche
 		out = append(out, companionDocUse{Owner: owner, Path: filepath.ToSlash(path)})
 	}
 	return out
-}
-
-func sortedNoteTypeNames(types map[string]*ontoschema.NoteType) []string {
-	names := make([]string, 0, len(types))
-	for name := range types {
-		names = append(names, name)
-	}
-	sort.Strings(names)
-	return names
-}
-
-func sortedInterfaceNames(types map[string]*ontoschema.InterfaceType) []string {
-	names := make([]string, 0, len(types))
-	for name := range types {
-		names = append(names, name)
-	}
-	sort.Strings(names)
-	return names
 }

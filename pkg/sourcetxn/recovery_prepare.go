@@ -4,12 +4,14 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+
+	"github.com/atomicobject/rhizome/pkg/sourcetxn/admission"
 )
 
 // No adjacent artifact or source write precedes manifest publication. An empty
 // digest directory or its unpublished temporary manifest has no source authority.
 func discardUnpublishedPrepare(run writerContext, dir string) (bool, error) {
-	if !validRepairJournalDigest(filepath.Base(dir)) {
+	if !namespaceadmission.ValidDigest(filepath.Base(dir)) {
 		return false, nil
 	}
 	if err := run.Lease.Validate(run.VaultPath); err != nil {

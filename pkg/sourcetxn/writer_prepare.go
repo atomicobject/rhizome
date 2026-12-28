@@ -66,9 +66,7 @@ func (w *Writer) prepare(request RepairRequest, purpose *NamespacePurpose, sourc
 		if err != nil {
 			return nil, err
 		}
-		if state != nil {
-			states = append(states, *state)
-		}
+		states = append(states, *state)
 	}
 	sort.SliceStable(states, func(i, j int) bool {
 		if states[i].FinalExists != states[j].FinalExists {

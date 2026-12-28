@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"github.com/atomicobject/rhizome/pkg/diag"
 	ontoschema "github.com/atomicobject/rhizome/pkg/ontology/schema"
+	"slices"
 	"sort"
 	"strings"
 
@@ -21,7 +22,6 @@ func runAliasesWithRuntime(ctx context.Context, runCtx RunContext, runtime *onto
 		FieldName      string
 		Source         string
 		AuthoredSource string
-		Preferred      bool
 		Required       bool
 	}
 	identifierFieldsByType := make(map[string][]identifierField)
@@ -45,7 +45,6 @@ func runAliasesWithRuntime(ctx context.Context, runCtx RunContext, runtime *onto
 				FieldName:      f.Name,
 				Source:         source,
 				AuthoredSource: strings.TrimSpace(firstNonEmptyString(f.Source, f.Name)),
-				Preferred:      f.IsPreferredIdentifier,
 				Required:       f.Required,
 			})
 			identifierSourceSet[source] = struct{}{}
@@ -193,17 +192,14 @@ func runAliasesWithRuntime(ctx context.Context, runCtx RunContext, runtime *onto
 		}
 		sort.Strings(aliasList)
 		for _, field := range fields {
-			fieldAssessment, ok := assessment.Field(field.FieldName)
-			if !ok || !assessmentHasIssue(fieldAssessment.Issues, "missing_required_field") {
+			fieldAssessment, _ := assessment.Field(field.FieldName)
+			index := slices.IndexFunc(fieldAssessment.Issues, func(issue ontology.ValidationIssue) bool {
+				return issue.Code == "missing_required_field"
+			})
+			if index < 0 {
 				continue
 			}
-			var sourceIssue ontology.ValidationIssue
-			for _, candidateIssue := range fieldAssessment.Issues {
-				if candidateIssue.Code == "missing_required_field" {
-					sourceIssue = candidateIssue
-					break
-				}
-			}
+			sourceIssue := fieldAssessment.Issues[index]
 			if sourceIssue.NotePath == "" {
 				sourceIssue.NotePath = notePath
 			}
@@ -320,13 +316,4 @@ func identifierAliasMirrorOutput(m identifierAliasMirrorMissing) (Issue, FixActi
 			Value:    m.Value,
 		}},
 	}, nil
-}
-
-func assessmentHasIssue(issues []ontology.ValidationIssue, code string) bool {
-	for _, issue := range issues {
-		if issue.Code == code {
-			return true
-		}
-	}
-	return false
 }

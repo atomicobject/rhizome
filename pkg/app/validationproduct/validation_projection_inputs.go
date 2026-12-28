@@ -103,12 +103,11 @@ func openValidationProjectionStore(request ValidationProjectionRequest) (*semdb.
 	if request.Target != ValidationProjectionLive {
 		return nil, "", nil, fmt.Errorf("unknown validation projection target %q", request.Target)
 	}
-	resolvedConfig1, configErr1 := repoconfig.Load(request.VaultPath)
-	config, err := resolvedConfig1.Code, configErr1
+	resolved, err := repoconfig.Load(request.VaultPath)
 	if err != nil {
 		return nil, "", nil, err
 	}
-	indexPath := repoconfig.UnifiedIndexPath(request.VaultPath, config.IndexPath)
+	indexPath := repoconfig.UnifiedIndexPath(request.VaultPath, resolved.Code.IndexPath)
 	store, err := semdb.Open(indexPath)
 	if err != nil {
 		return nil, "", nil, err

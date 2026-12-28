@@ -42,7 +42,7 @@ func ontologyValidationIssue(issue ontology.ValidationIssue) Issue {
 // enrichOntologyRepairActions runs only after stable issue keys have been
 // attached. Every new action is accepted through an exact stable-key lookup;
 // there is no code/path/count fallback.
-func enrichOntologyRepairActions(ctx context.Context, runCtx RunContext, checks []CheckResult, runtime *ontology.Runtime) error {
+func enrichOntologyRepairActions(ctx context.Context, checks []CheckResult, runtime *ontology.Runtime) error {
 	if runtime == nil || runtime.Schema == nil || runtime.Store == nil {
 		return nil
 	}
@@ -64,7 +64,6 @@ func enrichOntologyRepairActions(ctx context.Context, runCtx RunContext, checks 
 			return checks[index].Fixes[i].ID < checks[index].Fixes[j].ID
 		})
 	}
-	_ = runCtx
 	return nil
 }
 
@@ -267,9 +266,6 @@ func ontologyFieldAtPath(schema *ontoschema.Schema, typeName, fieldPath string) 
 func IdentifierCandidateFromPath(notePath string) string {
 	base := strings.TrimSuffix(filepath.Base(strings.TrimSpace(notePath)), filepath.Ext(strings.TrimSpace(notePath)))
 	base = strings.TrimSpace(base)
-	if base == "" {
-		return ""
-	}
 	var b strings.Builder
 	lastDash := false
 	for _, r := range base {
@@ -287,9 +283,5 @@ func IdentifierCandidateFromPath(notePath string) string {
 			}
 		}
 	}
-	out := strings.Trim(b.String(), "-")
-	if out == "" {
-		return ""
-	}
-	return out
+	return strings.Trim(b.String(), "-")
 }

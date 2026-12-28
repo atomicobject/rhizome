@@ -31,7 +31,7 @@ func identifierOntologyEdits(
 	sort.SliceStable(keys, func(i, j int) bool {
 		return identifierFieldEditGroupRank(byField[keys[i]]) < identifierFieldEditGroupRank(byField[keys[j]])
 	})
-	overlayReader := &identifierOverlayReader{delegate: runCtx.NoteReader, content: map[string]string{byField[keys[0]][0].Edit.OwnerRef.NotePath: string(overlay)}}
+	overlayReader := &identifierOverlayReader{NoteReader: runCtx.NoteReader, content: map[string]string{byField[keys[0]][0].Edit.OwnerRef.NotePath: string(overlay)}}
 	var out []OntologyEdit
 	for _, key := range keys {
 		intents := byField[key]

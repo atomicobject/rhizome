@@ -30,8 +30,7 @@ func createOwnedRepairArtifact(
 		return errors.Join(err, removeJustCreatedRepairArtifact(path))
 	}
 	if err := persistRepairArtifactOwnership(dir, manifest, path); err != nil {
-		removeErr := removeJustCreatedRepairArtifact(path)
-		if removeErr != nil {
+		if removeErr := removeJustCreatedRepairArtifact(path); removeErr != nil {
 			return errors.Join(err, removeErr)
 		}
 		return err
@@ -105,14 +104,13 @@ func persistRepairArtifactOwnership(dir string, manifest *Manifest, path string)
 }
 
 func removeJustCreatedRepairArtifact(path string) error {
-	var cleanupErr error
-	if err := os.Remove(path); err != nil && !os.IsNotExist(err) {
-		cleanupErr = errors.Join(cleanupErr, fmt.Errorf("remove newly created repair artifact %s: %w", path, err))
+	cleanupErr := os.Remove(path)
+	if cleanupErr == nil || os.IsNotExist(cleanupErr) {
+		cleanupErr = syncDirectory(filepath.Dir(path))
+	} else {
+		cleanupErr = fmt.Errorf("remove newly created repair artifact %s: %w", path, cleanupErr)
 	}
-	if cleanupErr == nil {
-		cleanupErr = errors.Join(cleanupErr, syncDirectory(filepath.Dir(path)))
-	}
-	return cleanupErr
+	return errors.Join(cleanupErr)
 }
 
 func validateRepairArtifactManifest(manifest Manifest) error {

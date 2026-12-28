@@ -12,10 +12,8 @@ import (
 
 func TestCommittedArtifactTamperQuarantinesAndCanBeReclassified(t *testing.T) {
 	root, options, intent := sourceFixture(t)
-	var dir string
-	err := apply(context.Background(), root, intent, options, &Hooks{AfterCleanupBoundary: func(boundary, path string) error {
+	err := apply(context.Background(), root, intent, options, &Hooks{AfterCleanupBoundary: func(boundary, _ string) error {
 		if boundary == cleanupAfterArtifactRemoved {
-			dir = filepath.Dir(path)
 			return ErrSimulatedInterruption
 		}
 		return nil
@@ -26,7 +24,7 @@ func TestCommittedArtifactTamperQuarantinesAndCanBeReclassified(t *testing.T) {
 	entries, err := os.ReadDir(journalRoot)
 	require.NoError(t, err)
 	require.Len(t, entries, 1)
-	dir = filepath.Join(journalRoot, entries[0].Name())
+	dir := filepath.Join(journalRoot, entries[0].Name())
 	m, err := readRepairJournalManifest(dir)
 	require.NoError(t, err)
 	artifact := m.Entries[1].BackupPath

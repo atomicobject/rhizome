@@ -163,7 +163,6 @@ func normalizeAmbiguousLinkRequest(raw AmbiguousLinkProvenanceRequest) (normaliz
 			return normalizedAmbiguousLinkRequest{}, fmt.Errorf("ambiguous link candidate does not claim raw target")
 		}
 		candidates[index] = normalized
-		refs[index] = nodeRefForCanonicalKey(normalized.Node)
 	}
 	sort.Slice(candidates, func(i, j int) bool { return candidates[i].Node.String() < candidates[j].Node.String() })
 	for index := range candidates {

@@ -38,7 +38,7 @@ func DiscoverIdentifierFields(ctx context.Context, req IdentifierFieldDiscoveryR
 	if err != nil {
 		return nil, err
 	}
-	rewriteFingerprint, err := repairRewriteSetFingerprint(canonicalRewrites)
+	rewriteFingerprint, err := discoveryFingerprint(canonicalRewrites)
 	if err != nil {
 		return nil, err
 	}
@@ -76,7 +76,7 @@ func DiscoverIdentifierFields(ctx context.Context, req IdentifierFieldDiscoveryR
 		Edits:               append([]identifierrewrite.StructuredFieldEdit(nil), planSnapshot.Edits...),
 		Diagnostics:         append([]identifierrewrite.IdentifierRewriteDiagnostic(nil), planSnapshot.Diagnostics...),
 	}
-	sealed, err := identifierFieldDiscoveryFingerprint(snapshot)
+	sealed, err := discoveryFingerprint(snapshot)
 	if err != nil {
 		return nil, err
 	}
