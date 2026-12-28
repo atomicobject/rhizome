@@ -287,7 +287,10 @@ func textSearchPendingTx(ctx context.Context, tx *sql.Tx) (TextSearchPending, er
 			COALESCE(n.format_id, ''),
 			COALESCE(p.status, ''),
 			COALESCE(t.type_name, ''),
-			a.note_path IS NULL OR NOT json_valid(a.assessment_json) OR COALESCE(json_extract(a.assessment_json, '$.sourceContentHash'), '') != n.content_hash
+			CASE
+				WHEN a.note_path IS NOT NULL AND json_valid(a.assessment_json) THEN COALESCE(json_extract(a.assessment_json, '$.sourceContentHash'), '') != n.content_hash
+				ELSE 1
+			END
 		FROM notes n
 		LEFT JOIN note_projection_state p ON p.note_id = n.id
 		LEFT JOIN ontology_note_types t ON t.note_path = n.path
