@@ -362,6 +362,9 @@ aliases:
       filters: [{ field: "assignee", op: eq, value: $assignee }]
       select: ["title"]
     ) {
+      execution
+      pushedFilters
+      residualFilters
       warnings { code }
     }
   }
@@ -369,7 +372,11 @@ aliases:
 	require.Empty(t, errs)
 	planResult := Execute(context.Background(), env.deps(nil), env.schema, planQuery)
 	require.Empty(t, planResult.Errors)
-	warnings := planResult.Data["ontology"].(map[string]any)["queryPlan"].(map[string]any)["warnings"].([]any)
+	plan := planResult.Data["ontology"].(map[string]any)["queryPlan"].(map[string]any)
+	require.Equal(t, "projection_fallback", plan["execution"])
+	require.Empty(t, plan["pushedFilters"])
+	require.Empty(t, plan["residualFilters"])
+	warnings := plan["warnings"].([]any)
 	require.Contains(t, warningCodes(warnings), "link_filter_ambiguous")
 }
 

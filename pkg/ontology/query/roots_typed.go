@@ -2,15 +2,17 @@ package query
 
 import (
 	"context"
+	"errors"
 	"fmt"
-	ontoschema "github.com/atomicobject/rhizome/pkg/ontology/schema"
 	"slices"
 	"sort"
 	"strings"
 
+	"github.com/atomicobject/rhizome/pkg/diag"
 	"github.com/atomicobject/rhizome/pkg/ontology/noderead"
 	"github.com/atomicobject/rhizome/pkg/ontology/pushdown"
 	"github.com/atomicobject/rhizome/pkg/ontology/readmodel"
+	ontoschema "github.com/atomicobject/rhizome/pkg/ontology/schema"
 	semdb "github.com/atomicobject/rhizome/pkg/store"
 	"github.com/vektah/gqlparser/v2/ast"
 )
@@ -116,6 +118,13 @@ func filterFieldNames(fields map[string]*ontoschema.Field) string {
 }
 
 func (e *executor) validateRootFilters(ctx context.Context, typeName string, raw any) error {
+	if warning, invalid := e.validateRootFilterWarning(ctx, typeName, raw); invalid {
+		return errors.New(warning.Message)
+	}
+	return nil
+}
+
+func (e *executor) validateRootFilterWarning(ctx context.Context, typeName string, raw any) (diag.Warning, bool) {
 	var fields map[string]*ontoschema.Field
 	if noteType := e.schema.Types[typeName]; noteType != nil {
 		fields = noteType.ByName
@@ -127,11 +136,19 @@ func (e *executor) validateRootFilters(ctx context.Context, typeName string, raw
 		name := strings.TrimSpace(filter.Field)
 		if name != "" && name != "title" && name != "ref" {
 			if err := pushdown.FilterFieldError(name, resolvers...); err != nil {
-				return fmt.Errorf("%s: %w; %s", typeName, err, filterFieldNames(fields))
+				return diag.Warning{
+					Code:    "unsupported_root_constraint",
+					Message: fmt.Sprintf("%s: %s; %s", typeName, err.Error(), filterFieldNames(fields)),
+					Path:    name,
+				}, true
 			}
 		}
 		if err := pushdown.FilterRangeError(filter, resolvers...); err != nil {
-			return fmt.Errorf("%s: %w", typeName, err)
+			return diag.Warning{
+				Code:    "invalid_range_bound",
+				Message: fmt.Sprintf("%s: %s", typeName, err.Error()),
+				Path:    name,
+			}, true
 		}
 		field := fields[name]
 		if field == nil || field.Kind != ontoschema.FieldKindLink {
@@ -142,7 +159,11 @@ func (e *executor) validateRootFilters(ctx context.Context, typeName string, raw
 			op = "eq"
 		}
 		if op != "eq" && op != "in" && op != "exists" {
-			return fmt.Errorf("%s.%s is a link: operator %q is unsupported; use eq or in for resolved target membership, or exists", typeName, field.Name, op)
+			return diag.Warning{
+				Code:    "link_filter_operator_unsupported",
+				Message: fmt.Sprintf("%s.%s is a link: operator %q is unsupported; use eq or in for resolved target membership, or exists", typeName, field.Name, op),
+				Path:    field.Name,
+			}, true
 		}
 		if op == "exists" {
 			continue
@@ -152,16 +173,32 @@ func (e *executor) validateRootFilters(ctx context.Context, typeName string, raw
 			values = filter.Values
 		}
 		if len(values) == 0 {
-			return fmt.Errorf("%s.%s link filter %s requires a target value", typeName, field.Name, op)
+			return diag.Warning{
+				Code:    "link_filter_unresolved",
+				Message: fmt.Sprintf("%s.%s link filter %s requires a target value", typeName, field.Name, op),
+				Path:    field.Name,
+			}, true
 		}
 		for _, value := range values {
 			resolved, warning := e.linkTargetResolver.ResolveLinkTarget(ctx, field, value)
 			if resolved == "" {
-				return fmt.Errorf("%s.%s: %s", typeName, field.Name, warning.Message)
+				code := warning.Code
+				if code == "" {
+					code = "unsupported_root_constraint"
+				}
+				path := warning.Path
+				if path == "" {
+					path = field.Name
+				}
+				return diag.Warning{
+					Code:    code,
+					Message: fmt.Sprintf("%s.%s: %s", typeName, field.Name, warning.Message),
+					Path:    path,
+				}, true
 			}
 		}
 	}
-	return nil
+	return diag.Warning{}, false
 }
 
 // rootFilterResolvers resolves a root's filter keys against the type, or

@@ -127,6 +127,7 @@
 - `node_link` with `ensure=apply` adds the block ID a link needs when `rzm mcp serve` runs with `--read-write`. Before, it always failed with "requires an explicit live writer".
 - Antigravity no longer queues a follow-up message if the request to send it was already cancelled. Previously, the turn could keep running while it waited for an answer to that message.
 - `rzm note rename-heading` updates Markdown links such as `[x](Note.md#old-part)`, `Note.md#Old%20part`, and `#old-part`, along with reference definitions, nested links such as `[[Note#Parent#Old part]]`, and links through a note's alias. Before, it left them broken and said that no references remained. It now prints a line for each link it could not update. Headings written with closing hashes (`## Old part ##`) or underlined can be renamed.
+- `ontology.queryPlan` now flags filters that typed execution refuses on concrete types (unknown fields, computed relations, malformed range bounds, and unsupported or unresolved link targets) with `projection_fallback` and the matching warning instead of reporting `indexed_with_residual`.
 
 ## [v0.62.0] - 2026-12-24
 
