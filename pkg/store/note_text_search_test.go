@@ -2,6 +2,7 @@ package store
 
 import (
 	"context"
+	"fmt"
 	"testing"
 
 	codeanchor "github.com/atomicobject/rhizome/pkg/anchors"
@@ -86,4 +87,105 @@ func TestSearchRecordNodeIDsByText(t *testing.T) {
 		require.NoError(t, err)
 		require.Empty(t, hits)
 	})
+}
+
+func TestSearchTextWithPendingSnapshot(t *testing.T) {
+	t.Parallel()
+
+	ctx := context.Background()
+	st, err := Open(currentSchemaTestDBPath(t, "text-search-pending.db"))
+	require.NoError(t, err)
+	defer func() { _ = st.Close() }()
+
+	// Steady state reports no pending publication.
+	res, err := st.SearchNotePathsByTextWithPending(ctx, "qz000001", []string{"Task"}, 5)
+	require.NoError(t, err)
+	require.Empty(t, res.Hits)
+	require.False(t, res.Pending.Unbounded)
+	require.Empty(t, res.Pending.Notes)
+
+	// Unbounded pending state when reconciliation is open with no active checkpoint.
+	_, err = st.ApplyOwnershipTransitions(ctx, []OwnershipTransition{{
+		Path:   "tasks/t1.md",
+		Target: OwnershipTargetNote,
+		Note: &NoteSourceState{
+			Title:             "T1",
+			FormatID:          "markdown",
+			ContentHash:       "h1",
+			ProviderVersion:   "v1",
+			ProjectionVersion: "p1",
+			Status:            NoteProjectionStatusStale,
+			ObservedAt:        10,
+		},
+	}})
+	require.NoError(t, err)
+
+	res, err = st.SearchNotePathsByTextWithPending(ctx, "qz000001", []string{"Task"}, 5)
+	require.NoError(t, err)
+	require.True(t, res.Pending.Unbounded)
+	require.Empty(t, res.Pending.Notes)
+
+	recRes, err := st.SearchRecordNodeIDsByTextWithPending(ctx, "qz000001", []string{"Service"}, 5)
+	require.NoError(t, err)
+	require.True(t, recRes.Pending.Unbounded)
+
+	// Wordless queries never report pending publication.
+	wordless, err := st.SearchNotePathsByTextWithPending(ctx, "-- !!", []string{"Task"}, 5)
+	require.NoError(t, err)
+	require.False(t, wordless.Pending.Unbounded)
+	require.Empty(t, wordless.Pending.Notes)
+
+	// Matching NotesHash alone without an ontology_readiness proof still
+	// reports pending publication (e.g. a revert after an interrupted publish).
+	metaState := NoteMetadataState{NotesHash: "hash-1", RawNotesHash: "raw-1", LoadedAt: 20, Ready: true}
+	schemaState := OntologySchemaState{SchemaHash: "schema-1", NotesHash: "hash-1", MaterializationVersion: 1, LoadedAt: 20, Ready: true}
+	require.NoError(t, st.ApplyNoteMetadataDelta(ctx, NoteMetadataDelta{State: metaState}))
+	require.NoError(t, st.ApplyOntologyDelta(ctx, OntologyDelta{SchemaState: &schemaState}))
+
+	hashOnly, err := st.SearchNotePathsByTextWithPending(ctx, "qz000001", []string{"Task"}, 5)
+	require.NoError(t, err)
+	require.True(t, hashOnly.Pending.Unbounded)
+
+	// Once ontology_readiness is published, pending clears even before
+	// ownership reconciliation is acknowledged.
+	require.NoError(t, st.ApplyOntologyDelta(ctx, OntologyDelta{
+		SchemaState: &schemaState,
+		Readiness: &OntologyReadinessPublication{
+			SchemaState:   schemaState,
+			MetadataState: metaState,
+			ProviderHash:  "provider-1",
+			Validate:      func(OntologyReadinessSnapshot) (bool, error) { return true, nil },
+		},
+	}))
+
+	converged, err := st.SearchNotePathsByTextWithPending(ctx, "qz000001", []string{"Task"}, 5)
+	require.NoError(t, err)
+	require.False(t, converged.Pending.Unbounded)
+	require.Empty(t, converged.Pending.Notes)
+
+	// Overflowing the 512-path checkpoint cap clears the checkpoint and falls
+	// back to an unbounded pending report.
+	bulk := make([]OwnershipTransition, 0, maxCheckpointPendingPaths+1)
+	for i := range maxCheckpointPendingPaths + 1 {
+		bulk = append(bulk, OwnershipTransition{
+			Path:   fmt.Sprintf("tasks/t%04d.md", i),
+			Target: OwnershipTargetNote,
+			Note: &NoteSourceState{
+				Title:             "Bulk",
+				FormatID:          "markdown",
+				ContentHash:       fmt.Sprintf("h-%d", i),
+				ProviderVersion:   "v1",
+				ProjectionVersion: "p1",
+				Status:            NoteProjectionStatusStale,
+				ObservedAt:        30,
+			},
+		})
+	}
+	_, err = st.ApplyOwnershipTransitions(ctx, bulk)
+	require.NoError(t, err)
+
+	overflow, err := st.SearchNotePathsByTextWithPending(ctx, "qz000001", []string{"Task"}, 5)
+	require.NoError(t, err)
+	require.True(t, overflow.Pending.Unbounded)
+	require.Empty(t, overflow.Pending.Notes)
 }

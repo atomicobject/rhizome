@@ -13,25 +13,54 @@ import (
 
 // recordTextStore is the indexed lexical read behind the embedded-root text selector.
 type recordTextStore interface {
-	SearchRecordNodeIDsByText(ctx context.Context, text string, typeNames []string, limit int) ([]semdb.RecordTextHit, error)
+	SearchRecordNodeIDsByTextWithPending(ctx context.Context, text string, typeNames []string, limit int) (semdb.RecordTextSearchResult, error)
 }
 
 // textEmbeddedNodes returns the type's embedded records whose indexed text
 // contains every word, ranked by BM25 relevance.
-func (e *executor) textEmbeddedNodes(ctx context.Context, text, typeFilter string, first int) ([]*sectionRecord, error) {
+func (e *executor) textEmbeddedNodes(ctx context.Context, text, typeFilter string, first int) (rootPage[*sectionRecord], error) {
 	store, ok := e.deps.Store.(recordTextStore)
 	if !ok {
-		return nil, fmt.Errorf("text search is unavailable")
+		return rootPage[*sectionRecord]{}, fmt.Errorf("text search is unavailable")
 	}
-	hits, err := store.SearchRecordNodeIDsByText(ctx, text, e.possibleConcreteTypes(typeFilter), first)
+	concreteTypes := e.possibleConcreteTypes(typeFilter)
+	res, err := store.SearchRecordNodeIDsByTextWithPending(ctx, text, concreteTypes, first)
 	if err != nil {
-		return nil, err
+		return rootPage[*sectionRecord]{}, err
 	}
+	hits, pending := res.Hits, res.Pending
 	nodeIDs := make([]string, 0, len(hits))
 	for _, hit := range hits {
 		nodeIDs = append(nodeIDs, hit.NodeID)
 	}
-	return e.embeddedRecordsForNodeIDs(ctx, nodeIDs, typeFilter)
+	records, err := e.embeddedRecordsForNodeIDs(ctx, nodeIDs, typeFilter)
+	if err != nil {
+		return rootPage[*sectionRecord]{}, err
+	}
+	page := rootPage[*sectionRecord]{
+		records:            records,
+		candidateBound:     len(hits) >= first,
+		publicationPending: pending.Unbounded,
+	}
+	seenUnavailable := make(map[string]bool)
+	if len(records) < len(hits) {
+		returnedIDs := make(map[string]bool, len(records))
+		for _, record := range records {
+			if record != nil {
+				returnedIDs[record.catalogNodeID] = true
+			}
+		}
+		for _, hit := range hits {
+			if !returnedIDs[hit.NodeID] && hit.NotePath != "" && !seenUnavailable[hit.NotePath] && !e.deps.ReadOverlay.TouchesPath(hit.NotePath) {
+				seenUnavailable[hit.NotePath] = true
+				page.unavailablePaths = append(page.unavailablePaths, hit.NotePath)
+			}
+		}
+	}
+	if extra := e.pendingTextUnavailablePaths(pending, typeFilter, concreteTypes, nil, seenUnavailable); len(extra) > 0 {
+		page.unavailablePaths = append(page.unavailablePaths, extra...)
+	}
+	return page, ctx.Err()
 }
 
 // semanticEmbeddedNodes runs a type-scoped semantic survey over ontology_node
