@@ -457,7 +457,7 @@ func (p *voyageProvider) doEmbeddingRequestWithRetry(ctx context.Context, body [
 		if retryAfter > delay {
 			delay = retryAfter
 		}
-		if deadline, ok := ctx.Deadline(); ok && delay > deadline.Sub(p.now()) {
+		if !retryFits(ctx, p.now().Add(delay)) {
 			return nil, &voyageRetryDelayBudgetError{delay: delay}
 		}
 		indexingperf.AddCount(ctx, indexingperf.ProviderRequestVoyageBackoffReasonHttp, 1)

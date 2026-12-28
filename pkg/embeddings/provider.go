@@ -5,6 +5,7 @@ package embeddings
 import (
 	"context"
 	"net/http"
+	"time"
 )
 
 // ProviderConfig captures configuration for an embedding provider.
@@ -49,6 +50,22 @@ func ForQuery(ctx context.Context) context.Context {
 
 // IsQuery reports whether ForQuery marked ctx.
 func IsQuery(ctx context.Context) bool { return ctx.Value(queryKey{}) != nil }
+
+type queryRetryBudgetKey struct{}
+
+// WithQueryRetryBudget lets a shared query reject retries that no remaining
+// search can wait for. The provider's own deadline still applies.
+func WithQueryRetryBudget(ctx context.Context, canWaitUntil func(time.Time) bool) context.Context {
+	return context.WithValue(ctx, queryRetryBudgetKey{}, canWaitUntil)
+}
+
+func retryFits(ctx context.Context, at time.Time) bool {
+	if deadline, ok := ctx.Deadline(); ok && at.After(deadline) {
+		return false
+	}
+	canWaitUntil, _ := ctx.Value(queryRetryBudgetKey{}).(func(time.Time) bool)
+	return canWaitUntil == nil || canWaitUntil(at)
+}
 
 // ContextTokenProvider optionally reports the max context length (tokens) for a model.
 type ContextTokenProvider interface {
