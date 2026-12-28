@@ -16,14 +16,14 @@ func TestCurrentUserLookupFromQueryResult(t *testing.T) {
 		"resolve": map[string]any{
 			"found":        true,
 			"path":         "people/ada.md",
-			"title":        "Drew",
+			"title":        "Ada Quist",
 			"resolvedType": identity.CurrentUserType,
 			"ref":          map[string]any{"ref": "people/ada.md"},
 		},
 	}})
 	require.NoError(t, err)
 	require.Equal(t, CurrentUserLookup{
-		Found: true, ResolvedRef: "people/ada.md", Path: "people/ada.md", Title: "Drew", TypeName: identity.CurrentUserType,
+		Found: true, ResolvedRef: "people/ada.md", Path: "people/ada.md", Title: "Ada Quist", TypeName: identity.CurrentUserType,
 	}, lookup)
 }
 
@@ -53,12 +53,12 @@ func TestCurrentUserServiceValidate(t *testing.T) {
 
 	service := CurrentUserService{Lookup: func(ctx context.Context, ref string) (CurrentUserLookup, error) {
 		require.Equal(t, "people/ada.md", ref)
-		return CurrentUserLookup{Found: true, ResolvedRef: ref, Path: ref, Title: "Drew", TypeName: identity.CurrentUserType}, nil
+		return CurrentUserLookup{Found: true, ResolvedRef: ref, Path: ref, Title: "Ada Quist", TypeName: identity.CurrentUserType}, nil
 	}}
 	result, err := service.Validate(context.Background(), vaultRoot)
 	require.NoError(t, err)
 	require.Empty(t, result.ErrorCode)
-	require.Equal(t, "Drew", result.Title)
+	require.Equal(t, "Ada Quist", result.Title)
 }
 
 func TestCurrentUserServiceValidatePropagatesLookupError(t *testing.T) {
