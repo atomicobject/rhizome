@@ -314,7 +314,7 @@ func (r *ontologyViewPlanReader) filteredHasAmbiguousEmbedded(ctx context.Contex
 // candidates from indexed metadata without loading assessments or tags.
 // Returns usable=false when note metadata is not ready or when a candidate
 // carries a malformed list/JSON/float label property that requires full hydration.
-func (s *Store) OntologyViewEditCandidates(ctx context.Context, typeName string, labelField string, limit int) ([]readmodel.ViewEditCandidateRow, bool, error) {
+func (s *Store) OntologyViewEditCandidates(ctx context.Context, typeName, labelField string, limit int, match func(readmodel.ViewEditCandidateRow) bool) ([]readmodel.ViewEditCandidateRow, bool, error) {
 	typeName = strings.TrimSpace(typeName)
 	labelField = strings.ToLower(strings.TrimSpace(labelField))
 	if typeName == "" || limit <= 0 {
@@ -332,45 +332,32 @@ func (s *Store) OntologyViewEditCandidates(ctx context.Context, typeName string,
 	if !state.Ready || state.LoadedAt == 0 {
 		return nil, false, tx.Commit()
 	}
-	var query string
-	var args []any
-	if labelField != "" {
-		// Bound candidate paths first, then join note_property_values so
-		// case-distinct YAML keys (e.g. name + Name) cannot consume limit
-		// slots and are caught as duplicate note_path rows below.
-		query = `
-			SELECT c.note_path,
-			       CASE WHEN nm.id IS NULL THEN 0 ELSE 1 END,
-			       COALESCE(nm.title, ''),
-			       COALESCE(v.value_text, ''),
-			       COALESCE(v.is_list, 0),
-			       COALESCE(v.value_kind, 0)
-			FROM (
-				SELECT note_path
-				FROM ontology_note_types
-				WHERE type_name = ?
-				ORDER BY note_path ASC
-				LIMIT ?
-			) c
-			LEFT JOIN notes nm ON nm.path = c.note_path AND nm.indexed_at > 0
-			LEFT JOIN property_keys k ON k.property_name = ?
-			LEFT JOIN note_property_values v ON v.note_id = nm.id AND v.property_id = k.property_id AND v.source = ?
-			ORDER BY c.note_path ASC
-		`
-		args = []any{typeName, limit, labelField, int(NotePropertySourceFrontmatter)}
-	} else {
-		query = `
-			SELECT ot.note_path,
-			       CASE WHEN nm.id IS NULL THEN 0 ELSE 1 END,
-			       COALESCE(nm.title, ''), '', 0, 0
+	args := []any{typeName}
+	query := `
+		WITH candidates AS (
+			SELECT ot.note_path, nm.id, COALESCE(nm.title, '') AS title,
+			       COALESCE(NULLIF(` + summaryTrim("nm.title") + `, ''), ` + summaryTrim("ot.note_path") + `) AS sort_title,
+			       ` + summaryTrim("ot.note_path") + ` AS sort_ref
 			FROM ontology_note_types ot
 			LEFT JOIN notes nm ON nm.path = ot.note_path AND nm.indexed_at > 0
-			WHERE ot.type_name = ?
-			ORDER BY ot.note_path ASC
-			LIMIT ?
-		`
-		args = []any{typeName, limit}
+			WHERE ot.type_name = ?`
+	if match == nil {
+		query += ` ORDER BY sort_title, sort_ref LIMIT ?`
+		args = append(args, limit)
 	}
+	query += `)
+		SELECT c.note_path, c.id IS NOT NULL, c.title, `
+	if labelField != "" {
+		query += `
+			COALESCE(v.value_text, ''), COALESCE(v.is_list, 0), COALESCE(v.value_kind, 0)
+			FROM candidates c
+			LEFT JOIN property_keys k ON k.property_name = ?
+			LEFT JOIN note_property_values v ON v.note_id = c.id AND v.property_id = k.property_id AND v.source = ?`
+		args = append(args, labelField, int(NotePropertySourceFrontmatter))
+	} else {
+		query += `'', 0, 0 FROM candidates c`
+	}
+	query += ` ORDER BY c.sort_title, c.sort_ref`
 	rows, err := tx.QueryContext(ctx, query, args...)
 	if err != nil {
 		return nil, false, err
@@ -385,13 +372,24 @@ func (s *Store) OntologyViewEditCandidates(ctx context.Context, typeName string,
 		if err := rows.Scan(&row.NotePath, &hasMeta, &row.Title, &row.PropLabel, &isList, &valKind); err != nil {
 			return nil, false, err
 		}
-		if hasMeta == 0 || row.NotePath == prevPath || isList != 0 || valKind == int(NotePropertyValueJSON) || valKind == int(NotePropertyValueFloat) || row.PropLabel == "<nil>" {
+		if row.NotePath == prevPath {
+			return nil, false, nil
+		}
+		if len(out) == limit {
+			break
+		}
+		if hasMeta == 0 || isList != 0 || valKind == int(NotePropertyValueJSON) || valKind == int(NotePropertyValueFloat) || strings.TrimSpace(row.PropLabel) == "<nil>" {
 			return nil, false, nil
 		}
 		prevPath = row.NotePath
-		out = append(out, row)
+		if match == nil || match(row) {
+			out = append(out, row)
+		}
 	}
 	if err := rows.Err(); err != nil {
+		return nil, false, err
+	}
+	if err := rows.Close(); err != nil {
 		return nil, false, err
 	}
 	return out, true, tx.Commit()

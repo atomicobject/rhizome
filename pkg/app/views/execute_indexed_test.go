@@ -80,9 +80,9 @@ func (s *spyViewPlanStore) CurrentNotePropertyValues(ctx context.Context, notePa
 	return s.Store.CurrentNotePropertyValues(ctx, notePaths, onlyProperties, sourceFilter)
 }
 
-func (s *spyViewPlanStore) OntologyViewEditCandidates(ctx context.Context, typeName string, labelField string, limit int) ([]readmodel.ViewEditCandidateRow, bool, error) {
+func (s *spyViewPlanStore) OntologyViewEditCandidates(ctx context.Context, typeName, labelField string, limit int, match func(readmodel.ViewEditCandidateRow) bool) ([]readmodel.ViewEditCandidateRow, bool, error) {
 	s.editCandidatesCalls++
-	return s.Store.OntologyViewEditCandidates(ctx, typeName, labelField, limit)
+	return s.Store.OntologyViewEditCandidates(ctx, typeName, labelField, limit, match)
 }
 
 type spyViewPlanReader struct {

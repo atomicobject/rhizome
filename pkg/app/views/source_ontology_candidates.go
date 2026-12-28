@@ -5,7 +5,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"path/filepath"
-	"sort"
+	"slices"
 	"strings"
 
 	"github.com/atomicobject/rhizome/pkg/ontology"
@@ -17,78 +17,104 @@ import (
 )
 
 func (r defaultSourceResolver) editCandidatesForType(ctx context.Context, scope *noderead.Scope, typeName string) []EditCandidate {
+	candidates, _ := r.searchEditCandidates(ctx, scope, typeName, "", 200)
+	return candidates
+}
+
+func (r defaultSourceResolver) searchEditCandidates(ctx context.Context, scope *noderead.Scope, typeName, query string, limit int) ([]EditCandidate, error) {
 	if scope == nil || strings.TrimSpace(typeName) == "" {
-		return nil
+		return nil, nil
 	}
 	noteType := r.opts.Schema.Types[typeName]
+	viewStore, indexed := r.opts.Store.(readmodel.ViewPlanStore)
+	if indexed && r.opts.ReadOverlay == nil {
+		if labelField, ok := singleEditCandidateLabelField(noteType); ok {
+			var match func(readmodel.ViewEditCandidateRow) bool
+			if query != "" {
+				match = func(row readmodel.ViewEditCandidateRow) bool {
+					return matchesEditCandidate(indexedEditCandidate(row, labelField), query)
+				}
+			}
+			rows, usable, err := viewStore.OntologyViewEditCandidates(ctx, typeName, labelField, limit, match)
+			if err != nil {
+				return nil, err
+			}
+			if usable {
+				out := make([]EditCandidate, 0, len(rows))
+				for _, row := range rows {
+					out = append(out, indexedEditCandidate(row, labelField))
+				}
+				return out, nil
+			}
+		}
+	}
+
+	result, err := scope.TypeInstances(ctx, noderead.TypeInstancesRequest{TypeName: typeName})
+	if err != nil {
+		return nil, err
+	}
+	neededProps, nestedCatalog, needTitleRole, needHydrate := editCandidateHydratePlan(noteType, r.opts.ReadOverlay != nil)
+	opts := noderead.HydrateOptions{Profile: noderead.HydrateSummary}
 	if noteType != nil && noteType.Role == ontoschema.TypeRoleNote && r.opts.ReadOverlay == nil {
-		if viewStore, ok := r.opts.Store.(readmodel.ViewPlanStore); ok {
-			if labelField, canFast := singleEditCandidateLabelField(noteType); canFast {
-				rows, usable, err := viewStore.OntologyViewEditCandidates(ctx, typeName, labelField, 200)
-				if err == nil && usable {
-					sort.SliceStable(rows, func(i, j int) bool {
-						ti := firstNonEmpty(rows[i].Title, paths.NoteTitle(rows[i].NotePath), rows[i].NotePath)
-						tj := firstNonEmpty(rows[j].Title, paths.NoteTitle(rows[j].NotePath), rows[j].NotePath)
-						if ti != tj {
-							return ti < tj
-						}
-						ri := ontology.NodeRef{NotePath: rows[i].NotePath, Kind: ontology.NodeKindNote}
-						rj := ontology.NodeRef{NotePath: rows[j].NotePath, Kind: ontology.NodeKindNote}
-						return ri.String() < rj.String()
-					})
-					out := make([]EditCandidate, 0, len(rows))
-					for _, row := range rows {
-						if row.NotePath == "" {
-							continue
-						}
-						title := firstNonEmpty(row.Title, paths.NoteTitle(row.NotePath), row.NotePath)
-						label := firstNonEmpty(row.PropLabel, title, row.NotePath)
-						ref := ontology.NodeRef{NotePath: row.NotePath, Kind: ontology.NodeKindNote}
-						out = append(out, EditCandidate{Ref: ref, Value: editCandidateAuthoringValue(label, row.NotePath), Label: label, Path: row.NotePath})
-					}
-					return out
+		opts.NoteFields = &noderead.NoteHydrateFields{
+			NeedMetadata:   true,
+			OnlyProperties: neededProps,
+			CatalogFields:  nestedCatalog,
+			NeedTitleRole:  needTitleRole,
+		}
+	}
+	batchSize := limit
+	if query != "" {
+		const minSearchBatch = 64
+		batchSize = max(limit, minSearchBatch)
+	}
+	out := make([]EditCandidate, 0, min(limit, len(result.Items)))
+	for batch := range slices.Chunk(result.Items, batchSize) {
+		var recordsByRef map[string]noderead.NodeRecord
+		if needHydrate {
+			refs := make([]ontology.NodeRef, 0, len(batch))
+			for _, item := range batch {
+				refs = append(refs, item.Ref)
+			}
+			records, err := scope.Hydrate(ctx, refs, opts)
+			if err != nil {
+				return nil, err
+			}
+			recordsByRef = make(map[string]noderead.NodeRecord, len(records))
+			for _, record := range records {
+				recordsByRef[nodeRefKey(record.Ref)] = record
+			}
+		}
+		for _, item := range batch {
+			if item.Ref.NotePath == "" {
+				continue
+			}
+			label := editCandidateLabel(recordsByRef[nodeRefKey(item.Ref)], noteType, item.Title, item.NotePath)
+			candidate := EditCandidate{Ref: item.Ref, Value: editCandidateAuthoringValue(label, item.NotePath), Label: label, Path: item.NotePath}
+			if matchesEditCandidate(candidate, query) {
+				out = append(out, candidate)
+				if len(out) == limit {
+					return out, nil
 				}
 			}
 		}
 	}
-	result, err := scope.TypeInstances(ctx, noderead.TypeInstancesRequest{TypeName: typeName, Limit: 200})
-	if err != nil {
-		return nil
+	return out, nil
+}
+
+func indexedEditCandidate(row readmodel.ViewEditCandidateRow, labelField string) EditCandidate {
+	label := firstNonEmpty(strings.TrimSpace(row.PropLabel), strings.TrimSpace(row.Title))
+	if label == "" && labelField != "" {
+		label = strings.TrimSpace(paths.NoteTitle(row.NotePath))
 	}
-	out := make([]EditCandidate, 0, len(result.Items))
-	neededProps, nestedCatalog, needTitleRole, needHydrate := editCandidateHydratePlan(noteType, r.opts.ReadOverlay != nil)
-	var recordsByPath map[string]noderead.NodeRecord
-	if needHydrate {
-		refs := make([]ontology.NodeRef, 0, len(result.Items))
-		for _, item := range result.Items {
-			if item.Ref.NotePath == "" {
-				continue
-			}
-			refs = append(refs, item.Ref)
-		}
-		opts := noderead.HydrateOptions{Profile: noderead.HydrateSummary}
-		if noteType != nil && noteType.Role == ontoschema.TypeRoleNote && r.opts.ReadOverlay == nil {
-			opts.NoteFields = &noderead.NoteHydrateFields{
-				NeedMetadata:   true,
-				OnlyProperties: neededProps,
-				CatalogFields:  nestedCatalog,
-				NeedTitleRole:  needTitleRole,
-			}
-		}
-		records, _ := scope.Hydrate(ctx, refs, opts)
-		recordsByPath = make(map[string]noderead.NodeRecord, len(records))
-		for _, record := range records {
-			recordsByPath[record.Path] = record
-		}
-	}
-	for _, item := range result.Items {
-		if item.Ref.NotePath == "" {
-			continue
-		}
-		label := editCandidateLabel(recordsByPath[item.Ref.NotePath], noteType, item.Title, item.NotePath)
-		out = append(out, EditCandidate{Ref: item.Ref, Value: editCandidateAuthoringValue(label, item.NotePath), Label: label, Path: item.NotePath})
-	}
-	return out
+	label = firstNonEmpty(label, row.NotePath)
+	ref := ontology.NodeRef{NotePath: row.NotePath, Kind: ontology.NodeKindNote}
+	return EditCandidate{Ref: ref, Value: editCandidateAuthoringValue(label, row.NotePath), Label: label, Path: row.NotePath}
+}
+
+func matchesEditCandidate(candidate EditCandidate, query string) bool {
+	return query == "" || strings.Contains(strings.ToLower(candidate.Label), query) ||
+		strings.Contains(strings.ToLower(candidate.Value), query) || strings.Contains(strings.ToLower(candidate.Path), query)
 }
 
 func singleEditCandidateLabelField(noteType *ontoschema.NoteType) (string, bool) {
@@ -166,21 +192,14 @@ func (r defaultSourceResolver) FieldCandidates(ctx context.Context, view viewcon
 	if targetType == "" {
 		return FieldCandidatesResponse{Field: req.Field}, nil
 	}
-	scope := r.nodeReadScope()
-	candidates := r.editCandidatesForType(ctx, scope, targetType)
-	query := strings.ToLower(strings.TrimSpace(req.Query))
-	if query != "" {
-		filtered := candidates[:0]
-		for _, candidate := range candidates {
-			if strings.Contains(strings.ToLower(candidate.Label), query) || strings.Contains(strings.ToLower(candidate.Value), query) || strings.Contains(strings.ToLower(candidate.Path), query) {
-				filtered = append(filtered, candidate)
-			}
-		}
-		candidates = filtered
-	}
 	limit := req.Limit
 	if limit <= 0 {
 		limit = 50
+	}
+	query := strings.ToLower(strings.TrimSpace(req.Query))
+	candidates, err := r.searchEditCandidates(ctx, r.nodeReadScope(), targetType, query, limit+1)
+	if err != nil {
+		return FieldCandidatesResponse{}, err
 	}
 	hasMore := len(candidates) > limit
 	if hasMore {

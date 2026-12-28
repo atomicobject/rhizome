@@ -145,5 +145,7 @@ type ViewPlanReader interface {
 // configured view execution.
 type ViewPlanStore interface {
 	WithOntologyViewRead(ctx context.Context, fn func(ViewPlanReader) error) error
-	OntologyViewEditCandidates(ctx context.Context, typeName string, labelField string, limit int) ([]ViewEditCandidateRow, bool, error)
+	// OntologyViewEditCandidates returns up to limit matches in title/ref order.
+	// A nil matcher accepts all rows and lets the store limit before the property join.
+	OntologyViewEditCandidates(ctx context.Context, typeName, labelField string, limit int, match func(ViewEditCandidateRow) bool) ([]ViewEditCandidateRow, bool, error)
 }

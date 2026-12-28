@@ -485,7 +485,7 @@ func TestOntologyViewPlanStoreSnapshotAndBucketParity(t *testing.T) {
 		},
 		State: NoteMetadataState{NotesHash: "h2", LoadedAt: 1000, Ready: true},
 	}))
-	_, usableDup, err := st.OntologyViewEditCandidates(ctx, "Task", "name", 1)
+	_, usableDup, err := st.OntologyViewEditCandidates(ctx, "Task", "name", 1, nil)
 	require.NoError(t, err)
 	require.False(t, usableDup)
 
@@ -494,7 +494,7 @@ func TestOntologyViewPlanStoreSnapshotAndBucketParity(t *testing.T) {
 		State:        NoteMetadataState{NotesHash: "h3", LoadedAt: 1001, Ready: true},
 		DeletedPaths: []string{"tasks/a.md"},
 	}))
-	_, usableMissingMeta, err := st.OntologyViewEditCandidates(ctx, "Task", "", 10)
+	_, usableMissingMeta, err := st.OntologyViewEditCandidates(ctx, "Task", "", 10, nil)
 	require.NoError(t, err)
 	require.False(t, usableMissingMeta)
 
@@ -502,7 +502,7 @@ func TestOntologyViewPlanStoreSnapshotAndBucketParity(t *testing.T) {
 	require.NoError(t, st.ReplaceNoteMetadataSnapshot(ctx, NoteMetadataSnapshot{
 		State: NoteMetadataState{NotesHash: "", LoadedAt: 0, Ready: false},
 	}))
-	_, usable, err := st.OntologyViewEditCandidates(ctx, "Task", "", 50)
+	_, usable, err := st.OntologyViewEditCandidates(ctx, "Task", "", 50, nil)
 	require.NoError(t, err)
 	require.False(t, usable)
 }
