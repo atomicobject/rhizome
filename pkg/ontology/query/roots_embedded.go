@@ -24,13 +24,13 @@ func (e *executor) rootEmbeddedNodes(ctx context.Context, typeName string, args 
 	}
 	semanticArgs := semanticArgList(args["semantic"])
 	first := rootFirst(args, len(semanticArgs) > 0)
-	var records []*sectionRecord
+	var page rootPage[*sectionRecord]
 	var err error
 	switch {
 	case len(semanticArgs) > 0:
-		records, err = e.semanticEmbeddedNodes(ctx, semanticArgs, typeName, first)
+		page.records, err = e.semanticEmbeddedNodes(ctx, semanticArgs, typeName, first)
 	case args["text"] != nil:
-		records, err = e.textEmbeddedNodes(ctx, stringValue(args["text"]), typeName, first)
+		page, err = e.textEmbeddedNodes(ctx, stringValue(args["text"]), typeName, first)
 	default:
 		return e.indexedRootEmbeddedNodes(ctx, typeName, args, set)
 	}
@@ -38,9 +38,11 @@ func (e *executor) rootEmbeddedNodes(ctx context.Context, typeName string, args 
 		return rootPage[*sectionRecord]{}, err
 	}
 	limited, _ := args["__selectorCandidateLimit"].(bool)
-	candidateBound := limited && len(records) >= publicRootFirstMax
-	records, err = e.applyEmbeddedRootConstraints(ctx, records, args)
-	return rootPage[*sectionRecord]{records: records, candidateBound: candidateBound}, err
+	if limited && len(page.records) >= publicRootFirstMax {
+		page.candidateBound = true
+	}
+	page.records, err = e.applyEmbeddedRootConstraints(ctx, page.records, args)
+	return page, err
 }
 
 func (e *executor) applyEmbeddedRootConstraints(ctx context.Context, records []*sectionRecord, args map[string]any) ([]*sectionRecord, error) {

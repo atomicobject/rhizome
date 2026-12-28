@@ -160,54 +160,6 @@ func (e *executor) semanticTypedNotes(ctx context.Context, queryTerms []string, 
 	return recordsWithSemanticScores(records, scoresByPath), nil
 }
 
-// noteTextStore is the indexed lexical read behind the typed-root text selector.
-type noteTextStore interface {
-	SearchNotePathsByText(ctx context.Context, text string, noteTypes []string, limit int) ([]semdb.NoteTextHit, error)
-}
-
-// textTypedNotes returns the type's notes whose indexed text contains every
-// word, ranked by BM25 relevance. The type filter runs inside the index query,
-// so the candidate limit never drops a matching note of the requested type in
-// favour of another type's notes.
-func (e *executor) textTypedNotes(ctx context.Context, text, typeFilter string, first int) (rootPage[*noteRecord], error) {
-	store, ok := e.deps.Store.(noteTextStore)
-	if !ok {
-		return rootPage[*noteRecord]{}, fmt.Errorf("text search is unavailable")
-	}
-	hits, err := store.SearchNotePathsByText(ctx, text, e.possibleConcreteTypes(typeFilter), first)
-	if err != nil {
-		return rootPage[*noteRecord]{}, err
-	}
-	pathsList := make([]string, 0, len(hits))
-	scoresByPath := make(map[string]float64, len(hits))
-	for _, hit := range hits {
-		pathsList = append(pathsList, hit.Path)
-		scoresByPath[hit.Path] = hit.Score
-	}
-	records, err := e.filterTypedRecords(ctx, pathsList, typeFilter, first)
-	if err != nil {
-		return rootPage[*noteRecord]{}, err
-	}
-	// A missing record can consume the lookahead hit without proving exhaustion.
-	page := rootPage[*noteRecord]{
-		records:        recordsWithSemanticScores(records, scoresByPath),
-		candidateBound: len(hits) >= first,
-	}
-	if len(records) < len(hits) {
-		// The index already matched the type. A save can withdraw the note's
-		// metadata before its text disappears. Staged edits supersede the hit.
-		for _, record := range records {
-			delete(scoresByPath, record.Path)
-		}
-		for _, hit := range hits {
-			if _, missing := scoresByPath[hit.Path]; missing && !e.deps.ReadOverlay.TouchesPath(hit.Path) {
-				page.unavailablePaths = append(page.unavailablePaths, hit.Path)
-			}
-		}
-	}
-	return page, ctx.Err()
-}
-
 func (e *executor) filterTypedRecords(ctx context.Context, pathsList []string, typeFilter string, first int) ([]*noteRecord, error) {
 	typeRows, err := e.loaders.ontologyTypesByPaths(ctx, pathsList)
 	if err != nil {

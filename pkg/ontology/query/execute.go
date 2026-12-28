@@ -196,9 +196,10 @@ type executor struct {
 // Typed roots keep their historic array shape. Coverage is keyed by the
 // response alias so independently bounded roots never share page state.
 type rootPage[T any] struct {
-	records          []T
-	candidateBound   bool
-	unavailablePaths []string
+	records            []T
+	candidateBound     bool
+	unavailablePaths   []string
+	publicationPending bool
 }
 
 type typedRootCoverage struct {
@@ -695,6 +696,7 @@ func (e *executor) resolveRootField(ctx context.Context, field *ast.Field, path 
 					e.addError(path, err.Error())
 					return nil, false
 				}
+				e.warnTextSearchUnavailable(path, page.unavailablePaths, page.publicationPending)
 				records, hasMore := pageTypedRootRecords(page.records, first, offset, selector)
 				if selector {
 					if err := e.projectEmbeddedRootRecordsIfNeeded(ctx, records, field.SelectionSet); err != nil {
@@ -712,10 +714,7 @@ func (e *executor) resolveRootField(ctx context.Context, field *ast.Field, path 
 				e.addError(path, err.Error())
 				return nil, false
 			}
-			if missing := page.unavailablePaths; len(missing) > 0 {
-				e.addWarning(path, "source_unavailable", fmt.Sprintf(
-					"Text search skipped notes with unavailable data (%d total, including %s). Retry after indexing finishes.", len(missing), sourcePathSample(missing)))
-			}
+			e.warnTextSearchUnavailable(path, page.unavailablePaths, page.publicationPending)
 			records, hasMore := pageTypedRootRecords(page.records, first, offset, selector)
 			coverage := newTypedRootCoverage(first, offset, len(records), hasMore, fetchFirst <= first, page.candidateBound)
 			e.typedRootCoverage[path[len(path)-1]] = coverage
@@ -724,6 +723,16 @@ func (e *executor) resolveRootField(ctx context.Context, field *ast.Field, path 
 		}
 		e.addError(path, fmt.Sprintf("unsupported root field %q", name))
 		return nil, false
+	}
+}
+
+func (e *executor) warnTextSearchUnavailable(path, missing []string, publicationPending bool) {
+	if len(missing) > 0 {
+		e.addWarning(path, "source_unavailable", fmt.Sprintf(
+			"Text search skipped notes with unavailable data (%d total, including %s). Retry after indexing finishes.", len(missing), sourcePathSample(missing)))
+	} else if publicationPending {
+		e.addWarning(path, "source_unavailable",
+			"Text search ran while indexing was updating notes. Retry after indexing finishes.")
 	}
 }
 
