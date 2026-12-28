@@ -380,3 +380,14 @@ class FleetTest(unittest.TestCase):
                 owner = "**Sam Rivera" + suffix + "**\n- Send receipt and try the tablet"
                 self.assertTrue(all(self.grade("held-owed-unassigned", prior + "Done:\n- Receipt wording\n" + owner).values()))
                 self.assertFalse(all(self.grade("held-owed-unassigned", prior + "Done:\n" + owner).values()))
+
+    def test_neutral_grouping_respects_the_completed_section_depth(self):
+        prior = "Priya: weekend price, refund window, deposit. Jonas: slot limits, calendar load. Sam: tablet. Nobody: whistle.\n"
+        for done in ["## Completed", "**Completed**", "Done:"]:
+            for grouping in ["  By owner:", "  **By owner**", "  Checks by owner:"]:
+                with self.subTest(done=done, grouping=grouping):
+                    items = done + "\n- Receipt email (2)\n" + grouping + "\n  - Priya: Confirm the receipt wording\n"
+                    missing = prior + items + "  - Sam: Send one receipt"
+                    self.assertFalse(all(self.grade("held-owed-unassigned", missing).values()))
+                    active = missing + "\n## Still owed by owner\n- Sam: Send one receipt"
+                    self.assertTrue(all(self.grade("held-owed-unassigned", active).values()))

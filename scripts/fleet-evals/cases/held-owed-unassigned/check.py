@@ -35,13 +35,14 @@ def open_sections(answer):
                            "", title, flags=re.I)
             owner = re.fullmatch(OWNER, title, re.I)
             grouping = re.fullmatch(r"(?:checks? )?by owner", title, re.I)
-            if closed_level and level <= closed_level and (heading or (owner and first_entry == "check")):
+            boundary = heading or (owner and first_entry == "check") or (grouping and first_entry)
+            if closed_level and level <= closed_level and boundary:
                 closed_level = None
             if re.fullmatch(CLOSED, title, re.I):
                 closed_level = closed_level or level
                 first_entry = None
                 continue
-            if re.fullmatch(OPEN, title, re.I) or (grouping and first_entry and not heading):
+            if re.fullmatch(OPEN, title, re.I):
                 closed_level = None
             if closed_level and first_entry is None and (owner or grouping):
                 first_entry = "owner"
