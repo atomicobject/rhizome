@@ -102,7 +102,9 @@ type BrokenLink struct {
 	Line int    `json:"line,omitempty"`
 	Raw  string `json:"raw,omitempty"`
 	// Markdown marks a [text](path) link rather than a wikilink.
-	Markdown bool `json:"markdown,omitempty"`
+	Markdown      bool                `json:"markdown,omitempty"`
+	TargetSpan    markdownsyntax.Span `json:"-"`
+	DisplaySuffix string              `json:"-"`
 }
 
 // DeadEndNote represents a note with inbound links but no outbound links.

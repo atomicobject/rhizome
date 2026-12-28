@@ -242,22 +242,33 @@ func buildBrokenLinkFixesFromGroups(ctx context.Context, groups []brokenLinkGrou
 			continue
 		}
 		rewriteTarget := minimalBrokenLinkRewriteTarget(group.strong[0], allNotes)
-		if group.key.target == rewriteTarget {
+		wikiTarget := strings.TrimSuffix(rewriteTarget, ".md")
+		if group.key.target == rewriteTarget || group.key.target == wikiTarget {
 			actions = append(actions, buildBrokenLinkReviewAction(group, authoredTarget, issueKeys, candidateErr))
 			continue
 		}
 
-		rewrittenAuthoredTarget := authoredBrokenLinkTarget(rewriteTarget, group.key.fragment)
+		rewrittenAuthoredTarget := authoredBrokenLinkTarget(wikiTarget, group.key.fragment)
 		edits := make([]FixEdit, 0, len(group.links))
 		for _, link := range group.links {
 			edits = append(edits, FixEdit{
-				Kind:            FixKindRewriteLinkGroup,
+				Kind:            FixKindRewriteLinkTarget,
+				StartByte:       link.TargetSpan.Start,
+				EndByte:         link.TargetSpan.End,
+				Value:           rewrittenAuthoredTarget + link.DisplaySuffix,
 				NotePath:        link.Source,
 				OldTarget:       authoredTarget,
 				NewTarget:       rewrittenAuthoredTarget,
 				PreserveDisplay: true,
 			})
 		}
+		// Apply later occurrences first so the original byte ranges stay valid.
+		sort.SliceStable(edits, func(i, j int) bool {
+			if edits[i].NotePath != edits[j].NotePath {
+				return edits[i].NotePath < edits[j].NotePath
+			}
+			return edits[i].StartByte > edits[j].StartByte
+		})
 		actions = append(actions, FixAction{
 			ID:             "broken-link:" + string(group.key.reason) + ":" + authoredTarget + "->" + rewriteTarget,
 			Check:          CheckBrokenLinks,
@@ -267,7 +278,7 @@ func buildBrokenLinkFixesFromGroups(ctx context.Context, groups []brokenLinkGrou
 			Confidence:     candidateConfidenceHigh,
 			Title:          fmt.Sprintf("Retarget broken link [[%s]]", authoredTarget),
 			Summary:        fmt.Sprintf("update %d broken link instances to %s; the authored text stays as the display alias and the fragment is preserved", len(group.links), rewrittenAuthoredTarget),
-			Question:       fmt.Sprintf("Update %d broken link instances targeting [[%s]] to [[%s|%s]]?", len(group.links), authoredTarget, strings.TrimSuffix(rewrittenAuthoredTarget, ".md"), authoredTarget),
+			Question:       fmt.Sprintf("Update %d broken link instances targeting [[%s]] to [[%s|%s]]?", len(group.links), authoredTarget, rewrittenAuthoredTarget, authoredTarget),
 			InstanceCount:  len(group.links),
 			IssueKeys:      issueKeys,
 			AffectedPaths:  group.sources,

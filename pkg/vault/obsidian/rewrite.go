@@ -140,6 +140,10 @@ func rewriteLinksInContent(content, oldPath, newPath string, basenameUnique, pre
 		return replacement, fragment, decoded != base, true
 	}
 
+	var tables []markdownsyntax.Span
+	if preserveDisplay {
+		tables = markdownsyntax.TableSpans(content)
+	}
 	var edits []rewriteEdit
 	visitLinks(content, func(link AuthoredLink) {
 		path, fragment, encoded, ok := rewriteTarget(link.target, link.Markdown)
@@ -154,7 +158,11 @@ func rewriteLinksInContent(content, oldPath, newPath string, basenameUnique, pre
 		}
 		switch {
 		case !link.Markdown && preserveDisplay && !link.embed && !link.hasDisplay:
-			replacement += "|" + link.target
+			sep := "|"
+			if markdownsyntax.Contains(tables, link.Start) {
+				sep = `\|`
+			}
+			replacement += sep + link.target
 		case link.Markdown && !link.angled && !link.Loose && bareDestinationNeedsAngles(replacement):
 			if link.titled {
 				replacement = "<" + replacement + ">"

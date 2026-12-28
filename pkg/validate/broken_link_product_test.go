@@ -231,3 +231,63 @@ func nilIfEmpty(values []string) []string {
 	}
 	return values
 }
+
+func TestBrokenLinkConfirmationEditsOnlyReviewedWikilinks(t *testing.T) {
+	t.Parallel()
+	const other = "![[Project Guide#Intro]]\n[manual](Project%20Guide.md#Intro)\n[other](<Project Guide#Intro>)\n[[Project Guide.md#Intro]]\n"
+	const header = "\n| Guide | Status |\n| --- | --- |\n"
+	const callout = "\n> [!note]\n> | Guide | Status |\n> | --- | --- |\n"
+	root := t.TempDir()
+	require.NoError(t, writeFixtureFiles(root, map[string]string{
+		".rhizome/config.yml": "validation:\n  brokenLinks:\n    placeholders: strict\n",
+		"Project-Guide.md":    "# Intro\n",
+		"source.md":           other + header + "| [[Project Guide#Intro]] | kept |\n" + callout + "> | [[Project Guide#Intro]] | kept |\n",
+	}))
+	run := brokenLinkRunContext(t, root)
+	result := RunBrokenLinksContext(t.Context(), run, ScanOptions{SkipEmbeds: true})
+	require.Empty(t, result.Error)
+	fix := fixByTarget(t, result.Fixes, "Project Guide#Intro")
+	require.Equal(t, 2, fix.InstanceCount)
+	applyCheckFixThroughPlan(t, run, result, fix)
+	got, err := os.ReadFile(filepath.Join(root, "source.md"))
+	require.NoError(t, err)
+	require.Equal(t, other+header+"| [[Project-Guide#Intro\\|Project Guide#Intro]] | kept |\n"+callout+"> | [[Project-Guide#Intro\\|Project Guide#Intro]] | kept |\n", string(got))
+}
+
+func TestBrokenLinkConfirmationKeepsExistingDisplays(t *testing.T) {
+	t.Parallel()
+	root, run, result := runBrokenLinksIn(t, map[string]string{
+		"Project-Guide.md": "# Intro\n",
+		"source.md":        "[[Project Guide#Intro]] ![[Project Guide#Intro]]\n\nGuide | Status\n--- | ---\n[[Project Guide#Intro\\|label]] | kept\n",
+	})
+	fix := fixByTarget(t, result.Fixes, "Project Guide#Intro")
+	require.Equal(t, 3, fix.InstanceCount)
+	applyCheckFixThroughPlan(t, run, result, fix)
+	got, err := os.ReadFile(filepath.Join(root, "source.md"))
+	require.NoError(t, err)
+	require.Equal(t, "[[Project-Guide#Intro|Project Guide#Intro]] ![[Project-Guide#Intro]]\n\nGuide | Status\n--- | ---\n[[Project-Guide#Intro\\|label]] | kept\n", string(got))
+	recheck := RunBrokenLinksContext(t.Context(), run, ScanOptions{})
+	require.Empty(t, recheck.Error)
+	require.Empty(t, recheck.Issues)
+}
+
+func TestBrokenLinkConfirmationComposesInterleavedGroupsInOneFile(t *testing.T) {
+	t.Parallel()
+	root, run, result := runBrokenLinksIn(t, map[string]string{
+		"Project-Guide.md": "# Intro\n",
+		"source.md":        "[[Project Guide#Intro]]\n[manual](Project%20Guide.md#Intro)\n[[Project Guide.md#Intro]]\n\n| Guide | Status |\n| --- | --- |\n| [[Project Guide#Intro]] | kept |\n",
+	})
+	bare := fixByTarget(t, result.Fixes, "Project Guide#Intro")
+	ext := fixByTarget(t, result.Fixes, "Project Guide.md#Intro")
+	plan, err := BuildRepairPlan(t.Context(), run, []CheckResult{result})
+	require.NoError(t, err)
+	exec, err := ApplyFixPlan(t.Context(), run, plan, ApplyOptions{
+		Fix: true, NonInteractive: true, ApplySelection: []string{bare.ID, ext.ID},
+	})
+	require.NoError(t, err)
+	require.ElementsMatch(t, []string{bare.ID, ext.ID}, exec.Applied)
+	got, err := os.ReadFile(filepath.Join(root, "source.md"))
+	require.NoError(t, err)
+	want := "[[Project-Guide#Intro|Project Guide#Intro]]\n[manual](Project%20Guide.md#Intro)\n[[Project-Guide#Intro|Project Guide.md#Intro]]\n\n| Guide | Status |\n| --- | --- |\n| [[Project-Guide#Intro\\|Project Guide#Intro]] | kept |\n"
+	require.Equal(t, want, string(got))
+}

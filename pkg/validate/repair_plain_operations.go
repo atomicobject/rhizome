@@ -92,7 +92,7 @@ func planPlainRepairGroups(runCtx RunContext, edits []plainRepairEdit) ([]Repair
 			operation := wholeFileRepairOperation(
 				repairOperationID(strings.Join(actionIDs, "\x00"), path, kind), action, path, before, []byte(after),
 			)
-			operation.Expected = []ExpectedText{minimalRepairExpectedText(before, []byte(after))}
+			operation.Expected = expectedTextsForPlainEdits(before, []byte(after), applicable)
 			operation.ActionIDs, operation.IssueKeys = actionIDs, issueKeys
 			operation.IssueKey = issueKeys[0]
 			if conflict != "" {
@@ -228,6 +228,32 @@ func brokenLinkGroupLifecycleClaims(before []byte, oldTarget, newTarget string) 
 		cursor = claim.EndByte
 	}
 	return claims
+}
+
+func expectedTextsForPlainEdits(before, after []byte, items []plainRepairEdit) []ExpectedText {
+	if len(items) == 0 {
+		return []ExpectedText{minimalRepairExpectedText(before, after)}
+	}
+	expected := make([]ExpectedText, 0, len(items))
+	for _, item := range items {
+		if item.edit.Kind != FixKindRewriteLinkTarget ||
+			item.edit.StartByte < 0 || item.edit.EndByte < item.edit.StartByte || item.edit.EndByte > len(before) {
+			return []ExpectedText{minimalRepairExpectedText(before, after)}
+		}
+		expected = append(expected, ExpectedText{
+			StartByte:   item.edit.StartByte,
+			EndByte:     item.edit.EndByte,
+			Text:        string(before[item.edit.StartByte:item.edit.EndByte]),
+			Replacement: item.edit.Value,
+		})
+	}
+	sort.Slice(expected, func(i, j int) bool {
+		if expected[i].StartByte != expected[j].StartByte {
+			return expected[i].StartByte < expected[j].StartByte
+		}
+		return expected[i].EndByte < expected[j].EndByte
+	})
+	return expected
 }
 
 func minimalRepairExpectedText(before, after []byte) ExpectedText {

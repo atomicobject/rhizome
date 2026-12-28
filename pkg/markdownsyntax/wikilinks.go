@@ -61,8 +61,9 @@ type WikilinkDetail struct {
 // Options control whether anchors (#) or embeds (![[) are skipped.
 func ScanWikilinks(content string, options WikilinkOptions) []WikilinkDetail {
 	var details []WikilinkDetail
+	tables := escapedAliasTables(content)
 	appendSegment := func(start, end int, protected bool) {
-		for _, link := range scanStructuredWikilinkSegment(content, start, end) {
+		for _, link := range scanStructuredWikilinkSegment(content, tables, start, end) {
 			if options.SkipEmbeds && link.Embed || options.SkipAnchors && link.FragmentSpan.Valid() {
 				continue
 			}
