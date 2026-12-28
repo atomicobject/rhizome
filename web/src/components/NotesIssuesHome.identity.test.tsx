@@ -85,6 +85,15 @@ it("retained details cannot select current-generation repairs and old selections
 
   fireEvent.click(await screen.findByRole("checkbox"));
   expect(screen.getByRole("button", { name: "Stage 1 fix" })).toBeVisible();
+  view.rerender(
+    <NotesIssuesHome
+      validationEnvelope={{ ...envelope(1), refreshPending: true }}
+      onOpenNote={vi.fn()}
+    />,
+  );
+  expect(screen.getByRole("button", { name: "Stage 1 fix" })).toBeDisabled();
+  expect(screen.getByRole("button", { name: "Review fix" })).toBeDisabled();
+  expect(screen.queryByText("rzm validate fix")).toBeNull();
   view.rerender(<NotesIssuesHome validationEnvelope={envelope(2)} onOpenNote={vi.fn()} />);
   expect(within(leaf()).getByText("Original finding")).toBeVisible();
   expect(screen.queryByText("Generation 2 repair")).toBeNull();

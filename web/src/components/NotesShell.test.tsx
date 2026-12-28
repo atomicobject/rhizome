@@ -16,6 +16,8 @@ import type {
 } from "../api/publicGraphQLTypes";
 import {
   deferredReply,
+  emptyValidationGroupsReply,
+  emptyValidationSummariesReply,
   graphQLRequestBody,
   jsonReply,
   type FakeFetchRequest,
@@ -535,6 +537,72 @@ describe("NotesShell", () => {
     fireEvent.click(screen.getByRole("button", { name: "Problems" }));
     await waitFor(() => expect(window.location.pathname).toBe("/notes/issues"));
     expect(screen.getAllByRole("tab", { name: "Problems", hidden: true })).toHaveLength(1);
+  });
+
+  it("recovers one review across Home and Problems and waits for both server and snapshot", async () => {
+    window.history.replaceState({}, "", "/notes/issues");
+    const key = "rhizome:validation-repair-review";
+    const path = "/api/v1/validation/repair-reviews/review-1";
+
+    const saved = {
+      id: "review-1",
+      vaultIdentity: "vault",
+      generation: 7,
+      planFingerprint: "prepared-7",
+      selectionFingerprint: "selection-1",
+      actionIds: ["fix"],
+      transactionIds: ["transaction"],
+      affectedPaths: ["notes/a.md"],
+      preview: [],
+      state: "pending",
+    };
+
+    sessionStorage.setItem(key, JSON.stringify(saved));
+    const validation = deferredReply<unknown>();
+    http.on("GET", "/api/v2/validate", () => validation.promise);
+    http.on("POST", "/api/v1/validation/groups", emptyValidationGroupsReply);
+    http.on("POST", "/api/v1/validation/summaries", emptyValidationSummariesReply);
+    http.json("GET", "/api/v1/validation/diagnostics", {
+      generation: 7,
+      diagnostics: [],
+      returned: 0,
+      total: 0,
+    });
+    http.json("GET", path, { error: "Starting", code: "INDEX_INITIALIZING" }, 503);
+    render(<NotesShell />);
+    const retry = await screen.findByRole("button", { name: "Retry loading review" });
+    expect(http.count("GET", path)).toBe(1);
+    const save = screen.getByRole("button", { name: "Save fixes" });
+    expect(save).toBeDisabled();
+    http.json("GET", path, { ...saved, summaryFingerprint: "summary-7" });
+    fireEvent.click(retry);
+    await waitFor(() => expect(retry).not.toBeInTheDocument());
+    await waitFor(() => expect(sessionStorage.getItem(key)).toContain("summary-7"));
+    expect(save).toBeDisabled();
+
+    await act(async () => {
+      validation.resolve({
+        status: "ok",
+        health: "current_issues",
+        generation: 7,
+        publishedGeneration: 7,
+        snapshot: {
+          vaultIdentity: "vault",
+          generation: 7,
+          repairPlanFingerprint: "summary-7",
+          completion: "complete",
+          selectedChecks: ["link_hygiene"],
+          checks: [{ check: "link_hygiene", outcome: "completed", issueCount: 1, durationMs: 2 }],
+          issueCount: 1,
+          finishedAt: 1,
+        },
+      });
+      await validation.promise;
+    });
+    await waitFor(() => expect(save).toBeEnabled());
+    fireEvent.click(screen.getByRole("button", { name: "Return to issues" }));
+    expect(await screen.findByRole("region", { name: "Problems" })).toBeVisible();
+    expect(sessionStorage.getItem(key)).toBeNull();
   });
 
   it("keeps the Problems scope in its retained panel while a note tab is active", async () => {

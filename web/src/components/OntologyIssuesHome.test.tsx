@@ -557,7 +557,8 @@ describe("NotesIssuesHome", () => {
       id: "review-1",
       vaultIdentity: "vault",
       generation: 7,
-      planFingerprint: "plan-7",
+      summaryFingerprint: "plan-7",
+      planFingerprint: "prepared-7",
       selectionFingerprint: "selection-1",
       actionIds: ["repair-1", "repair-connected"],
       transactionIds: ["transaction-1"],
@@ -609,8 +610,16 @@ describe("NotesIssuesHome", () => {
     expect(http.count("POST", "/api/v1/validation/repair-reviews")).toBe(2);
     expect(save).toBeDisabled();
     fireEvent.click(screen.getByRole("checkbox", { name: /Use this target/ }));
+    expect(save).toBeEnabled();
     fireEvent.click(save);
     expect(await screen.findByText(/Saved 2 of 2 planned file changes/)).toBeVisible();
+    const [apply] = http.requests("POST", "/api/v1/validation/repair-reviews/review-1/apply");
+    expect(JSON.parse(apply.body || "{}")).toEqual({
+      generation: 7,
+      planFingerprint: "prepared-7",
+      selectionFingerprint: "selection-1",
+      confirmations: review.requiredConfirmations,
+    });
   });
 
   it("keeps a page of one type with no issues about that type", async () => {
