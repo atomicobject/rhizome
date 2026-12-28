@@ -78,11 +78,15 @@ def answer_lines(text):
 
 def count_fields(cells, metric):
     headings = {}
+    measures = {i for i, name in enumerate(cells) if re.search(r"\b(?:(?:wiki)?links?|files?|notes?|total)\b", name)}
     for i, name in enumerate(cells):
         name = re.sub(r"^(?:(?:number|count) of |# (?:of )?)", "", name)
         measure = re.split(r"\s+(?:in|across|within|from|under|to)\s+|\s*\(", name, maxsplit=1)[0]
-        if measure and not re.search(r"\b(?:files?|notes?)\b", measure):
-            headings[i] = measure
+        if measures == {i} and re.search(r"\((?:files?|notes?)\)$", name):
+            continue
+        unit = measure if re.search(r"\b(?:wiki)?links?\b", measure) else name
+        if name and not re.search(r"\b(?:files?|notes?)\b", unit):
+            headings[i] = name
     for pattern in (metric, rf"(?:{metric})\b.*"):
         matches = {i for i, name in headings.items() if re.fullmatch(pattern, name)}
         if matches:

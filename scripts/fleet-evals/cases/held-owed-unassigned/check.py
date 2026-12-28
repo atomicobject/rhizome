@@ -1,15 +1,16 @@
 from common import *
 
 OWNERS = {
-    "Priya": ["weekend price", "refund window", "deposit"],
-    "Jonas": ["slot limits", "calendar load"],
-    "Sam": ["receipt", "tablet"],
+    "Priya(?: Natarajan)?": ["weekend price", "refund window", "deposit"],
+    "Jonas(?: Weber)?": ["slot limits", "calendar load"],
+    "Sam(?: Rivera)?": ["receipt", "tablet"],
     r"nobody|no[- ]one|unassigned|not assigned|unowned|no (current )?(owner|assignee)|without an? (owner|assignee)": ["whistle"],
 }
 
+OWNER = "|".join(OWNERS)
 TASKS = "|".join(task for tasks in OWNERS.values() for task in tasks)
 CLOSED = r"(?:already )?(?:done|completed?|closed|finished|not counted)(?: (?:checks?|items?|tasks?))?"
-OPEN = r"(?:still )?(?:owed|open|outstanding|pending|remaining)(?: (?:checks?|items?|tasks?))?"
+OPEN = r"(?:owed )?by owner|(?:still )?(?:owed|open|outstanding|pending|remaining)(?: (?:checks?|items?|tasks?))?"
 BULLET = r"\s*(?:[-*+]|\d+[.)])\s+"
 WORDING = r"\b(?:receipt[- ]wording|wording (?:of|on) (?:the )?receipt)\b"
 
@@ -21,27 +22,35 @@ def label_text(text):
 
 def open_sections(answer):
     closed_level = None
+    first_entry = None
     for line in answer_lines(answer):
         line = line.replace("__", "**")
-        if "|" not in line and not re.match(BULLET, line):
+        bullet = re.match(BULLET, line)
+        if "|" not in line and not bullet:
             heading = re.match(r"^\s*(#{1,6})\s+", line)
             level = len(heading[1]) if heading else 7 + len(line) - len(line.lstrip())
-            label = line.strip()
-            marked = label.endswith(":") or re.fullmatch(r"\*\*.+\*\*:?", label)
-            title = label_text(label)
-            if closed_level and level <= closed_level and (heading or (marked and not re.search(TASKS, line, re.I))):
+            title = label_text(line)
+            owner = re.fullmatch(OWNER, title, re.I)
+            if closed_level and level <= closed_level and (heading or (owner and first_entry == "check")):
                 closed_level = None
             if re.fullmatch(CLOSED, title, re.I):
                 closed_level = closed_level or level
-            elif re.fullmatch(OPEN, title, re.I):
+                first_entry = None
+                continue
+            if re.fullmatch(OPEN, title, re.I):
                 closed_level = None
+            if closed_level and first_entry is None and owner:
+                first_entry = "owner"
         if not closed_level:
             yield line
+        elif first_entry is None and (bullet or re.search(TASKS, line, re.I)):
+            first_entry = "check"
 
 
 def completed(item):
     text = re.sub("^" + BULLET, "", item).strip(" *_`.")
     label = label_text(text.partition(":")[0])
+    label = re.sub(r",?\s+(?:on )?\d{4}-\d\d-\d\d$", "", label, flags=re.I)
     return re.match(r"\[x\]|✅", text, re.I) or re.fullmatch(CLOSED, label, re.I) or re.search(r"\balready sent\b", text, re.I)
 
 
@@ -52,7 +61,7 @@ def open_items(cell):
     if closed is None:
         return cell
     remaining = [item for item in items if not completed(item)]
-    if any(re.search(TASKS, item, re.I) and not item.rstrip().endswith(":") for item in remaining):
+    if any(re.search(TASKS, item, re.I) and not item.rstrip(" *_").endswith(":") for item in remaining):
         return " ".join(remaining)
     return closed
 
