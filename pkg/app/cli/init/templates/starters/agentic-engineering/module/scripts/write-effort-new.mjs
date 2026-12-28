@@ -21,7 +21,8 @@ run((input) => {
   const stories = storyIndex(plan);
   const specs = [];
   const addSpec = (record) => { if (!specs.some((s) => s.path === record.path)) specs.push(record); };
-  for (const value of list(input.specs)) {
+  const specPath = (value) => /[\\/]/.test(value) && !value.includes('[[') && resolveNote(plan, value, [ROOTS.specs]) !== null;
+  for (const value of list(input.specs, specPath)) {
     const record = resolveNote(plan, value, [ROOTS.specs]);
     if (!record || !SPEC_TYPES.has(String(record.type))) plan.refused.push(`no spec found for ${value}`);
     else addSpec(record);

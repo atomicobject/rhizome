@@ -528,6 +528,13 @@ test('id lists accept commas, and a comma in a link label is part of the label',
   assert.match(edits[0].after, /#\^SPEC-9001-US1\|[\s\S]*#\^SPEC-9001-US3\|/);
   const labelled = '[[docs/specs/experience/harbor-booking.md#^SPEC-9001-US1|Find, then book]],[[docs/specs/experience/harbor-booking.md#^SPEC-9001-US3|Pay, or leave]]';
   assert.equal(ok(action(root, 'effort-new', { ...input, stories: labelled })).edits[0].after, edits[0].after);
+
+  const path = 'docs/specs/experience/search, ranking.md';
+  writeFileSync(join(root, path), read(root, SPEC).replaceAll('SPEC-9001', 'SPEC-9002'));
+  const byId = ok(action(root, 'effort-new', { ...input, specs: ['SPEC-9001,SPEC-9002'] }));
+  assert.match(byId.edits[0].after, /search, ranking\|SPEC-9002/);
+  const byPath = ok(action(root, 'effort-new', { ...input, specs: [SPEC, path] }));
+  assert.deepEqual(byPath.edits, byId.edits);
 });
 
 test('effort-close names each frozen story it leaves unsettled, in the preview and after applying', () => {

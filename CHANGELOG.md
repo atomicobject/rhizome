@@ -12,7 +12,7 @@
 - Compounding's rule lookup (`lookup.mjs --task`) no longer says that no shard matches when the search behind it failed, as it did in a new worktree without an index. It gives the reason in one line and ranks the shards by the words they share with the task. With five shards or fewer it lists them all without searching. In a repository without shards it says so.
 - When you ask an agent to close an effort, it shows the edits and applies them without asking again. It still stops for an unresolved drift finding, an item to carry forward, a material deviation, or an owed check without an assignee.
 - `rzm agentic-engineering effort-close` names each frozen story it leaves unsettled, with its status, in the preview and after applying. It also names frozen stories that no spec has.
-- `--stories`, `--specs`, `--satisfy` and `--pull-requests` of the agentic-engineering actions accept a comma-separated list. Before, `A,B` was read as one missing ID.
+- The agentic-engineering actions accept comma-separated IDs for `--stories`, `--specs`, `--satisfy` and `--pull-requests`. A comma in an existing spec path or a link label stays part of the name.
 - `rzm agentic-engineering status` counts owed checks when one of them has no assignee. Before, one incomplete item made it report that no owed checks were read and that the action-items add-on might be off.
 - `rzm agentic-engineering drift --effort` reads the effort and its stories from their files when the index is not ready, and says that the graph was not read. Before, it said that the effort does not exist.
 - The Knowledge Base starter tells agents and people more, with less to read:
@@ -25,7 +25,7 @@
   - `follow-ups.js` lists open commitments as overdue, upcoming, and undated.
   - The skill's `inquire.md` is a quarter shorter, so an agent can read it in one call. Rare recipes moved to `inquire-recipes.md`.
 - `rzm status` shows in five lines whether setup is up to date, what changed since the last index, whether semantic search works and why not, and whether the runtime is up. It only reads. `rzm doctor` and `rzm health` do the same.
-- A command that fails prints one line with the reason. Before, up to two kilobytes of flags followed it, and some errors appeared twice or as an empty "Error:". A wrong flag or argument still shows the usage.
+- When a command fails after parsing its arguments, the CLI shows the error once and leaves out the list of flags.
 - `rzm index` finishes notes, links and code when the embedding key or provider is missing. It warns once that embeddings are pending and why, and the next run with a provider adds them. Before, it stopped.
 - `rzm search` searches by text, with a warning, when there are no embeddings or the provider is missing. When search was turned on after the last index, it and `rzm status` say to run `rzm index --rebuild`, which adds the embeddings. In a checkout without an index it says to run `rzm index`. Before, it stopped with a metadata mismatch.
 - Without a terminal, `rzm index` prints its start, warnings and result instead of a line for every step.

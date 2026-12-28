@@ -4,7 +4,7 @@ version: 1
 writtenBy:
   version: v0.62.0
   channel: dev
-  commit: 9df7514f8
+  commit: 2bcfb89b5
 written:
   .agents/skills/action-items/SKILL.md: 409fa2d7d93a2d01
   .agents/skills/agentic-engineering/SKILL.md: f685e304e80d9a49
@@ -144,8 +144,8 @@ written:
   .rhizome/modules/agentic-engineering/scripts/status.mjs: 02b785255f4da0d1
   .rhizome/modules/agentic-engineering/scripts/write-decision-record.mjs: 28463eb9ba67479c
   .rhizome/modules/agentic-engineering/scripts/write-effort-close.mjs: 12a7a67f84b7621e
-  .rhizome/modules/agentic-engineering/scripts/write-effort-new.mjs: a9e6018887a8c2fc
-  .rhizome/modules/agentic-engineering/scripts/write-lib.mjs: f1b7d6321021ca1d
+  .rhizome/modules/agentic-engineering/scripts/write-effort-new.mjs: 742962d75972a530
+  .rhizome/modules/agentic-engineering/scripts/write-lib.mjs: 4bf8aa865a2361df
   .rhizome/modules/agentic-engineering/scripts/write-settle.mjs: 0728cf496f818e87
   .rhizome/modules/agentic-engineering/views/delivery/README.md: 2e9bd4d547864fa1
   .rhizome/modules/agentic-engineering/views/delivery/atlas.tsx: ebf93cab9eb89f6d
