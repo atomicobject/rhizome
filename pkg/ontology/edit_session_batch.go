@@ -345,8 +345,12 @@ func inlineFieldEdits(snapshot *DocumentSnapshot, projection *NodeProjection, fi
 	if !field.List && len(values) == 0 {
 		values = []string{""}
 	}
-	if field.List && projection.Ref.Kind == NodeKindNote && field.Source != "" {
-		propertyName = field.Source
+	if field.List {
+		if len(spans) > 0 {
+			propertyName = spans[0].Key
+		} else if field.Source != "" {
+			propertyName = field.Source
+		}
 	}
 
 	item := snapshot.SourceSpansByID[projection.Ref.NodeID]
@@ -397,7 +401,12 @@ func inlineFieldEdits(snapshot *DocumentSnapshot, projection *NodeProjection, fi
 			continue
 		}
 		if field.List {
-			edits[i] = contentEdit{r: span.ValueRange, replacement: values[i]}
+			edit := contentEdit{r: span.ValueRange, replacement: values[i]}
+			if span.Key != propertyName {
+				edit.r.Start = span.KeyRange.Start
+				edit.replacement = propertyName + snapshot.Content[span.KeyRange.End:span.ValueRange.Start] + values[i]
+			}
+			edits[i] = edit
 			continue
 		}
 		text := propertyName + ":: " + values[i]
@@ -415,13 +424,13 @@ func inlineFieldEdits(snapshot *DocumentSnapshot, projection *NodeProjection, fi
 	if spansBeforeInsert >= 0 {
 		edits = slices.Insert(edits, spansBeforeInsert, insertion)
 	}
-	if field.List && len(edits) > 0 && !inlineListEditsReadBack(snapshot, projection.Ref, spans, edits, added) {
+	if field.List && len(edits) > 0 && !inlineListEditsReadBack(snapshot, projection.Ref, spans, edits, added, values) {
 		return nil, fmt.Errorf("%w: editing %s would change an inline value or a neighboring field", errUnsupportedTarget, field.Name)
 	}
 	return edits, nil
 }
 
-func inlineListEditsReadBack(snapshot *DocumentSnapshot, ref NodeRef, spans []InlineFieldSpan, edits []contentEdit, added []InlineFieldSpan) bool {
+func inlineListEditsReadBack(snapshot *DocumentSnapshot, ref NodeRef, spans []InlineFieldSpan, edits []contentEdit, added []InlineFieldSpan, values []string) bool {
 	source := snapshot.Content
 	scope := ByteRange{Start: snapshot.FrontmatterRange.End, End: len(source)}
 	scan := scanInlineFields
@@ -455,15 +464,13 @@ func inlineListEditsReadBack(snapshot *DocumentSnapshot, ref NodeRef, spans []In
 			added = nil
 		}
 		if i < len(spans) && f.KeyRange.Start == spans[i].KeyRange.Start {
-			edit := edits[i]
-			if len(edits) > len(spans) && f.KeyRange.Start >= insertAt {
-				edit = edits[i+1]
-			}
-			i++
-			if edit.replacement == "" {
+			if i >= len(values) {
+				i++
 				continue
 			}
-			f.Value = edit.replacement
+			f.Key = spans[0].Key
+			f.Value = values[i]
+			i++
 		}
 		want = append(want, f)
 	}

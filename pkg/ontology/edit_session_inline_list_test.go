@@ -173,23 +173,6 @@ func TestEditSessionInlineListRejectsLossyValues(t *testing.T) {
 	}
 }
 
-func TestEditSessionInlineListUsesNotePropertyNames(t *testing.T) {
-	root := t.TempDir()
-	writeOntologyTestConfig(t, root)
-	writeOntologySchema(t, root, `type Report @node(paths: ["notes/*.md"]) {
- waiting: [String!] @field(sourceKind: INLINE, sources: ["pending", "legacy"])
- }`)
-	writeOntologyNote(t, root, taskListPath, "  legacy::  old  \n")
-	schema, err := ontoschema.LoadSchema(root)
-	require.NoError(t, err)
-	session := NewEditSession(obsidian.VaultDefinition{Path: root}, &obsidian.Note{}, schema)
-	require.NoError(t, session.SetScalarListField(NodeRef{NotePath: taskListPath, Kind: NodeKindNote}, "waiting", []string{"new", "more"}))
-	plan, err := session.Preview(t.Context())
-	require.NoError(t, err)
-	require.Len(t, plan.Files, 1)
-	require.Equal(t, "  legacy::  new  \npending:: more\n", plan.Files[0].UpdatedContentPreview)
-}
-
 func TestEditSessionInlineListClearAbsent(t *testing.T) {
 	const source = "- Report #task"
 	_, session, ref := newInlineListSession(t, source)
@@ -248,6 +231,62 @@ type Report @node(paths: ["notes/*.md"]) {
 	require.NoError(t, err)
 	require.Len(t, plan.Files, 1)
 	require.Equal(t, "# Report\n\n## Details\n- Contacts\n    - waiting:: see owner:: Sam\n    - waiting:: later\n", plan.Files[0].UpdatedContentPreview)
+}
+
+func TestEditSessionInlineListPreservesSectionKeyCasing(t *testing.T) {
+	const schemaText = `
+type Details implements Section { waiting: [String!] @field }
+type Report @node(paths: ["notes/*.md"]) {
+  details: Details @contains(level: H2, heading: "Details")
+}
+`
+	for _, tc := range []struct{ name, source, expected string }{
+		{
+			name:     "grow capitalized key",
+			source:   "# Report\n\n## Details\nWaiting:: old\n",
+			expected: "# Report\n\n## Details\nWaiting:: new\nWaiting:: more\n",
+		},
+		{
+			name:     "unify mixed key casing",
+			source:   "# Report\n\n## Details\nWaiting:: old\nwaiting:: later\n",
+			expected: "# Report\n\n## Details\nWaiting:: new\nWaiting:: more\n",
+		},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			root := t.TempDir()
+			writeOntologyTestConfig(t, root)
+			writeOntologySchema(t, root, schemaText)
+			writeOntologyNote(t, root, taskListPath, tc.source)
+			schema, err := ontoschema.LoadSchema(root)
+			require.NoError(t, err)
+			vault := obsidian.VaultDefinition{Path: root}
+			note, err := ProjectNote(t.Context(), vault, &obsidian.Note{}, schema, taskListPath)
+			require.NoError(t, err)
+			refs := note.Fields["details"].ChildRefs
+			require.Len(t, refs, 1)
+
+			session := NewEditSession(vault, &obsidian.Note{}, schema)
+			require.NoError(t, session.SetScalarListField(refs[0], "waiting", []string{"new", "more"}))
+			plan, err := session.Preview(t.Context())
+			require.NoError(t, err)
+			require.Len(t, plan.Files, 1)
+			assert.Equal(t, tc.expected, plan.Files[0].UpdatedContentPreview)
+
+			result, err := session.Commit(t.Context())
+			require.NoError(t, err)
+			require.True(t, result.Applied)
+			written, err := os.ReadFile(filepath.Join(vault.Path, taskListPath))
+			require.NoError(t, err)
+			assert.Equal(t, tc.expected, string(written))
+
+			snapshot, err := BuildDocumentSnapshot(taskListPath, string(written), time.Time{})
+			require.NoError(t, err)
+			require.Len(t, snapshot.Sections, 1)
+			require.Len(t, snapshot.Sections[0].Children, 1)
+			props := SectionInlineProperties(SectionOwnContent(snapshot.Sections[0].Children[0]))
+			require.Equal(t, map[string][]string{"Waiting": {"new", "more"}}, props)
+		})
+	}
 }
 
 func TestEditSessionInlineListBatchClearPreservesNeighbor(t *testing.T) {
