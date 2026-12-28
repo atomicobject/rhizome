@@ -111,6 +111,67 @@ func TestGroupCountsModesRelationsAndTags(t *testing.T) {
 			"tags":{"groups":[{"values":[["domain/system"]],"count":2},{"values":[[]],"count":1},{"values":[["alpha"]],"count":1}]}}}`)
 }
 
+func TestGroupCountsUsesConcreteLinkTargets(t *testing.T) {
+	env := newCustomQueryTestEnv(t, `
+interface Party { name: String }
+type Person implements Party @node(paths: ["people/*.md"]) { name: String }
+type Team implements Party @node(paths: ["teams/*.md"]) { name: String }
+interface Work { owner: Party @link }
+type Todo implements Work @node(paths: ["todos/*.md"]) { owner: Person @link }
+type Project implements Work @node(paths: ["projects/*.md"]) { owner: Party @link }
+`, map[string]string{
+		"people/p.md":   "# Pat\n",
+		"teams/t.md":    "# Team\n",
+		"todos/a.md":    "---\nowner: '[[teams/t]]'\n---\n",
+		"todos/b.md":    "---\nowner: '[[people/p]]'\n---\n",
+		"projects/c.md": "---\nowner: '[[teams/t]]'\n---\n",
+	})
+
+	requireGroupCounts(t, env, `{
+		todos: groupCounts(type: "Todo", by: [{field: "owner"}]) { total groups { values count } }
+		work: groupCounts(type: "Work", by: [{field: "owner", required: true}]) { total groups { values count } }
+	}`, `{"data":{
+		"todos":{"total":2,"groups":[{"values":[[]],"count":1},{"values":[["people/p.md"]],"count":1}]},
+		"work":{"total":2,"groups":[{"values":[["people/p.md"]],"count":1},{"values":[["teams/t.md"]],"count":1}]}
+	}}`)
+}
+
+func TestGroupCountsEmbeddedLinksStayWithTheirOwner(t *testing.T) {
+	env := newCustomQueryTestEnv(t, `
+type Person @node(paths: ["people/*.md"]) { name: String }
+type Project @node(paths: ["projects/*.md"]) { name: String }
+type Task implements Section @node(locator: EMBEDDED) @source(shape: CHECKBOX_ITEM, marker: "#task") {
+  assignee: Person @link
+}
+`, map[string]string{
+		"people/p.md":   "# Pat\n",
+		"projects/x.md": "# Project\n",
+		"tasks.md":      "- [ ] First #task\n  assignee:: [[people/p]]\n- [ ] Second #task\n  assignee:: [[projects/x]]\n",
+	})
+
+	requireGroupCounts(t, env, `{ groupCounts(type: "Task", by: [{field: "assignee"}]) { total groups { values count } } }`,
+		`{"data":{"groupCounts":{"total":2,"groups":[{"values":[[]],"count":1},{"values":[["people/p.md"]],"count":1}]}}}`)
+}
+
+func TestGroupCountsSeparatesLinksFromInboundRecordReferences(t *testing.T) {
+	env := newConfiguredQueryTestEnv(t, `
+type Host @node(default: true) { status: String }
+type Assertion @node(paths: ["evidence/*.md"]) { supports: [Assertion!] @link }
+type Row @node(locator: EMBEDDED) @source(shape: RECORD, paths: ["*.yaml"], select: "rows", key: {field: "id"}, title: ["id"], space: "test", logicalKind: "row") {
+  id: ID @field(path: "id")
+  evidence: [Assertion!] @field(path: "evidence") @references(to: ["Assertion"], targetKey: ["$fileStem"], mode: STRICT, values: ELEMENTS, edge: {name: "supports", direction: INBOUND})
+}
+`, map[string]string{
+		"a.yaml":          "rows: [{id: A, evidence: [one]}]\n",
+		"evidence/one.md": "# One\n",
+	}, []string{"*.yaml", "evidence/*.md"})
+
+	requireGroupCounts(t, env, `{
+		links: groupCounts(type: "Assertion", by: [{field: "supports", required: true}]) { total }
+		refs: groupCounts(type: "Row", by: [{field: "evidence"}]) { groups { values count } }
+	}`, `{"data":{"links":{"total":0},"refs":{"groups":[{"values":[["evidence/one.md"]],"count":1}]}}}`)
+}
+
 func TestGroupCountsClassesAndAlso(t *testing.T) {
 	env := newGroupCountsEnv(t)
 	classes := `[{label: "sys", values: ["domain/system"]}, {label: "one", values: ["concepts/c1.md"]}, {label: "two", values: ["concepts/c2.md", "alpha"]}]`
