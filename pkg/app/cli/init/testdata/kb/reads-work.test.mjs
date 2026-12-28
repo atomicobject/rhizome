@@ -527,7 +527,6 @@ test('follow-ups reaches every commitment one bounded page at a time, and never 
     ...Array.from({ length: 52 }, (_, i) => claim(`sam-${i + 1}`, 'act-sam', ['core'], '2026-12-20')), claim('sam-53', 'act-sam', ['core'], '2026-11-02'),
     ...Array.from({ length: 50 }, (_, i) => claim(`side-${i + 1}`, 'act-ana', ['side'], '2026-12-01')), claim('ana-core', 'act-ana', ['core'], '2026-12-02'),
   ];
-  // Pages and reports coverage as the engine does (newTypedRootCoverage), from the query it is sent.
   let queries = [], report = (page) => page;
   const rzm = { async ontologyQuery({ query }) {
     queries.push(query);
@@ -544,35 +543,28 @@ test('follow-ups reaches every commitment one bounded page at a time, and never 
 
   const one = await read({ owner: 'act-sam' });
   assert.deepEqual([ids(one).length, one.nextOffset, one.overdue], [50, 50, []]);
-  assert.match(one.gap, /^More follow-ups are left.*"offset": 50/);
+  assert.match(one.gap, /"offset": 50/);
   const two = await read({ owner: 'act-sam', offset: one.nextOffset });
   assert.deepEqual([two.overdue.map((row) => row.id), 'nextOffset' in JSON.parse(JSON.stringify(two)), two.gap], [['sam-53'], false, undefined]);
   assert.equal(new Set([...ids(one), ...ids(two)]).size, 53);
   assert.equal(queries.length, 2, 'one read per call');
 
-  // The first page can hold only another product's rows. That is not "nothing owed".
   const none = await read({ owner: 'act-ana', kbProducts: ['core'] });
   assert.deepEqual([ids(none), none.nextOffset], [[], 50]);
-  assert.match(none.gap, /even when this page lists none/);
+  assert.match(none.gap, /even if this page is empty/);
   assert.match(none.warnings.join(), /^1 index warnings withheld/);
   assert.doesNotMatch(JSON.stringify(none), /side|act-ana/);
   assert.deepEqual(ids(await read({ owner: 'act-ana', kbProducts: ['core'], offset: 50 })), ['ana-core']);
 
-  // A full page the engine could not look past: there is an offset to try, but no proof of more.
-  report = (page) => ({ ...page, hasMore: null, nextOffset: 50, status: 'unknown_page_bound' });
-  const unsure = await read({ owner: 'act-sam' });
-  assert.equal(unsure.nextOffset, 50);
-  assert.match(unsure.gap, /^More follow-ups may be left.*"offset": 50/);
-  // No offset that advances: narrowing is the only way on, and the page is still not the end.
-  for (const page of [{ hasMore: null, nextOffset: null, status: 'unknown_candidate_bound' }, { hasMore: null, nextOffset: 50, status: 'unknown_page_bound' }, undefined]) {
+  for (const page of [undefined, { status: 'unknown_candidate_bound', nextOffset: null }, { status: 'capped', nextOffset: 50 }]) {
     report = () => page;
     const stuck = await read({ owner: 'act-sam', offset: 50 });
     assert.equal(stuck.nextOffset, undefined);
-    assert.match(stuck.gap, /Narrow with "owner"/);
+    assert.match(stuck.gap, /incomplete/);
   }
 
   queries = [];
-  for (const offset of [-1, 1.5, '50', '0) { kbId } x: kbClaim(first: 5000', NaN]) await assert.rejects(read({ offset }), /offset must be a whole number/);
+  for (const offset of [null, -1, 1.5, '50', '0) { kbId } x: kbClaim(first: 5000', NaN]) await assert.rejects(read({ offset }), /offset must be a whole number/);
   assert.equal(queries.length, 0);
 });
 

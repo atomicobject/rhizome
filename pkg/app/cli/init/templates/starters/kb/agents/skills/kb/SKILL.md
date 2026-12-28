@@ -28,7 +28,7 @@ Four team-only commands cover most reads. Run each as `rzm agent code execute --
 | `survey.js` | `{"angles":{"late":["alert arrived late","found out the next day"]}}` | Claims and assertions found by meaning, one line each under their original file, and the sources no hit cites |
 | `trace.js` | `{"id":"F06"}` | One record with claims about it, what answered or replaced them, rules, dependents, checks and original passages |
 | `passages.js` | `{"ids":["clm-a","a-b"]}` | The original words behind the records you choose |
-| `follow-ups.js` | `{}` or `{"owner":"act-sam-lee"}` | Who owes what: open follow-ups as overdue, upcoming and undated, 50 rows a call. While it returns `nextOffset`, repeat with `"offset"` set to it |
+| `follow-ups.js` | `{}` or `{"owner":"act-sam-lee"}` | Read up to 50 open follow-ups per page, grouped by due date. If `nextOffset` is present, repeat with `"offset"` set to it. |
 
 Add `"kbProducts":["<slug>"]` in a KB with several products. Leave out `--inline` when a result may exceed what your harness shows at once, and read the file it names. Unsure of the ID? Survey first. For counts, joins, chains or any other shape, write inline code mode. It can import the same functions (`references/inquire.md` §1).
 
