@@ -27,7 +27,7 @@ export function isDryRun(input) {
   return !(value === false || value === 'false');
 }
 
-/** Split comma-separated IDs, keeping whole paths and commas inside a `[[link|label]]`. */
+/** Split at commas except inside a `[[link|label]]` or an entry accepted by keepWhole. */
 export function list(value, keepWhole = (entry) => false) {
   if (value == null) return [];
   return [value].flat().map(String).flatMap((v) => v.includes(',') && keepWhole(v) ? [v] : v.split(/,(?![^[\]]*\]\])/))

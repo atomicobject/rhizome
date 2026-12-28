@@ -7,7 +7,7 @@ Use this reference to turn raw transcripts, interviews, architecture docs, schem
 ## 1. Archive Raw Evidence and Create the `Source` Spine Note
 
 1. **Preserve the raw input unchanged:** Archive the file from `_inbox/` (copy external inputs) at `sources/_raw/<source-slug>.<ext>` (or `products/<slug>/sources/_raw/<source-slug>.<ext>` in product mode).
-   - Reuse an identical archive on replay. Never overwrite different evidence. Follow the vault’s inbox policy and use the `rhizome` skill for link-safe Markdown moves.
+   - Reuse an identical archive on replay. Never overwrite different evidence. Check local guidance for the vault’s inbox policy. If it says nothing about removing processed files, keep the original. Use the `rhizome` skill for link-safe Markdown moves.
    - Supported citable text extensions for locator resolution and SHA-256 `quote_hash` verification: `.md`, `.txt`, `.csv`, `.tsv`, `.json`, `.jsonl`, `.sql`, `.yaml`, `.yml`, `.xml`, `.tla`, `.cfg`.
    - Never symlink raw evidence files (`verify-quotes.mjs` and `read-evidence.mjs` refuse symlinks).
 2. **Create the Markdown `Source` spine note** at `sources/<source-slug>.md`:

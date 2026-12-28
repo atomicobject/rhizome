@@ -654,6 +654,9 @@ test('a claim restricted after it was summarized never reaches a client parent, 
   // A spelling the verifier cannot resolve still counts as a citation of the claim.
   areas[1] = { ...areas[1], content: SYSTEM_BODY.replace('[[a-1]]', '[[../assertions/a-1]]') };
   assert.equal((await childOf(restricted)).summary, null);
+  const finding = (await verify(fixture(areas, restricted).gql, { area: SYS })).areas[0].findings.at(-1);
+  assert.equal(finding.problems[0].reason, 'restricted');
+  assert.match(finding.text, /findings/);
   // So does one outside the findings, which starts a refresh and fails verify.
   const outside = [{ ...AREAS[0], content: SYSTEM_BODY.replace('[[a-1]]', '[[a-3]]').replace('by email.', 'by email ([[a-1]]).'), findingsSection: { citedAssertions: [] }, linked: [{ path: 'assertions/a-1.md' }] }, AREAS[1]];
   const quiet = { ...COUNTS, since0: counts([]) };
