@@ -3,7 +3,6 @@ package query
 import (
 	"context"
 	ontoschema "github.com/atomicobject/rhizome/pkg/ontology/schema"
-	"sort"
 	"strings"
 
 	"github.com/atomicobject/rhizome/pkg/ontology"
@@ -154,11 +153,7 @@ func (e *executor) itemProjectionRecordsForNote(ctx context.Context, note *noteR
 		if parent == nil {
 			return nil
 		}
-		names := make([]string, 0, len(parent.Fields))
-		for name := range parent.Fields {
-			names = append(names, name)
-		}
-		sort.Strings(names)
+		names := sortedStringKeys(parent.Fields)
 		for _, name := range names {
 			for _, ref := range parent.Fields[name].ChildRefs {
 				child, err := parent.Prepared.ProjectBound(ref)

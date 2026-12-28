@@ -190,7 +190,8 @@ func nearbyPublicTypes(schema *ontoschema.Schema, exec *ExecutableSchema, reques
 			names[name] = true
 		}
 	}
-	return capStringSlice(core.SuggestionList(requested, sortedDiscoveryNames(names)), limit)
+	suggestions := core.SuggestionList(requested, sortedStringKeys(names))
+	return append([]string(nil), suggestions[:min(limit, len(suggestions))]...)
 }
 
 func compactSearchKey(raw string) string {

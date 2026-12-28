@@ -98,10 +98,7 @@ func graphSourceRefMatchesRow(ref ontology.NodeRef, row readmodel.GraphNodeRow) 
 	return true
 }
 
-func graphEndpointInScope(sourceIDs map[string]struct{}, a, b string, endpointScoped bool) bool {
-	if len(sourceIDs) == 0 {
-		return !endpointScoped
-	}
+func graphEndpointInScope(sourceIDs map[string]struct{}, a, b string) bool {
 	_, aOK := sourceIDs[a]
 	_, bOK := sourceIDs[b]
 	return aOK || bOK

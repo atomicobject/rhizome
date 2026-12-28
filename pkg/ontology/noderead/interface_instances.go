@@ -143,22 +143,15 @@ func (s *Scope) allImplementorsSupportSorts(typeNames []string, sorts []readmode
 
 func (s *Scope) interfaceItemsCollapsed(ctx context.Context, implementors []string, req TypeInstancesRequest) ([]ontology.NodeListItem, error) {
 	catalogStore := s.service.Store
-	limit := req.Limit
-	offset := req.Offset
-	if limit <= 0 {
-		limit = 0 // Plan requires positive limit; fall back below.
-	}
-	if limit == 0 {
-		// No limit means we cannot use the SQL plan (it requires positive Limit);
-		// fall back to per-implementor.
+	if req.Limit <= 0 {
 		return s.interfaceItemsPerImplementor(ctx, implementors, req)
 	}
 	plan := readmodel.NodeQueryPlan{
 		TypeNames:  append([]string(nil), implementors...),
 		Predicates: append([]readmodel.FieldPredicate(nil), req.Predicates...),
 		Sort:       append([]readmodel.FieldSort(nil), req.Sort...),
-		Limit:      limit,
-		Offset:     offset,
+		Limit:      req.Limit,
+		Offset:     req.Offset,
 	}
 	rows, err := catalogStore.OntologyNodesByTypePlan(ctx, plan)
 	if err != nil {
@@ -183,23 +176,16 @@ func (s *Scope) interfaceItemsPerImplementor(ctx context.Context, implementors [
 		var items []ontology.NodeListItem
 		var err error
 		if len(req.Predicates) > 0 || len(req.Sort) > 0 || req.Offset > 0 {
-			var ok bool
 			limit := req.Limit
 			if limit > 0 && req.Offset > 0 {
 				limit += req.Offset
 			}
-			items, ok, err = s.planTypeItems(ctx, name, noteType, TypeInstancesRequest{
+			items, err = s.planTypeItems(ctx, name, TypeInstancesRequest{
 				TypeName:   name,
 				Limit:      limit,
 				Predicates: req.Predicates,
 				Sort:       req.Sort,
 			})
-			if err != nil {
-				return nil, err
-			}
-			if !ok {
-				items, err = s.typeItems(ctx, name, noteType, req.Limit)
-			}
 		} else {
 			items, err = s.typeItems(ctx, name, noteType, req.Limit)
 		}

@@ -433,12 +433,12 @@ func semanticMarkdownParent(resolver *projectionResolver, ref NodeRef) (NodeRef,
 	}, true, nil
 }
 
-func newProjectionResolver(snapshot *DocumentSnapshot, schema *ontoschema.Schema) (*projectionResolver, error) {
+func newProjectionResolver(snapshot *DocumentSnapshot, schema *ontoschema.Schema) *projectionResolver {
 	doc := noteDocFromSnapshot(snapshot)
 	return newProjectionResolverForDoc(snapshot, schema, doc, resolveNoteAssessment(doc, schema))
 }
 
-func newProjectionResolverForDoc(snapshot *DocumentSnapshot, schema *ontoschema.Schema, doc *noteDoc, assessment *NoteAssessment) (*projectionResolver, error) {
+func newProjectionResolverForDoc(snapshot *DocumentSnapshot, schema *ontoschema.Schema, doc *noteDoc, assessment *NoteAssessment) *projectionResolver {
 	resolvedDoc := *doc
 	doc = &resolvedDoc
 	var noteType *ontoschema.NoteType
@@ -460,5 +460,5 @@ func newProjectionResolverForDoc(snapshot *DocumentSnapshot, schema *ontoschema.
 		resolver.indexSectionTypesForNote(noteType)
 	}
 	resolver.indexGlobalSourceTypes()
-	return resolver, nil
+	return resolver
 }

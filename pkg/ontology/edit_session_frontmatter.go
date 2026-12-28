@@ -81,9 +81,6 @@ func patchFrontmatterFieldSource(content string, field *ontoschema.Field, values
 	}
 
 	lineIndex := frontmatterLineIndex(lines, match.line.start)
-	if lineIndex < 0 {
-		return content, false, fmt.Errorf("unsupported target: invalid frontmatter span for %s", field.Name)
-	}
 	if match.valueStart == match.valueEnd {
 		if !field.List {
 			if frontmatterHasIndentedContinuation(lines, lineIndex, match.indent) {
@@ -106,7 +103,7 @@ func patchFrontmatterFieldSource(content string, field *ontoschema.Field, values
 		if frontmatterHasUnsupportedBlockScalarContinuation(lines, lineIndex, match.indent) {
 			return content, false, fmt.Errorf("unsupported target: invalid block scalar span for %s", field.Name)
 		}
-		return patchFrontmatterBlockScalar(content, lines, *match, field, values, asLinks), true, nil
+		return patchFrontmatterBlockScalar(content, lines, *match, values, asLinks), true, nil
 	}
 	if field.List {
 		if !frontmatterInlineListSupported(existing) {
@@ -122,7 +119,7 @@ func patchFrontmatterFieldSource(content string, field *ontoschema.Field, values
 }
 
 func validateFrontmatterFieldAppend(content string, keys []string) error {
-	_, mapping, err := parseFrontmatterNode(content)
+	mapping, err := parseFrontmatterNode(content)
 	if err != nil {
 		return fmt.Errorf("unsupported target: cannot verify frontmatter field absence: %w", err)
 	}
@@ -142,7 +139,7 @@ func validateFrontmatterFieldAppend(content string, keys []string) error {
 }
 
 func frontmatterContainsCanonicalField(content string, keys []string) (bool, error) {
-	_, mapping, err := parseFrontmatterNode(content)
+	mapping, err := parseFrontmatterNode(content)
 	if err != nil {
 		return false, fmt.Errorf("cannot verify frontmatter field presence: %w", err)
 	}

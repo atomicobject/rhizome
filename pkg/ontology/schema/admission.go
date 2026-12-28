@@ -27,13 +27,7 @@ func compileAdmission(def *ast.Definition, pathCase paths.CasePolicy) ([]*NoteMa
 	if dir == nil {
 		return nil, nil
 	}
-	count := 0
-	for _, directive := range def.Directives {
-		if directive.Name == "admit" {
-			count++
-		}
-	}
-	if count > 1 {
+	if len(def.Directives.ForNames("admit")) > 1 {
 		return nil, compileError(dir.Position, "duplicate_admit", def.Name, "", "@admit may appear only once per type, including extensions")
 	}
 	node := def.Directives.ForName("node")

@@ -212,12 +212,6 @@ func validateSelectionSet(execSchema *ExecutableSchema, set ast.SelectionSet, fr
 					if modeCount > 1 {
 						errs = append(errs, Error{Message: fmt.Sprintf("%s(...) accepts at most one of path, find, property, semantic, or text", current.Name)})
 					}
-					if modeCount == 0 {
-						if execSchema.RootTypes[current.Name] != "" {
-							break
-						}
-						errs = append(errs, Error{Message: fmt.Sprintf("%s(...) requires at least one of path, find, property, or semantic", current.Name)})
-					}
 				}
 			}
 			if current.Definition != nil && current.ObjectDefinition != nil && current.ObjectDefinition.Name == "NodeWorkspaceProjection" && current.Name == "sourceLinks" {

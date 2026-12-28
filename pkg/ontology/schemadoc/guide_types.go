@@ -47,7 +47,7 @@ func selectTypes(schema *ontoschema.Schema, requested []string) ([]string, []str
 	if len(requested) == 0 {
 		names := make([]string, 0, len(schema.Types))
 		for name, noteType := range schema.Types {
-			if ontologyTypeRole(noteType) != ontoschema.TypeRoleNote {
+			if ontoschema.EffectiveTypeRole(noteType) != ontoschema.TypeRoleNote {
 				continue
 			}
 			names = append(names, name)
@@ -157,16 +157,6 @@ func relatedTypes(schema *ontoschema.Schema, typeName string) []string {
 	return ontologyValues(seen)
 }
 
-func ontologyTypeRole(noteType *ontoschema.NoteType) ontoschema.TypeRole {
-	if noteType == nil {
-		return ""
-	}
-	if noteType.Role == "" {
-		return ontoschema.TypeRoleNote
-	}
-	return noteType.Role
-}
-
 func guideTypeFromSchema(schema *ontoschema.Schema, name string) *guideType {
 	if schema == nil {
 		return nil
@@ -179,7 +169,7 @@ func guideTypeFromSchema(schema *ontoschema.Schema, name string) *guideType {
 			Meaning:             guidanceMeaning(noteType.Guidance),
 			Authoring:           guidanceAuthoring(noteType.Guidance),
 			AgentImplications:   guidanceAgentImplications(noteType.Guidance),
-			Role:                ontologyTypeRole(noteType),
+			Role:                ontoschema.EffectiveTypeRole(noteType),
 			Implements:          append([]string(nil), noteType.Implements...),
 			PropertyCase:        noteType.PropertyCase,
 			Paths:               append([]string(nil), noteType.Paths...),

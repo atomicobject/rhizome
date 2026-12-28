@@ -215,7 +215,7 @@ func newSchemaMapIndex(schema *ontoschema.Schema, exec *ExecutableSchema) *schem
 			domainSet[name] = true
 		}
 	}
-	idx.domainTypes = sortedDiscoveryNames(domainSet)
+	idx.domainTypes = sortedStringKeys(domainSet)
 	// The executable schema includes built-in interfaces and validates that
 	// each type lists its ancestors. Use the same membership for both directions.
 	for _, name := range idx.domainTypes {
@@ -319,7 +319,7 @@ func (idx *schemaMapIndex) assembleBoundedMap(
 	for _, name := range selectedOrder {
 		entries = append(entries, idx.entry(name))
 	}
-	omittedNames := sortedDiscoveryNames(omittedSet)
+	omittedNames := sortedStringKeys(omittedSet)
 	referencedNames := idx.referencedTypes(selectedOrder, includedSet)
 	effReasons := maps.Clone(reasons)
 	for _, entry := range entries {
@@ -345,7 +345,7 @@ func (idx *schemaMapIndex) assembleBoundedMap(
 			About:           strings.TrimSpace(options.About),
 			SchemaHash:      idx.schema.Hash,
 			ReferencedTypes: referenced,
-			IncludedTypes:   sortedDiscoveryNames(includedSet),
+			IncludedTypes:   sortedStringKeys(includedSet),
 			OmittedTypes:    omitted,
 			Map: &SchemaMap{
 				Next: next, Types: entries,
@@ -356,7 +356,7 @@ func (idx *schemaMapIndex) assembleBoundedMap(
 			},
 			Limits:       limits,
 			Truncated:    len(reasonSet) > 0,
-			LimitReasons: sortedDiscoveryNames(reasonSet),
+			LimitReasons: sortedStringKeys(reasonSet),
 		}
 		if len(options.Types) > 0 {
 			names := map[string]bool{}
@@ -365,7 +365,7 @@ func (idx *schemaMapIndex) assembleBoundedMap(
 					names[trimmed] = true
 				}
 			}
-			resp.Types = sortedDiscoveryNames(names)
+			resp.Types = sortedStringKeys(names)
 		}
 		return resp
 	}
@@ -416,5 +416,5 @@ func (idx *schemaMapIndex) referencedTypes(selectedOrder []string, includedSet m
 			add(impl)
 		}
 	}
-	return sortedDiscoveryNames(refs)
+	return sortedStringKeys(refs)
 }

@@ -13,23 +13,6 @@ import (
 	"strings"
 )
 
-func ontologyMaterializationFromReadiness(snapshot semdb.OntologyReadinessSnapshot) ontologyMaterializationSnapshot {
-	return ontologyMaterializationSnapshot{Metadata: snapshot.Metadata, NoteStates: snapshot.NoteStates, Assessments: snapshot.Assessments, Nodes: snapshot.Nodes, FieldValues: snapshot.FieldValues, NoteTypes: snapshot.NoteTypes, Edges: snapshot.Edges, LinkDependencies: snapshot.LinkDependencies, TypePolicies: snapshot.TypePolicies, ErrorJSON: snapshot.SchemaState.ErrorJSON}
-}
-
-type ontologyMaterializationSnapshot struct {
-	Metadata         []semdb.NoteMetadataRow
-	NoteStates       map[string]semdb.OntologyNoteStateRow
-	Assessments      map[string]semdb.OntologyNoteAssessmentRow
-	Nodes            []readmodel.NodeRow
-	FieldValues      []readmodel.FieldValueRow
-	NoteTypes        []semdb.OntologyNoteTypeRow
-	Edges            []semdb.OntologyEdgeRow
-	LinkDependencies []readmodel.LinkDependencyRow
-	TypePolicies     []semdb.OntologyTypePolicyRow
-	ErrorJSON        string
-}
-
 func OntologyProviderHash(formats noteformat.Runtime) string {
 	parts := []string{formats.Registry().ManifestFingerprint()}
 	for _, id := range formats.Registry().IDs() {
@@ -38,7 +21,7 @@ func OntologyProviderHash(formats noteformat.Runtime) string {
 	return hashText(strings.Join(parts, "\x00"))
 }
 
-func ontologySnapshotMaterialized(schema *ontoschema.Schema, formats noteformat.Runtime, snapshot ontologyMaterializationSnapshot) (bool, error) {
+func ontologySnapshotMaterialized(schema *ontoschema.Schema, formats noteformat.Runtime, snapshot semdb.OntologyReadinessSnapshot) (bool, error) {
 	if schema == nil {
 		return true, nil
 	}
@@ -88,8 +71,8 @@ func ontologySnapshotMaterialized(schema *ontoschema.Schema, formats noteformat.
 		assessmentIssues = append(assessmentIssues, decoded.Issues...)
 	}
 	var stateIssues []ValidationIssue
-	if strings.TrimSpace(snapshot.ErrorJSON) != "" {
-		if err := json.Unmarshal([]byte(snapshot.ErrorJSON), &stateIssues); err != nil {
+	if strings.TrimSpace(snapshot.SchemaState.ErrorJSON) != "" {
+		if err := json.Unmarshal([]byte(snapshot.SchemaState.ErrorJSON), &stateIssues); err != nil {
 			return false, nil
 		}
 	}

@@ -2,6 +2,7 @@ package noderead
 
 import (
 	"context"
+	"slices"
 	"strings"
 
 	"github.com/atomicobject/rhizome/pkg/ontology"
@@ -109,15 +110,7 @@ func (s *Scope) RelationCounts(ctx context.Context, req RelationCountsRequest) (
 }
 
 func relationCountTargetKindAllowed(kinds []ontology.NodeKind, kind ontology.NodeKind) bool {
-	if len(kinds) == 0 {
-		return true
-	}
-	for _, candidate := range kinds {
-		if candidate == kind {
-			return true
-		}
-	}
-	return false
+	return len(kinds) == 0 || slices.Contains(kinds, kind)
 }
 
 func emptyRelationCounts(sources []ontology.NodeRef) RelationCountsResult {

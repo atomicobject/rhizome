@@ -61,9 +61,6 @@ func ensureBlockIDEditInSnapshot(snapshot *DocumentSnapshot, projection *NodePro
 }
 
 func ensureSourceSpanBlockIDEdit(snapshot *DocumentSnapshot, projection *NodeProjection, span *MarkdownSourceSpan, preferred string) (contentEdit, string, bool, error) {
-	if snapshot == nil || projection == nil || span == nil {
-		return contentEdit{}, "", false, fmt.Errorf("%w: source span is required", errMissingNode)
-	}
 	if fragment := sourceSpanFragment(span); strings.HasPrefix(fragment, "^") {
 		return contentEdit{}, strings.TrimPrefix(fragment, "^"), false, nil
 	}

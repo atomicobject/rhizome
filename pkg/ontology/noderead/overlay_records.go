@@ -129,7 +129,7 @@ func (s *Scope) overlayNoteRecordsLocked(ctx context.Context, pathsList []string
 		} else if fallback, ok := ontology.AsFallbackSectionProjection(projection); ok {
 			projection = fallback
 		}
-		out = append(out, s.nodeRecordFromProjectionLocked(ctx, projection))
+		out = append(out, s.nodeRecordFromProjectionLocked(projection))
 	}
 	return out, nil
 }

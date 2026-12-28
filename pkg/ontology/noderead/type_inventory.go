@@ -7,38 +7,15 @@ import (
 	"sort"
 )
 
-func (s *Scope) listAll() ontology.TypeListResult {
-	items := make([]ontology.NodeListItem, 0, len(s.noteRows))
-	for _, row := range s.noteRows {
-		resolved := ""
-		if typeRow, ok := s.typeRowsByPath[row.Path]; ok {
-			resolved = typeRow.TypeName
-			if ontoschema.OntologyTypeVisibility(resolved) == ontoschema.TypeVisibilityInternal {
-				resolved = ""
-			}
-		}
-		items = append(items, ontology.NodeListItem{
-			Ref:          ontology.NodeRef{NotePath: row.Path, Kind: ontology.NodeKindNote},
-			Title:        firstNonEmptyString(row.Title, row.Path),
-			ResolvedType: resolved,
-			NotePath:     row.Path,
-			UpdatedAt:    row.Mtime,
-			HasIssues:    s.issueByPath[row.Path],
-		})
+func (s *Scope) noteItems(issuesOnly bool) []ontology.NodeListItem {
+	capacity := len(s.noteRows)
+	if issuesOnly {
+		capacity = 0
 	}
-	sortNodeListItems(items)
-	return ontology.TypeListResult{
-		TypeDoc:    allNotesTypeDoc(),
-		Count:      len(items),
-		IssueCount: s.issueCountForItems(items),
-		Items:      items,
-	}
-}
-
-func (s *Scope) listIssues() ontology.TypeListResult {
-	items := make([]ontology.NodeListItem, 0)
+	items := make([]ontology.NodeListItem, 0, capacity)
 	for _, row := range s.noteRows {
-		if !s.issueByPath[row.Path] {
+		hasIssues := s.issueByPath[row.Path]
+		if issuesOnly && !hasIssues {
 			continue
 		}
 		resolved := ""
@@ -54,10 +31,25 @@ func (s *Scope) listIssues() ontology.TypeListResult {
 			ResolvedType: resolved,
 			NotePath:     row.Path,
 			UpdatedAt:    row.Mtime,
-			HasIssues:    true,
+			HasIssues:    hasIssues,
 		})
 	}
 	sortNodeListItems(items)
+	return items
+}
+
+func (s *Scope) listAll() ontology.TypeListResult {
+	items := s.noteItems(false)
+	return ontology.TypeListResult{
+		TypeDoc:    allNotesTypeDoc(),
+		Count:      len(items),
+		IssueCount: s.issueCountForItems(items),
+		Items:      items,
+	}
+}
+
+func (s *Scope) listIssues() ontology.TypeListResult {
+	items := s.noteItems(true)
 	return ontology.TypeListResult{
 		TypeDoc:    &schemadoc.TypeDoc{Name: ontology.TypeScopeIssues, Label: "Notes with issues", Description: "Every note that has at least one validation issue."},
 		Count:      len(items),

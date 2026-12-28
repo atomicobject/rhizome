@@ -53,21 +53,10 @@ func scalarValue(typeName, raw string) any {
 	return raw
 }
 
-func directionProvenance(direction ontoschema.NeighborDirection) map[string]struct{} {
-	switch direction {
-	case ontoschema.NeighborDirectionOutbound:
-		return map[string]struct{}{"body_link": {}}
-	case ontoschema.NeighborDirectionInbound:
-		return map[string]struct{}{"backlink": {}}
-	default:
-		return map[string]struct{}{"body_link": {}, "backlink": {}}
-	}
-}
-
-func scoredPaths[T interface{ getPath() string }](matches []T) []string {
+func scoredPaths(matches []scoredMatch) []string {
 	out := make([]string, 0, len(matches))
 	for _, match := range matches {
-		out = append(out, match.getPath())
+		out = append(out, match.path)
 	}
 	return out
 }

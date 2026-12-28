@@ -269,14 +269,14 @@ func TestBuildNodeVersion_TracksWorkspaceOnlyFields(t *testing.T) {
 		},
 	}
 
-	before := buildNodeVersion(base)
+	before := NodeWorkspaceVersion(base)
 	require.NotEmpty(t, before)
 
 	changedCapabilities := *base
 	changedCapabilities.Capabilities.CanSubscribe = false
-	require.NotEqual(t, before, buildNodeVersion(&changedCapabilities))
+	require.NotEqual(t, before, NodeWorkspaceVersion(&changedCapabilities))
 
 	changedStatus := *base
 	changedStatus.Status.Validation.IssueCount = 2
-	require.NotEqual(t, before, buildNodeVersion(&changedStatus))
+	require.NotEqual(t, before, NodeWorkspaceVersion(&changedStatus))
 }

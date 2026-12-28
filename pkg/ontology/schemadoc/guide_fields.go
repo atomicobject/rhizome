@@ -128,9 +128,6 @@ func renderFieldGuide(b *strings.Builder, schema *ontoschema.Schema, noteType *g
 			b.WriteString(ambientLinkPolicy(field))
 		}
 	}
-	if field.Kind == ontoschema.FieldKindNeighbor && field.Scope == ontoschema.NeighborScopeSubtree {
-		b.WriteString("; scoped to links found inside the matched section subtree")
-	}
 	if field.IsPreferredIdentifier {
 		b.WriteString("; preferred identifier")
 		if field.IsDerivableIdentifier {
@@ -143,8 +140,7 @@ func renderFieldGuide(b *strings.Builder, schema *ontoschema.Schema, noteType *g
 			b.WriteString("; author only when a durable external link target is needed")
 		}
 	}
-	if len(ontoschema.EnumValuesSet(schema, field.TypeName)) > 0 {
-		values := ontologyValues(ontoschema.EnumValuesSet(schema, field.TypeName))
+	if values := ontologyValues(ontoschema.EnumValuesSet(schema, field.TypeName)); len(values) > 0 {
 		b.WriteString("; enum values: `")
 		b.WriteString(strings.Join(values, "`, `"))
 		b.WriteString("`")
@@ -294,9 +290,6 @@ func appendValidationNotes(out *[]string, seen map[string]struct{}, expanded map
 		return
 	}
 	add := func(note string) {
-		if note == "" {
-			return
-		}
 		if _, ok := seen[note]; ok {
 			return
 		}

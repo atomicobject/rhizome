@@ -3,7 +3,6 @@ package noderead
 import (
 	"context"
 	"github.com/atomicobject/rhizome/pkg/ontology"
-	"strconv"
 )
 
 func nodeReadRootRefs(roots []NodeReadRoot) []ontology.NodeRef {
@@ -80,8 +79,4 @@ func boolString(v bool) string {
 		return "1"
 	}
 	return "0"
-}
-
-func intString(v int) string {
-	return strconv.Itoa(v)
 }

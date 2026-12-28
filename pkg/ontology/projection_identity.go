@@ -258,15 +258,7 @@ func sectionFragments(node *SectionNode) []string {
 		out = append(out, "^"+strings.TrimPrefix(strings.TrimSpace(node.BlockID), "^"))
 	}
 	legacy := fmt.Sprintf("%s-%d", markdownsyntax.HeadingSlug(node.Title), node.StartByte)
-	if legacy != "-" && legacy != "" {
-		out = append(out, legacy)
-	}
-	if len(out) == 0 {
-		if idx := strings.Index(node.ID, "#"); idx >= 0 && idx < len(node.ID)-1 {
-			out = append(out, node.ID[idx+1:])
-		}
-	}
-	return out
+	return append(out, legacy)
 }
 
 func sectionFingerprint(node *SectionNode) string {

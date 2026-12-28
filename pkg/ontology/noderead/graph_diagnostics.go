@@ -1,7 +1,5 @@
 package noderead
 
-import ()
-
 type graphOptions struct {
 	includeEmbedded  bool
 	includeUntyped   bool
@@ -11,19 +9,18 @@ type graphOptions struct {
 }
 
 type graphDiagnosticsCollector struct {
-	enabled bool
-	result  GraphDiagnostics
+	result GraphDiagnostics
 }
 
 func newGraphDiagnostics(enabled bool) *graphDiagnosticsCollector {
 	if !enabled {
 		return nil
 	}
-	return &graphDiagnosticsCollector{enabled: true}
+	return &graphDiagnosticsCollector{}
 }
 
 func (d *graphDiagnosticsCollector) node(node GraphEndpoint, source, reason string) {
-	if d == nil || !d.enabled {
+	if d == nil {
 		return
 	}
 	d.result.Nodes = append(d.result.Nodes, GraphNodeDiagnostic{
@@ -36,7 +33,7 @@ func (d *graphDiagnosticsCollector) node(node GraphEndpoint, source, reason stri
 }
 
 func (d *graphDiagnosticsCollector) edge(edge GraphReadEdge, reason string) {
-	if d == nil || !d.enabled {
+	if d == nil {
 		return
 	}
 	d.result.Edges = append(d.result.Edges, GraphEdgeDiagnostic{
@@ -50,7 +47,7 @@ func (d *graphDiagnosticsCollector) edge(edge GraphReadEdge, reason string) {
 }
 
 func (d *graphDiagnosticsCollector) skip(id, kind, reason string) {
-	if d == nil || !d.enabled {
+	if d == nil {
 		return
 	}
 	d.result.Skips = append(d.result.Skips, GraphSkipDiagnostic{
@@ -61,7 +58,7 @@ func (d *graphDiagnosticsCollector) skip(id, kind, reason string) {
 }
 
 func (d *graphDiagnosticsCollector) dedupe(edge GraphReadEdge, preferredKind, reason string) {
-	if d == nil || !d.enabled {
+	if d == nil {
 		return
 	}
 	d.result.Dedupe = append(d.result.Dedupe, GraphDedupeDiagnostic{
@@ -74,7 +71,7 @@ func (d *graphDiagnosticsCollector) dedupe(edge GraphReadEdge, preferredKind, re
 }
 
 func (d *graphDiagnosticsCollector) resultPtr() *GraphDiagnostics {
-	if d == nil || !d.enabled {
+	if d == nil {
 		return nil
 	}
 	out := d.result

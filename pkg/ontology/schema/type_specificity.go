@@ -2,7 +2,6 @@ package schema
 
 import (
 	"path/filepath"
-	"slices"
 	"strings"
 
 	"github.com/atomicobject/rhizome/pkg/paths"
@@ -19,14 +18,12 @@ const (
 
 type selectorAtom struct {
 	Kind     selectorAtomKind
-	Raw      string
 	Path     string
 	Property string
 	Value    string
 }
 
 type selectorClause struct {
-	Raw        string
 	Atoms      []selectorAtom
 	Comparable bool
 }
@@ -86,11 +83,9 @@ func matchingSelectorClauses(noteType *NoteType, doc *Subject, pathCase paths.Ca
 			continue
 		}
 		out = append(out, selectorClause{
-			Raw:        pattern,
 			Comparable: true,
 			Atoms: []selectorAtom{{
 				Kind: selectorAtomPath,
-				Raw:  pattern,
 				Path: pattern,
 			}},
 		})
@@ -112,7 +107,6 @@ func matchingSelectorClauses(noteType *NoteType, doc *Subject, pathCase paths.Ca
 			if !selectorClauseMatchesDoc(clause, doc, pathCase) {
 				continue
 			}
-			clause.Raw = raw
 			clause.Comparable = comparable && clause.Comparable
 			out = append(out, clause)
 		}
@@ -170,28 +164,22 @@ func selectorAtomFromInput(input *matchInput) (selectorAtom, bool) {
 	case matchInputFile:
 		return selectorAtom{
 			Kind: selectorAtomPath,
-			Raw:  input.Value,
 			Path: input.Value,
 		}, true
 	case matchInputTag:
 		return selectorAtom{
 			Kind:  selectorAtomTag,
-			Raw:   input.Value,
 			Value: strings.ToLower(strings.TrimSpace(strings.TrimPrefix(input.Value, "#"))),
 		}, true
 	case matchInputProperty:
 		return selectorAtom{
 			Kind:     selectorAtomProperty,
-			Raw:      input.Property + ":" + input.Value,
 			Property: strings.ToLower(strings.TrimSpace(input.Property)),
 			Value:    normalizeMatchPropertyValue(input.Value),
 		}, true
-	case matchInputHas:
-		return selectorAtom{}, false
 	case matchInputFind:
 		return selectorAtom{
 			Kind:  selectorAtomFind,
-			Raw:   input.Value,
 			Value: strings.ToLower(strings.TrimSpace(input.Value)),
 		}, true
 	default:
@@ -227,17 +215,12 @@ func candidateStrictlyRefines(leftClauses, rightClauses []selectorClause, pathCa
 	if len(leftClauses) == 0 || len(rightClauses) == 0 {
 		return false
 	}
-	anyComparable := false
 	for _, left := range leftClauses {
 		if !left.Comparable {
 			return false
 		}
-		anyComparable = true
 		leftStrict := false
 		for _, right := range rightClauses {
-			if !right.Comparable {
-				continue
-			}
 			if selectorClauseStrictlyRefines(left, right, pathCase) {
 				leftStrict = true
 				break
@@ -247,7 +230,7 @@ func candidateStrictlyRefines(leftClauses, rightClauses []selectorClause, pathCa
 			return false
 		}
 	}
-	return anyComparable
+	return true
 }
 
 func selectorClauseStrictlyRefines(left, right selectorClause, pathCase paths.CasePolicy) bool {
@@ -332,36 +315,23 @@ func pathSelectorStrictlyRefines(left, right string, pathCase paths.CasePolicy) 
 	return strings.HasPrefix(leftPrefix, rightPrefix+"/")
 }
 
+const globMetacharacters = "*?[{"
+
 func selectorFixedPrefix(raw string) string {
 	raw = filepath.ToSlash(strings.TrimSpace(raw))
 	if raw == "" {
 		return ""
 	}
-	if !containsGlob(raw) {
-		if filepath.Ext(raw) != "" {
-			return raw
-		}
-		if strings.HasSuffix(raw, "/") {
+	wildcard := strings.IndexAny(raw, globMetacharacters)
+	if wildcard < 0 {
+		if filepath.Ext(raw) != "" || strings.HasSuffix(raw, "/") {
 			return raw
 		}
 		return raw + "/"
 	}
-	idx := strings.IndexFunc(raw, func(r rune) bool {
-		return slices.Contains([]rune{'*', '?', '[', '{'}, r)
-	})
-	if idx == -1 {
-		return raw
-	}
-	prefix := raw[:idx]
-	if prefix == "" {
-		return ""
-	}
-	if strings.LastIndex(prefix, "/") >= 0 {
-		return prefix[:strings.LastIndex(prefix, "/")+1]
+	prefix := raw[:wildcard]
+	if slash := strings.LastIndex(prefix, "/"); slash >= 0 {
+		return prefix[:slash+1]
 	}
 	return prefix
-}
-
-func containsGlob(raw string) bool {
-	return strings.ContainsAny(raw, "*?[{")
 }

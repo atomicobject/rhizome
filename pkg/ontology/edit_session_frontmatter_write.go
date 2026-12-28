@@ -67,15 +67,14 @@ func documentEOL(content string) string {
 	return "\n"
 }
 
-func parseFrontmatterNode(content string) (*yaml.Node, *yaml.Node, error) {
+func parseFrontmatterNode(content string) (*yaml.Node, error) {
 	raw, _, ok := markdownsyntax.Frontmatter(content)
 	if !ok {
-		doc := &yaml.Node{Kind: yaml.DocumentNode, Content: []*yaml.Node{{Kind: yaml.MappingNode}}}
-		return doc, doc.Content[0], nil
+		return &yaml.Node{Kind: yaml.MappingNode}, nil
 	}
 	doc := &yaml.Node{}
 	if err := yaml.Unmarshal([]byte(raw), doc); err != nil {
-		return nil, nil, err
+		return nil, err
 	}
 	if doc.Kind == 0 {
 		doc = &yaml.Node{Kind: yaml.DocumentNode, Content: []*yaml.Node{{Kind: yaml.MappingNode}}}
@@ -87,9 +86,9 @@ func parseFrontmatterNode(content string) (*yaml.Node, *yaml.Node, error) {
 		doc.Content = []*yaml.Node{{Kind: yaml.MappingNode}}
 	}
 	if doc.Content[0].Kind != yaml.MappingNode {
-		return nil, nil, fmt.Errorf("frontmatter is not a mapping")
+		return nil, fmt.Errorf("frontmatter is not a mapping")
 	}
-	return doc, doc.Content[0], nil
+	return doc.Content[0], nil
 }
 
 func insertedDocumentText(content, text string) string {

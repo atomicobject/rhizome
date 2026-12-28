@@ -113,7 +113,7 @@ func (s *EditSession) CommitWithOptions(ctx context.Context, opts CommitOptions)
 			Outcome: CommitOutcomeUnchanged,
 			Plan:    plan,
 			Applied: false,
-			Rebased: planHasRebased(plan),
+			Rebased: PlanHasRebased(plan),
 		}, nil
 	}
 	for _, state := range states {
@@ -135,7 +135,7 @@ func (s *EditSession) CommitWithOptions(ctx context.Context, opts CommitOptions)
 		Outcome: CommitOutcomeCommitted,
 		Plan:    plan,
 		Applied: true,
-		Rebased: planHasRebased(plan),
+		Rebased: PlanHasRebased(plan),
 	}
 	writeErr := publishSourceEditStates(ctx, states, &vaultPaths, writer)
 	if writeErr != nil {
@@ -149,7 +149,7 @@ func (s *EditSession) CommitWithOptions(ctx context.Context, opts CommitOptions)
 			return CommitResult{Outcome: CommitOutcomeFailed}, writeErr
 		}
 		if errors.Is(writeErr, sourcetxn.ErrSourceChanged) {
-			return CommitResult{Outcome: CommitOutcomeConflicted, Plan: plan, Conflicts: []ConflictReport{{Kind: ConflictKindSourceChanged, NotePath: sourcetxn.ConflictPath(writeErr), Message: writeErr.Error()}}, Rebased: planHasRebased(plan)}, nil
+			return CommitResult{Outcome: CommitOutcomeConflicted, Plan: plan, Conflicts: []ConflictReport{{Kind: ConflictKindSourceChanged, NotePath: sourcetxn.ConflictPath(writeErr), Message: writeErr.Error()}}, Rebased: PlanHasRebased(plan)}, nil
 		}
 		return CommitResult{Outcome: CommitOutcomeFailed}, writeErr
 	}

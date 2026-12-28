@@ -4,6 +4,7 @@ import (
 	"context"
 	"github.com/atomicobject/rhizome/pkg/ontology/readmodel"
 	ontoschema "github.com/atomicobject/rhizome/pkg/ontology/schema"
+	"slices"
 	"sort"
 	"strings"
 
@@ -71,13 +72,11 @@ func planOntologySync(ctx context.Context, store *semdb.Store, changedPaths, del
 	// side carried unresolved link dependencies keyed by old basename/alias.
 	// Feed both sides into target_input_norm planning so dependents like
 	// `[[alice]]` get re-evaluated when alice.md disappears.
-	dependencyPaths := append([]string(nil), changedPaths...)
-	dependencyPaths = append(dependencyPaths, deletedPaths...)
 	aliases, err := notemeta.LoadAliasMap(phaseCtx, store)
 	if err != nil {
 		return nil, err
 	}
-	linkDependencySources, err := store.OntologyNodeLinkDependencySources(phaseCtx, touched, ontologyDependencyTargetInputNorms(dependencyPaths, aliases))
+	linkDependencySources, err := store.OntologyNodeLinkDependencySources(phaseCtx, touched, ontologyDependencyTargetInputNorms(touched, aliases))
 	if err != nil {
 		return nil, err
 	}
@@ -91,20 +90,17 @@ func planOntologySync(ctx context.Context, store *semdb.Store, changedPaths, del
 		deletedSet[path] = struct{}{}
 	}
 	loadPaths := make([]string, 0, len(affected))
-	replacePaths := make([]string, 0, len(affected))
 	for path := range affected {
 		if _, deleted := deletedSet[path]; deleted {
 			delete(forcePaths, path)
 			continue
 		}
 		loadPaths = append(loadPaths, path)
-		replacePaths = append(replacePaths, path)
 	}
 	sort.Strings(loadPaths)
-	sort.Strings(replacePaths)
 	return &syncPlan{
 		LoadPaths:    loadPaths,
-		ReplacePaths: replacePaths,
+		ReplacePaths: slices.Clone(loadPaths),
 		DeletePaths:  deletedPaths,
 		ForcePaths:   forcePaths,
 	}, nil

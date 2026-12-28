@@ -308,9 +308,6 @@ func declaredFieldNames(tokens []lexer.Token, open int) (map[string]struct{}, in
 func missingSectionPreludeFields(existing map[string]struct{}) string {
 	lines := make([]string, 0, len(BuiltinSectionFields()))
 	for _, field := range BuiltinSectionFields() {
-		if field == nil {
-			continue
-		}
 		if _, ok := existing[field.Name]; ok {
 			continue
 		}
@@ -318,7 +315,7 @@ func missingSectionPreludeFields(existing map[string]struct{}) string {
 		case "children":
 			lines = append(lines, "  children(first: Int = 20): [Section!]!")
 		default:
-			lines = append(lines, fmt.Sprintf("  %s: %s", field.Name, schemaSDLType(field.TypeName, field.List, field.Required)))
+			lines = append(lines, fmt.Sprintf("  %s: %s", field.Name, SDLType(field.TypeName, field.List, field.Required)))
 		}
 	}
 	if len(lines) == 0 {
@@ -342,7 +339,8 @@ func isSyntheticSectionBuiltinField(fieldDef *ast.FieldDefinition) bool {
 	}
 }
 
-func schemaSDLType(typeName string, list bool, required bool) string {
+// SDLType renders a field type in GraphQL SDL, with non-null elements for lists.
+func SDLType(typeName string, list bool, required bool) string {
 	if !list {
 		if required {
 			return typeName + "!"

@@ -277,8 +277,18 @@ func (e *executor) resolveLocalGraphSelectionSet(ctx context.Context, source ont
 		}
 	}
 	truncated := len(result.Nodes) >= nodeLimit || len(result.Edges) >= edgeLimit
+	return e.localGraphFields(field.SelectionSet, path, &result, truncated)
+}
+
+func (e *executor) localGraphFields(set ast.SelectionSet, path []string, result *noderead.GraphResult, truncated bool) map[string]any {
+	var responseDiagnostics any
+	if result == nil {
+		result = &noderead.GraphResult{}
+	} else {
+		responseDiagnostics = result.Diagnostics
+	}
 	out := make(map[string]any)
-	for _, selection := range field.SelectionSet {
+	for _, selection := range set {
 		current, ok := selection.(*ast.Field)
 		if !ok {
 			continue
@@ -302,33 +312,9 @@ func (e *executor) resolveLocalGraphSelectionSet(ctx context.Context, source ont
 		case "truncated":
 			out[key] = truncated
 		case "diagnostics":
-			out[key] = result.Diagnostics
+			out[key] = responseDiagnostics
 		default:
 			e.addError(append(path, key), fmt.Sprintf("field %q does not exist on LocalGraph", current.Name))
-		}
-	}
-	return out
-}
-
-func (e *executor) emptyLocalGraphSelectionSet(set ast.SelectionSet, path []string) map[string]any {
-	out := make(map[string]any)
-	for _, selection := range set {
-		field, ok := selection.(*ast.Field)
-		if !ok {
-			continue
-		}
-		key := responseKey(field)
-		switch field.Name {
-		case "__typename":
-			out[key] = field.ObjectDefinition.Name
-		case "nodes", "edges":
-			out[key] = []any{}
-		case "truncated":
-			out[key] = false
-		case "diagnostics":
-			out[key] = nil
-		default:
-			e.addError(append(path, key), fmt.Sprintf("field %q does not exist on LocalGraph", field.Name))
 		}
 	}
 	return out

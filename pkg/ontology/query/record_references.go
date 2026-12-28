@@ -22,10 +22,6 @@ type pendingRecordReferences struct {
 	first int
 }
 
-func (e *executor) resolveRecordReferenceField(_ context.Context, node *sectionRecord, field *ontoschema.Field, set ast.SelectionSet, path []string, first int) (any, bool) {
-	return &pendingRecordReferences{node: node, field: field, set: set, path: append([]string(nil), path...), first: first}, true
-}
-
 // fillRecordReferences resolves reference fields level by level after the
 // selection tree, so all fields at one depth share one indexed field-value
 // read and one summary hydration however many parent records they have.

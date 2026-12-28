@@ -82,10 +82,7 @@ func captureFieldRefLineage(state *documentState, targets []fieldReplayTarget, e
 	if err != nil {
 		return
 	}
-	resolver, err := newProjectionResolver(snapshot, state.schema)
-	if err != nil {
-		return
-	}
+	resolver := newProjectionResolver(snapshot, state.schema)
 	refsByStart := replayRefsByStart(resolver)
 	starts := shiftedReplayTargetStarts(targets, edits)
 	for i, target := range targets {
@@ -109,10 +106,7 @@ func documentStructuralCounts(state *documentState) map[string]int {
 	if err != nil {
 		return out
 	}
-	resolver, err := newProjectionResolver(snapshot, state.schema)
-	if err != nil {
-		return out
-	}
+	resolver := newProjectionResolver(snapshot, state.schema)
 	for _, refs := range replayRefsByStart(resolver) {
 		for _, ref := range refs {
 			if structural := strings.TrimSpace(ref.Structural); structural != "" {

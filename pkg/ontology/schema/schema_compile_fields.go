@@ -279,11 +279,7 @@ func compileField(parent *ast.Definition, parentRole TypeRole, propertyCase Prop
 	} else {
 		field.Kind = FieldKindScalar
 		if _, ok := schema.Scalars[typeName]; !ok {
-			switch typeName {
-			case "String", "Int", "Float", "Boolean", "ID":
-			default:
-				return nil, compileError(fieldDef.Position, "unsupported_field_scalar", parent.Name, fieldDef.Name, "field %s.%s uses unsupported scalar type %q", parent.Name, fieldDef.Name, typeName)
-			}
+			return nil, compileError(fieldDef.Position, "unsupported_field_scalar", parent.Name, fieldDef.Name, "field %s.%s uses unsupported scalar type %q", parent.Name, fieldDef.Name, typeName)
 		}
 	}
 	if fieldDef.Directives.ForName("link") != nil || fieldDef.Directives.ForName("neighbors") != nil || fieldDef.Directives.ForName("workspaceMember") != nil {

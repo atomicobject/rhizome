@@ -12,7 +12,7 @@ func ontologyReadinessPublication(schema *ontoschema.Schema, formats noteformat.
 		MetadataState: metadataState,
 		ProviderHash:  OntologyProviderHash(formats),
 		Validate: func(snapshot semdb.OntologyReadinessSnapshot) (bool, error) {
-			return ontologySnapshotMaterialized(schema, formats, ontologyMaterializationFromReadiness(snapshot))
+			return ontologySnapshotMaterialized(schema, formats, snapshot)
 		},
 		ValidateScoped: func(snapshot semdb.OntologyReadinessSnapshot, verifiedPaths []string, checkpoint semdb.OntologyReadinessCheckpoint, totalNoteStates int, totalAssessments int) (bool, error) {
 			return ontologyScopedSnapshotMaterialized(schema, formats, snapshot, verifiedPaths, checkpoint, totalNoteStates, totalAssessments)

@@ -61,9 +61,6 @@ func uniqueGraphNodeRows(rows map[string]readmodel.GraphNodeRow) []readmodel.Gra
 
 func graphEndpointFromNote(path, typeName string, row readmodel.GraphNodeRow) GraphEndpoint {
 	ref := ontology.NodeRef{NotePath: path, Kind: ontology.NodeKindNote, TypeName: typeName}
-	nodeID := ""
-	sourceLocator := path
-	endpointTypeName := typeName
 	if row.NodeRefJSON != "" {
 		ref = nodeRefFromGraphNodeRow(row)
 		ref.Kind = ontology.NodeKindNote
@@ -71,10 +68,10 @@ func graphEndpointFromNote(path, typeName string, row readmodel.GraphNodeRow) Gr
 		ref.Fragment = ""
 		ref.NodeID = strings.TrimSpace(ref.NodeID)
 	}
-	nodeID = row.NodeID
-	sourceLocator = firstNonEmptyString(row.SourceLocator, path)
+	nodeID := row.NodeID
+	sourceLocator := firstNonEmptyString(row.SourceLocator, path)
 	label := firstNonEmptyString(row.DisplayLabel, row.Title, noteTitle(path, nil))
-	endpointTypeName = firstNonEmptyString(typeName, row.TypeName)
+	endpointTypeName := firstNonEmptyString(typeName, row.TypeName)
 	return GraphEndpoint{
 		ID:            graphEndpointID(GraphEndpointNote, path),
 		Ref:           ref,
@@ -233,19 +230,16 @@ func graphPathHasAnyPrefix(path string, prefixes []string) bool {
 	return false
 }
 
-func sortedGraphEndpoints(nodes map[string]GraphEndpoint, limit int) []GraphEndpoint {
+func sortedGraphEndpoints(nodes map[string]GraphEndpoint) []GraphEndpoint {
 	out := make([]GraphEndpoint, 0, len(nodes))
 	for _, node := range nodes {
 		out = append(out, node)
 	}
 	sort.Slice(out, func(i, j int) bool { return out[i].ID < out[j].ID })
-	if limit > 0 && len(out) > limit {
-		return out[:limit]
-	}
 	return out
 }
 
-func sortedGraphEdges(edges map[string]GraphReadEdge, limit int) []GraphReadEdge {
+func sortedGraphEdges(edges map[string]GraphReadEdge) []GraphReadEdge {
 	out := make([]GraphReadEdge, 0, len(edges))
 	for _, edge := range edges {
 		out = append(out, edge)
@@ -268,9 +262,6 @@ func sortedGraphEdges(edges map[string]GraphReadEdge, limit int) []GraphReadEdge
 		}
 		return out[i].RelationName < out[j].RelationName
 	})
-	if limit > 0 && len(out) > limit {
-		return out[:limit]
-	}
 	return out
 }
 

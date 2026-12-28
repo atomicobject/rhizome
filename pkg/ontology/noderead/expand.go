@@ -32,7 +32,7 @@ func (s *Scope) Expand(ctx context.Context, plan ExpansionPlan) (ExpansionResult
 	if s != nil && s.service != nil && s.service.Store != nil {
 		s.mu.Lock()
 		var err error
-		canonicalSources, err = s.canonicalizeNodeRefsLocked(ctx, sources)
+		canonicalSources, err = s.canonicalizeRelationRefsLocked(ctx, sources, nil)
 		s.mu.Unlock()
 		if err != nil {
 			return ExpansionResult{}, err
@@ -105,7 +105,7 @@ func (s *Scope) Expand(ctx context.Context, plan ExpansionPlan) (ExpansionResult
 						markExpansionTruncated(result.BySource, rootKey)
 						continue
 					}
-					if maxNodes > 0 && expansionSeenCount(seenByRoot[rootKey]) >= maxNodes {
+					if maxNodes > 0 && len(seenByRoot[rootKey]) >= maxNodes {
 						result.Truncated = true
 						markExpansionTruncated(result.BySource, rootKey)
 						continue
@@ -196,10 +196,6 @@ func markExpansionTruncated(bySource map[string]ExpansionSourceResult, rootKey s
 	item := bySource[rootKey]
 	item.Truncated = true
 	bySource[rootKey] = item
-}
-
-func expansionSeenCount(seen map[string]struct{}) int {
-	return len(seen)
 }
 
 func remainingLimit(limit, used int) (int, bool) {

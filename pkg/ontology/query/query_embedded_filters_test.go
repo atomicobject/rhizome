@@ -100,7 +100,7 @@ name: Sprint 7
 `,
 	})
 
-	loaders, err := newLoaders(env.deps(nil), env.schema)
+	loaders, err := newLoadersWithSharedPaths(env.deps(nil), env.schema, nil)
 	require.NoError(t, err)
 	exec := &executor{
 		schema:         env.schema,
@@ -180,7 +180,7 @@ type ActionItem implements Section
 	// indexed path absorbed the variable-bound filter and sort.
 	result := Execute(context.Background(), Deps{
 		VaultDef:   obsidian.VaultDefinition{Path: env.root},
-		NoteReader: contentFailingQueryNoteReader{inner: &obsidian.Note{}},
+		NoteReader: contentFailingQueryNoteReader{NoteReader: &obsidian.Note{}},
 		Store:      env.store,
 	}, env.schema, prepared)
 	require.Empty(t, result.Errors)

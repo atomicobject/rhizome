@@ -248,10 +248,8 @@ func TestExecute_CodeRuntimeErrorKeepsPartialProviderData(t *testing.T) {
 }
 
 type fakeCodeRuntime struct {
-	docs  CodeContextPack
-	code  CodeContextPack
-	tests CodeContextPack
-	err   error
+	docs CodeContextPack
+	err  error
 }
 
 type recordingOntologyRuntime struct {
@@ -295,9 +293,9 @@ func (f fakeCodeRuntime) DocsForCode(context.Context, CodeRuntimeRequest) (CodeC
 }
 
 func (f fakeCodeRuntime) CodeForNote(context.Context, CodeRuntimeRequest) (CodeContextPack, error) {
-	return f.code, f.err
+	return CodeContextPack{}, f.err
 }
 
 func (f fakeCodeRuntime) TestsForCode(context.Context, CodeRuntimeRequest) (CodeContextPack, error) {
-	return f.tests, f.err
+	return CodeContextPack{}, f.err
 }

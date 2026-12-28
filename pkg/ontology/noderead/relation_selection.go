@@ -34,7 +34,7 @@ func RelationSelectionForField(schema *ontoschema.Schema, field *ontoschema.Fiel
 		return selection, true
 	}
 	selection.Direction = TraversalDirectionOutbound
-	selection.Provenance = neighborDirectionProvenance(field.Direction)
+	selection.Provenance = NeighborDirectionProvenance(field.Direction)
 	selection.IncludeAmbient = true
 	return selection, true
 }
@@ -50,7 +50,8 @@ func traversalDirectionForNeighbor(direction ontoschema.NeighborDirection) Trave
 	}
 }
 
-func neighborDirectionProvenance(direction ontoschema.NeighborDirection) map[string]struct{} {
+// NeighborDirectionProvenance returns the ambient edge kinds selected by a neighbor direction.
+func NeighborDirectionProvenance(direction ontoschema.NeighborDirection) map[string]struct{} {
 	switch direction {
 	case ontoschema.NeighborDirectionOutbound:
 		return map[string]struct{}{"body_link": {}}

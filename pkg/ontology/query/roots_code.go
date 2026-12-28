@@ -111,7 +111,7 @@ func (e *executor) resolveCodeField(ctx context.Context, node *codeRecord, field
 	case "neighborhood":
 		return e.emptyNeighborhoodSelectionSet(field.SelectionSet, path), true
 	case "localGraph":
-		return e.emptyLocalGraphSelectionSet(field.SelectionSet, path), true
+		return e.localGraphFields(field.SelectionSet, path, nil, false), true
 	case "workspace":
 		return nil, true
 	case "language":

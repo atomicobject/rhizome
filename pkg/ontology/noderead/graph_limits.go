@@ -17,14 +17,14 @@ func limitGraph(nodes map[string]GraphEndpoint, edges map[string]GraphReadEdge, 
 		requested[graphEndpointID(GraphEndpointCode, path)] = struct{}{}
 	}
 	retained := make(map[string]GraphEndpoint)
-	orderedNodes := sortedGraphEndpoints(nodes, 0)
+	orderedNodes := sortedGraphEndpoints(nodes)
 	for _, node := range orderedNodes {
 		if _, ok := requested[node.ID]; ok && (nodeLimit <= 0 || len(retained) < nodeLimit) {
 			retained[node.ID] = node
 		}
 	}
 	selectedEdges := make([]GraphReadEdge, 0)
-	for _, edge := range sortedGraphEdges(edges, 0) {
+	for _, edge := range sortedGraphEdges(edges) {
 		if edgeLimit > 0 && len(selectedEdges) == edgeLimit {
 			break
 		}
@@ -53,13 +53,13 @@ func limitGraph(nodes map[string]GraphEndpoint, edges map[string]GraphReadEdge, 
 		}
 		retained[node.ID] = node
 	}
-	return sortedGraphEndpoints(retained, 0), selectedEdges
+	return sortedGraphEndpoints(retained), selectedEdges
 }
 
 // allGraph is limitGraph without limits: every node, and each edge between two.
 func allGraph(nodes map[string]GraphEndpoint, edges map[string]GraphReadEdge) ([]GraphEndpoint, []GraphReadEdge) {
-	orderedEdges := sortedGraphEdges(edges, 0)
-	return sortedGraphEndpoints(nodes, 0), slices.DeleteFunc(orderedEdges, func(edge GraphReadEdge) bool {
+	orderedEdges := sortedGraphEdges(edges)
+	return sortedGraphEndpoints(nodes), slices.DeleteFunc(orderedEdges, func(edge GraphReadEdge) bool {
 		_, sourceOK := nodes[edge.Source]
 		_, targetOK := nodes[edge.Target]
 		return !sourceOK || !targetOK

@@ -65,9 +65,7 @@ func (e *executor) applyEmbeddedRootConstraints(ctx context.Context, records []*
 	if rawSort := args["sort"]; rawSort != nil {
 		e.sortEmbeddedRootSections(ctx, records, rawSort)
 	}
-	if offset := intValue(args["offset"], 0); offset > 0 {
-		records = dropRootOffset(records, offset)
-	}
+	records = dropRootOffset(records, intValue(args["offset"], 0))
 	first := rootFirst(args, false)
 	if first > 0 && len(records) > first {
 		records = records[:first]
@@ -117,54 +115,28 @@ func (e *executor) indexedRootEmbeddedNodes(ctx context.Context, typeName string
 	} else if offset >= publicRootFirstMax {
 		return rootPage[*sectionRecord]{}, fmt.Errorf("%s(...) offset must be < %d for residual filters or sort; narrow the query to continue", queryRootFieldName(typeName), publicRootFirstMax)
 	}
+	var records []*sectionRecord
+	var err error
 	if e.deps.ReadOverlay != nil && !e.deps.ReadOverlay.Empty() {
-		result, err := e.loaders.scope.TypeInstances(ctx, noderead.TypeInstancesRequest{
+		result, loadErr := e.loaders.scope.TypeInstances(ctx, noderead.TypeInstancesRequest{
 			TypeName:   typeName,
 			Limit:      publicRootFirstMax,
 			Predicates: plan.Predicates,
 			Sort:       plan.Sort,
 		})
+		if loadErr != nil {
+			return rootPage[*sectionRecord]{}, loadErr
+		}
+		candidateBound = len(result.Items) >= publicRootFirstMax
+		records, err = e.sectionRecordsFromNodeListItems(ctx, result.Items)
+	} else {
+		var rows []readmodel.NodeRow
+		rows, candidateBound, err = e.queryIndexedRootCandidates(ctx, plan, residualFilters, residualSort)
 		if err != nil {
 			return rootPage[*sectionRecord]{}, err
 		}
-		if len(result.Items) >= publicRootFirstMax {
-			candidateBound = true
-		}
-		records, err := e.sectionRecordsFromNodeListItems(ctx, result.Items)
-		if err != nil {
-			return rootPage[*sectionRecord]{}, err
-		}
-		if residualFilters != nil {
-			filtered := records[:0]
-			for _, record := range records {
-				matches, err := e.sectionMatchesRootFilters(record, residualFilters)
-				if err != nil {
-					return rootPage[*sectionRecord]{}, err
-				}
-				if matches {
-					filtered = append(filtered, record)
-				}
-			}
-			records = filtered
-		}
-		if residualSort != nil {
-			e.sortEmbeddedRootSections(ctx, records, residualSort)
-		}
-		records = dropRootOffset(records, offset)
-		first := rootFirst(args, false)
-		if first > 0 && len(records) > first {
-			records = records[:first]
-		}
-		if err := e.projectEmbeddedRootRecordsIfNeeded(ctx, records, set); err != nil {
-			return rootPage[*sectionRecord]{}, err
-		}
-		return rootPage[*sectionRecord]{records: records, candidateBound: candidateBound}, nil
+		records, err = e.sectionRecordsFromCatalogRows(ctx, rows)
 	}
-	rows, candidateBound, err := e.queryIndexedRootCandidates(ctx, plan, residualFilters, residualSort)
-	if err != nil {
-		return rootPage[*sectionRecord]{}, err
-	}
-	records, err := e.sectionRecordsFromCatalogRows(ctx, rows)
 	if err != nil {
 		return rootPage[*sectionRecord]{}, err
 	}
@@ -265,9 +237,7 @@ func (e *executor) ontologyNodeRootFieldNeedsProjection(noteType *ontoschema.Not
 	switch field.Name {
 	case "__typename", "ref", "nodeId", "nodeKind", "id", "path", "notePath", "title", "resolvedType", "locator", "neighborhood", "localGraph", "format", "sourceRepresentation", "evidenceRepresentation", "sourceCapabilities":
 		return false
-	case "workspace":
-		return true
-	case "content", "source", "children", "level":
+	case "workspace", "content", "source", "children", "level":
 		return true
 	}
 	schemaField := noteType.ByName[field.Name]
@@ -278,8 +248,6 @@ func (e *executor) ontologyNodeRootFieldNeedsProjection(noteType *ontoschema.Not
 	case ontoschema.FieldKindScalar, ontoschema.FieldKindEnum, ontoschema.FieldKindLink:
 		_, ok := ontoschema.FieldQueryCapabilityForField(e.schema, schemaField)
 		return !ok
-	case ontoschema.FieldKindSection, ontoschema.FieldKindNeighbor, ontoschema.FieldKindReverse:
-		return true
 	default:
 		return true
 	}
@@ -325,33 +293,16 @@ func (e *executor) indexedOntologyNodeRootPlan(ctx context.Context, typeName str
 		Resolver:     pushdown.SchemaResolver{NoteType: e.schema.Types[typeName]},
 		LinkResolver: e.linkTargetResolver,
 	}
-	var filterInputs []pushdown.FilterInput
-	for _, raw := range anyList(args["filters"]) {
-		if filter, ok := raw.(map[string]any); ok {
-			filterInputs = append(filterInputs, graphqlFilterToInput(filter))
-		}
-	}
-	compiled := planner.Plan(ctx, filterInputs, nil)
+	compiled := planner.Plan(ctx, rootFilterInputs(args["filters"]), nil)
 	plan.Predicates = compiled.Pushed.Predicates
 	warnings := compiled.Warnings
 	residualFilters := compiled.Residual
 	if residualFilters != nil {
 		plan.Limit = publicRootFirstMax
 	}
-	rawSort, _ := args["sort"].([]any)
-	if len(rawSort) == 0 {
+	inputs := rootSortInputs(args["sort"])
+	if len(inputs) == 0 {
 		return typedRootPlan{indexed: plan, residual: residualFilters, warnings: warnings}
-	}
-	inputs := make([]pushdown.SortInput, 0, len(rawSort))
-	for _, item := range rawSort {
-		sortMap, ok := item.(map[string]any)
-		if !ok {
-			continue
-		}
-		inputs = append(inputs, pushdown.SortInput{
-			Field:     stringValue(sortMap["field"]),
-			Direction: stringValue(sortMap["direction"]),
-		})
 	}
 	// Sorts alone may name the updatedAt record fact, which the store orders by
 	// note modification time; filters keep the schema resolver so it never
@@ -384,17 +335,6 @@ func (e *executor) indexedOntologyNodeRootPlan(ctx context.Context, typeName str
 func anyList(raw any) []any {
 	items, _ := raw.([]any)
 	return items
-}
-
-func graphqlFiltersFromInputs(inputs []pushdown.FilterInput) any {
-	if len(inputs) == 0 {
-		return nil
-	}
-	filters := make([]any, len(inputs))
-	for i, input := range inputs {
-		filters[i] = map[string]any{"field": input.Field, "op": input.Op, "value": input.Value, "values": input.Values}
-	}
-	return filters
 }
 
 // graphqlFilterToInput adapts an untyped GraphQL filter map to the planner's
@@ -432,15 +372,4 @@ func rootSortInputs(raw any) []pushdown.SortInput {
 		}
 	}
 	return inputs
-}
-
-func graphqlSortsFromInputs(inputs []pushdown.SortInput) any {
-	if len(inputs) == 0 {
-		return nil
-	}
-	sorts := make([]any, len(inputs))
-	for i, input := range inputs {
-		sorts[i] = map[string]any{"field": input.Field, "direction": input.Direction}
-	}
-	return sorts
 }

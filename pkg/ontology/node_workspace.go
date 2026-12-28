@@ -152,7 +152,7 @@ func BuildNodeWorkspaceFromProjection(projection *NodeProjection) *NodeWorkspace
 func BuildNodeWorkspaceFromProjectionWithSchema(schema *ontoschema.Schema, projection *NodeProjection) *NodeWorkspace {
 	workspace := BuildUnversionedNodeWorkspace(schema, projection)
 	if workspace != nil {
-		workspace.Version = buildNodeVersion(workspace)
+		workspace.Version = NodeWorkspaceVersion(workspace)
 	}
 	return workspace
 }
@@ -173,12 +173,6 @@ func BuildUnversionedNodeWorkspace(schema *ontoschema.Schema, projection *NodePr
 		Status:         NodeStatus{},
 		SourceRevision: buildNodeSourceRevision(projection),
 	}
-}
-
-// NodeWorkspaceVersion is the content-addressable version a versioned build
-// of this workspace reports.
-func NodeWorkspaceVersion(workspace *NodeWorkspace) string {
-	return buildNodeVersion(workspace)
 }
 
 // NodeCapabilitiesFromProjection returns the capabilities that building the
@@ -383,11 +377,10 @@ func buildNodeCapabilities(projection *NodeProjection) NodeCapabilities {
 	}
 }
 
-// buildNodeVersion computes a content-addressable version hash from the
-// rendered workspace. SourceRevision is intentionally excluded: it captures
-// the whole file for safe first-input editing, while a nested node version
-// remains stable when an unrelated sibling changes.
-func buildNodeVersion(workspace *NodeWorkspace) string {
+// NodeWorkspaceVersion returns the content hash a versioned build reports.
+// It excludes SourceRevision, which captures the whole file for safe first-input
+// editing, so an unrelated sibling edit leaves a nested node's version stable.
+func NodeWorkspaceVersion(workspace *NodeWorkspace) string {
 	if workspace == nil {
 		return ""
 	}

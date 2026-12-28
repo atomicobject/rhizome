@@ -10,10 +10,6 @@ import (
 	ontoschema "github.com/atomicobject/rhizome/pkg/ontology/schema"
 )
 
-func (s *Scope) recordsForPaths(ctx context.Context, pathsList []string, profile HydrateProfile) ([]NodeRecord, error) {
-	return s.recordsForPathsWithFields(ctx, pathsList, profile, nil)
-}
-
 func (s *Scope) recordsForPathsWithFields(ctx context.Context, pathsList []string, profile HydrateProfile, fields *NoteHydrateFields) ([]NodeRecord, error) {
 	pathsList = normalizeStrings(pathsList)
 	if len(pathsList) == 0 {

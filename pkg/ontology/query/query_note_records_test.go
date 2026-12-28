@@ -11,7 +11,6 @@ import (
 	"github.com/vektah/gqlparser/v2/ast"
 	"sync/atomic"
 	"testing"
-	"time"
 )
 
 func TestResolveNodeFieldDisclosesProviderSourceContract(t *testing.T) {
@@ -203,47 +202,27 @@ type: Project
 }
 
 type contentFailingQueryNoteReader struct {
-	inner obsidian.NoteReader
+	obsidian.NoteReader
 }
 
 func (r contentFailingQueryNoteReader) GetContents(obsidian.VaultDefinition, string) (string, error) {
 	return "", fmt.Errorf("unexpected markdown projection")
 }
 
-func (r contentFailingQueryNoteReader) GetNotesList(vault obsidian.VaultDefinition) ([]string, error) {
-	return r.inner.GetNotesList(vault)
-}
-
-func (r contentFailingQueryNoteReader) GetModTime(vault obsidian.VaultDefinition, noteName string) (time.Time, error) {
-	return r.inner.GetModTime(vault, noteName)
-}
-
-func (r contentFailingQueryNoteReader) Title(noteName string) (string, bool) {
-	return r.inner.Title(noteName)
-}
-
 type countingNoteReader struct {
-	inner          obsidian.NoteReader
+	obsidian.NoteReader
 	notesListCalls atomic.Int64
 	bodies         atomic.Int64
 }
 
 func (r *countingNoteReader) GetContents(vault obsidian.VaultDefinition, noteName string) (string, error) {
 	r.bodies.Add(1)
-	return r.inner.GetContents(vault, noteName)
+	return r.NoteReader.GetContents(vault, noteName)
 }
 
 func (r *countingNoteReader) GetNotesList(vault obsidian.VaultDefinition) ([]string, error) {
 	r.notesListCalls.Add(1)
-	return r.inner.GetNotesList(vault)
-}
-
-func (r *countingNoteReader) GetModTime(vault obsidian.VaultDefinition, noteName string) (time.Time, error) {
-	return r.inner.GetModTime(vault, noteName)
-}
-
-func (r *countingNoteReader) Title(noteName string) (string, bool) {
-	return r.inner.Title(noteName)
+	return r.NoteReader.GetNotesList(vault)
 }
 
 type spyQueryStore struct {

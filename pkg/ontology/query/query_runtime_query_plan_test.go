@@ -193,7 +193,7 @@ title: Actions
 }`)
 	require.Empty(t, errs)
 	deps := env.deps(nil)
-	deps.NoteReader = contentFailingQueryNoteReader{inner: &obsidian.Note{}}
+	deps.NoteReader = contentFailingQueryNoteReader{NoteReader: &obsidian.Note{}}
 	result := Execute(context.Background(), deps, env.schema, prepared)
 	require.Empty(t, result.Errors)
 	require.Len(t, result.Data["actionItem"].([]any), 1)

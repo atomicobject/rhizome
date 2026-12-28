@@ -23,10 +23,8 @@ func compileRecordSource(def *ast.Definition, dir *ast.Directive) (*RecordSource
 			return fail("record_source_argument", "RECORD source requires explicit "+name)
 		}
 	}
-	for _, name := range []string{"marker"} {
-		if dir.Arguments.ForName(name) != nil {
-			return fail("record_source_syntax", "RECORD source cannot declare "+name)
-		}
+	if dir.Arguments.ForName("marker") != nil {
+		return fail("record_source_syntax", "RECORD source cannot declare marker")
 	}
 
 	paths, err := stringListArg(args["paths"])
@@ -44,24 +42,17 @@ func compileRecordSource(def *ast.Definition, dir *ast.Directive) (*RecordSource
 	if err != nil || len(titles) == 0 {
 		return fail("record_title", "RECORD source requires a nonempty title fallback list")
 	}
-	for _, title := range titles {
-		if title != "$key" && title != "$value" {
-			if title == "" {
-				return fail("record_title", "empty RECORD title path")
-			}
-			if _, err := CompileRecordSelector(title); err != nil {
-				return fail("record_title", err.Error())
-			}
-		}
-	}
-	binding := &RecordSourceBinding{Select: selector, Title: titles, ScalarAs: stringArg(args["scalarAs"], ""), Container: stringArg(args["container"], ""), Space: stringArg(args["space"], ""), LogicalKind: stringArg(args["logicalKind"], ""), SourceOrder: intArg(args["sourceOrder"], 0)}
+	titleSelectors := make([]RecordSelector, 0, len(titles))
 	for _, title := range titles {
 		selector := RecordSelector{Text: title}
 		if title != "$key" && title != "$value" {
-			selector, _ = CompileRecordSelector(title)
+			if selector, err = CompileRecordSelector(title); err != nil {
+				return fail("record_title", err.Error())
+			}
 		}
-		binding.TitleSelectors = append(binding.TitleSelectors, selector)
+		titleSelectors = append(titleSelectors, selector)
 	}
+	binding := &RecordSourceBinding{Select: selector, Title: titles, TitleSelectors: titleSelectors, ScalarAs: stringArg(args["scalarAs"], ""), Container: stringArg(args["container"], ""), Space: stringArg(args["space"], ""), LogicalKind: stringArg(args["logicalKind"], ""), SourceOrder: intArg(args["sourceOrder"], 0)}
 	if strings.TrimSpace(binding.Space) == "" || strings.TrimSpace(binding.LogicalKind) == "" {
 		return fail("record_namespace", "RECORD space and logicalKind must be nonempty")
 	}

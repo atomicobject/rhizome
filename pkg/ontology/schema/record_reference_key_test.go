@@ -36,7 +36,7 @@ func TestRecordReferenceTargetKeyContract(t *testing.T) {
 				key = tc.key
 			}
 			sdl := tc.targets + ` type Row @node(locator:EMBEDDED) ` + recordTestSource + ` {refs:[String!] @field(path:"refs") @references(to:["Evidence"],targetKey:` + key + `,mode:STRICT)}`
-			compiled, err := recordSchema(t, sdl)
+			compiled, err := loadSDL(t, sdl)
 			if tc.valid {
 				require.NoError(t, err)
 				want := tc.want

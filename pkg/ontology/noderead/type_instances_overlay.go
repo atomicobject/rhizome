@@ -4,7 +4,6 @@ import (
 	"context"
 	"github.com/atomicobject/rhizome/pkg/ontology"
 	ontoschema "github.com/atomicobject/rhizome/pkg/ontology/schema"
-	"sort"
 	"strings"
 )
 
@@ -62,59 +61,17 @@ func (s *Scope) overlayTypeItemsLocked(ctx context.Context, typeName string, req
 	if err != nil {
 		return nil, err
 	}
-	if index != nil {
-		paths := make([]string, 0, len(index.ItemsByType[typeName]))
-		for _, item := range index.ItemsByType[typeName] {
-			paths = append(paths, item.NotePath)
-		}
-		if err := s.loadOverlayHostStateLocked(ctx, paths); err != nil {
-			return nil, err
-		}
-		return s.overlayTypeItemsFromIndexLocked(ctx, index, typeName, acceptedTypes, req)
+	paths := make([]string, 0, len(index.ItemsByType[typeName]))
+	for _, item := range index.ItemsByType[typeName] {
+		paths = append(paths, item.NotePath)
 	}
-	var out []ontology.NodeListItem
-	for path := range s.overlayTouchedPathSetLocked(ctx) {
-		snapshot, err := s.snapshotForPathLocked(ctx, path)
-		if err != nil {
-			return nil, err
-		}
-		if snapshot == nil {
-			continue
-		}
-		root, err := ontology.ProjectNodeFromSnapshot(snapshot, s.service.Schema, ontology.NodeRef{NotePath: path, Kind: ontology.NodeKindNote})
-		if err != nil || root == nil {
-			continue
-		}
-		if fallback, ok := ontology.AsFallbackNoteProjection(root); ok {
-			root = fallback
-		}
-		items, err := s.overlayProjectionTypeItemsLocked(ctx, root, acceptedTypes, req)
-		if err != nil {
-			return nil, err
-		}
-		out = append(out, items...)
-		globalRefs, err := ontology.GlobalSourceNodeRefsFromSnapshot(snapshot, s.service.Schema)
-		if err == nil {
-			for _, ref := range globalRefs {
-				projection, err := ontology.ProjectBoundNodeFromSnapshot(snapshot, s.service.Schema, ref)
-				if err != nil || projection == nil {
-					continue
-				}
-				items, err := s.overlayProjectionTypeItemsLocked(ctx, projection, acceptedTypes, req)
-				if err != nil {
-					return nil, err
-				}
-				out = append(out, items...)
-			}
-		}
+	if err := s.loadOverlayHostStateLocked(ctx, paths); err != nil {
+		return nil, err
 	}
-	return out, nil
+	return s.overlayTypeItemsFromIndexLocked(ctx, index, typeName, acceptedTypes, req)
 }
 
 func (s *Scope) overlayTypeItemsFromIndexLocked(ctx context.Context, index *ReadOverlayIndex, typeName string, acceptedTypes map[string]bool, req TypeInstancesRequest) ([]ontology.NodeListItem, error) {
-	if index == nil {
-		return nil, nil
-	}
 	raw := index.ItemsByType[typeName]
 	out := make([]ontology.NodeListItem, 0, len(raw))
 	for _, item := range raw {
@@ -135,49 +92,6 @@ func (s *Scope) overlayTypeItemsFromIndexLocked(ctx context.Context, index *Read
 			item.UpdatedAt = record.UpdatedAt
 			item.HasIssues = record.HasIssues
 			out = append(out, item)
-		}
-	}
-	return out, nil
-}
-
-func (s *Scope) overlayProjectionTypeItemsLocked(ctx context.Context, projection *ontology.NodeProjection, acceptedTypes map[string]bool, req TypeInstancesRequest) ([]ontology.NodeListItem, error) {
-	if projection == nil {
-		return nil, nil
-	}
-	var out []ontology.NodeListItem
-	if acceptedTypes[projection.ResolvedType] {
-		record := s.nodeRecordFromProjectionLocked(ctx, projection)
-		matches, err := s.recordMatchesPredicates(ctx, record, req.Predicates)
-		if err != nil {
-			return nil, err
-		}
-		if matches {
-			out = append(out, ontology.NodeListItem{
-				Ref:          record.Ref,
-				Title:        record.Title,
-				ResolvedType: record.TypeName,
-				NotePath:     record.Ref.NotePath,
-				UpdatedAt:    record.UpdatedAt,
-				HasIssues:    record.HasIssues,
-			})
-		}
-	}
-	names := make([]string, 0, len(projection.Fields))
-	for name := range projection.Fields {
-		names = append(names, name)
-	}
-	sort.Strings(names)
-	for _, name := range names {
-		for _, ref := range projection.Fields[name].ChildRefs {
-			child, err := ontology.ProjectBoundNodeFromSnapshot(projection.Snapshot, s.service.Schema, ref)
-			if err != nil || child == nil {
-				continue
-			}
-			items, err := s.overlayProjectionTypeItemsLocked(ctx, child, acceptedTypes, req)
-			if err != nil {
-				return nil, err
-			}
-			out = append(out, items...)
 		}
 	}
 	return out, nil

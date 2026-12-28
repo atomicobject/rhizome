@@ -34,7 +34,7 @@ func recordDigest(parts ...string) string {
 	}
 	return hashText(b.String())
 }
-func isRecordSelector(fragment string) bool {
+func IsRecordSelector(fragment string) bool {
 	return strings.HasPrefix(fragment, "record:") || strings.HasPrefix(fragment, "record-pos:")
 }
 
@@ -174,54 +174,45 @@ func (p *PreparedDocument) compileRecordProjections(doc *noteDoc) error {
 			p.recordDiagnostic(r, "", "record_container_invalid", "selected container has no valid identity")
 		}
 	}
+
+	bindContainment := func(parent *recordProjection, field *ontoschema.Field) {
+		projection, start := p.rootProjection, recordSelection{value: rootOwner.Value}
+		if parent != nil {
+			projection, start = parent.projection, parent.selection
+		}
+		selector := field.RecordContains.Select
+		binding := FieldBinding{FieldName: field.Name, Kind: BindingKindSectionList, Presence: SourceMissing}
+		for _, selection := range p.selectValues(start, selector, true) {
+			for _, child := range byTypeValue[field.TypeName][selection.value] {
+				if child.valid && child.parent == parent {
+					binding.ChildRefs = append(binding.ChildRefs, child.projection.Ref)
+					binding.Values = append(binding.Values, child.projection.Ref.String())
+				}
+			}
+		}
+		binding.Present = len(p.selectValues(start, selector, false)) > 0
+		if binding.Present {
+			binding.Presence = SourcePresent
+		}
+		projection.Fields[field.Name] = binding
+		if field.List {
+			projection.Collections[field.Name] = collectionFromFieldBinding(field.Name, binding)
+		}
+	}
 	for _, record := range p.records {
 		for _, field := range record.typ.Fields {
 			if field.Record != nil {
 				record.projection.Fields[field.Name] = p.recordFieldBinding(record, field)
 			}
 			if field.RecordContains != nil {
-				selected := p.selectValues(record.selection, field.RecordContains.Select, true)
-				binding := FieldBinding{FieldName: field.Name, Kind: BindingKindSectionList, Presence: SourceMissing}
-				for _, selection := range selected {
-					for _, child := range byTypeValue[field.TypeName][selection.value] {
-						if child.valid && child.parent == record {
-							binding.ChildRefs = append(binding.ChildRefs, child.projection.Ref)
-							binding.Values = append(binding.Values, child.projection.Ref.String())
-						}
-					}
-				}
-				binding.Present = len(p.selectValues(record.selection, field.RecordContains.Select, false)) > 0
-				if binding.Present {
-					binding.Presence = SourcePresent
-				}
-				record.projection.Fields[field.Name] = binding
-				if field.List {
-					record.projection.Collections[field.Name] = collectionFromFieldBinding(field.Name, binding)
-				}
+				bindContainment(record, field)
 			}
 		}
 	}
 	if p.rootProjection.Type != nil {
 		for _, field := range p.rootProjection.Type.Fields {
-			if field.RecordContains == nil {
-				continue
-			}
-			binding := FieldBinding{FieldName: field.Name, Kind: BindingKindSectionList, Presence: SourceMissing}
-			for _, selection := range p.selectValues(recordSelection{value: rootOwner.Value}, field.RecordContains.Select, true) {
-				for _, child := range byTypeValue[field.TypeName][selection.value] {
-					if child.valid && child.parent == nil {
-						binding.ChildRefs = append(binding.ChildRefs, child.projection.Ref)
-						binding.Values = append(binding.Values, child.projection.Ref.String())
-					}
-				}
-			}
-			binding.Present = len(p.selectValues(recordSelection{value: rootOwner.Value}, field.RecordContains.Select, false)) > 0
-			if binding.Present {
-				binding.Presence = SourcePresent
-			}
-			p.rootProjection.Fields[field.Name] = binding
-			if field.List {
-				p.rootProjection.Collections[field.Name] = collectionFromFieldBinding(field.Name, binding)
+			if field.RecordContains != nil {
+				bindContainment(nil, field)
 			}
 		}
 	}
@@ -299,6 +290,5 @@ func (p *PreparedDocument) recordProjectionForCaller(record *recordProjection) *
 }
 
 func IsReservedNodeSelector(fragment string) bool {
-	return strings.HasPrefix(fragment, "struct:") || strings.HasPrefix(fragment, "node:") || isRecordSelector(fragment)
+	return strings.HasPrefix(fragment, "struct:") || strings.HasPrefix(fragment, "node:") || IsRecordSelector(fragment)
 }
-func IsRecordSelector(fragment string) bool { return isRecordSelector(fragment) }

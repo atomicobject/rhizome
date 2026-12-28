@@ -233,25 +233,29 @@ func (e *executor) resolveSectionField(ctx context.Context, node *noteRecord, fi
 			return nil, false
 		}
 	}
+	return e.resolveSectionMatches(ctx, node.TypeName, field, sections, gqlField.SelectionSet, path)
+}
+
+func (e *executor) resolveSectionMatches(ctx context.Context, typeName string, field *ontoschema.Field, sections []*sectionRecord, set ast.SelectionSet, path []string) (any, bool) {
 	if field.SectionRequired && len(sections) == 0 {
-		e.addError(path, fmt.Sprintf("required section %s.%s is missing", node.TypeName, field.Name))
+		e.addError(path, fmt.Sprintf("required section %s.%s is missing", typeName, field.Name))
 		return nil, false
 	}
 	if !field.List && len(sections) > 1 {
-		e.addError(path, fmt.Sprintf("section %s.%s must match a single heading", node.TypeName, field.Name))
+		e.addError(path, fmt.Sprintf("section %s.%s must match a single heading", typeName, field.Name))
 		return nil, false
 	}
 	if field.List {
 		out := make([]any, 0, len(sections))
 		for _, section := range sections {
-			out = append(out, e.resolveSectionSelectionSet(ctx, section, gqlField.SelectionSet, path))
+			out = append(out, e.resolveSectionSelectionSet(ctx, section, set, path))
 		}
 		return out, true
 	}
 	if len(sections) == 0 {
 		return nil, true
 	}
-	return e.resolveSectionSelectionSet(ctx, sections[0], gqlField.SelectionSet, path), true
+	return e.resolveSectionSelectionSet(ctx, sections[0], set, path), true
 }
 
 func (e *executor) resolveSectionSelectionSet(ctx context.Context, node *sectionRecord, set ast.SelectionSet, path []string) map[string]any {
@@ -352,50 +356,43 @@ func (e *executor) resolveSectionNodeField(ctx context.Context, node *sectionRec
 			return e.resolveLocalGraphSelectionSet(ctx, e.sectionNodeRef(node), field, path), true, true
 		case "children":
 			heading := node.Node != nil && node.Node.Level != ""
-			if node.Projection != nil && !heading {
-				children := e.sectionRecordsFromProjectionField(node.Projection, node.Note, &ontoschema.Field{Name: "children"})
+			useProjected := node.Projection != nil && !heading
+			var projected []*sectionRecord
+			count := 0
+			if useProjected {
+				projected = e.sectionRecordsFromProjectionField(node.Projection, node.Note, &ontoschema.Field{Name: "children"})
 				if node.Projection.Record != nil {
 					refs, _ := node.Projection.Prepared.Children(ref)
-					children = nil
+					projected = nil
 					for _, childRef := range refs {
 						child, err := node.Projection.Prepared.ProjectBound(childRef)
 						if err == nil {
-							children = append(children, e.sectionRecordFromProjection(node.Note, child))
+							projected = append(projected, e.sectionRecordFromProjection(node.Note, child))
 						}
 					}
 				}
-				first := 20
-				if args := e.fieldArgs(field); args != nil {
-					first = intValue(args["first"], 20)
+				count = len(projected)
+			} else if node.Node != nil {
+				count = len(node.Node.Children)
+			}
+			if first := intValue(e.fieldArgs(field)["first"], 20); first > 0 {
+				count = min(count, first)
+			}
+			out := make([]any, 0, count)
+			for i := range count {
+				var child *sectionRecord
+				if useProjected {
+					child = projected[i]
+				} else {
+					heading := node.Node.Children[i]
+					child = &sectionRecord{
+						Node:         heading,
+						Note:         node.Note,
+						TypeName:     e.childSectionType(node, heading),
+						PropertyCase: node.PropertyCase,
+					}
 				}
-				if first > 0 && len(children) > first {
-					children = children[:first]
-				}
-				out := make([]any, 0, len(children))
-				for _, child := range children {
-					out = append(out, e.resolveSectionSelectionSet(ctx, child, field.SelectionSet, path))
-				}
-				return out, true, true
-			}
-			if node.Node == nil {
-				return []any{}, true, true
-			}
-			first := 20
-			if args := e.fieldArgs(field); args != nil {
-				first = intValue(args["first"], 20)
-			}
-			children := node.Node.Children
-			if first > 0 && len(children) > first {
-				children = children[:first]
-			}
-			out := make([]any, 0, len(children))
-			for _, child := range children {
-				out = append(out, e.resolveSectionSelectionSet(ctx, &sectionRecord{
-					Node:         child,
-					Note:         node.Note,
-					TypeName:     e.childSectionType(node, child),
-					PropertyCase: node.PropertyCase,
-				}, field.SelectionSet, path))
+				out = append(out, e.resolveSectionSelectionSet(ctx, child, field.SelectionSet, path))
 			}
 			return out, true, true
 		default:
@@ -441,25 +438,7 @@ func (e *executor) resolveSectionNodeField(ctx context.Context, node *sectionRec
 				return nil, false
 			}
 		}
-		if schemaField.SectionRequired && len(matches) == 0 {
-			e.addError(path, fmt.Sprintf("required section %s.%s is missing", node.TypeName, field.Name))
-			return nil, false
-		}
-		if !schemaField.List && len(matches) > 1 {
-			e.addError(path, fmt.Sprintf("section %s.%s must match a single heading", node.TypeName, field.Name))
-			return nil, false
-		}
-		if schemaField.List {
-			out := make([]any, 0, len(matches))
-			for _, match := range matches {
-				out = append(out, e.resolveSectionSelectionSet(ctx, match, field.SelectionSet, path))
-			}
-			return out, true
-		}
-		if len(matches) == 0 {
-			return nil, true
-		}
-		return e.resolveSectionSelectionSet(ctx, matches[0], field.SelectionSet, path), true
+		return e.resolveSectionMatches(ctx, node.TypeName, schemaField, matches, field.SelectionSet, path)
 	case ontoschema.FieldKindLink:
 		return e.resolveSectionStructuralField(ctx, node, schemaField, field.SelectionSet, path, e.relationFirst(field))
 	case ontoschema.FieldKindScalar, ontoschema.FieldKindEnum:

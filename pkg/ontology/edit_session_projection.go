@@ -47,6 +47,17 @@ func (s *documentState) documentSnapshot() (*DocumentSnapshot, error) {
 }
 
 func projectSnapshot(snapshot *DocumentSnapshot, schema *ontoschema.Schema, ref NodeRef, allowSelectorRecovery bool) (*NodeProjection, error) {
+	projection, err := resolveEditProjection(snapshot, schema, ref, allowSelectorRecovery)
+	if err != nil {
+		return nil, err
+	}
+	if err := validateResolvedProjectionRef(ref, projection.Ref); err != nil {
+		return nil, err
+	}
+	return projection, nil
+}
+
+func resolveEditProjection(snapshot *DocumentSnapshot, schema *ontoschema.Schema, ref NodeRef, allowSelectorRecovery bool) (*NodeProjection, error) {
 	projection, err := ProjectNodeFromSnapshot(snapshot, schema, ref)
 	if err != nil {
 		return nil, err
@@ -60,9 +71,6 @@ func projectSnapshot(snapshot *DocumentSnapshot, schema *ontoschema.Schema, ref 
 			return nil, fmt.Errorf("missing selector-matched note projection for %s", ref.String())
 		}
 		projection = recovered
-	}
-	if err := validateResolvedProjectionRef(ref, projection.Ref); err != nil {
-		return nil, err
 	}
 	return projection, nil
 }

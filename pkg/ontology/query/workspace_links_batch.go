@@ -2,7 +2,6 @@ package query
 
 import (
 	"context"
-	"sort"
 	"strings"
 
 	"github.com/atomicobject/rhizome/pkg/ontology"
@@ -423,11 +422,7 @@ func leanWorkspaceFieldsFromProjection(projection *ontology.NodeProjection) []on
 	if projection == nil || len(projection.Fields) == 0 {
 		return nil
 	}
-	names := make([]string, 0, len(projection.Fields))
-	for name := range projection.Fields {
-		names = append(names, name)
-	}
-	sort.Strings(names)
+	names := sortedStringKeys(projection.Fields)
 	ownerType := firstNonEmpty(projection.ResolvedType, projection.Ref.TypeName)
 	if projection.Type != nil {
 		ownerType = projection.Type.Name

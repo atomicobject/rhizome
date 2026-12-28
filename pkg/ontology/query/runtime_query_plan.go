@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"github.com/atomicobject/rhizome/pkg/diag"
+	"github.com/atomicobject/rhizome/pkg/ontology/pushdown"
 	"github.com/atomicobject/rhizome/pkg/ontology/readmodel"
 	ontoschema "github.com/atomicobject/rhizome/pkg/ontology/schema"
 	"github.com/vektah/gqlparser/v2/ast"
@@ -13,7 +14,7 @@ import (
 func (e *executor) ontologyQueryPlan(ctx context.Context, args map[string]any) OntologyQueryPlan {
 	typeName := strings.TrimSpace(stringValue(args["type"]))
 	e = e.withInterfaceLinkResolver(typeName)
-	first := boundedFirst(args["first"], 20, publicRootFirstMax)
+	first := boundedInt(args["first"], 20, publicRootFirstMax)
 	root := ""
 	if typeName != "" {
 		root = queryRootFieldName(typeName)
@@ -35,13 +36,9 @@ func (e *executor) ontologyQueryPlan(ctx context.Context, args map[string]any) O
 		plan.Warnings = append(plan.Warnings, diag.Warning{Code: "unsupported_root_role", Message: "indexed root planning applies to note and embedded-node roots"})
 		return plan
 	}
-	queryArgs := map[string]any{"first": first}
-	if filters, ok := args["filters"].([]any); ok {
-		queryArgs["filters"] = filters
-	}
-	if sortSpec, ok := args["sort"].([]any); ok {
-		queryArgs["sort"] = sortSpec
-	}
+	filters := rootFilterInputs(anyList(args["filters"]))
+	sorts := rootSortInputs(anyList(args["sort"]))
+	queryArgs := map[string]any{"first": first, "filters": filters, "sort": sorts}
 	if len(interfaceTypes) > 0 {
 		if err := e.validateInterfaceRootConstraints(ctx, typeName, queryArgs); err != nil {
 			plan.Warnings = append(plan.Warnings, diag.Warning{Code: "unsupported_interface_constraint", Message: err.Error()})
@@ -52,10 +49,9 @@ func (e *executor) ontologyQueryPlan(ctx context.Context, args map[string]any) O
 		return plan
 	}
 	rootPlan := e.indexedOntologyNodeRootPlan(ctx, typeName, queryArgs)
-	residualFilters, residualSort, planWarnings := graphqlFiltersFromInputs(rootPlan.residual), graphqlSortsFromInputs(rootPlan.sort), rootPlan.warnings
-	plan.Warnings = append(plan.Warnings, planWarnings...)
-	plan.PushedFilters, plan.ResidualFilters = explainFilterPlan(args["filters"], residualFilters)
-	plan.PushedSort, plan.ResidualSort = explainSortPlan(args["sort"], residualSort)
+	plan.Warnings = append(plan.Warnings, rootPlan.warnings...)
+	plan.PushedFilters, plan.ResidualFilters = splitPlanTerms(explainFilters(filters), explainFilters(rootPlan.residual))
+	plan.PushedSort, plan.ResidualSort = splitPlanTerms(explainSort(sorts), explainSort(rootPlan.sort))
 	if len(plan.ResidualFilters) > 0 || len(plan.ResidualSort) > 0 {
 		plan.Execution = "indexed_with_residual"
 		plan.Warnings = append(plan.Warnings, diag.Warning{Code: "residual_constraints", Message: "some filters or sort terms cannot be pushed into indexed field rows"})
@@ -106,9 +102,7 @@ func selectionSetFromNames(names []string) ast.SelectionSet {
 	return out
 }
 
-func explainFilterPlan(raw any, residual any) ([]string, []string) {
-	all := explainFilters(raw)
-	residualItems := explainFilters(residual)
+func splitPlanTerms(all, residualItems []string) ([]string, []string) {
 	if len(residualItems) == 0 {
 		return all, nil
 	}
@@ -127,65 +121,32 @@ func explainFilterPlan(raw any, residual any) ([]string, []string) {
 	return pushed, residualItems
 }
 
-func explainSortPlan(raw any, residual any) ([]string, []string) {
-	all := explainSort(raw)
-	residualItems := explainSort(residual)
-	if len(residualItems) == 0 {
-		return all, nil
-	}
-	residualSet := map[string]int{}
-	for _, item := range residualItems {
-		residualSet[item]++
-	}
-	pushed := make([]string, 0, len(all))
-	for _, item := range all {
-		if residualSet[item] > 0 {
-			residualSet[item]--
-			continue
-		}
-		pushed = append(pushed, item)
-	}
-	return pushed, residualItems
-}
-
-func explainFilters(raw any) []string {
-	items, ok := raw.([]any)
-	if !ok || len(items) == 0 {
+func explainFilters(inputs []pushdown.FilterInput) []string {
+	if len(inputs) == 0 {
 		return nil
 	}
-	out := make([]string, 0, len(items))
-	for _, item := range items {
-		filter, ok := item.(map[string]any)
-		if !ok {
-			continue
-		}
-		fieldName := strings.TrimSpace(stringValue(filter["field"]))
-		op := strings.TrimSpace(stringValue(filter["op"]))
+	out := make([]string, 0, len(inputs))
+	for _, input := range inputs {
+		op := strings.TrimSpace(input.Op)
 		if op == "" {
 			op = "eq"
 		}
-		out = append(out, fieldName+" "+op)
+		out = append(out, strings.TrimSpace(input.Field)+" "+op)
 	}
 	return out
 }
 
-func explainSort(raw any) []string {
-	items, ok := raw.([]any)
-	if !ok || len(items) == 0 {
+func explainSort(inputs []pushdown.SortInput) []string {
+	if len(inputs) == 0 {
 		return nil
 	}
-	out := make([]string, 0, len(items))
-	for _, item := range items {
-		sortSpec, ok := item.(map[string]any)
-		if !ok {
-			continue
-		}
-		fieldName := strings.TrimSpace(stringValue(sortSpec["field"]))
-		direction := strings.TrimSpace(stringValue(sortSpec["direction"]))
+	out := make([]string, 0, len(inputs))
+	for _, input := range inputs {
+		direction := strings.TrimSpace(input.Direction)
 		if direction == "" {
 			direction = "asc"
 		}
-		out = append(out, fieldName+" "+strings.ToLower(direction))
+		out = append(out, strings.TrimSpace(input.Field)+" "+strings.ToLower(direction))
 	}
 	return out
 }

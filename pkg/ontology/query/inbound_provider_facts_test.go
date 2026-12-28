@@ -34,7 +34,7 @@ func TestInboundSectionNeighborsUseProviderLinksForMarkdownSources(t *testing.T)
 			reader := &inboundProviderFactsReader{Note: &obsidian.Note{}, reads: map[string]int{}}
 			deps := env.deps(nil)
 			deps.NoteFormats, deps.NoteReader = formats, reader
-			loaders, err := newLoaders(deps, env.schema)
+			loaders, err := newLoadersWithSharedPaths(deps, env.schema, nil)
 			require.NoError(t, err)
 			exec := &executor{deps: deps, loaders: loaders, schema: env.schema}
 

@@ -29,12 +29,6 @@ func (e *executor) resolveOntologyRuntimeSelectionSet(ctx context.Context, set a
 	for _, selection := range set {
 		field, ok := selection.(*ast.Field)
 		if !ok {
-			if frag, ok := selection.(*ast.InlineFragment); ok {
-				for k, v := range e.resolveOntologyRuntimeSelectionSet(ctx, frag.SelectionSet, path) {
-					out[k] = v
-				}
-				continue
-			}
 			e.addError(path, "unsupported selection on OntologyRuntime")
 			continue
 		}
@@ -55,7 +49,7 @@ func (e *executor) resolveOntologyRuntimeSelectionSet(ctx context.Context, set a
 			}
 			out[key] = e.resolveOntologyTypeSelectionSet(nt, field.SelectionSet, childPath)
 		case "types":
-			first := boundedFirst(args["first"], 50, 200)
+			first := boundedInt(args["first"], 50, 200)
 			typeNames := make([]string, 0, len(e.schema.Types))
 			for name, nt := range e.schema.Types {
 				if nt != nil {
@@ -85,7 +79,7 @@ func (e *executor) resolveOntologyRuntimeSelectionSet(ctx context.Context, set a
 			out[key] = e.resolveAuthoringGuideSelectionSet(guide, field.SelectionSet, childPath)
 		case "nextId":
 			typeName := strings.TrimSpace(stringValue(args["type"]))
-			count := boundedFirst(args["count"], 1, idalloc.MaxBatchCount)
+			count := boundedInt(args["count"], 1, idalloc.MaxBatchCount)
 			paths := runtimeStringList(args["paths"])
 			next := unavailableNextID(typeName, "ontology_runtime_unavailable", "ontology runtime provider is unavailable")
 			if e.deps.OntologyRuntime != nil {
@@ -235,29 +229,14 @@ func (e *executor) resolveOntologyFieldSelectionSet(f *ontoschema.Field, set ast
 
 func (e *executor) resolveOntologyFieldCapabilitySelectionSet(f *ontoschema.Field, set ast.SelectionSet, path []string) map[string]any {
 	out := map[string]any{}
-	capability, ok := ontoschema.FieldQueryCapabilityForField(e.schema, f)
+	capability, _ := ontoschema.FieldQueryCapabilityForField(e.schema, f)
 	for _, field := range runtimeFields(set) {
 		key := responseKey(field)
-		if !ok {
-			switch field.Name {
-			case "__typename":
-				out[key] = field.ObjectDefinition.Name
-			case "filterOps", "indexedFilterOps", "residualFilterOps":
-				out[key] = []any{}
-			case "sortable", "groupable":
-				out[key] = false
-			case "valueKind", "targetType", "enumName":
-				out[key] = nil
-			default:
-				e.addError(append(path, key), fmt.Sprintf("unsupported ontology field capability field %q", field.Name))
-			}
-			continue
-		}
 		switch field.Name {
 		case "__typename":
 			out[key] = field.ObjectDefinition.Name
 		case "valueKind":
-			out[key] = capability.ValueKind
+			out[key] = nullableString(capability.ValueKind)
 		case "filterOps":
 			out[key] = stringsSliceAny(capability.FilterOps)
 		case "indexedFilterOps":

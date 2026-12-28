@@ -1,18 +1,13 @@
 package schema
 
 import (
-	"os"
-	"path/filepath"
 	"testing"
 
 	"github.com/stretchr/testify/require"
 )
 
 func TestLoadSchema_CompilesCheckboxItemContainsField(t *testing.T) {
-	root := t.TempDir()
-	dir := filepath.Join(root, ".rhizome", "ontology")
-	require.NoError(t, os.MkdirAll(dir, 0o755))
-	require.NoError(t, os.WriteFile(filepath.Join(dir, "actions.graphql"), []byte(`
+	schema, err := loadSDL(t, `
 type ActionItem implements Section @node(locator: EMBEDDED) {
   id: ID!
   notePath: String!
@@ -27,9 +22,7 @@ type Conversation @node(paths: ["meetings/*.md"]) {
   title: String!
   actionItems: [ActionItem!] @contains(shape: CHECKBOX_ITEM, marker: "#action-item")
 }
-`), 0o644))
-
-	schema, err := LoadSchema(root)
+`)
 	require.NoError(t, err)
 	field := schema.Types["Conversation"].ByName["actionItems"]
 	require.NotNil(t, field)
@@ -42,10 +35,7 @@ type Conversation @node(paths: ["meetings/*.md"]) {
 }
 
 func TestLoadSchema_CompilesGlobalItemSourceOnEmbeddedNode(t *testing.T) {
-	root := t.TempDir()
-	dir := filepath.Join(root, ".rhizome", "ontology")
-	require.NoError(t, os.MkdirAll(dir, 0o755))
-	require.NoError(t, os.WriteFile(filepath.Join(dir, "actions.graphql"), []byte(`
+	schema, err := loadSDL(t, `
 type ActionItem implements Section @node(locator: EMBEDDED) @source(shape: CHECKBOX_ITEM, marker: "#action-item") {
   id: ID!
   notePath: String!
@@ -55,9 +45,7 @@ type ActionItem implements Section @node(locator: EMBEDDED) @source(shape: CHECK
   children(first: Int = 20): [Section!]!
   done: Boolean! @field(sourceKind: CHECKBOX)
 }
-`), 0o644))
-
-	schema, err := LoadSchema(root)
+`)
 	require.NoError(t, err)
 	actionItem := schema.Types["ActionItem"]
 	require.NotNil(t, actionItem)
@@ -66,10 +54,7 @@ type ActionItem implements Section @node(locator: EMBEDDED) @source(shape: CHECK
 }
 
 func TestLoadSchema_CompilesGlobalSourcePathsToMatchers(t *testing.T) {
-	root := t.TempDir()
-	dir := filepath.Join(root, ".rhizome", "ontology")
-	require.NoError(t, os.MkdirAll(dir, 0o755))
-	require.NoError(t, os.WriteFile(filepath.Join(dir, "actions.graphql"), []byte(`
+	schema, err := loadSDL(t, `
 type ActionItem implements Section @node(locator: EMBEDDED) @source(shape: CHECKBOX_ITEM, marker: "#action-item", paths: ["notes/work/**/*.md"]) {
   id: ID!
   notePath: String!
@@ -78,9 +63,7 @@ type ActionItem implements Section @node(locator: EMBEDDED) @source(shape: CHECK
   content: String!
   children(first: Int = 20): [Section!]!
 }
-`), 0o644))
-
-	schema, err := LoadSchema(root)
+`)
 	require.NoError(t, err)
 	actionItem := schema.Types["ActionItem"]
 	require.NotNil(t, actionItem)
@@ -91,25 +74,16 @@ type ActionItem implements Section @node(locator: EMBEDDED) @source(shape: CHECK
 }
 
 func TestLoadSchema_RejectsGlobalSourceOnFileBackedNode(t *testing.T) {
-	root := t.TempDir()
-	dir := filepath.Join(root, ".rhizome", "ontology")
-	require.NoError(t, os.MkdirAll(dir, 0o755))
-	require.NoError(t, os.WriteFile(filepath.Join(dir, "bad.graphql"), []byte(`
+	_, err := loadSDL(t, `
 type DailyNote @node(paths: ["notes/*.md"]) @source(shape: CHECKBOX_ITEM, marker: "#action-item") {
   title: String!
 }
-`), 0o644))
-
-	_, err := LoadSchema(root)
-	require.Error(t, err)
+`)
 	requireCompileError(t, err, "source_node_role")
 }
 
 func TestLoadSchema_RejectsGlobalItemSourceWithoutMarker(t *testing.T) {
-	root := t.TempDir()
-	dir := filepath.Join(root, ".rhizome", "ontology")
-	require.NoError(t, os.MkdirAll(dir, 0o755))
-	require.NoError(t, os.WriteFile(filepath.Join(dir, "bad.graphql"), []byte(`
+	_, err := loadSDL(t, `
 type ActionItem implements Section @node(locator: EMBEDDED) @source(shape: CHECKBOX_ITEM) {
   id: ID!
   notePath: String!
@@ -118,18 +92,12 @@ type ActionItem implements Section @node(locator: EMBEDDED) @source(shape: CHECK
   content: String!
   children(first: Int = 20): [Section!]!
 }
-`), 0o644))
-
-	_, err := LoadSchema(root)
-	require.Error(t, err)
+`)
 	requireCompileError(t, err, "source_marker")
 }
 
 func TestLoadSchema_RejectsSingularItemContainsField(t *testing.T) {
-	root := t.TempDir()
-	dir := filepath.Join(root, ".rhizome", "ontology")
-	require.NoError(t, os.MkdirAll(dir, 0o755))
-	require.NoError(t, os.WriteFile(filepath.Join(dir, "bad.graphql"), []byte(`
+	_, err := loadSDL(t, `
 type ActionItem implements Section @node(locator: EMBEDDED) {
   id: ID!
   notePath: String!
@@ -143,18 +111,12 @@ type Conversation @node(paths: ["meetings/*.md"]) {
   title: String!
   actionItem: ActionItem @contains(shape: CHECKBOX_ITEM, marker: "#action-item")
 }
-`), 0o644))
-
-	_, err := LoadSchema(root)
-	require.Error(t, err)
+`)
 	requireCompileError(t, err, "contains_item_list")
 }
 
 func TestLoadSchema_RejectsItemContainsFieldWithoutMarker(t *testing.T) {
-	root := t.TempDir()
-	dir := filepath.Join(root, ".rhizome", "ontology")
-	require.NoError(t, os.MkdirAll(dir, 0o755))
-	require.NoError(t, os.WriteFile(filepath.Join(dir, "bad.graphql"), []byte(`
+	_, err := loadSDL(t, `
 type ActionItem implements Section @node(locator: EMBEDDED) {
   id: ID!
   notePath: String!
@@ -168,18 +130,12 @@ type Conversation @node(paths: ["meetings/*.md"]) {
   title: String!
   actionItems: [ActionItem!] @contains(shape: CHECKBOX_ITEM)
 }
-`), 0o644))
-
-	_, err := LoadSchema(root)
-	require.Error(t, err)
+`)
 	requireCompileError(t, err, "contains_item_marker")
 }
 
 func TestLoadSchema_AllowsSectionScopedListItemContainsWithoutMarker(t *testing.T) {
-	root := t.TempDir()
-	dir := filepath.Join(root, ".rhizome", "ontology")
-	require.NoError(t, os.MkdirAll(dir, 0o755))
-	require.NoError(t, os.WriteFile(filepath.Join(dir, "schema.graphql"), []byte(`
+	schema, err := loadSDL(t, `
 type AcceptanceCriterion implements Section @node(locator: EMBEDDED) {
   acTitle: String @field(sourceKind: ITEM_TITLE)
   summary: String! @field(sourceKind: ITEM_SUMMARY)
@@ -193,9 +149,7 @@ type AcceptanceCriteriaSection implements Section {
 type Spec @node(paths: ["specs/*.md"]) {
   acceptanceCriteria: AcceptanceCriteriaSection @contains(level: H2, heading: "Acceptance Criteria")
 }
-`), 0o644))
-
-	schema, err := LoadSchema(root)
+`)
 	require.NoError(t, err)
 	field := schema.Types["AcceptanceCriteriaSection"].ByName["criteria"]
 	require.Equal(t, EmbeddedSourceShapeListItem, field.EmbeddedSourceShape)

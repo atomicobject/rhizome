@@ -176,8 +176,6 @@ func compileRecordReferences(dir *ast.Directive) (*RecordReferenceBinding, error
 		if !recordPropertyName.MatchString(ref.MatchName) {
 			return nil, recordBindingError("matchName must name one property")
 		}
-	}
-	if ref.MatchName != "" {
 		ref.MatchPath = RecordSelector{Text: ref.MatchName, Steps: []RecordSelectorStep{{Name: ref.MatchName}}}
 	}
 	tags := map[string]bool{}

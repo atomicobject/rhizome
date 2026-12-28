@@ -1,7 +1,6 @@
 package query
 
 import (
-	"sort"
 	"strings"
 
 	"github.com/atomicobject/rhizome/pkg/ontology/noderead"
@@ -64,6 +63,21 @@ func (e *executor) compileNoteSelectionNeeds(set ast.SelectionSet, sourceTypes [
 		case ontoschema.FieldKindNeighbor, ontoschema.FieldKindReverse:
 			needs.NeedTypes = true
 		}
+	}
+
+	hydrationTypes := func(types []string, condition string) []string {
+		condition = strings.TrimSpace(condition)
+		if condition == "" || condition == "Node" || condition == "Note" || condition == "NoteNode" {
+			return types
+		}
+		needs.NeedTypes = true
+		if condition == "UntypedNote" {
+			return nil
+		}
+		if len(types) == 0 {
+			return e.possibleConcreteTypes(condition)
+		}
+		return intersectStrings(types, e.possibleConcreteTypes(condition))
 	}
 
 	var visit func(ast.SelectionSet, []string, map[string]bool)
@@ -146,17 +160,7 @@ func (e *executor) compileNoteSelectionNeeds(set ast.SelectionSet, sourceTypes [
 					}
 				}
 			case *ast.InlineFragment:
-				fragmentTypes := types
-				if cond := strings.TrimSpace(current.TypeCondition); cond != "" && cond != "Node" && cond != "Note" && cond != "NoteNode" {
-					needs.NeedTypes = true
-					if cond == "UntypedNote" {
-						fragmentTypes = nil
-					} else if len(types) == 0 {
-						fragmentTypes = e.possibleConcreteTypes(cond)
-					} else {
-						fragmentTypes = intersectStrings(types, e.possibleConcreteTypes(cond))
-					}
-				}
+				fragmentTypes := hydrationTypes(types, current.TypeCondition)
 				visit(current.SelectionSet, fragmentTypes, seenFragments)
 			case *ast.FragmentSpread:
 				if seenFragments[current.Name] {
@@ -166,17 +170,7 @@ func (e *executor) compileNoteSelectionNeeds(set ast.SelectionSet, sourceTypes [
 				if fragment == nil {
 					continue
 				}
-				fragmentTypes := types
-				if cond := strings.TrimSpace(fragment.TypeCondition); cond != "" && cond != "Node" && cond != "Note" && cond != "NoteNode" {
-					needs.NeedTypes = true
-					if cond == "UntypedNote" {
-						fragmentTypes = nil
-					} else if len(types) == 0 {
-						fragmentTypes = e.possibleConcreteTypes(cond)
-					} else {
-						fragmentTypes = intersectStrings(types, e.possibleConcreteTypes(cond))
-					}
-				}
+				fragmentTypes := hydrationTypes(types, fragment.TypeCondition)
 				seenFragments[current.Name] = true
 				visit(fragment.SelectionSet, fragmentTypes, seenFragments)
 				delete(seenFragments, current.Name)
@@ -240,18 +234,10 @@ func (e *executor) compileNoteSelectionNeeds(set ast.SelectionSet, sourceTypes [
 	}
 
 	if !needs.AllProperties && len(props) > 0 {
-		needs.OnlyProperties = make([]string, 0, len(props))
-		for name := range props {
-			needs.OnlyProperties = append(needs.OnlyProperties, name)
-		}
-		sort.Strings(needs.OnlyProperties)
+		needs.OnlyProperties = sortedStringKeys(props)
 	}
 	if len(catalog) > 0 {
-		needs.CatalogFields = make([]string, 0, len(catalog))
-		for name := range catalog {
-			needs.CatalogFields = append(needs.CatalogFields, name)
-		}
-		sort.Strings(needs.CatalogFields)
+		needs.CatalogFields = sortedStringKeys(catalog)
 	}
 	return needs
 }
@@ -328,10 +314,7 @@ func (e *executor) selectionNoteAssessmentNeed(set ast.SelectionSet, sourceTypes
 					}
 				}
 			case *ast.InlineFragment:
-				fragmentTypes := types
-				if cond := strings.TrimSpace(current.TypeCondition); cond != "" && cond != "Node" && cond != "Note" && cond != "NoteNode" {
-					fragmentTypes = intersectStrings(types, e.possibleConcreteTypes(cond))
-				}
+				fragmentTypes := e.fragmentSourceTypes(types, strings.TrimSpace(current.TypeCondition))
 				visit(current.SelectionSet, fragmentTypes, seenFragments)
 			case *ast.FragmentSpread:
 				if seenFragments[current.Name] {
@@ -341,10 +324,7 @@ func (e *executor) selectionNoteAssessmentNeed(set ast.SelectionSet, sourceTypes
 				if fragment == nil {
 					continue
 				}
-				fragmentTypes := types
-				if cond := strings.TrimSpace(fragment.TypeCondition); cond != "" && cond != "Node" && cond != "Note" && cond != "NoteNode" {
-					fragmentTypes = intersectStrings(types, e.possibleConcreteTypes(cond))
-				}
+				fragmentTypes := e.fragmentSourceTypes(types, strings.TrimSpace(fragment.TypeCondition))
 				seenFragments[current.Name] = true
 				visit(fragment.SelectionSet, fragmentTypes, seenFragments)
 				delete(seenFragments, current.Name)

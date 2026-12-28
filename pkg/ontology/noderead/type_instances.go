@@ -162,22 +162,20 @@ func (s *Scope) typeInstances(ctx context.Context, req TypeInstancesRequest, doc
 		}
 	}
 	if usePlan {
-		items, ok, err := s.planTypeItems(ctx, typeName, noteType, committedReq)
+		items, err := s.planTypeItems(ctx, typeName, committedReq)
 		if err != nil {
 			return ontology.TypeListResult{}, err
 		}
-		if ok {
-			if useOverlay {
-				if len(items) > overlayTypeInstancesPlanLimit {
-					return ontology.TypeListResult{}, fmt.Errorf("overlay type listing exceeds %d committed candidates; narrow the requested filter", overlayTypeInstancesPlanLimit)
-				}
-				items, err = s.mergeOverlayTypeItemsLocked(ctx, typeName, items, req)
-				if err != nil {
-					return ontology.TypeListResult{}, err
-				}
+		if useOverlay {
+			if len(items) > overlayTypeInstancesPlanLimit {
+				return ontology.TypeListResult{}, fmt.Errorf("overlay type listing exceeds %d committed candidates; narrow the requested filter", overlayTypeInstancesPlanLimit)
 			}
-			return ontology.TypeListResult{TypeDoc: doc, Count: len(items), IssueCount: s.issueCountForItems(items), Items: items}, nil
+			items, err = s.mergeOverlayTypeItemsLocked(ctx, typeName, items, req)
+			if err != nil {
+				return ontology.TypeListResult{}, err
+			}
 		}
+		return ontology.TypeListResult{TypeDoc: doc, Count: len(items), IssueCount: s.issueCountForItems(items), Items: items}, nil
 	}
 	items, err := s.typeItems(ctx, typeName, noteType, committedReq.Limit)
 	if err != nil {
@@ -196,10 +194,8 @@ func (s *Scope) typeInstances(ctx context.Context, req TypeInstancesRequest, doc
 	return result, nil
 }
 
-// planTypeItems pushes filter/sort/page through the indexed plan when the
-// catalog has rows for the type. Returns (nil, false, nil) when the store is
-// not catalog-backed; callers fall back to the non-plan path.
-func (s *Scope) planTypeItems(ctx context.Context, typeName string, noteType *ontoschema.NoteType, req TypeInstancesRequest) ([]ontology.NodeListItem, bool, error) {
+// planTypeItems pushes filtering, sorting and paging through the indexed plan.
+func (s *Scope) planTypeItems(ctx context.Context, typeName string, req TypeInstancesRequest) ([]ontology.NodeListItem, error) {
 	catalogStore := s.service.Store
 	plan := readmodel.NodeQueryPlan{
 		TypeNames:  []string{typeName},
@@ -210,20 +206,19 @@ func (s *Scope) planTypeItems(ctx context.Context, typeName string, noteType *on
 	}
 	rows, err := catalogStore.OntologyNodesByTypePlan(ctx, plan)
 	if err != nil {
-		return nil, true, err
+		return nil, err
 	}
 	items, err := s.catalogListItemsLocked(ctx, rows)
 	if err != nil {
-		return nil, true, err
+		return nil, err
 	}
 	s.diagnostics.CatalogHits += len(items)
-	return items, true, nil
+	return items, nil
 }
 
 func (s *Scope) typeItems(ctx context.Context, typeName string, noteType *ontoschema.NoteType, limit int) ([]ontology.NodeListItem, error) {
 	if noteType != nil && noteType.Role == ontoschema.TypeRoleEmbeddedNode {
-		items, _, err := s.catalogTypeItems(ctx, typeName, limit)
-		return items, err
+		return s.catalogTypeItems(ctx, typeName, limit)
 	}
 	pathsList, err := s.service.Store.OntologyPathsByType(ctx, typeName, limit)
 	if err != nil {
@@ -243,7 +238,7 @@ func (s *Scope) typeItems(ctx context.Context, typeName string, noteType *ontosc
 	return items, nil
 }
 
-func (s *Scope) catalogTypeItems(ctx context.Context, typeName string, limit int) ([]ontology.NodeListItem, bool, error) {
+func (s *Scope) catalogTypeItems(ctx context.Context, typeName string, limit int) ([]ontology.NodeListItem, error) {
 	catalogStore := s.service.Store
 	var rows []readmodel.NodeRow
 	var err error
@@ -253,19 +248,19 @@ func (s *Scope) catalogTypeItems(ctx context.Context, typeName string, limit int
 		rows, err = catalogStore.OntologyNodesByType(ctx, typeName)
 	}
 	if err != nil {
-		return nil, true, err
+		return nil, err
 	}
 	if len(rows) == 0 {
-		return nil, true, nil
+		return nil, nil
 	}
 	items, err := s.catalogListItemsLocked(ctx, rows)
 	if err != nil {
-		return nil, true, err
+		return nil, err
 	}
 	sortNodeListItems(items)
 	if limit > 0 && len(items) > limit {
 		items = items[:limit]
 	}
 	s.diagnostics.CatalogHits += len(items)
-	return items, true, nil
+	return items, nil
 }

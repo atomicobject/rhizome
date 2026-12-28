@@ -8,7 +8,6 @@ import (
 	ontoschema "github.com/atomicobject/rhizome/pkg/ontology/schema"
 
 	"path/filepath"
-	"sort"
 	"strings"
 	"time"
 )
@@ -77,29 +76,26 @@ func buildIntelOntologyNodeReadModel(schema *ontoschema.Schema, projection *Node
 		}
 		return buildPreparedNodeReadModel(prepared, projection, now, opts)
 	}
-	if projection.Snapshot == nil {
-		rootProjection := projection
-		if strings.TrimSpace(rootProjection.ResolvedType) == "" {
-			if fallback, ok := AsFallbackNoteProjection(rootProjection); ok {
-				rootProjection = fallback
-			}
+	rootProjection := projection
+	if strings.TrimSpace(rootProjection.ResolvedType) == "" {
+		if fallback, ok := AsFallbackNoteProjection(rootProjection); ok {
+			rootProjection = fallback
 		}
-		if strings.TrimSpace(rootProjection.ResolvedType) == "" {
-			return readmodel.NodeReadModel{}, nil
-		}
-		node, err := IntelOntologyNodeForProjection(schema, rootProjection, nil, now)
-		if err != nil {
-			return readmodel.NodeReadModel{}, err
-		}
-		fields, dependencies := IntelOntologyNodeFieldReadModelForProjection(schema, rootProjection, node, now, opts)
-		return readmodel.NodeReadModel{
-			NotePaths:        []string{rootProjection.Ref.NotePath},
-			Nodes:            []readmodel.NodeRow{node},
-			FieldValues:      fields,
-			LinkDependencies: dependencies,
-		}, nil
 	}
-	return readmodel.NodeReadModel{}, nil
+	if strings.TrimSpace(rootProjection.ResolvedType) == "" {
+		return readmodel.NodeReadModel{}, nil
+	}
+	node, err := IntelOntologyNodeForProjection(schema, rootProjection, nil, now)
+	if err != nil {
+		return readmodel.NodeReadModel{}, err
+	}
+	fields, dependencies := IntelOntologyNodeFieldReadModelForProjection(schema, rootProjection, node, now, opts)
+	return readmodel.NodeReadModel{
+		NotePaths:        []string{rootProjection.Ref.NotePath},
+		Nodes:            []readmodel.NodeRow{node},
+		FieldValues:      fields,
+		LinkDependencies: dependencies,
+	}, nil
 }
 
 func semanticChildParent(projection *NodeProjection, parent *NodeProjection) *NodeProjection {
@@ -339,7 +335,7 @@ func OntologyNodeID(ref NodeRef) string {
 // Docs: [[ontology-indexed-read-model-contract#^spec-0040-source-locator]]
 // keeps this as lookup/display identity, not the full graph/cache key.
 func NodeSourceLocator(ref NodeRef) string {
-	ref = normalizeCatalogNodeRef(ref)
+	ref = normalizeLinkNodeRef(ref)
 	if ref.Kind == "" || ref.Kind == NodeKindNote {
 		return ref.String()
 	}
@@ -408,7 +404,7 @@ func nodeCatalogLocatorStatus(ref NodeRef, blockID string) string {
 	if ref.Kind == "" || ref.Kind == NodeKindNote {
 		return string(NodeLocatorLinkable)
 	}
-	if isRecordSelector(ref.Fragment) {
+	if IsRecordSelector(ref.Fragment) {
 		return string(NodeLocatorLinkable)
 	}
 	if ref.Kind == NodeKindEmbedded {
@@ -418,16 +414,6 @@ func nodeCatalogLocatorStatus(ref NodeRef, blockID string) string {
 		return string(NodeLocatorRequiresFix)
 	}
 	return string(NodeLocatorUnsupported)
-}
-
-func normalizeCatalogNodeRef(ref NodeRef) NodeRef {
-	ref.NotePath = strings.TrimSpace(ref.NotePath)
-	ref.Fragment = strings.TrimSpace(ref.Fragment)
-	ref.NodeID = strings.TrimSpace(ref.NodeID)
-	ref.TypeName = strings.TrimSpace(ref.TypeName)
-	ref.ParentID = strings.TrimSpace(ref.ParentID)
-	ref.Structural = strings.TrimSpace(ref.Structural)
-	return ref
 }
 
 func schemaHash(schema *ontoschema.Schema) string {
@@ -440,24 +426,6 @@ func schemaHash(schema *ontoschema.Schema) string {
 func nodeCatalogHash(s string) string {
 	sum := sha256.Sum256([]byte(s))
 	return hex.EncodeToString(sum[:])
-}
-
-func uniqueSortedNodeCatalogStrings(values []string) []string {
-	seen := map[string]struct{}{}
-	out := make([]string, 0, len(values))
-	for _, value := range values {
-		value = strings.TrimSpace(value)
-		if value == "" {
-			continue
-		}
-		if _, ok := seen[value]; ok {
-			continue
-		}
-		seen[value] = struct{}{}
-		out = append(out, value)
-	}
-	sort.Strings(out)
-	return out
 }
 
 func lastPathSegmentForCatalog(path string) string {

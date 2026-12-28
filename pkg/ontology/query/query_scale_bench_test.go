@@ -209,9 +209,10 @@ Anchored in [[%s]].
 	}
 }
 
-func BenchmarkQuery1300_PathOnly(b *testing.B) {
+func benchmarkQuery1300(b *testing.B, query, resultKey string) {
+	b.Helper()
 	fx := buildScaleBenchEnv(b)
-	prepared, errs := Prepare(fx.env.execSchema, `{ claimNote(first: 5000) { path } }`)
+	prepared, errs := Prepare(fx.env.execSchema, query)
 	require.Empty(b, errs)
 	deps := fx.env.deps(nil)
 
@@ -222,34 +223,22 @@ func BenchmarkQuery1300_PathOnly(b *testing.B) {
 		if len(res.Errors) > 0 {
 			b.Fatalf("unexpected errors: %v", res.Errors)
 		}
-		if got := len(res.Data["claimNote"].([]any)); got != fx.claims {
+		if got := len(res.Data[resultKey].([]any)); got != fx.claims {
 			b.Fatalf("expected %d claims, got %d", fx.claims, got)
 		}
 	}
+}
+
+func BenchmarkQuery1300_PathOnly(b *testing.B) {
+	benchmarkQuery1300(b, `{ claimNote(first: 5000) { path } }`, "claimNote")
 }
 
 func BenchmarkQuery1300_SelectiveScalars(b *testing.B) {
-	fx := buildScaleBenchEnv(b)
-	prepared, errs := Prepare(fx.env.execSchema, `{ claimNote(first: 5000) { path title status category } }`)
-	require.Empty(b, errs)
-	deps := fx.env.deps(nil)
-
-	b.ReportAllocs()
-	b.ResetTimer()
-	for b.Loop() {
-		res := Execute(context.Background(), deps, fx.env.schema, prepared)
-		if len(res.Errors) > 0 {
-			b.Fatalf("unexpected errors: %v", res.Errors)
-		}
-		if got := len(res.Data["claimNote"].([]any)); got != fx.claims {
-			b.Fatalf("expected %d claims, got %d", fx.claims, got)
-		}
-	}
+	benchmarkQuery1300(b, `{ claimNote(first: 5000) { path title status category } }`, "claimNote")
 }
 
 func BenchmarkQuery1300_SectionsIndexBacked(b *testing.B) {
-	fx := buildScaleBenchEnv(b)
-	prepared, errs := Prepare(fx.env.execSchema, `{
+	benchmarkQuery1300(b, `{
 		claimNote(first: 5000) {
 			path
 			title
@@ -266,45 +255,15 @@ func BenchmarkQuery1300_SectionsIndexBacked(b *testing.B) {
 				concepts { path title }
 			}
 		}
-	}`)
-	require.Empty(b, errs)
-	deps := fx.env.deps(nil)
-
-	b.ReportAllocs()
-	b.ResetTimer()
-	for b.Loop() {
-		res := Execute(context.Background(), deps, fx.env.schema, prepared)
-		if len(res.Errors) > 0 {
-			b.Fatalf("unexpected errors: %v", res.Errors)
-		}
-		if got := len(res.Data["claimNote"].([]any)); got != fx.claims {
-			b.Fatalf("expected %d claims, got %d", fx.claims, got)
-		}
-	}
+	}`, "claimNote")
 }
 
 func BenchmarkQuery1300_ColdContentParallel(b *testing.B) {
-	fx := buildScaleBenchEnv(b)
-	prepared, errs := Prepare(fx.env.execSchema, `{ claimNote(first: 5000) { path content } }`)
-	require.Empty(b, errs)
-	deps := fx.env.deps(nil)
-
-	b.ReportAllocs()
-	b.ResetTimer()
-	for b.Loop() {
-		res := Execute(context.Background(), deps, fx.env.schema, prepared)
-		if len(res.Errors) > 0 {
-			b.Fatalf("unexpected errors: %v", res.Errors)
-		}
-		if got := len(res.Data["claimNote"].([]any)); got != fx.claims {
-			b.Fatalf("expected %d claims, got %d", fx.claims, got)
-		}
-	}
+	benchmarkQuery1300(b, `{ claimNote(first: 5000) { path content } }`, "claimNote")
 }
 
 func BenchmarkQuery1300_MultiRootOrientation(b *testing.B) {
-	fx := buildScaleBenchEnv(b)
-	prepared, errs := Prepare(fx.env.execSchema, `{
+	benchmarkQuery1300(b, `{
 		claims: claimNote(first: 5000) { path title status category primarySource { path } }
 		activeClaims: claimNote(first: 5000, filters: [{ field: "status", op: eq, value: "active" }]) { path title }
 		draftClaims: claimNote(first: 5000, filters: [{ field: "status", op: eq, value: "draft" }]) { path title }
@@ -313,19 +272,5 @@ func BenchmarkQuery1300_MultiRootOrientation(b *testing.B) {
 		concepts: conceptDoc(first: 5000) { path title summary domain }
 		entities: modelEntity(first: 5000) { id path title name groupName tier }
 		tierOne: modelEntity(first: 5000, filters: [{ field: "tier", op: eq, value: "tier-1" }]) { id path title name }
-	}`)
-	require.Empty(b, errs)
-	deps := fx.env.deps(nil)
-
-	b.ReportAllocs()
-	b.ResetTimer()
-	for b.Loop() {
-		res := Execute(context.Background(), deps, fx.env.schema, prepared)
-		if len(res.Errors) > 0 {
-			b.Fatalf("unexpected errors: %v", res.Errors)
-		}
-		if got := len(res.Data["claims"].([]any)); got != fx.claims {
-			b.Fatalf("expected %d claims, got %d", fx.claims, got)
-		}
-	}
+	}`, "claims")
 }

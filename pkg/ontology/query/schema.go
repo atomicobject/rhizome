@@ -50,11 +50,7 @@ func buildSDL(schema *ontoschema.Schema) (string, map[string]string, map[string]
 }
 
 func writeEnumSDL(b *strings.Builder, schema *ontoschema.Schema) {
-	enumNames := make([]string, 0, len(schema.EnumTypes))
-	for name := range schema.EnumTypes {
-		enumNames = append(enumNames, name)
-	}
-	sort.Strings(enumNames)
+	enumNames := sortedStringKeys(schema.EnumTypes)
 	for _, name := range enumNames {
 		enumType := schema.EnumTypes[name]
 		writeDescription(b, enumType.Description, 0)
@@ -120,17 +116,9 @@ func writeQueryRootsSDL(b *strings.Builder, schema *ontoschema.Schema) ([]string
 	b.WriteString("  validation(check: String, scopeKind: String = \"global\", scopeKey: String, firstIssues: Int = 100): ValidationState!\n")
 	b.WriteString("  " + groupCountsRootSDL + "\n")
 	b.WriteString("  " + similarNodesRootSDL + "\n")
-	for _, line := range runtimeRootFieldsSDL() {
-		b.WriteString("  ")
-		b.WriteString(line)
-		b.WriteByte('\n')
-	}
+	writeSDLLines(b, runtimeRootFieldsSDL())
 
-	typeNames := make([]string, 0, len(schema.Types))
-	for name := range schema.Types {
-		typeNames = append(typeNames, name)
-	}
-	sort.Strings(typeNames)
+	typeNames := sortedStringKeys(schema.Types)
 	reservedRuntimeTypes := runtimeTypeNames()
 	for _, name := range typeNames {
 		if _, ok := reservedRuntimeTypes[name]; ok {

@@ -9,10 +9,7 @@ import (
 )
 
 func TestLoadSchema_CompilesOntologyFiles(t *testing.T) {
-	root := t.TempDir()
-	dir := filepath.Join(root, ".rhizome", "ontology")
-	require.NoError(t, os.MkdirAll(dir, 0o755))
-	require.NoError(t, os.WriteFile(filepath.Join(dir, "people.graphql"), []byte(`
+	schema, err := loadSDL(t, `
 """Organization team."""
 type Team @node(paths: ["teams/*.md"], label: "Team") {
   name: String!
@@ -26,9 +23,7 @@ type Person @node(paths: ["people/*.md"], keyField: "name", color: "#336699") @s
   role: String @field(sourceKind: INLINE)
   team: Team @link(inverse: "members")
 }
-`), 0o644))
-
-	schema, err := LoadSchema(root)
+`)
 	require.NoError(t, err)
 	require.NotEmpty(t, schema.Hash)
 	require.Len(t, schema.Files, 1)
@@ -74,10 +69,7 @@ func TestSchemaHashTracksEditsAndFileSet(t *testing.T) {
 }
 
 func TestLoadSchema_EnumValueViewMetadata(t *testing.T) {
-	root := t.TempDir()
-	dir := filepath.Join(root, ".rhizome", "ontology")
-	require.NoError(t, os.MkdirAll(dir, 0o755))
-	require.NoError(t, os.WriteFile(filepath.Join(dir, "status.graphql"), []byte(`
+	schema, err := loadSDL(t, `
 enum WorkStatus {
   ready @view(label: "Ready", order: 10, tone: "info")
   done @view(label: "Finished", order: 20, collapsed: true)
@@ -86,9 +78,7 @@ enum WorkStatus {
 type Task @node(paths: ["tasks/*.md"]) {
   status: WorkStatus
 }
-`), 0o644))
-
-	schema, err := LoadSchema(root)
+`)
 	require.NoError(t, err)
 	status := schema.EnumTypes["WorkStatus"]
 	require.NotNil(t, status)
@@ -101,10 +91,7 @@ type Task @node(paths: ["tasks/*.md"]) {
 }
 
 func TestLoadSchemaRejectsInvalidEnumValueTone(t *testing.T) {
-	root := t.TempDir()
-	dir := filepath.Join(root, ".rhizome", "ontology")
-	require.NoError(t, os.MkdirAll(dir, 0o755))
-	require.NoError(t, os.WriteFile(filepath.Join(dir, "status.graphql"), []byte(`
+	_, err := loadSDL(t, `
 enum WorkStatus {
   ready @view(tone: "urgent")
 }
@@ -112,17 +99,12 @@ enum WorkStatus {
 type Task @node(paths: ["tasks/*.md"]) {
   status: WorkStatus
 }
-`), 0o644))
-
-	_, err := LoadSchema(root)
+`)
 	requireCompileError(t, err, "enum_view_tone")
 }
 
 func TestLoadSchema_CapturesGuidanceAndPolicy(t *testing.T) {
-	root := t.TempDir()
-	dir := filepath.Join(root, ".rhizome", "ontology")
-	require.NoError(t, os.MkdirAll(dir, 0o755))
-	require.NoError(t, os.WriteFile(filepath.Join(dir, "schema.graphql"), []byte(`
+	schema, err := loadSDL(t, `
 """Spec lifecycle state."""
 enum SpecStatus @guidance(meaning: "Tracks where a spec sits in the delivery lifecycle.") {
   """Ready for normal iteration."""
@@ -161,9 +143,7 @@ type Spec
       reason: "Some statuses may require explicit approval before edits."
     )
 }
-`), 0o644))
-
-	schema, err := LoadSchema(root)
+`)
 	require.NoError(t, err)
 
 	spec := schema.Types["Spec"]
@@ -204,16 +184,11 @@ type Spec
 }
 
 func TestLoadSchema_CompilesNoteTypeMatches(t *testing.T) {
-	root := t.TempDir()
-	dir := filepath.Join(root, ".rhizome", "ontology")
-	require.NoError(t, os.MkdirAll(dir, 0o755))
-	require.NoError(t, os.WriteFile(filepath.Join(dir, "decision.graphql"), []byte(`
+	schema, err := loadSDL(t, `
 type Decision @node(matches: ["tag:type/decision", "classification:decision"]) {
   name: String!
 }
-`), 0o644))
-
-	schema, err := LoadSchema(root)
+`)
 	require.NoError(t, err)
 	decision := schema.Types["Decision"]
 	require.NotNil(t, decision)

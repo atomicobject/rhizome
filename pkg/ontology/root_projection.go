@@ -10,11 +10,7 @@ import (
 func projectRootNodeWithAssessment(doc *noteDoc, schema *ontoschema.Schema, assessment *NoteAssessment, resolver *projectionResolver) (*NodeProjection, error) {
 	if doc.Snapshot != nil {
 		if resolver == nil {
-			var err error
-			resolver, err = newProjectionResolverForDoc(doc.Snapshot, schema, doc, assessment)
-			if err != nil {
-				return nil, err
-			}
+			resolver = newProjectionResolverForDoc(doc.Snapshot, schema, doc, assessment)
 		}
 		projection, err := resolver.project(NodeRef{NotePath: doc.Path, Kind: NodeKindNote})
 		if projection != nil {

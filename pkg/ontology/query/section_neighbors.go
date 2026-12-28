@@ -9,6 +9,7 @@ import (
 
 	"github.com/atomicobject/rhizome/pkg/markdownsyntax"
 	"github.com/atomicobject/rhizome/pkg/ontology"
+	"github.com/atomicobject/rhizome/pkg/ontology/noderead"
 	"github.com/atomicobject/rhizome/pkg/ontology/readmodel"
 	"github.com/atomicobject/rhizome/pkg/vault/obsidian"
 	"github.com/vektah/gqlparser/v2/ast"
@@ -19,7 +20,7 @@ func (e *executor) resolveSectionNeighborField(ctx context.Context, node *sectio
 		return []any{}, true
 	}
 	if field.Scope != ontoschema.NeighborScopeSubtree {
-		rows, ok := e.resolveAmbientRows(ctx, node.Note.Path, "", directionProvenance(field.Direction), field.TypeName, path)
+		rows, ok := e.resolveAmbientRows(ctx, node.Note.Path, "", noderead.NeighborDirectionProvenance(field.Direction), field.TypeName, path)
 		if !ok {
 			return nil, false
 		}

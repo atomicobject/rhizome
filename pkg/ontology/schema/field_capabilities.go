@@ -1,6 +1,9 @@
 package schema
 
-import "strings"
+import (
+	"slices"
+	"strings"
+)
 
 type FieldQueryCapability struct {
 	FieldName         string
@@ -52,7 +55,7 @@ func FieldQueryCapabilityForField(schema *Schema, field *Field) (FieldQueryCapab
 		return FieldQueryCapability{}, false
 	}
 	capability.ResidualFilterOps = residualFilterOpsForValueKind(capability.ValueKind)
-	capability.FilterOps = mergeCapabilityOps(capability.IndexedFilterOps, capability.ResidualFilterOps)
+	capability.FilterOps = slices.Concat(capability.IndexedFilterOps, capability.ResidualFilterOps)
 	return capability, true
 }
 
@@ -63,23 +66,6 @@ func residualFilterOpsForValueKind(valueKind string) []string {
 	default:
 		return nil
 	}
-}
-
-func mergeCapabilityOps(primary []string, extra []string) []string {
-	out := make([]string, 0, len(primary)+len(extra))
-	seen := map[string]struct{}{}
-	for _, op := range append(append([]string(nil), primary...), extra...) {
-		op = strings.TrimSpace(op)
-		if op == "" {
-			continue
-		}
-		if _, ok := seen[op]; ok {
-			continue
-		}
-		seen[op] = struct{}{}
-		out = append(out, op)
-	}
-	return out
 }
 
 func indexedScalarFilterOps(valueKind string) []string {

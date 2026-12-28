@@ -80,16 +80,9 @@ func (s *Scope) embeddedRecordsFromProjectionNoOverlay(ctx context.Context, refs
 		if canceled := readCancellation(ctx, err); canceled != nil {
 			return nil, canceled
 		}
-		if err != nil {
+		if err != nil || prepared == nil {
 			// Per-ref error tolerance preserves the legacy behavior of skipping
 			// individual unprojectable refs without failing the whole hydrate.
-			for _, p := range pending {
-				s.projectionKnown[RefIdentityKey(p.original)] = true
-			}
-			s.diagnostics.UnsupportedRefs += len(pending)
-			continue
-		}
-		if prepared == nil {
 			for _, p := range pending {
 				s.projectionKnown[RefIdentityKey(p.original)] = true
 			}
@@ -134,7 +127,7 @@ func (s *Scope) embeddedRecordsFromProjectionNoOverlay(ctx context.Context, refs
 		if projection == nil {
 			continue
 		}
-		record := s.nodeRecordFromProjectionLocked(ctx, projection)
+		record := s.nodeRecordFromProjectionLocked(projection)
 		record.resolvedFrom = append(record.resolvedFrom, NormalizeRef(refs[i]))
 		if nodeLocator := locators[RefIdentityKey(projection.Ref)]; nodeLocator != nil {
 			record.NodeLocator = nodeLocator
@@ -149,8 +142,7 @@ func (s *Scope) embeddedRecordsFromProjectionNoOverlay(ctx context.Context, refs
 	return out, nil
 }
 
-func (s *Scope) nodeRecordFromProjectionLocked(ctx context.Context, projection *ontology.NodeProjection) NodeRecord {
-	_ = ctx
+func (s *Scope) nodeRecordFromProjectionLocked(projection *ontology.NodeProjection) NodeRecord {
 	title := ontology.NodeTitle(projection)
 	content := ""
 	if projection.Snapshot != nil && projection.Ref.StartByte >= 0 && projection.Ref.EndByte > projection.Ref.StartByte && projection.Ref.EndByte <= len(projection.Snapshot.Content) {

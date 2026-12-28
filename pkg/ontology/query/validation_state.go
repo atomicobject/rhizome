@@ -38,27 +38,26 @@ type validationStateResult struct {
 }
 
 type validationCheckResult struct {
-	Name       string            `json:"name"`
-	Outcome    string            `json:"outcome"`
-	OK         bool              `json:"ok"`
-	Skipped    bool              `json:"skipped,omitempty"`
-	IssueCount int               `json:"issueCount"`
-	Summary    string            `json:"summary,omitempty"`
-	Error      string            `json:"error,omitempty"`
-	Issues     []validationIssue `json:"issues,omitempty"`
+	Name       string
+	Outcome    string
+	OK         bool
+	Skipped    bool
+	IssueCount int
+	Summary    string
+	Error      string
 }
 
 type validationIssue struct {
 	IssueKey           string
 	Check              string
-	Code               string          `json:"code,omitempty"`
-	Path               string          `json:"path,omitempty"`
-	Field              string          `json:"field,omitempty"`
-	Source             string          `json:"source,omitempty"`
-	Target             string          `json:"target,omitempty"`
-	Message            string          `json:"message,omitempty"`
-	Line               int             `json:"line,omitempty"`
-	Data               json.RawMessage `json:"data,omitempty"`
+	Code               string
+	Path               string
+	Field              string
+	Source             string
+	Target             string
+	Message            string
+	Line               int
+	Data               json.RawMessage
 	AffectedPaths      []string
 	AffectedNotePaths  []string
 	AffectedNodeIDs    []string
@@ -94,21 +93,12 @@ func readValidationState(ctx context.Context, source Store) validationStateResul
 		Status: state.Status, Generation: state.Generation, PublishedGeneration: snapshot.Generation,
 		Completion: snapshot.Completion, StaleReason: snapshot.StaleReason, Error: state.Error,
 		OK: state.Status == semdb.ValidationStatusOK && snapshot.Completion == semdb.ValidationCompletionComplete &&
-			strings.TrimSpace(snapshot.StaleReason) == "" && snapshot.IssueCount == 0 && snapshot.ErrorCount == 0 && validationChecksSuccessful(snapshot.Checks),
+			strings.TrimSpace(snapshot.StaleReason) == "" && snapshot.IssueCount == 0 && snapshot.ErrorCount == 0 && validationCheckResultsSuccessful(checks),
 		IssueCount: snapshot.IssueCount, ErrorCount: snapshot.ErrorCount,
 		AffectedFileCount: snapshot.AffectedFileCount, AffectedNoteCount: snapshot.AffectedNoteCount,
 		RepairActionCount: snapshot.RepairActionCount, Scope: semdb.ValidationScope{Kind: semdb.ValidationScopeGlobal},
 		SelectedChecks: append([]string(nil), snapshot.SelectedChecks...), Checks: checks,
 	}
-}
-
-func validationChecksSuccessful(checks []semdb.ValidationCheckSnapshot) bool {
-	for _, check := range checks {
-		if check.Outcome != semdb.ValidationCheckOutcomeCompleted && check.Outcome != semdb.ValidationCheckOutcomeNotApplicable {
-			return false
-		}
-	}
-	return true
 }
 
 func emptyValidationState(status string, generation int64, message string) validationStateResult {
@@ -151,7 +141,7 @@ func (e *executor) resolveValidationCheckSelectionSet(ctx context.Context, gener
 		case "error":
 			out[key] = emptyNil(check.Error)
 		case "issues":
-			issues := check.Issues
+			var issues []validationIssue
 			issuesFirst := firstIssues
 			if fieldHasArg(field, "first") {
 				var nestedValid bool

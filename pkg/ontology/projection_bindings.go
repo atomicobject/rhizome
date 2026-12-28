@@ -255,7 +255,7 @@ func normalizeFieldValues(field *ontoschema.Field, values []string) []string {
 
 func normalizeFieldValue(field *ontoschema.Field, value string) string {
 	value = strings.TrimSpace(value)
-	if !isIdentifierLikeField(field) || !strings.HasPrefix(value, "^") {
+	if field == nil || !field.IsIdentifier || !strings.HasPrefix(value, "^") {
 		return value
 	}
 	blockID := strings.TrimSpace(strings.TrimPrefix(value, "^"))
@@ -263,13 +263,6 @@ func normalizeFieldValue(field *ontoschema.Field, value string) string {
 		return value
 	}
 	return blockID
-}
-
-func isIdentifierLikeField(field *ontoschema.Field) bool {
-	if field == nil {
-		return false
-	}
-	return field.IsIdentifier
 }
 
 func inlineValueRanges(spans []InlineFieldSpan) []ByteRange {

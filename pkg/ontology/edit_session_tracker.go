@@ -60,14 +60,14 @@ func newReplayTracker(state *documentState, ops []editOp) *replayTracker {
 	if err != nil || initialSnapshot == nil {
 		return nil
 	}
-	initialResolver, err := newProjectionResolver(initialSnapshot, state.schema)
-	if err != nil || initialResolver == nil {
+	initialResolver := newProjectionResolver(initialSnapshot, state.schema)
+	if initialResolver == nil {
 		return nil
 	}
 	rebased := state.baseSnapshot != nil && state.baseSnapshot.ContentFingerprint != initialSnapshot.ContentFingerprint
 	var baseResolver *projectionResolver
 	if rebased {
-		baseResolver, _ = newProjectionResolver(state.baseSnapshot, state.schema)
+		baseResolver = newProjectionResolver(state.baseSnapshot, state.schema)
 	}
 
 	tracker := &replayTracker{
@@ -367,10 +367,7 @@ func (t *replayTracker) resolverForSnapshot(snapshot *DocumentSnapshot, schema *
 	if t.cachedSnapshot == snapshot && t.cachedResolver != nil && t.cachedByStart != nil {
 		return t.cachedResolver, t.cachedByStart, nil
 	}
-	resolver, err := newProjectionResolver(snapshot, schema)
-	if err != nil {
-		return nil, nil, err
-	}
+	resolver := newProjectionResolver(snapshot, schema)
 	byStart := indexSectionsByStart(snapshot.Sections)
 	t.cachedSnapshot = snapshot
 	t.cachedResolver = resolver

@@ -20,7 +20,7 @@ func (e *executor) resolveSectionStructuralField(ctx context.Context, node *sect
 		return nil, true
 	}
 	if field.Record != nil && field.Record.References != nil {
-		return e.resolveRecordReferenceField(ctx, node, field, set, path, first)
+		return &pendingRecordReferences{node: node, field: field, set: set, path: append([]string(nil), path...), first: first}, true
 	}
 	values := node.fieldValues(field, node.PropertyCase)
 	if field.Required && len(values) == 0 && (!field.List || !node.hasFieldValue(field, node.PropertyCase)) {

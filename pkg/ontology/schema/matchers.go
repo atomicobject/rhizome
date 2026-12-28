@@ -79,12 +79,12 @@ func (m *NoteMatcher) Matches(doc *Subject) bool {
 }
 
 func parseMatchExpression(raw string) (*matchExpression, error) {
-	tokens := insertImplicitOrs(tokenizeMatchArgs([]string{raw}))
+	tokens := insertImplicitOrs(tokenizeMatchArgs(raw))
 	if len(tokens) == 0 {
 		return nil, fmt.Errorf("empty match expression")
 	}
 	parser := matchExpressionParser{tokens: tokens}
-	expr, err := parser.parseExpression()
+	expr, err := parser.parseOr()
 	if err != nil {
 		return nil, err
 	}
@@ -97,10 +97,6 @@ func parseMatchExpression(raw string) (*matchExpression, error) {
 type matchExpressionParser struct {
 	tokens []string
 	pos    int
-}
-
-func (p *matchExpressionParser) parseExpression() (*matchExpression, error) {
-	return p.parseOr()
 }
 
 func (p *matchExpressionParser) parseOr() (*matchExpression, error) {
@@ -149,7 +145,7 @@ func (p *matchExpressionParser) parseUnary() (*matchExpression, error) {
 
 func (p *matchExpressionParser) parsePrimary() (*matchExpression, error) {
 	if p.match("(") {
-		expr, err := p.parseExpression()
+		expr, err := p.parseOr()
 		if err != nil {
 			return nil, err
 		}
@@ -266,7 +262,7 @@ func matchSelectorPath(pathCase paths.CasePolicy, notePath, input string) bool {
 	if normalizedInputPath == "*" {
 		return true
 	}
-	if containsGlob(input) {
+	if strings.ContainsAny(input, globMetacharacters) {
 		return obsidian.MatchesNoteInclude(pathCase, filepath.ToSlash(input), filepath.ToSlash(notePath))
 	}
 	normalizedNotePath := pathCase.Key(string(paths.Normalize(notePath)))
@@ -382,17 +378,15 @@ func parseMatchInput(arg string) (matchInput, error) {
 	return matchInput{Type: matchInputFile, Value: arg}, nil
 }
 
-func tokenizeMatchArgs(args []string) []string {
-	var tokens []string
-	for _, arg := range args {
-		fields := matchExpressionTokens(arg)
-		if containsMatchOperatorWord(arg) || (len(fields) > 0 && (fields[0] == "(" || fields[0] == ")")) {
-			tokens = append(tokens, fields...)
-		} else if arg != "" {
-			tokens = append(tokens, arg)
-		}
+func tokenizeMatchArgs(arg string) []string {
+	fields := matchExpressionTokens(arg)
+	if containsMatchOperatorWord(arg) || (len(fields) > 0 && (fields[0] == "(" || fields[0] == ")")) {
+		return fields
 	}
-	return tokens
+	if arg == "" {
+		return nil
+	}
+	return []string{arg}
 }
 
 func matchExpressionTokens(raw string) []string {

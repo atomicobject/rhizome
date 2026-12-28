@@ -96,9 +96,6 @@ func normalizeView(def ViewDefinition) ViewDefinition {
 }
 
 func normalizeVariants(variants *VariantSet) {
-	if variants == nil {
-		return
-	}
 	if variants.Table != nil {
 		normalizeColumns(variants.Table.Columns)
 		variants.Table.Density = strings.TrimSpace(variants.Table.Density)
@@ -286,34 +283,23 @@ func ignoredMountGroup(def ViewDefinition) []Issue {
 }
 
 func unexpectedSourceFields(def ViewDefinition, pairs ...string) []Issue {
-	return unexpectedFields(def, "source", pairs...)
+	return unexpectedFields(def, "source", string(def.SourceSpec.Kind), pairs...)
 }
 
 func unexpectedMountFields(def ViewDefinition, pairs ...string) []Issue {
-	return unexpectedFields(def, "mount", pairs...)
+	return unexpectedFields(def, "mount", string(def.Mount.Kind), pairs...)
 }
 
-func unexpectedFields(def ViewDefinition, owner string, pairs ...string) []Issue {
+func unexpectedFields(def ViewDefinition, owner, kind string, pairs ...string) []Issue {
 	var issues []Issue
 	for i := 0; i+1 < len(pairs); i += 2 {
 		field, value := pairs[i], pairs[i+1]
 		if strings.TrimSpace(value) == "" {
 			continue
 		}
-		issues = append(issues, issue(def, "unexpected_field", field, fmt.Sprintf("%s is not supported for %s kind %q", field, owner, kindForOwner(def, owner))))
+		issues = append(issues, issue(def, "unexpected_field", field, fmt.Sprintf("%s is not supported for %s kind %q", field, owner, kind)))
 	}
 	return issues
-}
-
-func kindForOwner(def ViewDefinition, owner string) string {
-	switch owner {
-	case "source":
-		return string(def.SourceSpec.Kind)
-	case "mount":
-		return string(def.Mount.Kind)
-	default:
-		return ""
-	}
 }
 
 func validateVariants(def ViewDefinition) []Issue {
@@ -524,9 +510,6 @@ func issueWithSeverity(def ViewDefinition, code, field, message string, severity
 }
 
 func contains(values map[string]struct{}, key string) bool {
-	if len(values) == 0 {
-		return false
-	}
 	_, ok := values[key]
 	return ok
 }

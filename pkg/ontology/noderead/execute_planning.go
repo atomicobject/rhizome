@@ -2,6 +2,7 @@ package noderead
 
 import (
 	"github.com/atomicobject/rhizome/pkg/ontology"
+	"strconv"
 	"strings"
 )
 
@@ -57,8 +58,8 @@ func relationWorkKey(selection RelationSelection) string {
 		strings.Join(normalizeStrings(selection.TargetTypes), ","),
 		strings.Join(normalizeStrings(selection.TargetInterfaces), ","),
 		string(selection.NeighborScope),
-		intString(selection.FirstPerSource),
-		intString(selection.FirstTotal),
+		strconv.Itoa(selection.FirstPerSource),
+		strconv.Itoa(selection.FirstTotal),
 		fieldSelectionKey(selection.Fields),
 		string(selection.Hydrate.Profile),
 	}, "|")
@@ -145,27 +146,6 @@ func filterRelationSources(sources []ontology.NodeRef, selection RelationSelecti
 	return out
 }
 
-func trimNewNodeRefs(refs []ontology.NodeRef, seen map[string]struct{}, remaining int) []ontology.NodeRef {
-	out := make([]ontology.NodeRef, 0, len(refs))
-	newCount := 0
-	for _, ref := range refs {
-		key := nodeRefResultKey(ref)
-		if key == "" {
-			continue
-		}
-		if _, ok := seen[key]; ok {
-			out = append(out, ref)
-			continue
-		}
-		if remaining > 0 && newCount >= remaining {
-			break
-		}
-		out = append(out, ref)
-		newCount++
-	}
-	return out
-}
-
 func trimNeighborhoodEdgesByTargets(edges []NeighborhoodEdge, seen map[string]struct{}, remaining int) ([]NeighborhoodEdge, bool) {
 	out := make([]NeighborhoodEdge, 0, len(edges))
 	localSeen := make(map[string]struct{})
@@ -194,19 +174,4 @@ func trimNeighborhoodEdgesByTargets(edges []NeighborhoodEdge, seen map[string]st
 		out = append(out, edge)
 	}
 	return out, truncated
-}
-
-type remainingNodeRead struct {
-	remaining int
-	exhausted bool
-}
-
-func remainingNodeReadLimit(limit, used int) remainingNodeRead {
-	if limit <= 0 {
-		return remainingNodeRead{}
-	}
-	if used >= limit {
-		return remainingNodeRead{exhausted: true}
-	}
-	return remainingNodeRead{remaining: limit - used}
 }

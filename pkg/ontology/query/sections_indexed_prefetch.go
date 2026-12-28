@@ -238,11 +238,7 @@ func (e *executor) prefetchSectionsForNoteList(ctx context.Context, records []*n
 			}
 
 			if len(valueNodeIDs) > 0 && len(valueFieldsUnion) > 0 {
-				fields := make([]string, 0, len(valueFieldsUnion))
-				for name := range valueFieldsUnion {
-					fields = append(fields, name)
-				}
-				sort.Strings(fields)
+				fields := sortedStringKeys(valueFieldsUnion)
 				_ = e.loadCatalogFieldValuesByNodeIDs(ctx, valueNodeIDs, fields)
 			}
 

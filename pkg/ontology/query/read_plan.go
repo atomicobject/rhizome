@@ -125,10 +125,7 @@ func (e *executor) compileNodeRelationSelectionsWithSeen(set ast.SelectionSet, s
 		case *ast.Field:
 			out = append(out, e.compileNodeRelationField(current, sourceTypes)...)
 		case *ast.InlineFragment:
-			fragmentTypes := sourceTypes
-			if current.TypeCondition != "" && current.TypeCondition != "NoteNode" && current.TypeCondition != "Node" && current.TypeCondition != "Note" {
-				fragmentTypes = intersectStrings(sourceTypes, e.possibleConcreteTypes(current.TypeCondition))
-			}
+			fragmentTypes := e.fragmentSourceTypes(sourceTypes, current.TypeCondition)
 			out = append(out, e.compileNodeRelationSelectionsWithSeen(current.SelectionSet, fragmentTypes, seenFragments)...)
 		case *ast.FragmentSpread:
 			if seenFragments[current.Name] {
@@ -138,10 +135,7 @@ func (e *executor) compileNodeRelationSelectionsWithSeen(set ast.SelectionSet, s
 			if fragment == nil {
 				continue
 			}
-			fragmentTypes := sourceTypes
-			if fragment.TypeCondition != "" && fragment.TypeCondition != "NoteNode" && fragment.TypeCondition != "Node" && fragment.TypeCondition != "Note" {
-				fragmentTypes = intersectStrings(sourceTypes, e.possibleConcreteTypes(fragment.TypeCondition))
-			}
+			fragmentTypes := e.fragmentSourceTypes(sourceTypes, fragment.TypeCondition)
 			seenFragments[current.Name] = true
 			out = append(out, e.compileNodeRelationSelectionsWithSeen(fragment.SelectionSet, fragmentTypes, seenFragments)...)
 			delete(seenFragments, current.Name)
@@ -259,10 +253,7 @@ func (e *executor) compileNodeFieldSelectionWithSeen(set ast.SelectionSet, sourc
 				}
 			}
 		case *ast.InlineFragment:
-			fragmentTypes := sourceTypes
-			if current.TypeCondition != "" && current.TypeCondition != "NoteNode" && current.TypeCondition != "Node" && current.TypeCondition != "Note" {
-				fragmentTypes = intersectStrings(sourceTypes, e.possibleConcreteTypes(current.TypeCondition))
-			}
+			fragmentTypes := e.fragmentSourceTypes(sourceTypes, current.TypeCondition)
 			fields = mergeFieldSelections(fields, e.compileNodeFieldSelectionWithSeen(current.SelectionSet, fragmentTypes, seenFragments))
 		case *ast.FragmentSpread:
 			if seenFragments[current.Name] {
@@ -272,10 +263,7 @@ func (e *executor) compileNodeFieldSelectionWithSeen(set ast.SelectionSet, sourc
 			if fragment == nil {
 				continue
 			}
-			fragmentTypes := sourceTypes
-			if fragment.TypeCondition != "" && fragment.TypeCondition != "NoteNode" && fragment.TypeCondition != "Node" && fragment.TypeCondition != "Note" {
-				fragmentTypes = intersectStrings(sourceTypes, e.possibleConcreteTypes(fragment.TypeCondition))
-			}
+			fragmentTypes := e.fragmentSourceTypes(sourceTypes, fragment.TypeCondition)
 			seenFragments[current.Name] = true
 			fields = mergeFieldSelections(fields, e.compileNodeFieldSelectionWithSeen(fragment.SelectionSet, fragmentTypes, seenFragments))
 			delete(seenFragments, current.Name)
@@ -330,49 +318,41 @@ func possibleTypesForRecords(records []*noteRecord) []string {
 	return out
 }
 
+func (e *executor) fragmentSourceTypes(types []string, condition string) []string {
+	switch condition {
+	case "", "Node", "Note", "NoteNode":
+		return types
+	default:
+		return intersectStrings(types, e.possibleConcreteTypes(condition))
+	}
+}
+
 func (e *executor) possibleConcreteTypes(typeName string) []string {
 	typeName = strings.TrimSpace(typeName)
-	if typeName == "" || typeName == "NoteNode" {
-		out := make([]string, 0, len(e.schema.Types))
-		for name, typ := range e.schema.Types {
-			if typ != nil && typ.Role != ontoschema.TypeRoleEmbeddedNode {
-				out = append(out, name)
-			}
+	_, isInterface := e.schema.Interfaces[typeName]
+	capacity := len(e.schema.Types)
+	var matches func(string, *ontoschema.NoteType) bool
+	switch {
+	case typeName == "", typeName == "NoteNode", typeName == "Note" && !isInterface:
+		matches = func(_ string, typ *ontoschema.NoteType) bool {
+			return typ != nil && typ.Role != ontoschema.TypeRoleEmbeddedNode
 		}
-		sort.Strings(out)
-		return out
+	case typeName == "Node":
+		matches = func(_ string, typ *ontoschema.NoteType) bool { return typ != nil }
+	case isInterface:
+		capacity = 0
+		matches = func(name string, _ *ontoschema.NoteType) bool { return e.typeMatchesOrImplements(name, typeName) }
+	default:
+		return []string{typeName}
 	}
-	if typeName == "Node" {
-		out := make([]string, 0, len(e.schema.Types))
-		for name, typ := range e.schema.Types {
-			if typ != nil {
-				out = append(out, name)
-			}
+	out := make([]string, 0, capacity)
+	for name, typ := range e.schema.Types {
+		if matches(name, typ) {
+			out = append(out, name)
 		}
-		sort.Strings(out)
-		return out
 	}
-	if _, ok := e.schema.Interfaces[typeName]; ok {
-		out := make([]string, 0)
-		for name := range e.schema.Types {
-			if e.typeMatchesOrImplements(name, typeName) {
-				out = append(out, name)
-			}
-		}
-		sort.Strings(out)
-		return out
-	}
-	if typeName == "Note" {
-		out := make([]string, 0, len(e.schema.Types))
-		for name, typ := range e.schema.Types {
-			if typ != nil && typ.Role != ontoschema.TypeRoleEmbeddedNode {
-				out = append(out, name)
-			}
-		}
-		sort.Strings(out)
-		return out
-	}
-	return []string{typeName}
+	sort.Strings(out)
+	return out
 }
 
 func intersectStrings(a, b []string) []string {

@@ -2,15 +2,16 @@ package ontology
 
 import (
 	"context"
+	"os"
+	"path/filepath"
+	"testing"
+
 	"github.com/atomicobject/rhizome/internal/testkit"
 	"github.com/atomicobject/rhizome/pkg/ontology/readmodel"
 	ontoschema "github.com/atomicobject/rhizome/pkg/ontology/schema"
 	codeanchorsqlite "github.com/atomicobject/rhizome/pkg/store"
 	"github.com/atomicobject/rhizome/pkg/vault/obsidian"
 	"github.com/stretchr/testify/require"
-	"os"
-	"path/filepath"
-	"testing"
 )
 
 func TestRefreshRetypesVersion29GlobSelections(t *testing.T) {
@@ -113,7 +114,6 @@ type ActionItem implements Section @node(locator: EMBEDDED) @source(shape: CHECK
 `)
 
 	dbPath := filepath.Join(root, ".rhizome", "db.sqlite")
-	require.NoError(t, os.MkdirAll(filepath.Dir(dbPath), 0o755))
 	store, err := codeanchorsqlite.Open(dbPath)
 	require.NoError(t, err)
 	defer func() { _ = store.Close() }()
@@ -170,7 +170,6 @@ type ActionItem implements Section @node(locator: EMBEDDED) @source(shape: CHECK
 `)
 
 	dbPath := filepath.Join(root, ".rhizome", "db.sqlite")
-	require.NoError(t, os.MkdirAll(filepath.Dir(dbPath), 0o755))
 	store, err := codeanchorsqlite.Open(dbPath)
 	require.NoError(t, err)
 	defer func() { _ = store.Close() }()
@@ -218,7 +217,6 @@ type ActionItem implements Section @node(locator: EMBEDDED) @source(shape: CHECK
 `)
 
 	dbPath := filepath.Join(root, ".rhizome", "db.sqlite")
-	require.NoError(t, os.MkdirAll(filepath.Dir(dbPath), 0o755))
 	store, err := codeanchorsqlite.Open(dbPath)
 	require.NoError(t, err)
 	defer func() { _ = store.Close() }()

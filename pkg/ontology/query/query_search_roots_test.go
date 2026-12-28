@@ -206,17 +206,13 @@ func (f *fakeNoteSearcher) SearchNotes(_ context.Context, request NoteSearchRequ
 }
 
 type fakeSemanticSearcher struct {
-	results       []semantic.Result
 	surveyResults []semantic.Result
 }
 
 func (f fakeSemanticSearcher) Search(context.Context, semantic.SearchRequest) ([]semantic.Result, error) {
-	return f.results, nil
+	return nil, nil
 }
 
 func (f fakeSemanticSearcher) SurveyNodesByType(context.Context, semantic.SurveyNodesByTypeRequest) ([]semantic.Result, error) {
-	if f.surveyResults != nil {
-		return f.surveyResults, nil
-	}
-	return f.results, nil
+	return f.surveyResults, nil
 }

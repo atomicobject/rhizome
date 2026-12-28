@@ -130,22 +130,8 @@ id: SPEC-0001
 		t.Run(extra, func(t *testing.T) {
 			name, _, _ := strings.Cut(extra, " ")
 			withSource := read(extra)
-			dropField(withSource, name)
+			stripField(withSource, name)
 			require.Equal(t, indexed, withSource)
 		})
-	}
-}
-
-func dropField(value any, name string) {
-	switch value := value.(type) {
-	case []any:
-		for _, item := range value {
-			dropField(item, name)
-		}
-	case map[string]any:
-		delete(value, name)
-		for _, item := range value {
-			dropField(item, name)
-		}
 	}
 }

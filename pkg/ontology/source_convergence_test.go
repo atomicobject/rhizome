@@ -310,7 +310,7 @@ func assertOntologyBuildMatchesStore(t *testing.T, ctx context.Context, vaultDef
 	require.Equal(t, stateSignatures(build.NoteStates), stateMapSignatures(storedStates))
 	ontologyState, err := store.GetOntologySchemaState(ctx)
 	require.NoError(t, err)
-	require.Equal(t, build.ValidationIssues, decodeIssues(ontologyState.ErrorJSON))
+	require.Equal(t, build.ValidationIssues, ValidationIssuesFromJSON(ontologyState.ErrorJSON))
 }
 
 func typeSignatures(rows []semdb.OntologyNoteTypeRow) []string {

@@ -101,7 +101,7 @@ func (e *executor) workspaceSourceLinks(ctx context.Context, projection *ontolog
 			AuthoredTarget: link.Target,
 			Text:           link.Display,
 			Kind:           workspaceSourceLinkKind(link.Syntax),
-			Anchor:         workspaceSourceLinkAnchor(link.Fragment),
+			Anchor:         strings.TrimSpace(link.Fragment),
 			Embed:          link.Embed,
 			TargetKind:     workspaceSourceLinkTargetKind(link.Path),
 		}
@@ -243,9 +243,6 @@ func workspaceSourceLinkKind(kind noteformat.AuthoredLinkSyntax) string {
 		return "mdlink"
 	}
 	return "wikilink"
-}
-func workspaceSourceLinkAnchor(fragment string) string {
-	return strings.TrimSpace(fragment)
 }
 
 func workspaceSourceLinkLimit(first int) int {

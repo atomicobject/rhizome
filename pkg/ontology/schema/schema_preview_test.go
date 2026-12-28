@@ -1,18 +1,13 @@
 package schema
 
 import (
-	"os"
-	"path/filepath"
 	"testing"
 
 	"github.com/stretchr/testify/require"
 )
 
 func TestLoadSchema_CompilesPreviewOnSectionType(t *testing.T) {
-	root := t.TempDir()
-	dir := filepath.Join(root, ".rhizome", "ontology")
-	require.NoError(t, os.MkdirAll(dir, 0o755))
-	require.NoError(t, os.WriteFile(filepath.Join(dir, "stories.graphql"), []byte(`
+	schema, err := loadSDL(t, `
 enum StoryStatus { PLANNED IN_PROGRESS COMPLETE }
 
 type Story implements Section @preview(template: "[[{{title}}]] - [[{{status}}]]", collapsed: true) {
@@ -24,9 +19,7 @@ type Spec @node(paths: ["specs/*.md"]) {
   summary: String!
   stories: [Story!] @contains(level: H3)
 }
-`), 0o644))
-
-	schema, err := LoadSchema(root)
+`)
 	require.NoError(t, err)
 	story := schema.Types["Story"]
 	require.NotNil(t, story)
@@ -37,10 +30,7 @@ type Spec @node(paths: ["specs/*.md"]) {
 }
 
 func TestLoadSchema_PreviewDefaultsCollapsedTrue(t *testing.T) {
-	root := t.TempDir()
-	dir := filepath.Join(root, ".rhizome", "ontology")
-	require.NoError(t, os.MkdirAll(dir, 0o755))
-	require.NoError(t, os.WriteFile(filepath.Join(dir, "stories.graphql"), []byte(`
+	schema, err := loadSDL(t, `
 type Story implements Section @preview(template: "{{title}}") {
   owner: String @field
 }
@@ -49,9 +39,7 @@ type Spec @node(paths: ["specs/*.md"]) {
   summary: String!
   stories: [Story!] @contains(level: H3)
 }
-`), 0o644))
-
-	schema, err := LoadSchema(root)
+`)
 	require.NoError(t, err)
 	require.True(t, schema.Types["Story"].Preview.Collapsed)
 }
@@ -62,10 +50,7 @@ type Spec @node(paths: ["specs/*.md"]) {
 // silently skip the synthetic builtin-field injection and trip gqlparser's
 // interface-conformance check instead. Multi-line headers must work.
 func TestLoadSchema_CompilesMultiLineSectionHeader(t *testing.T) {
-	root := t.TempDir()
-	dir := filepath.Join(root, ".rhizome", "ontology")
-	require.NoError(t, os.MkdirAll(dir, 0o755))
-	require.NoError(t, os.WriteFile(filepath.Join(dir, "stories.graphql"), []byte(`
+	schema, err := loadSDL(t, `
 type Story
   implements Section
   @preview(template: "{{title}} · {{status}}", collapsed: true) {
@@ -76,9 +61,7 @@ type Spec @node(paths: ["specs/*.md"]) {
   summary: String!
   stories: [Story!] @contains(level: H3)
 }
-`), 0o644))
-
-	schema, err := LoadSchema(root)
+`)
 	require.NoError(t, err)
 	story := schema.Types["Story"]
 	require.NotNil(t, story)
@@ -87,25 +70,16 @@ type Spec @node(paths: ["specs/*.md"]) {
 }
 
 func TestLoadSchema_RejectsPreviewOnNoteType(t *testing.T) {
-	root := t.TempDir()
-	dir := filepath.Join(root, ".rhizome", "ontology")
-	require.NoError(t, os.MkdirAll(dir, 0o755))
-	require.NoError(t, os.WriteFile(filepath.Join(dir, "bad.graphql"), []byte(`
+	_, err := loadSDL(t, `
 type Spec @node(paths: ["specs/*.md"]) @preview(template: "{{title}}") {
   summary: String!
 }
-`), 0o644))
-
-	_, err := LoadSchema(root)
-	require.Error(t, err)
+`)
 	requireCompileError(t, err, "preview_type_role")
 }
 
 func TestLoadSchema_RejectsPreviewUnknownPlaceholder(t *testing.T) {
-	root := t.TempDir()
-	dir := filepath.Join(root, ".rhizome", "ontology")
-	require.NoError(t, os.MkdirAll(dir, 0o755))
-	require.NoError(t, os.WriteFile(filepath.Join(dir, "bad.graphql"), []byte(`
+	_, err := loadSDL(t, `
 type Story implements Section @preview(template: "{{title}} · {{nonexistent}}") {
   owner: String @field
 }
@@ -114,18 +88,12 @@ type Spec @node(paths: ["specs/*.md"]) {
   summary: String!
   stories: [Story!] @contains(level: H3)
 }
-`), 0o644))
-
-	_, err := LoadSchema(root)
-	require.Error(t, err)
+`)
 	requireCompileError(t, err, "preview_unknown_placeholder")
 }
 
 func TestLoadSchema_RejectsPreviewEmptyTemplate(t *testing.T) {
-	root := t.TempDir()
-	dir := filepath.Join(root, ".rhizome", "ontology")
-	require.NoError(t, os.MkdirAll(dir, 0o755))
-	require.NoError(t, os.WriteFile(filepath.Join(dir, "bad.graphql"), []byte(`
+	_, err := loadSDL(t, `
 type Story implements Section @preview(template: "") {
   owner: String @field
 }
@@ -134,18 +102,12 @@ type Spec @node(paths: ["specs/*.md"]) {
   summary: String!
   stories: [Story!] @contains(level: H3)
 }
-`), 0o644))
-
-	_, err := LoadSchema(root)
-	require.Error(t, err)
+`)
 	requireCompileError(t, err, "preview_empty_template")
 }
 
 func TestLoadSchema_CompilesInterfaceInheritance(t *testing.T) {
-	root := t.TempDir()
-	dir := filepath.Join(root, ".rhizome", "ontology")
-	require.NoError(t, os.MkdirAll(dir, 0o755))
-	require.NoError(t, os.WriteFile(filepath.Join(dir, "interfaces.graphql"), []byte(`
+	schema, err := loadSDL(t, `
 interface Entity {
   summary: String!
 }
@@ -153,18 +115,13 @@ interface Entity {
 interface SummaryDoc implements Entity {
   summary: String!
 }
-`), 0o644))
-
-	schema, err := LoadSchema(root)
+`)
 	require.NoError(t, err)
 	require.Equal(t, []string{"Entity"}, schema.Interfaces["SummaryDoc"].Implements)
 }
 
 func TestLoadSchema_RejectsObjectMissingInheritedInterface(t *testing.T) {
-	root := t.TempDir()
-	dir := filepath.Join(root, ".rhizome", "ontology")
-	require.NoError(t, os.MkdirAll(dir, 0o755))
-	require.NoError(t, os.WriteFile(filepath.Join(dir, "ok.graphql"), []byte(`
+	_, err := loadSDL(t, `
 interface Entity {
   summary: String!
 }
@@ -176,33 +133,22 @@ interface SummaryDoc implements Entity {
 type Project implements SummaryDoc @node(paths: ["notes/projects/*.md"]) {
   summary: String!
 }
-`), 0o644))
-
-	_, err := LoadSchema(root)
+`)
 	require.Error(t, err)
 	requireGraphQLCompileError(t, err)
 }
 
 func TestLoadSchema_RejectsUnsupportedDefinitions(t *testing.T) {
-	root := t.TempDir()
-	dir := filepath.Join(root, ".rhizome", "ontology")
-	require.NoError(t, os.MkdirAll(dir, 0o755))
-	require.NoError(t, os.WriteFile(filepath.Join(dir, "bad.graphql"), []byte(`
+	_, err := loadSDL(t, `
 input EntityInput {
   id: ID
 }
-`), 0o644))
-
-	_, err := LoadSchema(root)
-	require.Error(t, err)
+`)
 	requireCompileError(t, err, "unsupported_definition")
 }
 
 func TestLoadSchema_PreservesRetrievalAndTraversalAnnotations(t *testing.T) {
-	root := t.TempDir()
-	dir := filepath.Join(root, ".rhizome", "ontology")
-	require.NoError(t, os.MkdirAll(dir, 0o755))
-	require.NoError(t, os.WriteFile(filepath.Join(dir, "project.graphql"), []byte(`
+	schema, err := loadSDL(t, `
 type Project
   @node(paths: ["notes/projects/*.md"])
   @retrieval(intents: ["search"], boost: 1.2, relationBoost: 1.1)
@@ -213,9 +159,7 @@ type Project
 type Decision @node(paths: ["notes/decisions/*.md"]) {
   name: String
 }
-`), 0o644))
-
-	schema, err := LoadSchema(root)
+`)
 	require.NoError(t, err)
 	project := schema.Types["Project"]
 	require.NotNil(t, project)
@@ -227,10 +171,7 @@ type Decision @node(paths: ["notes/decisions/*.md"]) {
 }
 
 func TestLoadSchema_DefaultsPropertyNamesToKebabCaseAndSupportsOverrides(t *testing.T) {
-	root := t.TempDir()
-	dir := filepath.Join(root, ".rhizome", "ontology")
-	require.NoError(t, os.MkdirAll(dir, 0o755))
-	require.NoError(t, os.WriteFile(filepath.Join(dir, "project.graphql"), []byte(`
+	schema, err := loadSDL(t, `
 type Project @node(paths: ["notes/projects/*.md"]) {
   openQuestions: [OpenQuestion!] @link(inverse: "project")
   ownerName: String
@@ -244,9 +185,7 @@ type OpenQuestion @node(paths: ["notes/questions/*.md"]) {
 type CamelProject @node(paths: ["notes/camel/*.md"], propertyCase: CAMEL) {
   releaseStage: String
 }
-`), 0o644))
-
-	schema, err := LoadSchema(root)
+`)
 	require.NoError(t, err)
 
 	project := schema.Types["Project"]
@@ -264,10 +203,7 @@ type CamelProject @node(paths: ["notes/camel/*.md"], propertyCase: CAMEL) {
 }
 
 func TestLoadSchema_PreservesAuthoredEmbeddedIDField(t *testing.T) {
-	root := t.TempDir()
-	dir := filepath.Join(root, ".rhizome", "ontology")
-	require.NoError(t, os.MkdirAll(dir, 0o755))
-	require.NoError(t, os.WriteFile(filepath.Join(dir, "embedded.graphql"), []byte(`
+	schema, err := loadSDL(t, `
 type UserStory implements Section @node(locator: EMBEDDED) {
   id: ID! @field
   status: String @field
@@ -276,9 +212,7 @@ type UserStory implements Section @node(locator: EMBEDDED) {
 type Spec @node(paths: ["specs/*.md"]) {
   stories: [UserStory!] @contains(level: H3)
 }
-`), 0o644))
-
-	schema, err := LoadSchema(root)
+`)
 	require.NoError(t, err)
 
 	story := schema.Types["UserStory"]
@@ -288,10 +222,7 @@ type Spec @node(paths: ["specs/*.md"]) {
 }
 
 func TestLoadSchema_CompilesCompanionDocs(t *testing.T) {
-	root := t.TempDir()
-	dir := filepath.Join(root, ".rhizome", "ontology")
-	require.NoError(t, os.MkdirAll(dir, 0o755))
-	require.NoError(t, os.WriteFile(filepath.Join(dir, "project.graphql"), []byte(`
+	schema, err := loadSDL(t, `
 type Project
   @node(paths: ["notes/projects/*.md"])
   @companionDocs(paths: ["docs/reference/guides/Project workflow.md"], purpose: "workflow") {
@@ -304,9 +235,7 @@ type Person @node(paths: ["notes/people/*.md"]) {
   name: String!
   projects: [Project!] @link(inverse: "owner")
 }
-`), 0o644))
-
-	schema, err := LoadSchema(root)
+`)
 	require.NoError(t, err)
 
 	project := schema.Types["Project"]

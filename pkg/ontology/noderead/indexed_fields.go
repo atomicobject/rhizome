@@ -72,17 +72,13 @@ func (s *Scope) IndexedFieldValues(ctx context.Context, projections []*ontology.
 // their catalog nodes by source locator, so a view reads every row's field
 // values in two batched reads however many rows it has.
 func (s *Scope) IndexedRecordFieldValues(ctx context.Context, records []NodeRecord) (map[string][]readmodel.FieldValueRow, error) {
-	return s.indexedRecordFieldValues(ctx, records, nil)
+	return s.IndexedRecordFieldValuesForFields(ctx, records, nil)
 }
 
 // IndexedRecordFieldValuesForFields narrows IndexedRecordFieldValues to the
 // requested field names when callers only need specific fields (such as link
 // fields on view rows).
 func (s *Scope) IndexedRecordFieldValuesForFields(ctx context.Context, records []NodeRecord, fieldNames []string) (map[string][]readmodel.FieldValueRow, error) {
-	return s.indexedRecordFieldValues(ctx, records, fieldNames)
-}
-
-func (s *Scope) indexedRecordFieldValues(ctx context.Context, records []NodeRecord, fieldNames []string) (map[string][]readmodel.FieldValueRow, error) {
 	if s == nil || s.service == nil {
 		return nil, nil
 	}
@@ -166,15 +162,6 @@ func (s *Scope) indexedFieldValuesByNodeID(ctx context.Context, keysByNodeID map
 }
 
 func recordWithIndexedFieldValues(record NodeRecord, rows []readmodel.FieldValueRow) NodeRecord {
-	if len(rows) == 0 {
-		if record.FieldValues == nil {
-			record.FieldValues = map[string][]readmodel.FieldValueRow{}
-		}
-		if record.InlineProps == nil {
-			record.InlineProps = map[string][]string{}
-		}
-		return record
-	}
 	if record.FieldValues == nil {
 		record.FieldValues = map[string][]readmodel.FieldValueRow{}
 	}

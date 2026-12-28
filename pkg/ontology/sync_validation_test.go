@@ -7,7 +7,6 @@ import (
 	codeanchorsqlite "github.com/atomicobject/rhizome/pkg/store"
 	"github.com/atomicobject/rhizome/pkg/vault/obsidian"
 	"github.com/stretchr/testify/require"
-	"os"
 	"path/filepath"
 	"testing"
 )
@@ -45,7 +44,6 @@ name: Decision
 `)
 
 	dbPath := filepath.Join(root, ".rhizome", "db.sqlite")
-	require.NoError(t, os.MkdirAll(filepath.Dir(dbPath), 0o755))
 	store, err := codeanchorsqlite.Open(dbPath)
 	require.NoError(t, err)
 	defer func() { _ = store.Close() }()
@@ -133,7 +131,6 @@ Ready.
 `)
 
 	dbPath := filepath.Join(root, ".rhizome", "db.sqlite")
-	require.NoError(t, os.MkdirAll(filepath.Dir(dbPath), 0o755))
 	store, err := codeanchorsqlite.Open(dbPath)
 	require.NoError(t, err)
 	defer func() { _ = store.Close() }()
@@ -196,7 +193,6 @@ name: Item
 `)
 
 	dbPath := filepath.Join(root, ".rhizome", "db.sqlite")
-	require.NoError(t, os.MkdirAll(filepath.Dir(dbPath), 0o755))
 	store, err := codeanchorsqlite.Open(dbPath)
 	require.NoError(t, err)
 	defer func() { _ = store.Close() }()
@@ -245,7 +241,6 @@ Ready.
 `)
 
 	dbPath := filepath.Join(root, ".rhizome", "db.sqlite")
-	require.NoError(t, os.MkdirAll(filepath.Dir(dbPath), 0o755))
 	store, err := codeanchorsqlite.Open(dbPath)
 	require.NoError(t, err)
 	defer func() { _ = store.Close() }()
@@ -291,7 +286,6 @@ name: Item
 `)
 
 	dbPath := filepath.Join(root, ".rhizome", "db.sqlite")
-	require.NoError(t, os.MkdirAll(filepath.Dir(dbPath), 0o755))
 	store, err := codeanchorsqlite.Open(dbPath)
 	require.NoError(t, err)
 	defer func() { _ = store.Close() }()

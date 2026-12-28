@@ -236,19 +236,7 @@ func fieldValueKindForOp(op setFieldOp) string {
 }
 
 func equalEditFieldValue(leftKind string, left []string, rightKind string, right []string) bool {
-	return leftKind == rightKind && equalEditValues(left, right)
-}
-
-func equalEditValues(left, right []string) bool {
-	if len(left) != len(right) {
-		return false
-	}
-	for i := range left {
-		if left[i] != right[i] {
-			return false
-		}
-	}
-	return true
+	return leftKind == rightKind && slices.Equal(left, right)
 }
 
 func formatEditValues(values []string) string {
@@ -318,7 +306,8 @@ func materialNotePathSet(plan CommitPlan) map[string]bool {
 	return out
 }
 
-func planHasRebased(plan CommitPlan) bool {
+// PlanHasRebased reports whether any file in the plan was rebased.
+func PlanHasRebased(plan CommitPlan) bool {
 	for _, file := range plan.Files {
 		if file.Rebased {
 			return true

@@ -187,8 +187,6 @@ func renderFullType(b *strings.Builder, schema *ontoschema.Schema, noteType *gui
 				b.WriteString("reverse of authored link `")
 				b.WriteString(field.TypeName + "." + field.ReverseField)
 				b.WriteString("`")
-			} else {
-				b.WriteString("derived field")
 			}
 			b.WriteString("; do not write it into note markdown")
 			if field.TypeName != "" {

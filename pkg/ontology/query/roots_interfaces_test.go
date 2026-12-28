@@ -191,7 +191,7 @@ func TestInterfaceRootSemanticTypeScopeAndQueryPlan(t *testing.T) {
 	indexedQuery, errs := Prepare(env.execSchema, `{ meeting(filters: [{field: "clientRef", value: "Acme"}], sort: [{field: "date", direction: desc}]) { date } }`)
 	require.Empty(t, errs)
 	deps := env.deps(nil)
-	deps.NoteReader = contentFailingQueryNoteReader{inner: &obsidian.Note{}}
+	deps.NoteReader = contentFailingQueryNoteReader{NoteReader: &obsidian.Note{}}
 	indexedResult := Execute(context.Background(), deps, env.schema, indexedQuery)
 	require.Empty(t, indexedResult.Errors)
 	require.Equal(t, []any{

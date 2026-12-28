@@ -146,10 +146,7 @@ func previewNarrativeBlocksForTracked(state *documentState, snapshot *DocumentSn
 	if best == nil {
 		return nil
 	}
-	resolver, err := newProjectionResolver(snapshot, state.schema)
-	if err != nil {
-		return nil
-	}
+	resolver := newProjectionResolver(snapshot, state.schema)
 	if proj, err := projectSnapshot(snapshot, state.schema, resolver.sectionNodeRef(best), state.allowSelectorRecovery); err == nil && proj != nil {
 		return BuildNodeBody(proj, state.schema)
 	}

@@ -44,7 +44,7 @@ func (idx *schemaMapIndex) identify(name string) (SchemaMapType, []*ontoschema.F
 			sort.Strings(aliases)
 			entry.Aliases = slices.Compact(aliases)
 		}
-		entry.Description = compactMapText(nt.Description, schemaMapMaxDescriptionRunes)
+		entry.Description = compactMapText(nt.Description)
 		if pref := nt.PreferredIdentifierField(); pref != nil {
 			keyField = pref.Name
 		} else if strings.TrimSpace(nt.KeyField) != "" {
@@ -74,12 +74,12 @@ func (idx *schemaMapIndex) identify(name string) (SchemaMapType, []*ontoschema.F
 		if strings.TrimSpace(iface.Label) != "" && iface.Label != iface.Name {
 			entry.Label = strings.TrimSpace(iface.Label)
 		}
-		entry.Description = compactMapText(iface.Description, schemaMapMaxDescriptionRunes)
+		entry.Description = compactMapText(iface.Description)
 		entry.Implements = publicAuthoredInterfaces(idx.schema, idx.exec, iface.Implements)
 		entry.Implementors = idx.implementors[name]
 		authoredFields = iface.Fields
 	} else if def != nil {
-		entry.Description = compactMapText(def.Description, schemaMapMaxDescriptionRunes)
+		entry.Description = compactMapText(def.Description)
 		if def.Kind == ast.Interface {
 			for _, impl := range idx.exec.Schema.PossibleTypes[def.Name] {
 				if publicDiscoveryType(impl.Name) {
@@ -264,19 +264,7 @@ func (idx *schemaMapIndex) populateAuthoredMembers(entry *SchemaMapType, def *as
 		}
 	}
 
-	sortMapFields(fields, keyField)
-	if len(fields) > schemaMapMaxFieldsPerType {
-		entry.OmittedFields = len(fields) - schemaMapMaxFieldsPerType
-		fields = fields[:schemaMapMaxFieldsPerType]
-	}
-	entry.Fields = fields
-
-	sortMapRelations(outbound)
-	if len(outbound) > schemaMapMaxRelationsPerDirection {
-		entry.OmittedRelations += len(outbound) - schemaMapMaxRelationsPerDirection
-		outbound = outbound[:schemaMapMaxRelationsPerDirection]
-	}
-	entry.Outbound = outbound
+	entry.setMembers(fields, outbound, keyField)
 }
 
 func (idx *schemaMapIndex) populateASTFallbackMembers(entry *SchemaMapType, def *ast.Definition) {
@@ -327,12 +315,17 @@ func (idx *schemaMapIndex) populateASTFallbackMembers(entry *SchemaMapType, def 
 			})
 		}
 	}
-	sortMapFields(fields, "")
+	entry.setMembers(fields, outbound, "")
+}
+
+func (entry *SchemaMapType) setMembers(fields []SchemaMapField, outbound []SchemaMapRelation, keyField string) {
+	sortMapFields(fields, keyField)
 	if len(fields) > schemaMapMaxFieldsPerType {
 		entry.OmittedFields = len(fields) - schemaMapMaxFieldsPerType
 		fields = fields[:schemaMapMaxFieldsPerType]
 	}
 	entry.Fields = fields
+
 	sortMapRelations(outbound)
 	if len(outbound) > schemaMapMaxRelationsPerDirection {
 		entry.OmittedRelations += len(outbound) - schemaMapMaxRelationsPerDirection
@@ -414,24 +407,14 @@ func fieldSortRank(f SchemaMapField, keyField string) int {
 	}
 }
 
-func compactMapText(raw string, maxRunes int) string {
+func compactMapText(raw string) string {
 	collapsed := strings.Join(strings.Fields(raw), " ")
-	if collapsed == "" || maxRunes <= 0 {
+	if collapsed == "" {
 		return ""
 	}
 	runes := []rune(collapsed)
-	if len(runes) <= maxRunes {
+	if len(runes) <= schemaMapMaxDescriptionRunes {
 		return collapsed
 	}
-	if maxRunes <= 3 {
-		return string(runes[:maxRunes])
-	}
-	return strings.TrimRightFunc(string(runes[:maxRunes-3]), unicode.IsSpace) + "..."
-}
-
-func capStringSlice(items []string, limit int) []string {
-	if len(items) <= limit {
-		return append([]string(nil), items...)
-	}
-	return append([]string(nil), items[:limit]...)
+	return strings.TrimRightFunc(string(runes[:schemaMapMaxDescriptionRunes-3]), unicode.IsSpace) + "..."
 }

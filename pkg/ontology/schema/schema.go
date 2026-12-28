@@ -170,7 +170,6 @@ func compileSchema(vaultPath string, authoredFiles []AuthoredFile, pathCase path
 			if name != "Date" && name != "DateTime" && name != "URL" {
 				return nil, compileError(def.Position, "unsupported_scalar", name, "", "unsupported scalar %q", name)
 			}
-			schema.Scalars[name] = struct{}{}
 		case def.Kind == ast.Enum:
 			EnumTypeForName := &EnumType{
 				Name:        name,
@@ -208,10 +207,6 @@ func compileSchema(vaultPath string, authoredFiles []AuthoredFile, pathCase path
 			continue
 		case def.BuiltIn && !(name == "Note" && noteInterfaceExtended):
 			continue
-		case name == "Query" || name == "Mutation" || name == "Subscription":
-			return nil, compileError(def.Position, "root_operation", name, "", "root operation types are not supported in ontology files")
-		case def.Kind == ast.Union || def.Kind == ast.InputObject:
-			return nil, compileError(def.Position, "unsupported_definition", name, "", "unsupported GraphQL definition kind %s", def.Kind)
 		case def.Kind == ast.Scalar || def.Kind == ast.Enum:
 			continue
 		case def.Kind == ast.Interface:
@@ -439,9 +434,6 @@ func EnumTypeForName(schema *Schema, typeName string) *EnumType {
 }
 
 func EnumValuesSet(schema *Schema, typeName string) map[string]struct{} {
-	if schema == nil {
-		return nil
-	}
 	EnumTypeForName := EnumTypeForName(schema, typeName)
 	if EnumTypeForName == nil {
 		return nil

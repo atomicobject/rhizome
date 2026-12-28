@@ -18,7 +18,7 @@ func (e *executor) resolveNeighborField(ctx context.Context, node *noteRecord, f
 	if _, ok := e.schema.Interfaces[typeFilter]; ok {
 		typeFilter = ""
 	}
-	rows, ok := e.resolveAmbientRows(ctx, node.Path, "", directionProvenance(field.Direction), typeFilter, path)
+	rows, ok := e.resolveAmbientRows(ctx, node.Path, "", noderead.NeighborDirectionProvenance(field.Direction), typeFilter, path)
 	if !ok {
 		return nil, false
 	}
@@ -127,7 +127,7 @@ func (e *executor) resolveReverseField(ctx context.Context, ref ontology.NodeRef
 	paths := make([]string, 0, len(refs))
 	seedTypes := make(map[string]semdb.OntologyNoteTypeRow)
 	for _, target := range refs {
-		if target.Kind == ontology.NodeKindNote && e.typeMatchesOrImplements(target.TypeName, field.TypeName) {
+		if target.Kind == ontology.NodeKindNote {
 			paths = append(paths, target.NotePath)
 			if strings.TrimSpace(target.TypeName) != "" {
 				seedTypes[target.NotePath] = semdb.OntologyNoteTypeRow{NotePath: target.NotePath, TypeName: strings.TrimSpace(target.TypeName)}
@@ -158,9 +158,6 @@ func (e *executor) resolveReverseField(ctx context.Context, ref ontology.NodeRef
 	notes := make([]*noteRecord, 0, len(records))
 	sections := make([]*sectionRecord, 0)
 	for _, target := range refs {
-		if !e.typeMatchesOrImplements(target.TypeName, field.TypeName) {
-			continue
-		}
 		if target.Kind == ontology.NodeKindEmbedded || target.Kind == ontology.NodeKindSection {
 			section, err := e.rootSection(ctx, target)
 			if err != nil {

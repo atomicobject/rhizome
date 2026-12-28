@@ -757,8 +757,7 @@ status:: TODO
 	snapshot, err := LoadDocumentSnapshot(context.Background(), obsidian.VaultDefinition{Path: root}, &obsidian.Note{}, "specs/001-test/spec.md")
 	require.NoError(t, err)
 
-	resolver, err := newProjectionResolver(snapshot, schema)
-	require.NoError(t, err)
+	resolver := newProjectionResolver(snapshot, schema)
 	refs := map[string]NodeRef{}
 	for _, section := range allSections(snapshot.Sections) {
 		refs[section.Title] = resolver.sectionNodeRef(section)

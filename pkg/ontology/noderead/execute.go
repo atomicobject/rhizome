@@ -58,17 +58,17 @@ func (s *Scope) Execute(ctx context.Context, plan NodeReadPlan) (NodeReadResult,
 				continue
 			}
 			limits := relationLimits(work.selection, plan.Limits)
-			remainingEdges := remainingNodeReadLimit(minPositiveLimit(plan.Limits.MaxEdges, plan.Budget.MaxEdges), len(result.Edges))
-			if remainingEdges.exhausted {
+			remainingEdges, edgesExhausted := remainingLimit(minPositiveLimit(plan.Limits.MaxEdges, plan.Budget.MaxEdges), len(result.Edges))
+			if edgesExhausted {
 				result.Truncated = true
 				result.Diagnostics.Truncations++
 				continue
 			}
-			if remainingEdges.remaining > 0 {
-				limits.FirstTotal = minPositiveLimit(limits.FirstTotal, remainingEdges.remaining)
+			if remainingEdges > 0 {
+				limits.FirstTotal = minPositiveLimit(limits.FirstTotal, remainingEdges)
 			}
-			remainingNodes := remainingNodeReadLimit(minPositiveLimit(plan.Limits.MaxNodes, plan.Budget.MaxNodes), len(seenNodeRefs))
-			if remainingNodes.exhausted {
+			remainingNodes, nodesExhausted := remainingLimit(minPositiveLimit(plan.Limits.MaxNodes, plan.Budget.MaxNodes), len(seenNodeRefs))
+			if nodesExhausted {
 				result.Truncated = true
 				result.Diagnostics.Truncations++
 				continue
@@ -82,8 +82,8 @@ func (s *Scope) Execute(ctx context.Context, plan NodeReadPlan) (NodeReadResult,
 			if err != nil {
 				return NodeReadResult{}, err
 			}
-			if remainingNodes.remaining > 0 {
-				trimmed, truncated := trimNeighborhoodEdgesByTargets(neighborhood.Edges, seenNodeRefs, remainingNodes.remaining)
+			if remainingNodes > 0 {
+				trimmed, truncated := trimNeighborhoodEdgesByTargets(neighborhood.Edges, seenNodeRefs, remainingNodes)
 				if truncated {
 					neighborhood.Edges = trimmed
 					neighborhood = regroupNeighborhood(neighborhood, neighborhood.Edges, limits)
@@ -91,8 +91,8 @@ func (s *Scope) Execute(ctx context.Context, plan NodeReadPlan) (NodeReadResult,
 					result.Diagnostics.Truncations++
 				}
 			}
-			if remainingEdges.remaining > 0 && len(neighborhood.Edges) > remainingEdges.remaining {
-				neighborhood.Edges = neighborhood.Edges[:remainingEdges.remaining]
+			if remainingEdges > 0 && len(neighborhood.Edges) > remainingEdges {
+				neighborhood.Edges = neighborhood.Edges[:remainingEdges]
 				neighborhood = regroupNeighborhood(neighborhood, neighborhood.Edges, limits)
 				result.Truncated = true
 				result.Diagnostics.Truncations++
@@ -112,11 +112,6 @@ func (s *Scope) Execute(ctx context.Context, plan NodeReadPlan) (NodeReadResult,
 			}
 
 			targets := uniqueNeighborhoodTargets(neighborhood.Edges)
-			targets = trimNewNodeRefs(targets, seenNodeRefs, remainingNodes.remaining)
-			if remainingNodes.remaining > 0 && len(uniqueNeighborhoodTargets(neighborhood.Edges)) > len(targets) {
-				result.Truncated = true
-				result.Diagnostics.Truncations++
-			}
 			for _, target := range targets {
 				seenNodeRefs[nodeRefResultKey(target)] = struct{}{}
 			}
@@ -146,7 +141,7 @@ func (s *Scope) Execute(ctx context.Context, plan NodeReadPlan) (NodeReadResult,
 					result.Diagnostics.Truncations++
 					continue
 				}
-				next = append(next, relationWork{selection: child, sources: targets, depth: depth + 1})
+				next = append(next, relationWork{selection: child, sources: targets})
 			}
 		}
 		current = next

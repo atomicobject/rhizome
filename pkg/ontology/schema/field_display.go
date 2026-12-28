@@ -132,10 +132,8 @@ func HumanizeFieldName(name string) string {
 		words[i] = lower
 		if i == 0 {
 			r := []rune(words[i])
-			if len(r) > 0 {
-				r[0] = unicode.ToUpper(r[0])
-				words[i] = string(r)
-			}
+			r[0] = unicode.ToUpper(r[0])
+			words[i] = string(r)
 		}
 	}
 	return strings.Join(words, " ")

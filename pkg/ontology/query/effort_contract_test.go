@@ -86,7 +86,7 @@ created-at: 2026-09-12T10:00:00Z
 		require.ElementsMatch(t, want, result.Data["notes"].(map[string]any)["nodes"])
 	})
 	t.Run("provider section links respect snapshot ownership", func(t *testing.T) {
-		loaders, err := newLoaders(deps, env.schema)
+		loaders, err := newLoadersWithSharedPaths(deps, env.schema, nil)
 		require.NoError(t, err)
 		exec := &executor{deps: deps, loaders: loaders}
 		cache, err := exec.notePathCacheForSections(context.Background())
@@ -109,7 +109,7 @@ created-at: 2026-09-12T10:00:00Z
 	t.Run("missing provider source preserves healthy section links", func(t *testing.T) {
 		missingPath := filepath.Join(env.root, folder+"plan.html")
 		movedPath := missingPath + ".unavailable"
-		loaders, err := newLoaders(deps, env.schema)
+		loaders, err := newLoadersWithSharedPaths(deps, env.schema, nil)
 		require.NoError(t, err)
 		exec := &executor{deps: deps, loaders: loaders}
 		cache, err := exec.notePathCacheForSections(context.Background())
@@ -132,7 +132,7 @@ created-at: 2026-09-12T10:00:00Z
 			reader := &sectionNeighborFailureReader{Note: &obsidian.Note{}}
 			testDeps := deps
 			testDeps.NoteReader = reader
-			loaders, err := newLoaders(testDeps, env.schema)
+			loaders, err := newLoadersWithSharedPaths(testDeps, env.schema, nil)
 			require.NoError(t, err)
 			exec := &executor{deps: testDeps, loaders: loaders}
 			cache, err := exec.notePathCacheForSections(context.Background())
