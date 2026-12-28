@@ -170,7 +170,7 @@ tags:
 apiVersion: rhizome.query-recipe.v1
 id: assessment-assumptions
 name: Assessment assumptions
-problem: List open ActionItem assumptions so legacy-codebase documentation work can turn uncertain findings into reviewable kickoff questions.
+problem: Page through open action items to find tagged assumptions for legacy assessment kickoff questions.
 inputSpec:
   mode: none
 query:
@@ -183,6 +183,7 @@ query:
       ) {
         ref { ref notePath kind nodeId fragment typeName }
         title
+        content
         done
         assignee { ref { ref notePath typeName } title displayName }
         due
@@ -193,16 +194,17 @@ outputContract:
   expectedPaths:
     - actionItem.ref.ref
     - actionItem.title
+    - actionItem.content
     - actionItem.done
     - actionItem.notePath
-  empty: No open action items were found; confirm assumptions use the ActionItem checkbox shape and #assumption tags.
-  partial: Filter the returned open ActionItem rows client-side to titles containing #assumption before drafting questions.
-  highVolume: Keep the first page and narrow by notePath or assumption type before widening.
+  empty: "Confirm that open checkboxes have both #action-item and a supported assumption tag on the same line."
+  partial: Keep matches and report a partial draft if a read fails, reports errors or warnings, or lacks complete coverage.
+  highVolume: Follow nextOffset with the same fields, open filter, and notePath sort. Keep only grouped matches from each page.
 adaptationGuidance:
-  summary: Preserve direct open ActionItem retrieval; assumption tags remain a client-side classification because they are authored in item text.
+  summary: The recipe returns all open action items. Classify each by the first line of content because title omits tags.
   rules:
-    - Keep title, done, notePath, assignee, and due visible for grouping and meeting-question drafting.
-    - Do not infer assumptions from arbitrary prose or include completed items in the synthesis set.
+    - "Match only #assumption/business-logic, #assumption/schema, #assumption/integration, or #assumption/process as whole tags before or after #action-item. Ignore later lines."
+    - Group by notePath and type. Keep the display title, assignee, and due date. Discard content after classification.
 tags:
   - action-items
   - assessment

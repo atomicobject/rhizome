@@ -31,7 +31,7 @@ Surface every point of uncertainty during legacy codebase analysis and route it 
 
 ## Assumption Markup Convention
 
-Write assumption items as ActionItem checkbox items with an `#assumption/<type>` tag in the body:
+Put one of the four tags below on the checkbox line, before or after `#action-item`.
 
 ```markdown
 - [ ] Confirm: what does status=7 mean in the orders table? #action-item #assumption/business-logic
@@ -74,46 +74,59 @@ Flag mode is done for a note when every documented claim that the code or a cite
 
 Before a client kickoff or clarification session:
 
-1. **Retrieve, page to completeness, filter, and group in one inline code-mode call** (see the `rhizome` skill's code-mode reference). `assessment-assumptions` caps all open action items at 100 before assumption filtering, so compose page 1 (`rzm.queryRecipe({ op: "run", id: "assessment-assumptions" })`) with continuation paging via `rzm.ontologyQuery` (preserving the recipe's fields, `done = false` filter, and `notePath` sort until `extensions.typedRoots.actionItem.hasMore` is false), filter to titles containing `#assumption`, and group by `notePath` and assumption type in JavaScript so the whole retrieval finishes in one turn and a compact payload:
+1. **Group open assumptions by note in one read-only call.** The recipe returns up to 100 open action items per page. Check only the first line of each item's `content` for a supported tag. Later lines can mention other assumptions. Use `title` for display because it omits tags.
    ```bash
-   rzm agent code execute --session-id "$SESSION_ID" <<'JS'
-   const first = await rzm.queryRecipe({ op: "run", id: "assessment-assumptions" });
-   if (!first.ok) return first;
-   const rows = [...(first.payload.result?.data?.actionItem ?? [])];
-   let pageInfo = first.payload.result?.extensions?.typedRoots?.actionItem;
-   const errors = [...(first.payload.result?.errors ?? [])];
-   let nextFailed;
-   while (pageInfo?.hasMore && pageInfo.nextOffset != null) {
-     let next;
+   rzm agent code execute <<'JS'
+   const byNote = {}, errors = [], warnings = [];
+   let rowsRead = 0, assumptionCount = 0, offset = 0, pageInfo, nextFailed;
+   while (true) {
+     let response;
      try {
-       next = await rzm.ontologyQuery({
-         query: `query($offset: Int!) {
-           actionItem(first: 100, offset: $offset, filters: [{ field: "done", op: eq, value: "false" }], sort: [{ field: "notePath", direction: asc }]) {
-             ref { ref notePath } title done assignee { title displayName } due notePath
-           }
-         }`,
-         variables: { offset: pageInfo.nextOffset },
-       });
+       response = offset === 0
+         ? await rzm.queryRecipe({ op: "run", id: "assessment-assumptions" })
+         : await rzm.ontologyQuery({
+             query: `query($offset: Int!) {
+               actionItem(first: 100, offset: $offset, filters: [{ field: "done", op: eq, value: "false" }], sort: [{ field: "notePath", direction: asc }]) {
+                 ref { ref notePath } title content done assignee { title displayName } due notePath
+               }
+             }`,
+             variables: { offset },
+           });
      } catch (err) {
        nextFailed = { code: err?.code, message: err?.message ?? String(err) };
        break;
      }
-     if (!next.ok) {
-       nextFailed = { exitCode: next.exitCode, stderr: next.stderr, diagnostic: next.diagnostic };
+     const page = offset === 0 ? response.payload?.result : response.payload;
+     if (!response.ok && !page?.errors?.length) {
+       nextFailed = { exitCode: response.exitCode, stderr: response.stderr, diagnostic: response.diagnostic };
        break;
      }
-     rows.push(...(next.payload.data?.actionItem ?? []));
-     if (next.payload.errors?.length) errors.push(...next.payload.errors);
-     pageInfo = next.payload.extensions?.typedRoots?.actionItem;
+     errors.push(...(page?.errors ?? []));
+     warnings.push(...(page?.extensions?.warnings ?? []));
+     pageInfo = page?.extensions?.typedRoots?.actionItem;
+     const rows = page?.data?.actionItem;
+     if (!Array.isArray(rows)) {
+       errors.push({ message: "Missing action items", offset });
+       break;
+     }
+     rowsRead += rows.length;
+     for (const item of rows) {
+       if (!item?.content) {
+         errors.push({ message: "Missing checkbox content", ref: item?.ref?.ref });
+         continue;
+       }
+       const line = item.content.split(/\r?\n/, 1)[0];
+       const type = line.match(/(?:^|[\s([{])#assumption\/(business-logic|schema|integration|process)(?![\p{L}\p{N}_\/-])/u)?.[1];
+       if (!type || item.done !== false) continue;
+       (byNote[item.notePath] ??= []).push({ type, title: item.title, assignee: item.assignee?.displayName ?? item.assignee?.title, due: item.due });
+       assumptionCount++;
+     }
+     if (!pageInfo?.hasMore || !(pageInfo.nextOffset > offset)) break;
+     offset = pageInfo.nextOffset;
    }
-   const assumptions = rows.filter(r => r.title?.includes("#assumption"));
-   const byNote = {};
-   for (const item of assumptions) {
-     const type = item.title.match(/#assumption\/([a-z-]+)/)?.[1] ?? "other";
-     (byNote[item.notePath] ??= []).push({ type, title: item.title, assignee: item.assignee?.displayName ?? item.assignee?.title, due: item.due });
-   }
-   const complete = !nextFailed && (pageInfo ? pageInfo.status === "complete" : rows.length < 100);
-   const meta = { complete, partial: !complete, coverage: pageInfo?.status ?? (complete ? "complete" : "unknown"), rowsRead: rows.length, assumptionCount: assumptions.length, errors, nextFailed };
+   const complete = !nextFailed && !errors.length && !warnings.length &&
+     pageInfo?.status === "complete" && pageInfo.hasMore === false;
+   const meta = { complete, partial: !complete, coverage: pageInfo?.status ?? "unknown", rowsRead, assumptionCount, errors, warnings, nextFailed };
    const payload = { ...meta, byNote };
    const encodedBytes = Buffer.byteLength(JSON.stringify({ ok: true, result: payload }).replace(/[<>&\u2028\u2029]/g, "\\u0000"), "utf8");
    if (encodedBytes <= 10_000) return payload;
@@ -126,8 +139,10 @@ Before a client kickoff or clarification session:
    return { outPath, bytes: Buffer.byteLength(md, "utf8"), lines: md.split("\n").length, ...meta };
    JS
    ```
-   (If `outPath` is returned, read it with `read_file`. If code mode is unavailable, run `rzm agent query-recipe run --id assessment-assumptions` and continue paging with `ontology-query` using `nextOffset`.)
-2. **Verify completeness before drafting.** If `complete` is false, coverage metadata is absent at a 100-row boundary, or errors occurred, label the output as a partial draft and state the coverage gap. If a question needs surrounding prose from a few source notes, hydrate only those `notePath` values with batched `rzm.files({ inputs, includeContent: true, budgetChars })` instead of reading notes one by one.
+   This read needs no session. Use dynamic imports in code mode. For results over 6 KiB, read `.result` from `outputFile`. If the result gives an `outPath`, read the grouped Markdown there. For unfamiliar mechanics, use the `rhizome` skill's code-mode reference.
+
+   Without code mode, run `rzm agent query-recipe run --id assessment-assumptions`. Follow `result.extensions.typedRoots.actionItem.nextOffset` with the query above using `rzm agent ontology-query`. Each continuation uses `extensions.typedRoots.actionItem`. Apply the same checkbox-line rule on every page.
+2. **Verify completeness before drafting.** Check each operation's `ok`, errors, warnings, and coverage. Label the draft partial and state the gap if a read fails, reports errors or warnings, or lacks complete coverage. If a question needs surrounding prose, batch only the relevant paths with `rzm.files({ inputs, includeContent: true, budgetChars })`. Check `remaining`, `contentTruncated`, and `contentOmittedReason` before relying on that prose.
 3. **Order groups by subsystem and type**:
    - Group first by subsystem (source `notePath` → the module being documented)
    - Within each subsystem, order by assumption type tag: `business-logic` → `integration` → `schema` → `process`
@@ -152,7 +167,7 @@ Before a client kickoff or clarification session:
 ...
 ```
 
-Synthesize mode is done when retrieval covers all open action items in the requested scope, every open `#assumption` item appears as a question or is merged into one, and the user has reviewed the grouped list. A partial draft is not complete.
+Synthesize mode is done when retrieval covers all open action items in the requested scope, every open item with a supported assumption tag appears as a question or is merged into one, and the user has reviewed the grouped list. A partial draft is not complete.
 
 ## Guardrails
 
