@@ -3,6 +3,7 @@
 ## [Unreleased]
 
 - Rhizome rejects a Codex session when the handshake omits or garbles the Codex version. Previously, the operating system version could enable features the client did not support.
+- Rhizome keeps links from C# comments to notes when you also configure PHP or another language. It now respects `code.csharp.scan` and `code.csharp.ignore`. If `csharp` is your only language block, Rhizome now looks for note links only in C# files by default, both when indexing and when updating links. Add other file patterns to `code.scan` to keep their links in scope.
 - The AO Knowledge index check now treats `#` in a filename such as `fees#2026.md` as part of the name. Previously it looked for a fragment and reported the note as missing.
 - `rzm agent semantic-query` omits `parentNodeID` for whole-note matches. A match could previously list the note itself or one of its sections as its parent.
 - The legacy assessment tracker now finds open assumptions on every page by reading the tag on each checkbox line. Previously it looked in the display title, which omits tags.

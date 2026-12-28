@@ -127,6 +127,16 @@ func NormalizeCodeRefPatterns(local LocalConfig) (includes, excludes []string) {
 			}
 		}
 	}
+	if local.Code.CSharp != nil {
+		if len(local.Code.CSharp.Scan) > 0 {
+			includes = append(includes, local.Code.CSharp.Scan...)
+		} else {
+			includes = append(includes, codepatterns.DefaultCSharpGlobs()...)
+		}
+		if len(local.Code.CSharp.Ignore) > 0 {
+			excludes = append(excludes, local.Code.CSharp.Ignore...)
+		}
+	}
 	if local.Code.PHP != nil {
 		if len(local.Code.PHP.Scan) > 0 {
 			includes = append(includes, local.Code.PHP.Scan...)

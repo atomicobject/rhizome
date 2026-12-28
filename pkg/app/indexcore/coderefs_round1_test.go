@@ -186,6 +186,38 @@ func TestCodeNoteRefs_SymlinkContainmentBlocksExternalFiles(t *testing.T) {
 	require.Empty(t, pending)
 }
 
+func TestCodeNoteRefs_CSharpAndPHPConfigChanges(t *testing.T) {
+	t.Parallel()
+	f := newFixture(t)
+	require.NoError(t, os.WriteFile(filepath.Join(f.root, "Client.cs"), []byte("// [[target]]\nclass Client {}\n"), 0o600))
+	require.NoError(t, os.WriteFile(filepath.Join(f.root, "Other.cs"), []byte("// [[target]]\nclass Other {}\n"), 0o600))
+	require.NoError(t, os.WriteFile(filepath.Join(f.root, "worker.php"), []byte("<?php /* See @target */ function work() {}\n"), 0o600))
+
+	check := func(code string, want ...string) {
+		t.Helper()
+		cfg := "code: {enabled: true, " + code + "}\n"
+		require.NoError(t, os.WriteFile(filepath.Join(f.root, ".rhizome/config.yml"), []byte(cfg), 0o600))
+		applyResolvedRepoConfig(t, f)
+		ackAllDerived(t, f, f.publish(t, f.request))
+
+		refs, err := f.store.IndexedCodeNoteRefsForNotes(context.Background(), []string{"notes/target.md"})
+		require.NoError(t, err)
+		var got []string
+		for _, ref := range refs["notes/target.md"] {
+			got = append(got, ref.CodePath)
+		}
+		require.ElementsMatch(t, want, got, "code config %s", code)
+	}
+
+	check("php: {}", "worker.php")
+	check("php: {}, csharp: {}", "Client.cs", "Other.cs", "worker.php")
+	check("php: {}, csharp: {scan: [Client.cs]}", "Client.cs", "worker.php")
+	check("php: {}, csharp: {ignore: [Client.cs]}", "Other.cs", "worker.php")
+	check("php: {}, csharp: {}", "Client.cs", "Other.cs", "worker.php")
+	check("csharp: {}", "Client.cs", "Other.cs")
+	check("csharp: {}, scan: [worker.php]", "Client.cs", "Other.cs", "worker.php")
+}
+
 func TestCodeNoteRefs_RepoConfigScanOnlyDisableAndIgnoreParity(t *testing.T) {
 	t.Parallel()
 	f := newFixture(t)
