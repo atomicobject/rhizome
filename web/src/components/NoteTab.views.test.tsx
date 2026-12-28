@@ -610,6 +610,124 @@ describe("focused node presentations", () => {
     expect(graphQLOps()).toEqual([{ op: "PublicNodeIdentity", ref: "notes/a.md#^effort-1" }]);
   });
 
+  it("loads sourceRevision before enabling Make linkable for a list item on a custom view", async () => {
+    const onStageOps = vi.fn(async () => {});
+    const itemRef = "notes/a.md#item-42";
+    const detail = deferredReply();
+
+    const itemLocator = {
+      sourceLocator: itemRef,
+      status: "requires_fix" as const,
+      exists: true,
+      requiresFix: true,
+      fixActions: [
+        {
+          ref: {
+            ref: "notes/a.md#struct:fingerprint-1",
+            notePath: "notes/a.md",
+            path: "notes/a.md",
+            kind: "EMBEDDED" as const,
+            fragment: "item-42",
+            nodeId: itemRef,
+            structural: "fingerprint-1",
+          },
+          blockId: "call",
+        },
+      ],
+    };
+
+    http.onGraphQL("PublicNodeIdentity", () => {
+      const base = identityData(itemRef, "notes/a.md");
+
+      return jsonReply({
+        data: {
+          ...base,
+          node: {
+            ...base.node!,
+            ref: { ...base.node!.ref, nodeId: itemRef },
+            nodeId: itemRef,
+            locator: itemLocator,
+          },
+        },
+      });
+    });
+
+    http.onGraphQL("PublicNodeDetail", (request) => {
+      const requested = graphQLRequestBody(request).variables?.ref;
+
+      if (requested === "notes/a.md") {
+        return jsonReply({ data: { node: node("notes/a.md") } });
+      }
+
+      return detail.promise;
+    });
+
+    render(<NoteTab {...props()} tab={tab()} anchor="item-42" onStageOps={onStageOps} />);
+    await screen.findByTitle(definition.name);
+
+    const button = screen.getByRole("button", { name: "Make linkable" });
+    expect(button).toBeDisabled();
+
+    const baseNode = node(itemRef);
+
+    await waitFor(() =>
+      expect(graphQLOps()).toEqual([
+        { op: "PublicNodeIdentity", ref: itemRef },
+        { op: "PublicNodeDetail", ref: "notes/a.md" },
+        { op: "PublicNodeDetail", ref: "notes/a.md#struct:fingerprint-1" },
+      ]),
+    );
+
+    await act(async () =>
+      detail.resolve({
+        data: {
+          node: {
+            ...baseNode,
+            ref: { ...baseNode.ref, nodeId: itemRef },
+            nodeId: itemRef,
+            locator: itemLocator,
+            workspace: {
+              bodies: [],
+              fields: [],
+              collections: [],
+              relationGroups: [],
+              sourceRevision: {
+                contentFingerprint: "hash-item-42",
+                content: "- [ ] Call #action-item\n",
+              },
+              capabilities: {
+                canEdit: true,
+                canEditFields: true,
+                canEditCollections: false,
+                canNavigateChildren: true,
+                canSubscribe: true,
+              },
+            },
+          },
+        },
+      }),
+    );
+
+    await waitFor(() => expect(button).toBeEnabled());
+    fireEvent.click(button);
+
+    await waitFor(() =>
+      expect(onStageOps).toHaveBeenCalledWith([
+        {
+          kind: "ensureBlockID",
+          path: "notes/a.md#struct:fingerprint-1",
+          nodeId: itemRef,
+          structuralFingerprint: undefined,
+          blockId: "call",
+          expected: {
+            sourceHash: "hash-item-42",
+            sourceContent: "- [ ] Call #action-item\n",
+          },
+        },
+      ]),
+    );
+  });
+
   it("handles node.deleted, node.updated relocation, and vault node.changed events on lightweight identity", async () => {
     const onFocusedTarget = vi.fn();
 

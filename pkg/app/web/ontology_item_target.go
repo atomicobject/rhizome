@@ -20,6 +20,33 @@ func namesItemByOffset(ref ontology.NodeRef) bool {
 		(ontology.NamesListItem(ref.NodeID) || ontology.NamesListItem(ref.Fragment))
 }
 
+func isPendingItemOp(ref ontology.NodeRef, op OntologyEditOp) bool {
+	return namesItemByOffset(ref) ||
+		strings.TrimSpace(op.Kind) == "ensureBlockID" && ontology.NamesListItem(ref.NodeID) && strings.TrimSpace(op.ID) == ""
+}
+
+func needsItemTargetResolution(session *ontologyEditSession, ref ontology.NodeRef, op OntologyEditOp) bool {
+	return namesItemByOffset(ref) ||
+		strings.TrimSpace(op.Kind) == "ensureBlockID" && ontology.NamesListItem(ref.NodeID) && !hasAcceptedEnsureBlockID(session, op)
+}
+
+func hasAcceptedEnsureBlockID(session *ontologyEditSession, op OntologyEditOp) bool {
+	if session == nil || strings.TrimSpace(op.ID) == "" || strings.TrimSpace(op.Structural) == "" {
+		return false
+	}
+	for _, staged := range session.Ops {
+		if strings.TrimSpace(staged.Kind) == "ensureBlockID" &&
+			staged.ID == op.ID &&
+			staged.Path == op.Path &&
+			staged.NodeID == op.NodeID &&
+			staged.Structural == op.Structural &&
+			staged.BlockID == op.BlockID {
+			return true
+		}
+	}
+	return false
+}
+
 // The browser derives the operation ID from the rendered item. Undo must
 // replace the same staged field even if its offset or displayed text changed.
 func retainStagedItemTarget(op *OntologyEditOp, ops []OntologyEditOp) {
@@ -32,7 +59,7 @@ func retainStagedItemTarget(op *OntologyEditOp, ops []OntologyEditOp) {
 }
 
 // An offset is valid only in the rendered source. A request can refer to disk
-// or to the current field-only preview. Never try the offset in both.
+// or to a verified preview that preserves item order. Never try the offset in both.
 type itemEditTargets struct {
 	preview *ontology.CommitPlan
 	staged  map[string]*stagedItems
@@ -43,7 +70,8 @@ type stagedItems struct {
 	currentIDs map[string]string
 }
 
-func (targets *itemEditTargets) resolve(ctx context.Context, scope *noderead.Scope, schema *ontoschema.Schema, session *ontologyEditSession, ref ontology.NodeRef, expected *OntologyEditExpected) (*ontology.NodeProjection, error) {
+func (targets *itemEditTargets) resolve(ctx context.Context, scope *noderead.Scope, schema *ontoschema.Schema, session *ontologyEditSession, ref ontology.NodeRef, op OntologyEditOp) (*ontology.NodeProjection, error) {
+	expected := op.Expected
 	if expected == nil || expected.SourceHash == "" {
 		return nil, errStaleItem
 	}
@@ -58,7 +86,7 @@ func (targets *itemEditTargets) resolve(ctx context.Context, scope *noderead.Sco
 	shown := current
 	var ids map[string]string
 	if expected.SourceHash != current.ContentFingerprint {
-		staged, err := targets.stagedItems(ctx, session, current)
+		staged, err := targets.stagedItems(ctx, session, current, op)
 		if err != nil {
 			return nil, err
 		}
@@ -86,17 +114,29 @@ func (targets *itemEditTargets) resolve(ctx context.Context, scope *noderead.Sco
 	return ontology.ProjectNodeFromSnapshot(current, schema, item.Ref)
 }
 
-func (targets *itemEditTargets) stagedItems(ctx context.Context, session *ontologyEditSession, current *ontology.DocumentSnapshot) (*stagedItems, error) {
+func (targets *itemEditTargets) stagedItems(ctx context.Context, session *ontologyEditSession, current *ontology.DocumentSnapshot, incoming OntologyEditOp) (*stagedItems, error) {
 	path := current.NotePath
-	if items := targets.staged[path]; items != nil {
+	link := strings.TrimSpace(incoming.Kind) == "ensureBlockID"
+	if items := targets.staged[path]; !link && items != nil {
 		return items, nil
 	}
 	if session == nil || session.Editor == nil {
 		return nil, errStaleItem
 	}
+	var priorSource bool
+	addedIDs := make(map[string]bool)
 	for _, op := range session.Ops {
-		if modifiedOpNotePath(op) == path && !isOntologyFieldEdit(op) {
+		if modifiedOpNotePath(op) != path || isOntologyFieldEdit(op) {
+			continue
+		}
+		if strings.TrimSpace(op.Kind) != "ensureBlockID" {
 			return nil, errStaleItem
+		}
+		if id := strings.TrimPrefix(strings.TrimSpace(op.BlockID), "^"); id != "" {
+			addedIDs[id] = true
+		}
+		if link && op.Expected != nil && op.Expected.SourceHash == incoming.Expected.SourceHash {
+			priorSource = true
 		}
 	}
 	if targets.preview == nil {
@@ -114,7 +154,12 @@ func (targets *itemEditTargets) stagedItems(ctx context.Context, session *ontolo
 		if file.NotePath != path || file.CurrentFingerprint != current.ContentFingerprint {
 			continue
 		}
-		shown, err := buildMarkdownDocumentSnapshotCompat(path, file.UpdatedContentPreview, time.Time{})
+		content := file.UpdatedContentPreview
+		// Two fixes can come from the same page before the first one refreshes it.
+		if priorSource && file.BaseFingerprint == file.CurrentFingerprint {
+			content = incoming.Expected.SourceContent
+		}
+		shown, err := buildMarkdownDocumentSnapshotCompat(path, content, time.Time{})
 		if err != nil || len(shown.SourceSpans) != len(current.SourceSpans) {
 			return nil, errStaleItem
 		}
@@ -123,13 +168,18 @@ func (targets *itemEditTargets) stagedItems(ctx context.Context, session *ontolo
 		ids := make(map[string]string, len(shown.SourceSpans))
 		for i, span := range shown.SourceSpans {
 			base := current.SourceSpans[i]
-			if span.Shape != base.Shape || span.BlockID != base.BlockID || ids[span.ParentID] != base.ParentID {
+			if span.Shape != base.Shape || ids[span.ParentID] != base.ParentID {
+				return nil, errStaleItem
+			}
+			if span.BlockID != base.BlockID && (base.BlockID != "" || !addedIDs[span.BlockID]) {
 				return nil, errStaleItem
 			}
 			ids[span.ID] = base.ID
 		}
 		items := &stagedItems{shown: shown, currentIDs: ids}
-		targets.staged[path] = items
+		if !link {
+			targets.staged[path] = items
+		}
 		return items, nil
 	}
 	return nil, errStaleItem

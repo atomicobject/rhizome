@@ -254,13 +254,24 @@ export const NoteTab = memo(function NoteTab({
       !identity.schemaUnavailable &&
       (!identityPane || identityPane.loading));
 
+  const identityNeedsItemSource = Boolean(
+    identityWorkspace &&
+    !identityWorkspace.capabilities.readOnlyReason &&
+    identityWorkspace.nodeLocator?.status === "requires_fix" &&
+    identityWorkspace.nodeLocator.fixActions?.some((action) =>
+      /#item-\d+$/.test(action.ref.nodeId ?? ""),
+    ),
+  );
+
   const needsFullWorkspace =
     !identityDeleted &&
     (fullWorkspaceRequested ||
       !canUseIdentity ||
       identity.missingChild ||
       identity.schemaUnavailable ||
-      (!identityAwaiting && Boolean(identityWorkspace) && !identityTypeHasCustomChoice));
+      (!identityAwaiting &&
+        Boolean(identityWorkspace) &&
+        (!identityTypeHasCustomChoice || identityNeedsItemSource)));
 
   const [retainedRelocation, setRetainedRelocation] = useState<{
     forRequest: string;

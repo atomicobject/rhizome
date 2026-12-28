@@ -281,7 +281,7 @@ func (s *Server) nodeWorkspace(ctx context.Context, requestedRef ontology.NodeRe
 	nodeLocator, ok := s.fastNodeWorkspaceLocator(ctx, projection.Ref, node.Title)
 	var linkFixOps []OntologyEditOp
 	if !ok {
-		nodeLocator, linkFixOps, err = s.nodeWorkspaceLocator(ctx, defs, nodeScope, projection.Ref, ontology.EnsureLinkTargetPlan)
+		nodeLocator, linkFixOps, err = s.nodeWorkspaceLocator(ctx, defs, nodeScope, projection.Ref, core.SourceRevision)
 		traceStep("locator")
 		if err != nil {
 			return NodeWorkspaceResponse{}, err
