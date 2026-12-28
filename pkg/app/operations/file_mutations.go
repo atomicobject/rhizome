@@ -142,6 +142,13 @@ func publishFileMutation(ctx context.Context, vaultPaths paths.VaultPaths, rel p
 	if err := ctx.Err(); err != nil {
 		return err
 	}
+	target, err := vaultPaths.AbsNotePath(rel)
+	if err != nil {
+		return err
+	}
+	if target != abs {
+		return fmt.Errorf("%q changed its target while it was being edited", notePath)
+	}
 	current, err := os.ReadFile(abs.String())
 	if err != nil {
 		return fmt.Errorf("failed to read file %s: %w", notePath, err)

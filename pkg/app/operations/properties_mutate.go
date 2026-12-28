@@ -4,14 +4,14 @@ import (
 	"context"
 	"fmt"
 	"os"
-
+	"path"
+	"path/filepath"
 	"strings"
 
 	"github.com/atomicobject/rhizome/pkg/markdownsyntax"
 	"github.com/atomicobject/rhizome/pkg/paths"
+	"github.com/atomicobject/rhizome/pkg/sourceownership"
 	"github.com/atomicobject/rhizome/pkg/vault/obsidian"
-
-	// PropertyMutationSummary captures the result of a property mutation operation.
 	"github.com/atomicobject/rhizome/pkg/vault/repoconfig"
 )
 
@@ -19,6 +19,60 @@ type PropertyMutationSummary struct {
 	NotesTouched    int            `json:"notesTouched"`
 	PropertyChanges map[string]int `json:"propertyChanges"`
 	FilesChanged    []string       `json:"filesChanged,omitempty"`
+}
+
+func propertyMutationTargets(vaultPaths paths.VaultPaths, vaultDef obsidian.VaultDefinition, note obsidian.NoteReader, files []string) ([]string, error) {
+	if len(files) == 0 {
+		discovered, err := note.GetNotesList(vaultDef)
+		if err != nil {
+			return nil, fmt.Errorf("failed to get notes list: %w", err)
+		}
+		return discovered, nil
+	}
+
+	targets := make([]string, len(files))
+	for i, file := range files {
+		rel, _, err := resolvePropertyNote(vaultPaths, file)
+		if err != nil {
+			return nil, err
+		}
+		targets[i] = rel.String()
+	}
+	if err := sourceownership.Check(vaultPaths.Root(), targets); err != nil {
+		return nil, err
+	}
+	return targets, nil
+}
+
+func resolvePropertyNote(vaultPaths paths.VaultPaths, file string) (paths.NotePath, paths.AbsPath, error) {
+	name := strings.TrimPrefix(filepath.ToSlash(file), "./")
+	rel, err := paths.CleanNotePath(name)
+	if err != nil {
+		return "", "", fmt.Errorf("invalid property target %q: %w", file, err)
+	}
+	if rel.String() != name {
+		return "", "", fmt.Errorf("cannot edit properties of %q: path normalizes to %q", file, rel)
+	}
+	if paths.EnsureNoteExtension(name, ".md") != rel {
+		return "", "", fmt.Errorf("cannot edit properties of %q: expected a Markdown note", file)
+	}
+	abs, err := vaultPaths.AbsNotePath(rel)
+	if err != nil {
+		return "", "", fmt.Errorf("cannot resolve property target %q: %w", file, err)
+	}
+	if abs.String() != filepath.Join(vaultPaths.Root(), name) {
+		physical, err := vaultPaths.RelNotePathStrict(abs.String())
+		if err != nil {
+			return "", "", fmt.Errorf("cannot resolve property target %q: %w", file, err)
+		}
+		if filepath.Join(vaultPaths.Root(), physical.String()) != abs.String() {
+			return "", "", fmt.Errorf("cannot edit properties of %q: link target normalizes to %q", file, physical)
+		}
+		if obsidian.IsDefaultNoteExtension(path.Ext(physical.String())) && paths.EnsureNoteExtension(physical.String(), ".md") != physical {
+			return "", "", fmt.Errorf("cannot edit properties of %q: link target %q is not a Markdown note", file, physical)
+		}
+	}
+	return rel, abs, nil
 }
 
 func runPropertyMutations(ctx context.Context, notes []string, processor fileMutationProcessor, workers int) (PropertyMutationSummary, error) {
@@ -47,11 +101,8 @@ func processSetProperty(vaultPaths paths.VaultPaths, property string, value inte
 		default:
 		}
 
-		rel, abs, err := paths.ResolveNotePathInputWithVaultPaths(vaultPaths, paths.EnsureNoteExtension(notePath, ".md").String())
-		if err != nil || rel == "" || abs == "" {
-			if err == nil {
-				err = fmt.Errorf("invalid note path %q", notePath)
-			}
+		rel, abs, err := resolvePropertyNote(vaultPaths, notePath)
+		if err != nil {
 			return fileMutation{err: err}
 		}
 		data, err := os.ReadFile(abs.String())
@@ -86,11 +137,8 @@ func processDeleteProperties(vaultPaths paths.VaultPaths, properties []string, d
 		default:
 		}
 
-		rel, abs, err := paths.ResolveNotePathInputWithVaultPaths(vaultPaths, paths.EnsureNoteExtension(notePath, ".md").String())
-		if err != nil || rel == "" || abs == "" {
-			if err == nil {
-				err = fmt.Errorf("invalid note path %q", notePath)
-			}
+		rel, abs, err := resolvePropertyNote(vaultPaths, notePath)
+		if err != nil {
 			return fileMutation{err: err}
 		}
 		data, err := os.ReadFile(abs.String())
@@ -141,11 +189,8 @@ func processRenameProperties(vaultPaths paths.VaultPaths, from []string, to stri
 		default:
 		}
 
-		rel, abs, err := paths.ResolveNotePathInputWithVaultPaths(vaultPaths, paths.EnsureNoteExtension(notePath, ".md").String())
-		if err != nil || rel == "" || abs == "" {
-			if err == nil {
-				err = fmt.Errorf("invalid note path %q", notePath)
-			}
+		rel, abs, err := resolvePropertyNote(vaultPaths, notePath)
+		if err != nil {
 			return fileMutation{err: err}
 		}
 		data, err := os.ReadFile(abs.String())
@@ -219,13 +264,14 @@ func SetPropertyOnFilesWithWorkers(ctx context.Context, vault repoconfig.VaultMa
 	if err != nil {
 		return PropertyMutationSummary{}, err
 	}
-	if err := refuseOwnedInputs(vaultPaths, files); err != nil {
+	targetFiles, err := propertyMutationTargets(vaultPaths, vaultDef, note, files)
+	if err != nil {
 		return PropertyMutationSummary{}, err
 	}
-	if err := admitFileMutations(ctx, vaultPaths.Root(), files, processSetProperty(vaultPaths, property, value, overwrite, true), workerCount); err != nil {
+	if err := admitFileMutations(ctx, vaultPaths.Root(), targetFiles, processSetProperty(vaultPaths, property, value, overwrite, true), workerCount); err != nil {
 		return PropertyMutationSummary{}, err
 	}
-	return runPropertyMutations(ctx, files, processSetProperty(vaultPaths, property, value, overwrite, dryRun), workerCount)
+	return runPropertyMutations(ctx, targetFiles, processSetProperty(vaultPaths, property, value, overwrite, dryRun), workerCount)
 }
 
 func DeletePropertiesWithWorkers(ctx context.Context, vault repoconfig.VaultManager, note obsidian.NoteReader, properties []string, files []string, dryRun bool, workerCount int) (PropertyMutationSummary, error) {
@@ -248,15 +294,8 @@ func DeletePropertiesWithWorkers(ctx context.Context, vault repoconfig.VaultMana
 	if err != nil {
 		return PropertyMutationSummary{}, err
 	}
-	targetFiles := files
-	if len(targetFiles) == 0 {
-		targetFiles, err = note.GetNotesList(vaultDef)
-		if err != nil {
-			return PropertyMutationSummary{}, fmt.Errorf("failed to get notes list: %w", err)
-		}
-	}
-
-	if err := refuseOwnedInputs(vaultPaths, files); err != nil {
+	targetFiles, err := propertyMutationTargets(vaultPaths, vaultDef, note, files)
+	if err != nil {
 		return PropertyMutationSummary{}, err
 	}
 	if err := admitFileMutations(ctx, vaultPaths.Root(), targetFiles, processDeleteProperties(vaultPaths, properties, true), workerCount); err != nil {
@@ -288,15 +327,8 @@ func RenamePropertiesWithWorkers(ctx context.Context, vault repoconfig.VaultMana
 	if err != nil {
 		return PropertyMutationSummary{}, err
 	}
-	targetFiles := files
-	if len(targetFiles) == 0 {
-		targetFiles, err = note.GetNotesList(vaultDef)
-		if err != nil {
-			return PropertyMutationSummary{}, fmt.Errorf("failed to get notes list: %w", err)
-		}
-	}
-
-	if err := refuseOwnedInputs(vaultPaths, files); err != nil {
+	targetFiles, err := propertyMutationTargets(vaultPaths, vaultDef, note, files)
+	if err != nil {
 		return PropertyMutationSummary{}, err
 	}
 	if err := admitFileMutations(ctx, vaultPaths.Root(), targetFiles, processRenameProperties(vaultPaths, from, to, merge, true), workerCount); err != nil {
