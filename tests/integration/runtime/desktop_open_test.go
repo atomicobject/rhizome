@@ -16,7 +16,6 @@ import (
 
 	"github.com/atomicobject/rhizome/pkg/app/desktop"
 	appruntime "github.com/atomicobject/rhizome/pkg/app/runtime"
-	"github.com/atomicobject/rhizome/pkg/vault/indexlock"
 	"github.com/atomicobject/rhizome/pkg/vault/version"
 	"github.com/stretchr/testify/require"
 )
@@ -266,9 +265,7 @@ func TestDesktopHeadlessStopPreservesSuccessor(t *testing.T) {
 
 func TestDesktopHeadlessStopReportsUnpublishedOwner(t *testing.T) {
 	vault := newRuntimeVault(t, "")
-	release, acquired, err := indexlock.TryAcquire(filepath.Join(vault.root, ".rhizome", "index.lock"))
-	require.NoError(t, err)
-	require.True(t, acquired)
+	_, release := vault.holdIndexLock()
 	t.Cleanup(func() { _ = release() })
 	starting := vault.start(t, "serve", "--headless")
 	require.Eventually(t, func() bool {

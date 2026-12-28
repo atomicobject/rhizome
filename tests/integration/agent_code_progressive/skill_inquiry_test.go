@@ -18,6 +18,25 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
+func newSkillVault(t *testing.T) (binary, root string, run func(...string) string, write func(string, string)) {
+	t.Helper()
+	binary, root = buildProgressiveBinary(t), t.TempDir()
+	t.Cleanup(func() { fixture.StopRuntime(t, root) })
+	run = func(args ...string) string {
+		t.Helper()
+		r := runProgressiveCommand(t, binary, root, args...)
+		require.NoError(t, r.err, "%s\n%s", r.stdout, r.stderr)
+		return r.stdout
+	}
+	write = func(path, body string) {
+		t.Helper()
+		full := filepath.Join(root, path)
+		require.NoError(t, os.MkdirAll(filepath.Dir(full), 0o755))
+		require.NoError(t, os.WriteFile(full, []byte(body), 0o644))
+	}
+	return binary, root, run, write
+}
+
 // runKBRead runs a shipped read command and decodes its result, following a spill.
 func runKBRead(t *testing.T, binary, root, name, input string, result any) {
 	t.Helper()
@@ -85,25 +104,12 @@ return %s;`, query, variables, projection)
 func TestInstalledKBInquiryTracesEvidence(t *testing.T) {
 	t.Parallel()
 	node := nodePathOrSkip(t)
-	binary, root := buildProgressiveBinary(t), t.TempDir()
-	t.Cleanup(func() { fixture.StopRuntime(t, root) })
-	run := func(args ...string) string {
-		t.Helper()
-		r := runProgressiveCommand(t, binary, root, args...)
-		require.NoError(t, r.err, "%s\n%s", r.stdout, r.stderr)
-		return r.stdout
-	}
+	binary, root, run, write := newSkillVault(t)
 	run("init", "--workflow", "none", "--addons", "kb", "--agents", "shared", "--search", "off", "--json")
 	agents := string(mustReadFile(t, filepath.Join(root, "AGENTS.md")))
 	for _, ref := range []string{"references/skill-authoring.md", "references/code-mode.md"} {
 		require.Contains(t, agents, ref)
 		require.FileExists(t, filepath.Join(root, ".agents/skills/rhizome", ref))
-	}
-	write := func(path, body string) {
-		t.Helper()
-		full := filepath.Join(root, path)
-		require.NoError(t, os.MkdirAll(filepath.Dir(full), 0755))
-		require.NoError(t, os.WriteFile(full, []byte(body), 0644))
 	}
 	write("sources/interview.md", "---\nid: src-1\npath: sources/_raw/interview.txt\n---\nFinance interview\n")
 	write("sources/_raw/interview.txt", "Review\nWe received no alert.\n")
@@ -322,14 +328,7 @@ claims:
 func TestInstalledDecisionEvidence(t *testing.T) {
 	t.Parallel()
 	nodePathOrSkip(t)
-	binary, root := buildProgressiveBinary(t), t.TempDir()
-	t.Cleanup(func() { fixture.StopRuntime(t, root) })
-	run := func(args ...string) string {
-		t.Helper()
-		r := runProgressiveCommand(t, binary, root, args...)
-		require.NoError(t, r.err, "%s\n%s", r.stdout, r.stderr)
-		return r.stdout
-	}
+	_, root, run, _ := newSkillVault(t)
 	run("init", "--workflow", "agentic-engineering", "--agents", "shared", "--search", "off", "--json")
 	write := func(path, body string) {
 		t.Helper()
@@ -516,21 +515,8 @@ Preview only.
 func TestInstalledKBReadCommands(t *testing.T) {
 	t.Parallel()
 	nodePathOrSkip(t)
-	binary, root := buildProgressiveBinary(t), t.TempDir()
-	t.Cleanup(func() { fixture.StopRuntime(t, root) })
-	run := func(args ...string) string {
-		t.Helper()
-		r := runProgressiveCommand(t, binary, root, args...)
-		require.NoError(t, r.err, "%s\n%s", r.stdout, r.stderr)
-		return r.stdout
-	}
+	binary, root, run, write := newSkillVault(t)
 	run("init", "--workflow", "none", "--addons", "kb", "--agents", "shared", "--search", "off", "--json")
-	write := func(path, body string) {
-		t.Helper()
-		full := filepath.Join(root, path)
-		require.NoError(t, os.MkdirAll(filepath.Dir(full), 0755))
-		require.NoError(t, os.WriteFile(full, []byte(body), 0644))
-	}
 	source := func(name, raw string) {
 		write("sources/"+name+".md", fmt.Sprintf("---\nid: s-%s\nheadline: %s notes\nsourceDate: \"2026-05-02\"\npath: sources/_raw/%s.txt\n---\n%s\n", name, name, name, name))
 		write("sources/_raw/"+name+".txt", raw)
@@ -702,20 +688,8 @@ items:
 func TestInstalledKBReadsKeepScopeAndHistory(t *testing.T) {
 	t.Parallel()
 	nodePathOrSkip(t)
-	binary, root := buildProgressiveBinary(t), t.TempDir()
-	t.Cleanup(func() { fixture.StopRuntime(t, root) })
-	run := func(args ...string) {
-		t.Helper()
-		r := runProgressiveCommand(t, binary, root, args...)
-		require.NoError(t, r.err, "%s\n%s", r.stdout, r.stderr)
-	}
+	binary, root, run, write := newSkillVault(t)
 	run("init", "--workflow", "none", "--addons", "kb", "--agents", "shared", "--search", "off", "--json")
-	write := func(path, body string) {
-		t.Helper()
-		full := filepath.Join(root, path)
-		require.NoError(t, os.MkdirAll(filepath.Dir(full), 0755))
-		require.NoError(t, os.WriteFile(full, []byte(body), 0644))
-	}
 	write(".kb/config/vault.md", "---\nproductMode: multi-flat\nproducts: [\"clinic\", \"depot\"]\n---\n")
 	write("sources/sync.md", "---\nproducts: [clinic]\npath: [sources/_raw/sync.txt, sources/_raw/sync-two.txt]\n---\n")
 	write("sources/_raw/sync.txt", "[00:01] Send reminders 48 hours before.\n[00:09] Make that 24 hours.\n")
@@ -894,21 +868,8 @@ func TestInstalledKBReadsKeepScopeAndHistory(t *testing.T) {
 func TestInstalledKBReadsDoNotOverclaim(t *testing.T) {
 	t.Parallel()
 	nodePathOrSkip(t)
-	binary, root := buildProgressiveBinary(t), t.TempDir()
-	t.Cleanup(func() { fixture.StopRuntime(t, root) })
-	run := func(args ...string) string {
-		t.Helper()
-		r := runProgressiveCommand(t, binary, root, args...)
-		require.NoError(t, r.err, "%s\n%s", r.stdout, r.stderr)
-		return r.stdout
-	}
+	binary, root, run, write := newSkillVault(t)
 	run("init", "--workflow", "none", "--addons", "kb", "--agents", "shared", "--search", "off", "--json")
-	write := func(path, body string) {
-		t.Helper()
-		full := filepath.Join(root, path)
-		require.NoError(t, os.MkdirAll(filepath.Dir(full), 0755))
-		require.NoError(t, os.WriteFile(full, []byte(body), 0644))
-	}
 	note := func(path, id, front, links string) {
 		write("assertions/"+path+".md", fmt.Sprintf("---\nid: %s\nheadline: Hours %s\nstatus: active\nproducts: [clinic]\n%s---\nHours %s\n\n## Connections\n\n%s\n", id, id, front, id, links))
 	}

@@ -3,7 +3,6 @@
 package integration
 
 import (
-	"path/filepath"
 	"testing"
 	"time"
 
@@ -15,10 +14,7 @@ import (
 func TestStopCancelsStartingOwnerWhileRecoveryWaits(t *testing.T) {
 	t.Parallel()
 	vault := newRuntimeVault(t, "")
-	lockPath := filepath.Join(vault.root, ".rhizome", "index.lock")
-	release, acquired, err := indexlock.TryAcquire(lockPath)
-	require.NoError(t, err)
-	require.True(t, acquired)
+	lockPath, release := vault.holdIndexLock()
 	defer func() { _ = release() }()
 	started := vault.start(t, "start", "--open=false", "--port", "0")
 	require.Eventually(t, func() bool {
@@ -35,7 +31,7 @@ func TestStopCancelsStartingOwnerWhileRecoveryWaits(t *testing.T) {
 		t.Fatal("starting runtime remained alive while the writer held index.lock")
 	}
 	require.NoFileExists(t, appruntime.ManifestPath(vault.root))
-	_, acquired, err = indexlock.TryAcquire(lockPath)
+	_, acquired, err := indexlock.TryAcquire(lockPath)
 	require.NoError(t, err)
 	require.False(t, acquired, "stop must not remove another writer's lock")
 }
@@ -43,10 +39,7 @@ func TestStopCancelsStartingOwnerWhileRecoveryWaits(t *testing.T) {
 func TestStartWaitsForAWriterThenRestartsCleanly(t *testing.T) {
 	t.Parallel()
 	vault := newRuntimeVault(t, "")
-	lockPath := filepath.Join(vault.root, ".rhizome", "index.lock")
-	release, acquired, err := indexlock.TryAcquire(lockPath)
-	require.NoError(t, err)
-	require.True(t, acquired)
+	_, release := vault.holdIndexLock()
 	t.Cleanup(func() { _ = release() })
 
 	started := vault.start(t, "start", "--open=false", "--port", "0")
@@ -73,10 +66,7 @@ func TestStartWaitsForAWriterThenRestartsCleanly(t *testing.T) {
 func TestStopAllCancelsAttachedStartupBeforeManifest(t *testing.T) {
 	t.Parallel()
 	vault := newRuntimeVault(t, "")
-	lockPath := filepath.Join(vault.root, ".rhizome", "index.lock")
-	release, acquired, err := indexlock.TryAcquire(lockPath)
-	require.NoError(t, err)
-	require.True(t, acquired)
+	lockPath, release := vault.holdIndexLock()
 	defer func() { _ = release() }()
 	started := vault.start(t, "start", "--open=false", "--port", "0")
 	require.Eventually(t, func() bool {
@@ -101,10 +91,7 @@ func TestStopAllCancelsAttachedStartupBeforeManifest(t *testing.T) {
 func TestStopCancelsStartingOwnerAfterIntentPollBacksOff(t *testing.T) {
 	t.Parallel()
 	vault := newRuntimeVault(t, "")
-	lockPath := filepath.Join(vault.root, ".rhizome", "index.lock")
-	release, acquired, err := indexlock.TryAcquire(lockPath)
-	require.NoError(t, err)
-	require.True(t, acquired)
+	lockPath, release := vault.holdIndexLock()
 	defer func() { _ = release() }()
 	started := vault.start(t, "start", "--open=false", "--port", "0")
 	require.Eventually(t, func() bool {
@@ -123,7 +110,7 @@ func TestStopCancelsStartingOwnerAfterIntentPollBacksOff(t *testing.T) {
 		t.Fatal("a backed-off start-intent poll did not cancel startup within the stop grace")
 	}
 	require.Less(t, time.Since(stopStarted), appruntime.StopGrace)
-	_, acquired, err = indexlock.TryAcquire(lockPath)
+	_, acquired, err := indexlock.TryAcquire(lockPath)
 	require.NoError(t, err)
 	require.False(t, acquired, "stop must not remove another writer's lock")
 	unlockRuntime, acquired, err := indexlock.TryAcquire(appruntime.LockPath(vault.root))

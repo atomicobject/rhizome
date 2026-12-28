@@ -6,13 +6,11 @@ package integration
 import (
 	"bytes"
 	"encoding/json"
-	"fmt"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"runtime"
 	"strings"
-	"sync"
 	"testing"
 
 	"github.com/atomicobject/rhizome/pkg/ontology"
@@ -20,11 +18,9 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
-var (
-	cliBuildOnce sync.Once
-	cliBinary    string
-	cliBuildErr  error
-)
+func TestMain(m *testing.M) {
+	os.Exit(fixture.RunWithRzmBinary(m))
+}
 
 func TestPythonFixture_OntologyQuerySchemaSnapshot(t *testing.T) {
 	ws := fixture.NewWorkspace(t)
@@ -71,22 +67,7 @@ func TestPythonFixture_QueryRecipeRunsItemBackedActionItems(t *testing.T) {
 	require.NoError(t, err, stderr)
 	require.Empty(t, stderr)
 
-	var payload struct {
-		Recipe struct {
-			ID string `json:"id"`
-		} `json:"recipe"`
-		Result struct {
-			Errors []any          `json:"errors"`
-			Data   map[string]any `json:"data"`
-		} `json:"result"`
-	}
-	jsonStart := strings.Index(stdout, `{"recipe"`)
-	require.NotEqual(t, -1, jsonStart, stdout)
-	require.NoError(t, json.NewDecoder(strings.NewReader(stdout[jsonStart:])).Decode(&payload))
-	require.Equal(t, "fixture-action-items", payload.Recipe.ID)
-	require.Empty(t, payload.Result.Errors)
-
-	actionItems := payload.Result.Data["actionItem"].([]any)
+	actionItems := recipeActionItems(t, stdout, "fixture-action-items")
 	require.Len(t, actionItems, 4)
 	var aliceOpen, bobCompleted bool
 	for _, item := range actionItems {
@@ -109,22 +90,7 @@ func TestPythonFixture_QueryRecipeRunsMyActionItems(t *testing.T) {
 	require.NoError(t, err, "stdout:\n%s\nstderr:\n%s", stdout, stderr)
 	require.Empty(t, stderr)
 
-	var payload struct {
-		Recipe struct {
-			ID string `json:"id"`
-		} `json:"recipe"`
-		Result struct {
-			Errors []any          `json:"errors"`
-			Data   map[string]any `json:"data"`
-		} `json:"result"`
-	}
-	jsonStart := strings.Index(stdout, `{"recipe"`)
-	require.NotEqual(t, -1, jsonStart, stdout)
-	require.NoError(t, json.NewDecoder(strings.NewReader(stdout[jsonStart:])).Decode(&payload))
-	require.Equal(t, "fixture-my-action-items", payload.Recipe.ID)
-	require.Empty(t, payload.Result.Errors)
-
-	actionItems := payload.Result.Data["actionItem"].([]any)
+	actionItems := recipeActionItems(t, stdout, "fixture-my-action-items")
 	require.Len(t, actionItems, 2)
 	require.Equal(t, "Review search rollout notes", actionItems[0].(map[string]any)["title"])
 	require.Equal(t, "Update release checklist", actionItems[1].(map[string]any)["title"])
@@ -202,6 +168,26 @@ Keep ontology-backed query results stable while the search pipeline changes.
 	require.True(t, found, "expected nested section issue in inspect payload, got %#v", payload.Notes[0].Assessment.Issues)
 }
 
+func recipeActionItems(t *testing.T, stdout, id string) []any {
+	t.Helper()
+	var payload struct {
+		Recipe struct {
+			ID string `json:"id"`
+		} `json:"recipe"`
+		Result struct {
+			Errors []any          `json:"errors"`
+			Data   map[string]any `json:"data"`
+		} `json:"result"`
+	}
+	jsonStart := strings.Index(stdout, `{"recipe"`)
+	require.NotEqual(t, -1, jsonStart, stdout)
+	require.NoError(t, json.NewDecoder(strings.NewReader(stdout[jsonStart:])).Decode(&payload))
+	require.Equal(t, id, payload.Recipe.ID)
+	require.Empty(t, payload.Result.Errors)
+
+	return payload.Result.Data["actionItem"].([]any)
+}
+
 func runOntologyCLI(t *testing.T, dir string, args ...string) (string, string, error) {
 	t.Helper()
 	cmd := exec.Command(cliPath(t), args...)
@@ -215,42 +201,7 @@ func runOntologyCLI(t *testing.T, dir string, args ...string) (string, string, e
 
 func cliPath(t *testing.T) string {
 	t.Helper()
-	cliBuildOnce.Do(func() {
-		if prebuilt, ok := fixture.PrebuiltBinary(); ok {
-			cliBinary = prebuilt
-			return
-		}
-		tmpDir, err := os.MkdirTemp("", "rzm-integration-*")
-		if err != nil {
-			cliBuildErr = err
-			return
-		}
-		cliBinary = filepath.Join(tmpDir, cliBinaryName())
-		cmd := exec.Command("go", "build", "-mod=vendor", "-tags", "fts5", "-o", cliBinary, ".")
-		cmd.Dir = fixture.RepoRoot(t)
-		if output, err := cmd.CombinedOutput(); err != nil {
-			cliBuildErr = err
-			cliBuildErr = &buildError{err: err, output: normalizeNewlines(string(output))}
-		}
-	})
-	require.NoError(t, cliBuildErr)
-	return cliBinary
-}
-
-func cliBinaryName() string {
-	if runtime.GOOS == "windows" {
-		return "rzm.exe"
-	}
-	return "rzm"
-}
-
-type buildError struct {
-	err    error
-	output string
-}
-
-func (e *buildError) Error() string {
-	return fmt.Sprintf("%v\n%s", e.err, e.output)
+	return fixture.RzmBinary(t)
 }
 
 func assertGoldenFile(t *testing.T, name string, got string) {

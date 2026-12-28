@@ -41,8 +41,6 @@ func TestRuntimeRecoversLocksFromPreviousBoot(t *testing.T) {
 				_, namespace, ok := strings.Cut(boot, ":pid:")
 				require.True(t, ok)
 				owner.Runtime = prefix + ":boot-00000000-0000-0000-0000-000000000000:pid:" + namespace
-			default:
-				t.Skip("platform does not record boot identity")
 			}
 			owner.PID = 4194303
 			require.False(t, indexlock.PIDExists(owner.PID))

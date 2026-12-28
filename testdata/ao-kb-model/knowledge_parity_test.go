@@ -256,9 +256,6 @@ func assertConnectedParity(t *testing.T, dir, vaultName, input string) {
 		if !fok || !tok {
 			continue
 		}
-		if strings.HasPrefix(from, "assertion:") {
-			continue
-		}
 		item := oracleEdge{From: from, To: to, Rel: edge.RelationName}
 		if edge.RelationName == "evidenced-by" {
 			actualEvidence = append(actualEvidence, item)

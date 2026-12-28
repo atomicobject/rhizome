@@ -23,10 +23,6 @@ func TestPHP_FileContext(t *testing.T) {
 	ws := fixture.NewWorkspace(t)
 	ws.IndexCodeAnchors(t, ctx)
 
-	if ws.CodeAnchor == nil || !ws.CodeAnchor.HasIndexer(codeanchor.LangPhp) {
-		t.Skip("PHP indexer unavailable in this build")
-	}
-
 	servicePath := ws.CodePath("php/TaskService.php")
 	syncPath := ws.CodePath("php/SyncClient.php")
 	workerPath := ws.CodePath("php/Worker.php")

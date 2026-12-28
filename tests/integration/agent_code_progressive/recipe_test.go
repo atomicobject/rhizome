@@ -4,12 +4,10 @@ package integration
 
 import (
 	"encoding/json"
-
 	"os"
 	"path/filepath"
 	"testing"
 
-	"github.com/atomicobject/rhizome/pkg/app/agentcode"
 	"github.com/stretchr/testify/require"
 )
 
@@ -47,23 +45,20 @@ adaptationGuidance:
 	require.NoError(t, direct.err, "stdout=%s stderr=%s", direct.stdout, direct.stderr)
 	var expected any
 	require.NoError(t, json.Unmarshal([]byte(direct.stdout), &expected))
-	generated := runProgressiveCommand(t, binary, fixture.vault, "agent", "code", "generate", "--operation", "query_recipe", "--output", t.TempDir())
-	require.NoError(t, generated.err, "%s", generated.stderr)
-	var manifest agentcode.Manifest
-	require.NoError(t, json.Unmarshal([]byte(generated.stdout), &manifest))
-	script := filepath.Join(t.TempDir(), "recipe.mjs")
-	require.NoError(t, os.WriteFile(script, []byte(`const {createClient} = await import(process.env.PROGRESSIVE_MODULE);
+	const script = `const {createClient} = await import(process.env.PROGRESSIVE_MODULE);
 const client = createClient({executablePath:process.env.PROGRESSIVE_BINARY,vaultPath:process.env.PROGRESSIVE_VAULT});
 try { console.log(JSON.stringify(await client.queryRecipe({op:"run",path:process.env.RECIPE_PATH,inputs:{list:["a","b"],object:{enabled:true}}}))); } finally { await client.close(); }
-`), 0o644))
-	result := runNode(t, node, fixture.vault, map[string]string{"PROGRESSIVE_MODULE": manifest.ModulePath, "PROGRESSIVE_BINARY": binary, "PROGRESSIVE_VAULT": fixture.vault, "RECIPE_PATH": recipe}, script)
-	require.NoError(t, result.err, "%s", result.stderr)
+`
+	stdout := fixture.runPersistent(t, node, binary, script, map[string]string{
+		"PROGRESSIVE_VAULT": fixture.vault,
+		"RECIPE_PATH":       recipe,
+	}, "query_recipe")
 	var outcome struct {
 		OK      bool `json:"ok"`
 		Payload any  `json:"payload"`
 	}
-	require.NoError(t, json.Unmarshal([]byte(result.stdout), &outcome))
-	require.True(t, outcome.OK, "%s", result.stdout)
+	require.NoError(t, json.Unmarshal([]byte(stdout), &outcome))
+	require.True(t, outcome.OK, "%s", stdout)
 	require.Equal(t, expected, outcome.Payload)
 
 	// CLI parity alone would accept a shared wrong conversion, so check selection and inputs against literals.
@@ -74,7 +69,7 @@ try { console.log(JSON.stringify(await client.queryRecipe({op:"run",path:process
 		Inputs    map[string]string `json:"inputs"`
 		Variables map[string]any    `json:"variables"`
 	}
-	require.NoError(t, json.Unmarshal([]byte(result.stdout), &struct {
+	require.NoError(t, json.Unmarshal([]byte(stdout), &struct {
 		Payload any `json:"payload"`
 	}{Payload: &run}))
 	require.Equal(t, "only-recipe", run.Recipe.ID)

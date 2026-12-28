@@ -23,15 +23,7 @@ import (
 )
 
 func TestPythonFixture_OntologyQuery(t *testing.T) {
-	ctx := context.Background()
-	ws := fixture.NewWorkspace(t)
-
-	schema, store := indexedOntologyFixture(t, ctx, ws)
-	defer func() { _ = store.Close() }()
-
-	execSchema, err := ontologyquery.BuildExecutableSchema(schema)
-	require.NoError(t, err)
-	prepared, errs := ontologyquery.Prepare(execSchema, `
+	data := queryOntologyFixture(t, `
 {
   project(path: "notes/projects/roadmap-refresh.md") {
     name
@@ -41,12 +33,8 @@ func TestPythonFixture_OntologyQuery(t *testing.T) {
   }
 }
 `)
-	require.Empty(t, errs)
 
-	queryResult := ontologyquery.Execute(ctx, ontologyQueryFixtureDeps(t, ws.CodeRoot, store), schema, prepared)
-	require.Empty(t, queryResult.Errors)
-
-	rows := queryResult.Data["project"].([]any)
+	rows := data["project"].([]any)
 	require.Len(t, rows, 1)
 	note := rows[0].(map[string]any)
 	require.Equal(t, "Roadmap Refresh", note["name"])
@@ -98,15 +86,7 @@ func TestPythonFixture_OntologyQuery_AuthoredNoteFieldsOnNoteNode(t *testing.T) 
 }
 
 func TestPythonFixture_OntologyQuery_Sections(t *testing.T) {
-	ctx := context.Background()
-	ws := fixture.NewWorkspace(t)
-
-	schema, store := indexedOntologyFixture(t, ctx, ws)
-	defer func() { _ = store.Close() }()
-
-	execSchema, err := ontologyquery.BuildExecutableSchema(schema)
-	require.NoError(t, err)
-	prepared, errs := ontologyquery.Prepare(execSchema, `
+	data := queryOntologyFixture(t, `
 {
   spec(path: "notes/specs/search-rewrite.md") {
     name
@@ -122,12 +102,8 @@ func TestPythonFixture_OntologyQuery_Sections(t *testing.T) {
   }
 }
 `)
-	require.Empty(t, errs)
 
-	queryResult := ontologyquery.Execute(ctx, ontologyQueryFixtureDeps(t, ws.CodeRoot, store), schema, prepared)
-	require.Empty(t, queryResult.Errors)
-
-	rows := queryResult.Data["spec"].([]any)
+	rows := data["spec"].([]any)
 	require.Len(t, rows, 1)
 	spec := rows[0].(map[string]any)
 	require.Equal(t, "Search Rewrite", spec["name"])
@@ -143,15 +119,7 @@ func TestPythonFixture_OntologyQuery_Sections(t *testing.T) {
 }
 
 func TestPythonFixture_OntologyQuery_ItemBackedActionItems(t *testing.T) {
-	ctx := context.Background()
-	ws := fixture.NewWorkspace(t)
-
-	schema, store := indexedOntologyFixture(t, ctx, ws)
-	defer func() { _ = store.Close() }()
-
-	execSchema, err := ontologyquery.BuildExecutableSchema(schema)
-	require.NoError(t, err)
-	prepared, errs := ontologyquery.Prepare(execSchema, `
+	data := queryOntologyFixture(t, `
 {
   conversation(path: "notes/meetings/sync.md") {
     title
@@ -167,12 +135,8 @@ func TestPythonFixture_OntologyQuery_ItemBackedActionItems(t *testing.T) {
   }
 }
 `)
-	require.Empty(t, errs)
 
-	queryResult := ontologyquery.Execute(ctx, ontologyQueryFixtureDeps(t, ws.CodeRoot, store), schema, prepared)
-	require.Empty(t, queryResult.Errors)
-
-	rows := queryResult.Data["conversation"].([]any)
+	rows := data["conversation"].([]any)
 	require.Len(t, rows, 1)
 	conversation := rows[0].(map[string]any)
 	require.Equal(t, "Fixture Sync", conversation["title"])
@@ -375,6 +339,24 @@ Keep ontology-backed query results stable while the search pipeline changes.
 		}
 	}
 	require.True(t, found, "expected nested section validation issue for requirements.details, got %#v", result.ValidationIssues)
+}
+
+func queryOntologyFixture(t *testing.T, query string) map[string]any {
+	t.Helper()
+	ctx := context.Background()
+	ws := fixture.NewWorkspace(t)
+
+	schema, store := indexedOntologyFixture(t, ctx, ws)
+	defer func() { _ = store.Close() }()
+
+	execSchema, err := ontologyquery.BuildExecutableSchema(schema)
+	require.NoError(t, err)
+	prepared, errs := ontologyquery.Prepare(execSchema, query)
+	require.Empty(t, errs)
+
+	queryResult := ontologyquery.Execute(ctx, ontologyQueryFixtureDeps(t, ws.CodeRoot, store), schema, prepared)
+	require.Empty(t, queryResult.Errors)
+	return queryResult.Data
 }
 
 func ontologyQueryFixtureDeps(t *testing.T, root string, store *codeanchorsqlite.Store) ontologyquery.Deps {

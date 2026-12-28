@@ -3,12 +3,8 @@
 package integration
 
 import (
-	"encoding/json"
-	"os"
-	"path/filepath"
 	"testing"
 
-	"github.com/atomicobject/rhizome/pkg/app/agentcode"
 	"github.com/stretchr/testify/require"
 )
 
@@ -17,28 +13,8 @@ func TestPersistentClientUsesOneChildAndObservesEdits(t *testing.T) {
 	node := nodePathOrSkip(t)
 	fixture := newProgressiveCodeFixture(t)
 	binary := buildProgressiveBinary(t)
-	generated := runProgressiveCommand(t, binary, fixture.vault, "agent", "code", "generate",
-		"--operation", "files", "--operation", "file_context", "--output", t.TempDir())
-	require.NoError(t, generated.err, "%s", generated.stderr)
-	var manifest agentcode.Manifest
-	require.NoError(t, json.Unmarshal([]byte(generated.stdout), &manifest))
-	script := filepath.Join(t.TempDir(), "persistent.mjs")
-	require.NoError(t, os.WriteFile(script, []byte(persistentScript), 0o644))
-	result := runNode(t, node, fixture.vault, map[string]string{
-		"PROGRESSIVE_MODULE": manifest.ModulePath,
-		"PROGRESSIVE_BINARY": binary,
-		"PROGRESSIVE_VAULT":  manifest.VaultPath,
-	}, script)
-	require.NoError(t, result.err, "stdout=%s stderr=%s", result.stdout, result.stderr)
-	var receipt struct {
-		SpawnCount int  `json:"spawnCount"`
-		PID        int  `json:"pid"`
-		Reaped     bool `json:"reaped"`
-	}
-	require.NoError(t, json.Unmarshal([]byte(result.stdout), &receipt))
-	require.Equal(t, 1, receipt.SpawnCount)
-	require.Positive(t, receipt.PID)
-	require.True(t, receipt.Reaped)
+	stdout := fixture.runPersistent(t, node, binary, persistentScript, nil, "files", "file_context")
+	require.Equal(t, "ok", stdout)
 }
 
 const persistentScript = `import assert from "node:assert/strict";
@@ -82,5 +58,8 @@ try {
   await client.close();
 }
 assert.equal(children[0].reaped, true);
-process.stdout.write(JSON.stringify({ spawnCount: children.length, pid: children[0].child.pid, reaped: children[0].reaped }));
+assert.equal(children.length, 1);
+const pid = children[0].child.pid;
+assert.ok(Number.isInteger(pid) && pid > 0);
+process.stdout.write("ok");
 `

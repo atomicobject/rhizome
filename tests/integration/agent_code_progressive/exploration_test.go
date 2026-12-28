@@ -5,12 +5,10 @@ package integration
 import (
 	"encoding/json"
 	"fmt"
-	"os"
 	"path/filepath"
 	"strings"
 	"testing"
 
-	"github.com/atomicobject/rhizome/tests/integration/internal/fixture"
 	"github.com/stretchr/testify/require"
 )
 
@@ -19,21 +17,8 @@ import (
 func TestInstalledGraphExploration(t *testing.T) {
 	t.Parallel()
 	nodePathOrSkip(t)
-	binary, root := buildProgressiveBinary(t), t.TempDir()
-	t.Cleanup(func() { fixture.StopRuntime(t, root) })
-	run := func(args ...string) string {
-		t.Helper()
-		result := runProgressiveCommand(t, binary, root, args...)
-		require.NoError(t, result.err, "%s\n%s", result.stdout, result.stderr)
-		return result.stdout
-	}
+	_, root, run, write := newSkillVault(t)
 	run("init", "--workflow", "none", "--agents", "shared", "--search", "off", "--json")
-	write := func(path, body string) {
-		t.Helper()
-		full := filepath.Join(root, path)
-		require.NoError(t, os.MkdirAll(filepath.Dir(full), 0755))
-		require.NoError(t, os.WriteFile(full, []byte(body), 0644))
-	}
 	write(".rhizome/ontology/dispatch.graphql", `
 type ShippingRelease @node(paths: ["approvals/*.md"]) {
   name: String!

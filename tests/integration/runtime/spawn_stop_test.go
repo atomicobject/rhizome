@@ -6,13 +6,11 @@ import (
 	"bytes"
 	"fmt"
 	"os"
-	"path/filepath"
 	"testing"
 	"time"
 
 	appruntime "github.com/atomicobject/rhizome/pkg/app/runtime"
 	vaultconfig "github.com/atomicobject/rhizome/pkg/vault/config"
-	"github.com/atomicobject/rhizome/pkg/vault/indexlock"
 	"github.com/stretchr/testify/require"
 )
 
@@ -22,9 +20,7 @@ func TestImmediateStopWaitsForNonwaitingRuntimeSpawn(t *testing.T) {
 	t.Setenv("USERPROFILE", vault.home)
 	ctx := vaultconfig.WithEnv(t.Context(), vaultconfig.Env{HomeDir: vault.home})
 
-	release, acquired, err := indexlock.TryAcquire(filepath.Join(vault.root, ".rhizome", "index.lock"))
-	require.NoError(t, err)
-	require.True(t, acquired)
+	_, release := vault.holdIndexLock()
 	t.Cleanup(func() { _ = release() })
 
 	var output bytes.Buffer

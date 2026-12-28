@@ -16,10 +16,7 @@ import (
 func TestStartInterruptCancelsRecoveryWaitWithoutRemovingTheWriterLock(t *testing.T) {
 	t.Parallel()
 	vault := newRuntimeVault(t, "")
-	lockPath := filepath.Join(vault.root, ".rhizome", "index.lock")
-	release, acquired, err := indexlock.TryAcquire(lockPath)
-	require.NoError(t, err)
-	require.True(t, acquired)
+	lockPath, release := vault.holdIndexLock()
 	t.Cleanup(func() { _ = release() })
 	started := vault.start(t, "start", "--open=false", "--port", "0")
 	require.Eventually(t, func() bool { return indexlock.CheckPriority(lockPath) }, 15*time.Second, 25*time.Millisecond)
@@ -31,7 +28,7 @@ func TestStartInterruptCancelsRecoveryWaitWithoutRemovingTheWriterLock(t *testin
 	case <-time.After(15 * time.Second):
 		t.Fatal("Ctrl-C did not cancel startup recovery waiting for another writer")
 	}
-	_, acquired, err = indexlock.TryAcquire(lockPath)
+	_, acquired, err := indexlock.TryAcquire(lockPath)
 	require.NoError(t, err)
 	require.False(t, acquired, "canceling startup must not remove another writer's lock")
 	require.False(t, indexlock.CheckPriority(lockPath))
