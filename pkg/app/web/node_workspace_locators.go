@@ -115,14 +115,14 @@ func (s *Server) fastWikilinkTarget(ctx context.Context, notePath string) string
 	return strings.TrimSuffix(notePath, filepath.Ext(notePath))
 }
 
-func (s *Server) nodeWorkspaceLocator(ctx context.Context, defs *ontologyDefinitions, scope *noderead.Scope, ref ontology.NodeRef, ensure ontology.EnsureLinkTargetMode) (*ontology.NodeLocator, []OntologyEditOp, error) {
+func (s *Server) nodeWorkspaceLocator(ctx context.Context, defs *ontologyDefinitions, scope *noderead.Scope, ref ontology.NodeRef, revision ontology.NodeSourceRevision) (*ontology.NodeLocator, []OntologyEditOp, error) {
 	if defs == nil || defs.schema == nil {
 		return nil, nil, nil
 	}
 	if scope == nil {
 		scope = s.nodeReadScope(ctx, defs)
 	}
-	locators, err := scope.LocatorsWithEnsure(ctx, []ontology.NodeRef{ref}, ensure)
+	locators, err := scope.LocatorsWithEnsure(ctx, []ontology.NodeRef{ref}, ontology.EnsureLinkTargetPlan)
 	if err != nil {
 		return nil, nil, err
 	}
@@ -130,7 +130,7 @@ func (s *Server) nodeWorkspaceLocator(ctx context.Context, defs *ontologyDefinit
 	if !ok {
 		return nil, nil, nil
 	}
-	return &locator, nodeLinkFixActionsToEditOps(locator.FixActions), nil
+	return &locator, nodeLinkFixActionsToEditOps(locator.FixActions, revision), nil
 }
 
 func nodeWorkspaceLocatorKey(ref ontology.NodeRef) string {
@@ -156,19 +156,27 @@ func nodeWorkspaceLocatorKey(ref ontology.NodeRef) string {
 	return ref.String()
 }
 
-func nodeLinkFixActionsToEditOps(actions []ontology.NodeLinkFixAction) []OntologyEditOp {
+func nodeLinkFixActionsToEditOps(actions []ontology.NodeLinkFixAction, revision ontology.NodeSourceRevision) []OntologyEditOp {
 	if len(actions) == 0 {
 		return nil
 	}
 	fixOps := make([]OntologyEditOp, 0, len(actions))
 	for _, action := range actions {
-		fixOps = append(fixOps, OntologyEditOp{
+		op := OntologyEditOp{
 			Kind:       "ensureBlockID",
 			Path:       action.Ref.NotePath,
 			NodeID:     action.Ref.NodeID,
 			Structural: action.Ref.Structural,
 			BlockID:    action.BlockID,
-		})
+		}
+		if ontology.NamesListItem(op.NodeID) {
+			if op.Structural != "" {
+				op.Path += "#struct:" + op.Structural
+				op.Structural = ""
+			}
+			op.Expected = &OntologyEditExpected{SourceHash: revision.ContentFingerprint, SourceContent: revision.Content}
+		}
+		fixOps = append(fixOps, op)
 	}
 	return fixOps
 }

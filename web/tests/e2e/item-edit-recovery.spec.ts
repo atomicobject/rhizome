@@ -132,6 +132,31 @@ async function insertOnClick(page: Page, note: Note, endpoint: string) {
   expect(readFileSync(note.file, "utf8")).toBe(note.inserted);
 }
 
+test("Make linkable refuses a stale item and saves the reopened one", async ({ page, note }) => {
+  const button = page.getByRole("button").filter({ hasText: "Make linkable" });
+  await page.route(
+    sessions,
+    async (route) => {
+      writeFileSync(note.file, note.inserted);
+      await route.continue();
+    },
+    { times: 1 },
+  );
+
+  const refused = await clickAndWait(button, sessions);
+  expect(refused.status()).toBe(400);
+  await expect(reloadAlert(page)).toBeVisible();
+  expect(readFileSync(note.file, "utf8")).toBe(note.inserted);
+
+  await openTarget(page, 4);
+  const staged = await clickAndWait(button, sessions);
+  expect(staged.ok(), await staged.text()).toBe(true);
+  const { blockId } = (await staged.json()).ops[0];
+  expect(blockId).toBeTruthy();
+  const line = `- [ ] ${target} #editable-action-item`;
+  await saveAndCheck(page, note.file, note.inserted.replace(line, `${line} ^${blockId}`));
+});
+
 test("Mark done refuses a displaced item and succeeds after reopening the target", async ({
   page,
   note,

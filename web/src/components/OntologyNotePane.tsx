@@ -1088,16 +1088,32 @@ export function OntologyNotePane({
     if (locator.status === "requires_fix") {
       if (readOnlyReason) return;
 
+      const revision = canonicalWorkspace?.sourceRevision;
+
       const ops =
         canonicalWorkspace?.linkFixOps && canonicalWorkspace.linkFixOps.length > 0
           ? canonicalWorkspace.linkFixOps
-          : locator.fixActions?.map((action) => ({
-              kind: "ensureBlockID",
-              path: action.ref.notePath,
-              nodeId: action.ref.nodeId,
-              structuralFingerprint: action.ref.structuralFingerprint,
-              blockId: action.blockId,
-            }));
+          : locator.fixActions?.map(({ ref, blockId }): OntologyEditOp => {
+              // A pending item click carries its fingerprint in the path until stage verifies it.
+              const item = /#item-\d+$/.test(ref.nodeId ?? "");
+
+              const op: OntologyEditOp = {
+                kind: "ensureBlockID",
+                path: item ? publicWorkspaceRef(ref) : ref.notePath,
+                nodeId: ref.nodeId,
+                structuralFingerprint: item ? undefined : ref.structuralFingerprint,
+                blockId,
+              };
+
+              if (item && revision) {
+                op.expected = {
+                  sourceHash: revision.contentFingerprint,
+                  sourceContent: revision.content,
+                };
+              }
+
+              return op;
+            });
 
       if (ops && ops.length > 0 && onStageOps) {
         try {

@@ -53,7 +53,7 @@ func stageRecoverySnapshot(backup *OntologyEditSessionSnapshot) *OntologyEditSes
 	snapshot := *backup
 	snapshot.Ops = slices.DeleteFunc(slices.Clone(backup.Ops), func(op OntologyEditOp) bool {
 		ref, _ := ontologyNodeRefFromOp(op)
-		return namesItemByOffset(ref)
+		return isPendingItemOp(ref, op)
 	})
 	return &snapshot
 }
@@ -152,10 +152,10 @@ func (s *Server) canonicalizeOntologyEditOpsForSessionLocked(ctx context.Context
 			continue
 		}
 		op := &out[i]
-		byOffset := namesItemByOffset(ref)
+		byOffset := needsItemTargetResolution(session, ref, *op)
 		var projection *ontology.NodeProjection
 		if byOffset {
-			projection, err = targets.resolve(ctx, nodeScope, defs.schema, session, ref, op.Expected)
+			projection, err = targets.resolve(ctx, nodeScope, defs.schema, session, ref, *op)
 		} else {
 			projection, err = s.resolveNodeProjection(ctx, defs, nodeScope, ref)
 		}
