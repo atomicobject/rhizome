@@ -43,13 +43,21 @@ func endsPipeTable(body string) bool {
 	if trimmed == "" {
 		return true
 	}
-	if strings.HasPrefix(trimmed, "#") || strings.HasPrefix(trimmed, "```") || strings.HasPrefix(trimmed, "~~~") {
+	if _, fence := FenceDelimiter(body, ""); fence {
 		return true
 	}
-	if listItemStart.MatchString(trimmed) {
+	if isATXHeading(trimmed) || listItemStart.MatchString(trimmed) {
 		return true
 	}
 	return isThematicBreak(trimmed)
+}
+
+func isATXHeading(trimmed string) bool {
+	hashes := ByteRun(trimmed, 0, '#')
+	if hashes < 1 || hashes > 6 {
+		return false
+	}
+	return hashes == len(trimmed) || trimmed[hashes] == ' ' || trimmed[hashes] == '\t'
 }
 
 func isThematicBreak(trimmed string) bool {
