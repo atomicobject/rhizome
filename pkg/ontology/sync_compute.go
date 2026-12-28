@@ -287,11 +287,12 @@ func computeOntologyJob(job noteSyncJob, schema *ontoschema.Schema, cache *obsid
 		ResolvedType:     assessment.ResolvedType,
 		UpdatedAt:        now,
 	}
-	nodeEdges, err := buildNodeScopedEdges(job.projected.resolver, job.projected.root, schema, cache, resolveType, now)
+	nodeEdges, linkIssues, err := buildNodeScopedEdges(job.projected.resolver, job.projected.root, schema, cache, resolveType, now)
 	if err != nil {
 		return noteSyncResult{}, err
 	}
-	res.edges = append(res.edges, nodeEdges...)
+	res.edges = nodeEdges
+	res.issues = linkIssues
 	if job.projected.prepared != nil {
 		res.issues = append(res.issues, job.projected.prepared.validationIssues()...)
 	}

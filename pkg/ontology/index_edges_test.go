@@ -229,3 +229,62 @@ summary: Graph effort
 	require.Equal(t, "section_neighbor", found.Provenance)
 	require.True(t, found.Structural)
 }
+
+func TestBuildIndex_ValidatesEmbeddedLinkTargets(t *testing.T) {
+	root := t.TempDir()
+	writeOntologyTestConfig(t, root)
+	writeOntologySchema(t, root, `
+type Person @node(paths: ["people/*.md"]) { name: String }
+type Venue @node(paths: ["venues/*.md"]) { name: String }
+type ActionItem implements Section @node(locator: EMBEDDED) @source(shape: CHECKBOX_ITEM, marker: "#action-item", paths: ["**/*.md"]) {
+  done: Boolean! @field(sourceKind: CHECKBOX)
+  assignee: Person! @link
+}
+`)
+	writeOntologyNote(t, root, "people/Idris.md", "# Idris\n")
+	writeOntologyNote(t, root, "venues/Hall.md", "# Hall\n")
+	writeOntologyNote(t, root, "Outreach.md", `- [x] Book the hall #action-item
+  assignee:: [[people/Missing]]
+- [ ] Confirm details #action-item ^confirm
+  assignee:: [[venues/Hall]]
+- [x] See [[missing-evidence]] #action-item
+  assignee:: [Idris](people/Idris.md)
+- [ ] Ordinary checkbox
+  assignee:: [[people/Other]]
+- [ ] Two assignees #action-item
+  assignee:: [[people/Missing]]
+  assignee:: [[people/Other]]
+`)
+
+	schema, err := ontoschema.LoadSchema(root)
+	require.NoError(t, err)
+	result, err := buildIndexFromCanonicalSourcesForTest(t, t.Context(), obsidian.VaultDefinition{Path: root}, &obsidian.Note{}, schema, "notes-hash")
+	require.NoError(t, err)
+	require.Len(t, result.ValidationIssues, 3)
+	for _, issue := range result.ValidationIssues {
+		require.Equal(t, "Outreach.md", issue.NotePath)
+		require.Equal(t, "ActionItem", issue.TypeName)
+		require.Equal(t, "assignee", issue.FieldName)
+		require.NotEmpty(t, issue.NodeID)
+		require.NotEmpty(t, issue.NodeRef)
+	}
+	shape, missing, wrong := result.ValidationIssues[0], result.ValidationIssues[1], result.ValidationIssues[2]
+	require.Equal(t, "field_shape_mismatch", shape.Code)
+	require.Equal(t, 10, shape.Line)
+	require.Equal(t, "link_target_missing", missing.Code)
+	require.Equal(t, 2, missing.Line)
+	require.Equal(t, "[[people/Missing]]", missing.LinkTarget)
+	require.Equal(t, "wrong_target_type", wrong.Code)
+	require.Equal(t, 4, wrong.Line)
+	require.Equal(t, "Outreach.md#^confirm", wrong.NodeRef)
+	require.Equal(t, "ActionItem.assignee->Person", wrong.VariantKey)
+	require.NotEqual(t, missing.NodeID, wrong.NodeID)
+
+	var targets []string
+	for _, edge := range result.Edges {
+		if edge.RelationName == "assignee" {
+			targets = append(targets, edge.DstPath)
+		}
+	}
+	require.Equal(t, []string{"people/Idris.md"}, targets)
+}

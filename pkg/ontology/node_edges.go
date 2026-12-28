@@ -12,26 +12,28 @@ import (
 	"github.com/atomicobject/rhizome/pkg/vault/obsidian"
 )
 
-func buildNodeScopedEdges(resolver *projectionResolver, root *NodeProjection, schema *ontoschema.Schema, cache *obsidian.NotePathCache, resolveType func(string) string, updatedAt int64) ([]semdb.OntologyEdgeRow, error) {
+func buildNodeScopedEdges(resolver *projectionResolver, root *NodeProjection, schema *ontoschema.Schema, cache *obsidian.NotePathCache, resolveType func(string) string, updatedAt int64) ([]semdb.OntologyEdgeRow, []ValidationIssue, error) {
+	var out nodeRelations
+	add := func(node *NodeProjection) {
+		out.addLinks(schema, cache, node, resolveType, updatedAt)
+		out.edges = append(out.edges, nodeScopedNeighborEdges(schema, cache, node, resolveType, updatedAt)...)
+	}
 	if root != nil && root.Prepared != nil {
 		nodes, err := root.Prepared.Nodes()
 		if err != nil {
-			return nil, err
+			return nil, nil, err
 		}
-		var out []semdb.OntologyEdgeRow
 		for _, node := range nodes {
-			out = append(out, recordEdges(node, schema, updatedAt)...)
+			out.edges = append(out.edges, recordEdges(node, schema, updatedAt)...)
 			if node.Record == nil && cache != nil && node.Ref.Kind != NodeKindNote {
-				out = append(out, nodeScopedLinkEdges(schema, cache, node, resolveType, updatedAt)...)
-				out = append(out, nodeScopedNeighborEdges(schema, cache, node, resolveType, updatedAt)...)
+				add(node)
 			}
 		}
-		return dedupeEdges(out), nil
+		return dedupeEdges(out.edges), out.issues, nil
 	}
 	if resolver == nil || root == nil || cache == nil {
-		return nil, nil
+		return nil, nil, nil
 	}
-	out := make([]semdb.OntologyEdgeRow, 0)
 	seen := make(map[string]struct{})
 	var walk func(*NodeProjection) error
 	walk = func(projection *NodeProjection) error {
@@ -39,8 +41,7 @@ func buildNodeScopedEdges(resolver *projectionResolver, root *NodeProjection, sc
 			return nil
 		}
 		if projection.Ref.Kind != "" && projection.Ref.Kind != NodeKindNote {
-			out = append(out, nodeScopedLinkEdges(schema, cache, projection, resolveType, updatedAt)...)
-			out = append(out, nodeScopedNeighborEdges(schema, cache, projection, resolveType, updatedAt)...)
+			add(projection)
 		}
 		for _, binding := range projection.Fields {
 			for _, childRef := range binding.ChildRefs {
@@ -61,7 +62,7 @@ func buildNodeScopedEdges(resolver *projectionResolver, root *NodeProjection, sc
 		return nil
 	}
 	if err := walk(root); err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 	globalRefs := resolver.globalSourceNodeRefs()
 	for _, ref := range globalRefs {
@@ -72,13 +73,13 @@ func buildNodeScopedEdges(resolver *projectionResolver, root *NodeProjection, sc
 		seen[key] = struct{}{}
 		child, err := resolver.projectCurrent(ref)
 		if err != nil {
-			return nil, err
+			return nil, nil, err
 		}
 		if err := walk(child); err != nil {
-			return nil, err
+			return nil, nil, err
 		}
 	}
-	return out, nil
+	return out.edges, out.issues, nil
 }
 
 func nodeScopedNeighborEdges(schema *ontoschema.Schema, cache *obsidian.NotePathCache, projection *NodeProjection, resolveType func(string) string, updatedAt int64) []semdb.OntologyEdgeRow {
@@ -139,43 +140,60 @@ func nodeScopedNeighborEdges(schema *ontoschema.Schema, cache *obsidian.NotePath
 	return out
 }
 
-func nodeScopedLinkEdges(schema *ontoschema.Schema, cache *obsidian.NotePathCache, projection *NodeProjection, resolveType func(string) string, updatedAt int64) []semdb.OntologyEdgeRow {
+type nodeRelations struct {
+	edges  []semdb.OntologyEdgeRow
+	issues []ValidationIssue
+	lines  lineIndex
+}
+
+func (out *nodeRelations) addLinks(schema *ontoschema.Schema, cache *obsidian.NotePathCache, projection *NodeProjection, resolveType func(string) string, updatedAt int64) {
 	if projection == nil || projection.Type == nil || strings.TrimSpace(projection.Ref.NodeID) == "" {
-		return nil
+		return
 	}
-	out := make([]semdb.OntologyEdgeRow, 0)
+	ref := projection.Ref
 	for _, field := range projection.Type.Fields {
 		if field == nil || field.Kind != ontoschema.FieldKindLink {
 			continue
 		}
 		binding := projection.Fields[field.Name]
-		for _, raw := range binding.Values {
-			target, ok := ResolveLinkValue(cache, raw, projection.Ref.NotePath)
-			if !ok {
+		for i, raw := range binding.Values {
+			target, issue := assessLinkTarget(ref.NotePath, projection.ResolvedType, field, raw, cache, resolveType, schema)
+			if issue != nil {
+				if projection.Type.Role == ontoschema.TypeRoleEmbeddedNode && (field.List || len(binding.Values) == 1) {
+					out.addLinkIssue(projection, binding, i, *issue)
+				}
 				continue
 			}
-			targetPath := target.Path
-			dstType := ""
-			if resolveType != nil {
-				dstType = resolveType(targetPath)
-			}
-			if !ontoschema.TypeMatchesOrImplements(schema, dstType, field.TypeName) {
-				continue
-			}
-			out = append(out, semdb.OntologyEdgeRow{
-				SrcPath:      projection.Ref.NotePath,
-				SrcNodeID:    projection.Ref.NodeID,
+			out.edges = append(out.edges, semdb.OntologyEdgeRow{
+				SrcPath:      ref.NotePath,
+				SrcNodeID:    ref.NodeID,
 				RelationName: field.Name,
-				DstPath:      targetPath,
-				DstType:      firstNonEmpty(dstType, field.TypeName),
-				Provenance:   "field",
-				Structural:   true,
+				DstPath:      target.Path,
+				DstType:      target.TypeName,
+				Provenance:   target.Provenance,
+				Structural:   target.Structural,
 				SchemaHash:   schema.Hash,
 				UpdatedAt:    updatedAt,
 			})
 		}
 	}
-	return out
+}
+
+func (out *nodeRelations) addLinkIssue(node *NodeProjection, binding FieldBinding, index int, issue ValidationIssue) {
+	ref := node.Ref
+	issue.NodeRef, issue.NodeID, issue.Structural = ref.String(), ref.NodeID, ref.Structural
+	issue.LinkTarget = binding.Values[index]
+	if node.Snapshot != nil {
+		if out.lines == nil {
+			out.lines = newLineIndex(node.Snapshot.Content)
+		}
+		offset := ref.StartByte
+		if index < len(binding.ValueRanges) {
+			offset = binding.ValueRanges[index].Start
+		}
+		issue.Line = out.lines.lineAt(offset)
+	}
+	out.issues = append(out.issues, issue)
 }
 
 // ontologyEdgeKey is the ontology_edges primary key.
