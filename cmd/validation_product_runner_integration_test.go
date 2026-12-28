@@ -273,7 +273,6 @@ type Feature @node(paths: ["features/*.md"]) { epics: [Epic!] @link(inverse: "fe
 	result = run("fix", "fragile-external", "c.md", "--apply")
 	require.Equal(t, 1, result.FixPlan.AgentCount)
 	require.Contains(t, result.FixPlan.Actions[0].Summary, "can also change plans/one.md")
-	// The missing half of an inverse link belongs in the note at the other end.
 	for _, args := range [][]string{{"epics/auth.md"}, {"epics/auth.md", "--apply"}} {
 		result = run(append([]string{"fix", "ontology"}, args...)...)
 		require.Equal(t, 1, result.IssueCount)

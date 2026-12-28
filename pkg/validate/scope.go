@@ -220,13 +220,17 @@ func (r RunContext) scopeCheckResult(name string, result CheckResult) CheckResul
 	return result
 }
 
-// scopeRepairs leaves a repair that can write a note the run was not asked about
-// to an agent. It must run after the last step that adds repairs to a check.
 func (r RunContext) scopeRepairs(fixes []FixAction) {
+	if len(r.scopePaths) == 0 {
+		return
+	}
 	for i := range fixes {
 		action := &fixes[i]
+		if action.Safety == FixSafetyAgent {
+			continue
+		}
 		others := slices.DeleteFunc(actionPaths(*action), func(path string) bool { return r.inScope(path) })
-		if len(others) == 0 || action.Safety == FixSafetyAgent {
+		if len(others) == 0 {
 			continue
 		}
 		action.Safety = FixSafetyAgent
