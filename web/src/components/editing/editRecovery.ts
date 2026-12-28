@@ -99,6 +99,12 @@ function legacyOperation(op: OntologyEditOp) {
   };
 }
 
+export function isRepairOverlap(cause: unknown) {
+  return (
+    cause instanceof ApiError && cause.status === 503 && cause.code === "REPAIR_MANUAL_OVERLAP"
+  );
+}
+
 export function isDivergence(cause: unknown) {
   return (
     cause instanceof ApiError &&
@@ -135,7 +141,7 @@ export async function sendStage(accepted: AcceptedEditSession, stage: PendingSta
   try {
     next = await stageOntologyEditSession(id, request);
   } catch (error) {
-    if (isDivergence(error)) throw error;
+    if (isDivergence(error) || isRepairOverlap(error)) throw error;
     next = await stageOntologyEditSession(id, { ...request, snapshot });
   }
 

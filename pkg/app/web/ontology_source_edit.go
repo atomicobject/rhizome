@@ -43,6 +43,29 @@ func editBaseDocumentsFromOps(ops []OntologyEditOp) ([]ontology.EditBaseDocument
 	return out, nil
 }
 
+func stageBaseDocuments(bases []ontology.EditBaseDocument, ops []OntologyEditOp) ([]ontology.EditBaseDocument, error) {
+	known := make(map[string]bool, len(bases))
+	for _, base := range bases {
+		known[base.NotePath] = true
+	}
+	var added []OntologyEditOp
+	for _, op := range ops {
+		notePath := strings.TrimSpace(strings.SplitN(op.Path, "#", 2)[0])
+		if op.Expected != nil && op.Expected.SourceHash != "" && !known[notePath] {
+			known[notePath] = true
+			added = append(added, op)
+		}
+	}
+	if len(added) == 0 {
+		return bases, nil
+	}
+	verified, err := editBaseDocumentsFromOps(added)
+	if err != nil {
+		return nil, err
+	}
+	return append(bases, verified...), nil
+}
+
 func validateBoundedSourceEdit(previous, next string, schemas ...*ontoschema.Schema) error {
 	identityKeys := protectedIdentifierKeys(schemas...)
 	previousProtected, err := protectedSourceSignature(previous, identityKeys)

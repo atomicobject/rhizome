@@ -188,7 +188,7 @@ func (s *Server) handlePublicEditSessions(w http.ResponseWriter, r *http.Request
 
 	resp, err := s.createOntologyEditSessionResponse(r.Context(), req)
 	if err != nil {
-		writePublicError(w, http.StatusBadRequest, PublicErrorBadRequest, err)
+		writePublicEditError(w, err)
 		return
 	}
 	writeJSON(w, http.StatusOK, resp)
@@ -232,7 +232,7 @@ func (s *Server) handlePublicEditSessionByID(w http.ResponseWriter, r *http.Requ
 		}
 		resp, stageErr := s.stageOntologyEditSessionResponse(r.Context(), sessionID, req)
 		if stageErr != nil {
-			writePublicError(w, http.StatusBadRequest, PublicErrorBadRequest, stageErr)
+			writePublicEditError(w, stageErr)
 			return
 		}
 		if resp.Status == OntologyEditSessionStatusConflicted {
@@ -256,7 +256,7 @@ func (s *Server) handlePublicEditSessionByID(w http.ResponseWriter, r *http.Requ
 		}
 		resp, previewErr := s.previewOntologyEditSessionResponse(r.Context(), sessionID, req)
 		if previewErr != nil {
-			writePublicError(w, http.StatusBadRequest, PublicErrorBadRequest, previewErr)
+			writePublicEditError(w, previewErr)
 			return
 		}
 		if resp.Status == OntologyEditSessionStatusConflicted {
@@ -280,7 +280,7 @@ func (s *Server) handlePublicEditSessionByID(w http.ResponseWriter, r *http.Requ
 		}
 		resp, diffErr := s.diffOntologyEditSessionResponse(r.Context(), sessionID, req.Snapshot)
 		if diffErr != nil {
-			writePublicError(w, http.StatusBadRequest, PublicErrorBadRequest, diffErr)
+			writePublicEditError(w, diffErr)
 			return
 		}
 		writeJSON(w, http.StatusOK, resp)

@@ -103,7 +103,9 @@ REST stays focused on platform and workflow resources rather than duplicating th
 - `POST /api/v1/edit-sessions/{id}/diff`: read modified-note summaries for UI review queues.
 - `POST /api/v1/edit-sessions/{id}/commit`: apply a clean edit session or return conflict state.
 
-Edit-session responses are shared with the built-in UI: every response includes the canonical op list, touched paths/refs, status, conflict details when present, and enough snapshot state for a client to restore a lost in-memory session through preview or commit. Custom apps should use the v1 paths.
+The built-in UI and custom clients share the same edit-session format. Each session includes the canonical op list, touched paths/refs, status, conflict details when present, and enough snapshot state for a client to restore a lost in-memory session through preview or commit. Custom apps should use the v1 paths.
+
+When a validation repair holds a note, creating, staging, or restoring an edit session can return HTTP 503 with code `REPAIR_MANUAL_OVERLAP`. The response lists the affected notes in `details.overlappingPaths`. Keep the unsent edits and their original source evidence. Retry after the repair finishes and handle any edit conflicts before saving.
 
 Configured views load repo-tracked native configs from `.rhizome/views/*.yaml` and merge runtime-generated defaults for ontology types/interfaces that do not have explicit default mounts. Generated defaults are returned by catalog/list APIs but are not written back to the repo. A minimal execute request looks like:
 

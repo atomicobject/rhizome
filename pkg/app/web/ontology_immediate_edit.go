@@ -6,8 +6,10 @@ import (
 	"errors"
 	"io"
 	"net/http"
+	"strings"
 
 	"github.com/atomicobject/rhizome/pkg/sourcetxn"
+	"github.com/atomicobject/rhizome/pkg/validate"
 )
 
 const maxImmediateEditBodyBytes = 1 << 20
@@ -42,24 +44,47 @@ func editNeedsRecovery(err error) bool {
 	return errors.As(err, &recovery)
 }
 
+func editRepairManualOverlap(err error) (*validate.RepairReviewError, bool) {
+	var reviewErr *validate.RepairReviewError
+	if errors.As(err, &reviewErr) && reviewErr.Code == validate.RepairReviewErrorManualOverlap {
+		return reviewErr, true
+	}
+	return nil, false
+}
+
 type editCommitRefusal struct{ error }
 
 func (req OntologyEditSessionCommitRequest) refusedBeforeWrite(err error) error {
 	if req.ExpectedWitness == "" || editNeedsRecovery(err) {
 		return err
 	}
+	if _, ok := editRepairManualOverlap(err); ok {
+		return err
+	}
 	return editCommitRefusal{err}
 }
 
-func writePublicEditCommit(w http.ResponseWriter, resp OntologyEditSessionResponse, err error) {
-	var refused editCommitRefusal
-	switch {
-	case editNeedsRecovery(err):
+func writePublicEditError(w http.ResponseWriter, err error) {
+	if editNeedsRecovery(err) {
 		writePublicError(w, http.StatusServiceUnavailable, "EDIT_RECOVERY_REQUIRED", errors.New("Rhizome must recover the interrupted save before it can confirm which changes were written"))
-	case errors.As(err, &refused):
+		return
+	}
+	if reviewErr, ok := editRepairManualOverlap(err); ok {
+		writePublicErrorDetails(w, http.StatusServiceUnavailable, strings.ToUpper(string(reviewErr.Code)), reviewErr, reviewErr)
+		return
+	}
+	var refused editCommitRefusal
+	if errors.As(err, &refused) {
 		writePublicError(w, http.StatusBadRequest, "EDIT_COMMIT_REFUSED", err)
+		return
+	}
+	writePublicError(w, http.StatusBadRequest, PublicErrorBadRequest, err)
+}
+
+func writePublicEditCommit(w http.ResponseWriter, resp OntologyEditSessionResponse, err error) {
+	switch {
 	case err != nil:
-		writePublicError(w, http.StatusBadRequest, PublicErrorBadRequest, err)
+		writePublicEditError(w, err)
 	case resp.Status == OntologyEditSessionStatusConflicted:
 		writeJSON(w, http.StatusConflict, resp)
 	default:

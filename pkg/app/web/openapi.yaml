@@ -1656,7 +1656,7 @@ paths:
               schema:
                 $ref: "#/components/schemas/ErrorResponse"
         "503":
-          $ref: "#/components/responses/EditRecoveryRequired"
+          $ref: "#/components/responses/EditCommitUnavailable"
   /api/v1/edit-sessions:
     post:
       operationId: createPublicEditSession
@@ -1679,6 +1679,8 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/ErrorResponse"
+        "503":
+          $ref: "#/components/responses/EditRepairInProgress"
   /api/v1/edit-sessions/{id}:
     get:
       operationId: getPublicEditSession
@@ -1753,6 +1755,8 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/OntologyEditSessionResponse"
+        "503":
+          $ref: "#/components/responses/EditRepairInProgress"
   /api/v1/edit-sessions/{id}/preview:
     post:
       operationId: previewPublicEditSession
@@ -1781,6 +1785,8 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/OntologyEditSessionResponse"
+        "503":
+          $ref: "#/components/responses/EditRepairInProgress"
   /api/v1/edit-sessions/{id}/diff:
     post:
       operationId: diffPublicEditSession
@@ -1803,6 +1809,8 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/ModifiedNotesResponse"
+        "503":
+          $ref: "#/components/responses/EditRepairInProgress"
   /api/v1/edit-sessions/{id}/commit:
     post:
       operationId: commitPublicEditSession
@@ -1838,11 +1846,17 @@ paths:
               schema:
                 $ref: "#/components/schemas/OntologyEditSessionResponse"
         "503":
-          $ref: "#/components/responses/EditRecoveryRequired"
+          $ref: "#/components/responses/EditCommitUnavailable"
 components:
   responses:
-    EditRecoveryRequired:
-      description: The edit journal needs recovery before the server can confirm which changes were written. Error code EDIT_RECOVERY_REQUIRED.
+    EditRepairInProgress:
+      description: A validation repair holds the paths in details.overlappingPaths. Keep the draft and retry after the repair finishes. Error code REPAIR_MANUAL_OVERLAP.
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/ErrorResponse"
+    EditCommitUnavailable:
+      description: REPAIR_MANUAL_OVERLAP means a validation repair holds the paths in details.overlappingPaths. EDIT_RECOVERY_REQUIRED means the edit journal needs recovery before the server can confirm which changes were written.
       content:
         application/json:
           schema:

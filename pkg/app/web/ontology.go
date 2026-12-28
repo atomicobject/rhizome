@@ -953,7 +953,11 @@ func (s *Server) stageOntologyEditSessionResponse(ctx context.Context, sessionID
 	if err != nil {
 		return OntologyEditSessionResponse{}, err
 	}
-	editor, err := s.replayOntologyEditOpsWithBases(defs, effectiveOps, baseDocuments)
+	stageBases, err := stageBaseDocuments(baseDocuments, effectiveOps)
+	if err != nil {
+		return OntologyEditSessionResponse{}, err
+	}
+	editor, err := s.replayOntologyEditOpsWithBases(defs, effectiveOps, stageBases)
 	if err != nil {
 		return OntologyEditSessionResponse{}, err
 	}

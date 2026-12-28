@@ -45,6 +45,7 @@ import {
 } from "./editing/editSessionState";
 import {
   checkpoint,
+  isRepairOverlap,
   matchesCreate,
   refusedEdit,
   isDivergence,
@@ -92,6 +93,7 @@ function useOntologyEditSessionState(vaultKey: string | null) {
   const localOpsRef = useRef<OntologyEditOp[]>([]);
   const acknowledgedItems = useRef(new WeakSet<OntologyEditOp>());
   const localRevisionsRef = useRef(new Map<string, number>());
+  const acceptedRevisionsRef = useRef(new Map<string, number>());
   const localRevisionClockRef = useRef(0);
   const refusals = useRef(0);
   const accepted = useRef<AcceptedEditSession | null>(null);
@@ -256,7 +258,7 @@ function useOntologyEditSessionState(vaultKey: string | null) {
       try {
         next = await sendStage(base, request);
       } catch (error) {
-        if (refusedEdit(error)) {
+        if (refusedEdit(error) || isRepairOverlap(error)) {
           pendingStage.current = undefined;
           applySession(sessionRef.current);
         }
@@ -265,7 +267,13 @@ function useOntologyEditSessionState(vaultKey: string | null) {
       }
 
       pendingStage.current = undefined;
-      acknowledgeServerSession(next, new Map(Object.entries(request.revisions)));
+      const submittedRevisions = new Map(Object.entries(request.revisions));
+
+      for (const [key, revision] of submittedRevisions) {
+        acceptedRevisionsRef.current.set(key, revision);
+      }
+
+      acknowledgeServerSession(next, submittedRevisions);
 
       return next;
     },
@@ -280,8 +288,25 @@ function useOntologyEditSessionState(vaultKey: string | null) {
       const requestId = newEditRequestID("create");
       pendingStage.current = { requestId, ops, revisions: Object.fromEntries(revisions) };
       applySession(current);
-      const next = await createOntologyEditSession(ops, current.sessionId, requestId);
+      let next: OntologyEditSessionResponse;
+
+      try {
+        next = await createOntologyEditSession(ops, current.sessionId, requestId);
+      } catch (error) {
+        if (isRepairOverlap(error)) {
+          pendingStage.current = undefined;
+          applySession(sessionRef.current);
+        }
+
+        throw error;
+      }
+
       pendingStage.current = undefined;
+
+      for (const [key, revision] of revisions) {
+        acceptedRevisionsRef.current.set(key, revision);
+      }
+
       acknowledgeServerSession(next, revisions);
 
       return next;
@@ -324,6 +349,12 @@ function useOntologyEditSessionState(vaultKey: string | null) {
         submission,
         next,
       );
+
+      for (const [key, revision] of Object.entries(submission.boundaryRevisions)) {
+        if ((localRevisionsRef.current.get(key) || 0) <= revision) {
+          acceptedRevisionsRef.current.delete(key);
+        }
+      }
 
       localOpsRef.current = remaining;
       setReadLifecycle((before) => ({
@@ -461,6 +492,7 @@ function useOntologyEditSessionState(vaultKey: string | null) {
 
   useEffect(() => {
     let cancelled = false;
+    acceptedRevisionsRef.current.clear();
     const snapshot = readStoredSnapshot(vaultKey);
 
     if (!snapshot?.sessionId) {
@@ -805,6 +837,7 @@ function useOntologyEditSessionState(vaultKey: string | null) {
           });
 
           let next: OntologyEditSessionResponse;
+          let sentRevisions = submittedRevisions;
 
           submitting = true;
 
@@ -818,6 +851,7 @@ function useOntologyEditSessionState(vaultKey: string | null) {
               localRevisionsRef.current,
             );
 
+            sentRevisions = stagedRevisions;
             next = await create(batch, stagedRevisions);
           } else {
             next = await stage({
@@ -828,7 +862,21 @@ function useOntologyEditSessionState(vaultKey: string | null) {
             });
           }
 
-          if (recovery) recovery.ops = next.ops || [];
+          if (recovery) {
+            const unsent = optimisticOps.filter((op) => {
+              const key = operationKey(op);
+
+              return (
+                pendingByKey.has(key) &&
+                !sentRevisions.has(key) &&
+                !acknowledgedItems.current.has(op) &&
+                acceptedRevisionsRef.current.get(key) !== stagedRevision(key)
+              );
+            });
+
+            recovery.ops = compactOperations(next.ops || [], unsent);
+          }
+
           setError(null);
           setWarnings(next.warnings || []);
 
@@ -840,7 +888,7 @@ function useOntologyEditSessionState(vaultKey: string | null) {
 
             if (isDivergence(err)) needsPreview.current = true;
 
-            if (options.replace || recovery) recovery = base;
+            recovery = base;
             rollBack();
 
             if (needsPreview.current && sessionRef.current)
@@ -851,7 +899,8 @@ function useOntologyEditSessionState(vaultKey: string | null) {
 
           if (isDivergence(err)) pendingStage.current = undefined;
 
-          if (isDivergence(err) || !accepted.current) needsPreview.current = true;
+          if (isDivergence(err) || (!accepted.current && !isRepairOverlap(err)))
+            needsPreview.current = true;
 
           if (needsPreview.current && sessionRef.current)
             applySession({ ...sessionRef.current, revision: undefined });
@@ -1000,7 +1049,10 @@ function useOntologyEditSessionState(vaultKey: string | null) {
         if (commitRefused(err)) {
           pendingCommitRef.current = undefined;
           applySession(sessionRef.current);
-        } else if (isDivergence(err) || (!accepted.current && !pendingCommitRef.current)) {
+        } else if (
+          isDivergence(err) ||
+          (!accepted.current && !pendingCommitRef.current && !isRepairOverlap(err))
+        ) {
           needsPreview.current = true;
 
           if (isDivergence(err)) {
@@ -1069,6 +1121,7 @@ function useOntologyEditSessionState(vaultKey: string | null) {
         applySession(null);
         localOpsRef.current = [];
         localRevisionsRef.current.clear();
+        acceptedRevisionsRef.current.clear();
         pendingCommitRef.current = undefined;
         setError((current) => (current === DISCARD_IN_FLIGHT ? current : null));
       })
