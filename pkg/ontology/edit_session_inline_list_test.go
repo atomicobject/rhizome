@@ -336,3 +336,287 @@ func TestEditSessionInlineListRejectsHiddenProperty(t *testing.T) {
 		})
 	}
 }
+
+func TestEditSessionInlineListProtectsWrappedNeighbors(t *testing.T) {
+	const noteSchema = `type Report @node(paths: ["notes/*.md"]) {
+  waiting: [String!] @field(sourceKind: INLINE)
+  owner: String @field(sourceKind: INLINE)
+}`
+	for _, tc := range []struct {
+		name, source, expected string
+		values                 []string
+		unset, reject          bool
+	}{
+		{
+			name:   "clearing exposes wrapped prose to neighbor",
+			source: "# Report\n\nowner:: Sam\nwaiting:: x\nby Friday\n",
+			reject: true,
+		},
+		{
+			name:   "unsetting exposes wrapped prose to neighbor",
+			source: "# Report\n\nowner:: Sam\nwaiting:: x\nby Friday\n",
+			unset:  true,
+			reject: true,
+		},
+		{
+			name:   "updating keeps wrapped prose in value",
+			source: "# Report\n\nowner:: Sam\nwaiting:: x\nby Friday\n",
+			values: []string{"new"},
+			reject: true,
+		},
+		{
+			name:   "shrinking keeps wrapped prose in remaining value",
+			source: "# Report\n\nwaiting:: a\nwaiting:: b\nby Friday\n",
+			values: []string{"a"},
+			reject: true,
+		},
+		{
+			name:     "clearing before a blank line leaves neighbor intact",
+			source:   "# Report\n\nowner:: Sam\nwaiting:: x\n\nby Friday\n",
+			expected: "# Report\n\nowner:: Sam\n\nby Friday\n",
+		},
+		{
+			name:     "note with frontmatter keeps wrapped checks aligned",
+			source:   "---\ntitle: Report\n---\n# Report\n\nowner:: Sam\nwaiting:: x\n\nby Friday\n",
+			expected: "---\ntitle: Report\n---\n# Report\n\nowner:: Sam\nwaiting:: run `make test` first\n\nby Friday\n",
+			values:   []string{"run `make test` first"},
+		},
+		{
+			name:   "note with frontmatter rejects wrapped tail",
+			source: "---\ntitle: Report\n---\n# Report\n\nowner:: Sam\nwaiting:: x\nby Friday\n",
+			values: []string{"new"},
+			reject: true,
+		},
+		{
+			name:     "bracketed note field stays editable",
+			source:   "# Report\n\n(waiting:: old)\n",
+			expected: "# Report\n\n(waiting:: new)\n",
+			values:   []string{"new"},
+		},
+		{
+			name:     "blockquoted note field stays editable",
+			source:   "# Report\n\n> waiting:: old\n",
+			expected: "# Report\n\n> waiting:: new\n",
+			values:   []string{"new"},
+		},
+		{
+			name:     "bracketed note field after neighbor stays editable",
+			source:   "# Report\n\nowner:: Sam\n(waiting:: old)\n",
+			expected: "# Report\n\nowner:: Sam\n(waiting:: new)\n",
+			values:   []string{"new"},
+		},
+		{
+			name:     "bracketed note field after neighbor can be cleared",
+			source:   "# Report\n\nowner:: Sam\n(waiting:: old)\n",
+			expected: "# Report\n\nowner:: Sam\n",
+		},
+		{
+			name:     "bracketed note field beside neighbor stays editable",
+			source:   "# Report\n\nowner:: Sam (waiting:: old)\n",
+			expected: "# Report\n\nowner:: Sam (waiting:: new)\n",
+			values:   []string{"new"},
+		},
+		{
+			name:     "note field before bracketed neighbor stays editable",
+			source:   "# Report\n\nwaiting:: old\n(owner:: Sam)\n",
+			expected: "# Report\n\nwaiting:: new\n(owner:: Sam)\n",
+			values:   []string{"new"},
+		},
+		{
+			name:     "indented continuation note list stays editable",
+			source:   "# Report\n\nwaiting:: a\n    waiting:: b\n",
+			expected: "# Report\n\nwaiting:: one\n    waiting:: two\n",
+			values:   []string{"one", "two"},
+		},
+		{
+			name:     "indented continuation after bracketed note field stays editable",
+			source:   "# Report\n\n(waiting:: a)\n    waiting:: b\n",
+			expected: "# Report\n\n(waiting:: one)\n    waiting:: two\n",
+			values:   []string{"one", "two"},
+		},
+	} {
+		t.Run("note/"+tc.name, func(t *testing.T) {
+			root := t.TempDir()
+			writeOntologyTestConfig(t, root)
+			writeOntologySchema(t, root, noteSchema)
+			writeOntologyNote(t, root, taskListPath, tc.source)
+			schema, err := ontoschema.LoadSchema(root)
+			require.NoError(t, err)
+			session := NewEditSession(obsidian.VaultDefinition{Path: root}, &obsidian.Note{}, schema)
+			ref := NodeRef{NotePath: taskListPath, Kind: NodeKindNote}
+			if tc.unset {
+				require.NoError(t, session.UnsetField(ref, "waiting"))
+			} else {
+				require.NoError(t, session.SetScalarListField(ref, "waiting", tc.values))
+			}
+			result, err := session.Commit(t.Context())
+			require.NoError(t, err)
+			written, err := os.ReadFile(filepath.Join(root, taskListPath))
+			require.NoError(t, err)
+			if tc.reject {
+				require.False(t, result.Applied)
+				require.Len(t, result.Conflicts, 1)
+				require.Equal(t, ConflictKindUnsupportedTarget, result.Conflicts[0].Kind)
+				require.Equal(t, tc.source, string(written))
+				return
+			}
+			require.True(t, result.Applied)
+			require.Equal(t, tc.expected, string(written))
+		})
+	}
+
+	const sectionSchema = `
+type Details implements Section {
+  waiting: [String!] @field
+  blocked: [String!] @field
+  owner: String @field
+}
+type Report @node(paths: ["notes/*.md"]) {
+  details: Details @contains(level: H2, heading: "Details")
+}
+`
+	for _, tc := range []struct {
+		name, source, expected string
+		fields                 map[string][]string
+		reject                 bool
+	}{
+		{
+			name:   "clearing exposes wrapped prose to section neighbor",
+			source: "# Report\n\n## Details\nowner:: Sam\nwaiting:: x\nby Friday\n",
+			fields: map[string][]string{"waiting": nil},
+			reject: true,
+		},
+		{
+			name:   "clearing two bullets in one batch exposes wrapped prose to section neighbor",
+			source: "# Report\n\n## Details\nowner:: Sam\n- waiting:: x\n- blocked:: y\nby Friday\n",
+			fields: map[string][]string{"waiting": nil, "blocked": nil},
+			reject: true,
+		},
+		{
+			name:   "updating section field keeps wrapped prose in value",
+			source: "# Report\n\n## Details\nwaiting:: x\nby Friday\n",
+			fields: map[string][]string{"waiting": {"new"}},
+			reject: true,
+		},
+		{
+			name:   "shrinking section list keeps wrapped prose in remaining value",
+			source: "# Report\n\n## Details\nwaiting:: a\nwaiting:: b\nby Friday\n",
+			fields: map[string][]string{"waiting": {"a"}},
+			reject: true,
+		},
+		{
+			name:     "clearing bracketed field before indented section neighbor stays allowed",
+			source:   "# Report\n\n## Details\n- Item\n\t[waiting:: x]\n\towner:: Sam\n",
+			fields:   map[string][]string{"waiting": nil},
+			expected: "# Report\n\n## Details\n- Item\n\towner:: Sam\n",
+		},
+		{
+			name:   "clearing after bracketed line still guards indented section neighbor",
+			source: "# Report\n\n## Details\n- Item\n\t[state:: open]\n\towner:: Sam\n\twaiting:: x\n\tby Friday\n",
+			fields: map[string][]string{"waiting": nil},
+			reject: true,
+		},
+		{
+			name:     "clearing beside a section block ID keeps neighbor intact",
+			source:   "# Report\n\n## Details\nowner:: Sam\nwaiting:: x\n^details\n",
+			fields:   map[string][]string{"waiting": nil},
+			expected: "# Report\n\n## Details\nowner:: Sam\n^details\n",
+		},
+		{
+			name:     "growing a bulleted section list stays allowed",
+			source:   "# Report\n\n## Details\n- waiting:: old\n",
+			fields:   map[string][]string{"waiting": {"run `make test` first", "more"}},
+			expected: "# Report\n\n## Details\n- waiting:: run `make test` first\nwaiting:: more\n",
+		},
+	} {
+		t.Run("section/"+tc.name, func(t *testing.T) {
+			root := t.TempDir()
+			writeOntologyTestConfig(t, root)
+			writeOntologySchema(t, root, sectionSchema)
+			writeOntologyNote(t, root, taskListPath, tc.source)
+			schema, err := ontoschema.LoadSchema(root)
+			require.NoError(t, err)
+			vault := obsidian.VaultDefinition{Path: root}
+			note, err := ProjectNote(t.Context(), vault, &obsidian.Note{}, schema, taskListPath)
+			require.NoError(t, err)
+			refs := note.Fields["details"].ChildRefs
+			require.Len(t, refs, 1)
+			session := NewEditSession(vault, &obsidian.Note{}, schema)
+			for _, field := range []string{"waiting", "blocked"} {
+				if values, ok := tc.fields[field]; ok {
+					require.NoError(t, session.SetScalarListField(refs[0], field, values))
+				}
+			}
+			result, err := session.Commit(t.Context())
+			require.NoError(t, err)
+			written, err := os.ReadFile(filepath.Join(root, taskListPath))
+			require.NoError(t, err)
+			if tc.reject {
+				require.False(t, result.Applied)
+				require.Len(t, result.Conflicts, 1)
+				require.Equal(t, ConflictKindUnsupportedTarget, result.Conflicts[0].Kind)
+				require.Equal(t, tc.source, string(written))
+				return
+			}
+			require.True(t, result.Applied)
+			require.Equal(t, tc.expected, string(written))
+		})
+	}
+
+	for _, tc := range []struct {
+		name, source, expected string
+		values                 []string
+		reject                 bool
+	}{
+		{
+			name:   "clearing exposes wrapped prose to note-level neighbor",
+			source: "- Report #task\n  owner:: Sam\n  waiting:: x\n  by Friday\n",
+			reject: true,
+		},
+		{
+			name:   "clearing tab-indented list field after bracketed line exposes wrapped prose",
+			source: "- Report #task\n\t[state:: open]\n\towner:: Sam\n\twaiting:: x\n\tby Friday\n",
+			reject: true,
+		},
+		{
+			name:     "clearing tab-indented bracketed field before neighbor stays allowed",
+			source:   "- Report #task\n\t[waiting:: x]\n\towner:: Sam\n",
+			expected: "- Report #task\n\towner:: Sam\n",
+		},
+		{
+			name:     "clearing four-space nested list bracketed field before neighbor stays allowed",
+			source:   "- Parent\n  - Report #task\n    [waiting:: x]\n    owner:: Sam\n",
+			expected: "- Parent\n  - Report #task\n    owner:: Sam\n",
+		},
+		{
+			name:     "bracketed field beside neighbor",
+			source:   "- Report #task\n  owner:: Sam (waiting:: old)\n",
+			expected: "- Report #task\n  owner:: Sam (waiting:: new)\n",
+			values:   []string{"new"},
+		},
+		{
+			name:     "bracketed field after neighbor",
+			source:   "- Report #task\n  owner:: Sam\n  [waiting:: old]\n",
+			expected: "- Report #task\n  owner:: Sam\n  [waiting:: new]\n",
+			values:   []string{"new"},
+		},
+	} {
+		t.Run("list-item/"+tc.name, func(t *testing.T) {
+			vault, session, ref := newInlineListSession(t, tc.source)
+			require.NoError(t, session.SetScalarListField(ref, "waiting", tc.values))
+			result, err := session.Commit(t.Context())
+			require.NoError(t, err)
+			written, err := os.ReadFile(filepath.Join(vault.Path, taskListPath))
+			require.NoError(t, err)
+			if tc.reject {
+				require.False(t, result.Applied)
+				require.Len(t, result.Conflicts, 1)
+				require.Equal(t, ConflictKindUnsupportedTarget, result.Conflicts[0].Kind)
+				require.Equal(t, tc.source, string(written))
+				return
+			}
+			require.True(t, result.Applied)
+			require.Equal(t, tc.expected, string(written))
+		})
+	}
+}

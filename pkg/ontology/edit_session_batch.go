@@ -217,13 +217,19 @@ func editsOverlap(edits []contentEdit) bool {
 func editsNeedSequentialReplay(content string, edits []contentEdit) bool {
 	sorted := slices.Clone(edits)
 	slices.SortFunc(sorted, func(a, b contentEdit) int { return a.r.Start - b.r.Start })
-	for i := 1; i < len(sorted); i++ {
-		before, after := sorted[i-1], sorted[i]
-		if strings.Contains(content[before.r.Start:after.r.Start], "\n") {
-			continue
+	hasRemoval, multiOp := false, false
+	for i, edit := range sorted {
+		if edit.replacement == "" {
+			hasRemoval = true
 		}
-		if (before.order != after.order && (before.replacement == "" || after.replacement == "")) ||
-			mdstructure.HasUnpairedMark(before.replacement) || mdstructure.HasUnpairedMark(after.replacement) {
+		if i > 0 && edit.order != sorted[0].order {
+			multiOp = true
+		}
+		if hasRemoval && multiOp {
+			return true
+		}
+		if i > 0 && !strings.Contains(content[sorted[i-1].r.Start:edit.r.Start], "\n") &&
+			(mdstructure.HasUnpairedMark(sorted[i-1].replacement) || mdstructure.HasUnpairedMark(edit.replacement)) {
 			return true
 		}
 	}
@@ -337,146 +343,4 @@ func checkboxBatchEdits(snapshot *DocumentSnapshot, projection *NodeProjection, 
 		token = "[x]"
 	}
 	return []contentEdit{{r: r, replacement: token}}, true, nil
-}
-
-func inlineFieldEdits(snapshot *DocumentSnapshot, projection *NodeProjection, field *ontoschema.Field, values []string) ([]contentEdit, error) {
-	spans := projection.Fields[field.Name].InlineSpans
-	propertyName := ontoschema.DefaultPropertyName(field.Name, projection.PropertyCase)
-	if !field.List && len(values) == 0 {
-		values = []string{""}
-	}
-	if field.List {
-		if len(spans) > 0 {
-			propertyName = spans[0].Key
-		} else if field.Source != "" {
-			propertyName = field.Source
-		}
-	}
-
-	item := snapshot.SourceSpansByID[projection.Ref.NodeID]
-	if field.List {
-		for _, value := range values {
-			if value == "" || strings.ContainsAny(value, "\r\n") {
-				return nil, fmt.Errorf("%w: each %s value must be nonempty and fit on one line", errUnsupportedTarget, field.Name)
-			}
-		}
-	}
-	edits := make([]contentEdit, len(spans), len(spans)+1)
-	var insertion contentEdit
-	var added []InlineFieldSpan
-	spansBeforeInsert := -1
-	if extra := len(values) - len(spans); extra > 0 {
-		indent := ""
-		insertAt, separator := inlineInsertOffset(snapshot, projection)
-		if projection.Ref.Kind == NodeKindEmbedded && item != nil {
-			if at, itemIndent, ok := listItemInlineInsert(snapshot.Content, item); ok {
-				insertAt, indent, separator = at, itemIndent, ""
-			}
-		}
-		if insertAt < 0 || insertAt > len(snapshot.Content) {
-			return nil, fmt.Errorf("%w: invalid inline insert offset for %s", errUnsupportedTarget, field.Name)
-		}
-		spansBeforeInsert = 0
-		for spansBeforeInsert < len(spans) && spans[spansBeforeInsert].WholeRange.Start < insertAt {
-			spansBeforeInsert++
-		}
-		eol := documentEOL(snapshot.Content)
-		var lines strings.Builder
-		if insertAt > 0 && snapshot.Content[insertAt-1] != '\n' {
-			lines.WriteString(eol)
-		}
-		for _, value := range values[spansBeforeInsert : spansBeforeInsert+extra] {
-			lines.WriteString(indent + propertyName + ":: " + value + eol)
-			if field.List {
-				added = append(added, InlineFieldSpan{Key: propertyName, Value: value})
-			}
-		}
-		lines.WriteString(separator)
-		insertion = contentEdit{r: ByteRange{Start: insertAt, End: insertAt}, replacement: lines.String()}
-		values = slices.Concat(values[:spansBeforeInsert], values[spansBeforeInsert+extra:])
-	}
-	for i, span := range spans {
-		if i >= len(values) {
-			edits[i] = contentEdit{r: inlineFieldRemovalRange(snapshot.Content, span)}
-			continue
-		}
-		if field.List {
-			edit := contentEdit{r: span.ValueRange, replacement: values[i]}
-			if span.Key != propertyName {
-				edit.r.Start = span.KeyRange.Start
-				edit.replacement = propertyName + snapshot.Content[span.KeyRange.End:span.ValueRange.Start] + values[i]
-			}
-			edits[i] = edit
-			continue
-		}
-		text := propertyName + ":: " + values[i]
-		editRange := inlineFieldEditRange(snapshot.Content, span)
-		replacement, err := inlineFieldReplacement(snapshot.Content, span, text)
-		if err != nil {
-			return nil, err
-		}
-		endsLine := editRange.End == len(snapshot.Content) || strings.HasSuffix(snapshot.Content[:editRange.End], "\n")
-		if editRange == span.LineRange && endsLine && rangeStartsLine(snapshot.Content, span.LineRange.Start) {
-			replacement += documentEOL(snapshot.Content)
-		}
-		edits[i] = contentEdit{r: editRange, replacement: replacement}
-	}
-	if spansBeforeInsert >= 0 {
-		edits = slices.Insert(edits, spansBeforeInsert, insertion)
-	}
-	if field.List && len(edits) > 0 && !inlineListEditsReadBack(snapshot, projection.Ref, spans, edits, added, values) {
-		return nil, fmt.Errorf("%w: editing %s would change an inline value or a neighboring field", errUnsupportedTarget, field.Name)
-	}
-	return edits, nil
-}
-
-func inlineListEditsReadBack(snapshot *DocumentSnapshot, ref NodeRef, spans []InlineFieldSpan, edits []contentEdit, added []InlineFieldSpan, values []string) bool {
-	source := snapshot.Content
-	scope := ByteRange{Start: snapshot.FrontmatterRange.End, End: len(source)}
-	scan := scanInlineFields
-	if item := snapshot.SourceSpansByID[ref.NodeID]; item != nil && item.Shape != ontoschema.EmbeddedSourceShapeSection {
-		scope = item.Range
-		scan = scanInlineFieldsInListOwnContent
-	} else if section := snapshot.SectionsByID[ref.NodeID]; section != nil {
-		scope = ByteRange{Start: section.StartByte, End: sectionOwnEnd(section)}
-		scan = scanSectionInlineFields
-	}
-	var updated strings.Builder
-	cursor := scope.Start
-	var insertAt int
-	for _, edit := range edits {
-		if edit.r.Start < cursor || edit.r.End > scope.End {
-			return false
-		}
-		updated.WriteString(source[cursor:edit.r.Start])
-		updated.WriteString(edit.replacement)
-		cursor = edit.r.End
-		if edit.r.Len() == 0 {
-			insertAt = edit.r.Start
-		}
-	}
-	updated.WriteString(source[cursor:scope.End])
-	var want []InlineFieldSpan
-	i := 0
-	for _, f := range scan(source, []ByteRange{scope}) {
-		if len(added) > 0 && f.KeyRange.Start >= insertAt {
-			want = append(want, added...)
-			added = nil
-		}
-		if i < len(spans) && f.KeyRange.Start == spans[i].KeyRange.Start {
-			if i >= len(values) {
-				i++
-				continue
-			}
-			f.Key = spans[0].Key
-			f.Value = values[i]
-			i++
-		}
-		want = append(want, f)
-	}
-	want = append(want, added...)
-	got := scan(updated.String(), []ByteRange{{End: updated.Len()}})
-	return i == len(spans) && slices.EqualFunc(got, want, func(a, b InlineFieldSpan) bool {
-		return a.Key == b.Key && a.Value == b.Value
-	})
 }

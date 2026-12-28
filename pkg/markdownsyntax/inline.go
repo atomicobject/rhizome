@@ -27,20 +27,32 @@ func ExtractInlineProperties(content string) map[string][]string {
 // ExtractInlineProperties while preserving their authored order. The map API
 // remains for existing grouped consumers.
 func ExtractInlinePropertyOccurrences(content string) []InlineProperty {
-	var result []InlineProperty
 	protected := ProtectedSpans(content)
 	if _, _, bodyStart, ok := FrontmatterSpan(content); ok {
 		protected = MergeSpans(append(protected, Span{Start: 0, End: bodyStart, Present: true}))
 	}
+	return ExtractInlinePropertyOccurrencesFromMasked(MaskProtectedSpans(content, protected))
+}
+
+// MaskProtectedSpans replaces bytes inside protected spans with spaces while
+// preserving line breaks so slices retain their full-document code context.
+func MaskProtectedSpans(content string, protected []Span) string {
 	masked := []byte(content)
 	for _, span := range protected {
-		for index := span.Start; index < span.End; index++ {
+		for index := span.Start; index < span.End && index < len(masked); index++ {
 			if masked[index] != '\n' && masked[index] != '\r' {
 				masked[index] = ' '
 			}
 		}
 	}
-	lines := strings.Split(string(masked), "\n")
+	return string(masked)
+}
+
+// ExtractInlinePropertyOccurrencesFromMasked collects inline properties from
+// text whose protected code and frontmatter spans have already been masked.
+func ExtractInlinePropertyOccurrencesFromMasked(masked string) []InlineProperty {
+	var result []InlineProperty
+	lines := strings.Split(masked, "\n")
 	paragraph := make([]string, 0, 4)
 	flushParagraph := func() {
 		if len(paragraph) == 0 {
