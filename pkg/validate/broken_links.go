@@ -5,7 +5,6 @@ import (
 	"errors"
 	"fmt"
 	"github.com/atomicobject/rhizome/pkg/diag"
-	"github.com/atomicobject/rhizome/pkg/shellquote"
 	"os"
 	"path"
 	"path/filepath"
@@ -155,7 +154,7 @@ func scanUnresolvedLinks(ctx context.Context, runCtx RunContext, opts ScanOption
 		if inScope > 0 {
 			command := "rzm validate placeholder-links"
 			for _, scopePath := range runCtx.scopePaths {
-				command += " " + shellquote.Quote(scopePath)
+				command += " " + QuoteScopePath(scopePath)
 			}
 			scan.notes = append(scan.notes, fmt.Sprintf("%d placeholder link(s) name notes that never existed in git history and are not counted; list them with `%s`.", inScope, command))
 		}

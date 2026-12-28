@@ -10,8 +10,18 @@ import (
 	"strings"
 
 	"github.com/atomicobject/rhizome/pkg/paths"
+	"github.com/atomicobject/rhizome/pkg/shellquote"
 	"github.com/atomicobject/rhizome/pkg/vault/obsidian"
 )
+
+// QuoteScopePath writes a path as an argument of a validate command. "./" keeps
+// a name that starts with "-" from being read as a flag.
+func QuoteScopePath(path string) string {
+	if strings.HasPrefix(path, "-") {
+		path = "./" + path
+	}
+	return shellquote.Quote(path)
+}
 
 // ResolveScope returns the vault paths a caller named, spelled as they are on
 // disk. A folder stands for everything in it, and the vault root for no scope.

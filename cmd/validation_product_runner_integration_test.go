@@ -7,8 +7,10 @@ import (
 	"fmt"
 	"maps"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"runtime"
+	"slices"
 	"strings"
 	"testing"
 
@@ -320,6 +322,95 @@ func TestValidateFixRefusesPathsThatNormalizeToOthers(t *testing.T) {
 	require.Equal(t, actions.ValidationExitClean, codeMode(map[string]any{"paths": []any{"./a.md"}}))
 	files["a.md"] = "[[target]]\n"
 	assertFiles("./a.md")
+}
+
+// The scan names folders and notes as they are on disk, so a generated command
+// has to keep one that looks like a flag or a check from being read as that.
+func TestValidateFollowUpCommandsKeepToTheNamedPaths(t *testing.T) {
+	for name, test := range map[string]struct{ args, scope []string }{
+		"flag":                {args: []string{"link-hygiene", "./--apply"}, scope: []string{"--apply"}},
+		"flag after --":       {args: []string{"link-hygiene", "--", "--apply"}, scope: []string{"--apply"}},
+		"note without .md":    {args: []string{"link-hygiene", "--", "--skip-anchors"}, scope: []string{"--skip-anchors.md"}},
+		"flag with a value":   {args: []string{"link-hygiene", "--", "--vault=x"}, scope: []string{"--vault=x"}},
+		"short flag":          {args: []string{"link-hygiene", "--", "-v"}, scope: []string{"-v"}},
+		"short flag quoted":   {args: []string{"link-hygiene", "--", "-v x"}, scope: []string{"-v x"}},
+		"two dashes":          {args: []string{"link-hygiene", "--", "--"}, scope: []string{"--"}},
+		"one dash":            {args: []string{"link-hygiene", "-"}, scope: []string{"-"}},
+		"scope note":          {args: []string{"link-hygiene", "--scope-note", "--skip-anchors.md"}, scope: []string{"--skip-anchors.md"}},
+		"several":             {args: []string{"link-hygiene", "--", "plain.md", "--", "-v", "--apply"}, scope: []string{"--", "--apply", "-v", "plain.md"}},
+		"check after a check": {args: []string{"link-hygiene", "tasks", "fix"}, scope: []string{"fix", "tasks"}},
+		"check, no selector":  {args: []string{"./tasks"}, scope: []string{"tasks"}},
+		"flag, no selector":   {args: []string{"--", "--apply", "tasks"}, scope: []string{"--apply", "tasks"}},
+	} {
+		for _, surface := range [][]string{{"validate"}, {"agent", "validate"}} {
+			t.Run(name+"/"+surface[0], func(t *testing.T) {
+				files := map[string]string{
+					"target.md":           "# Target\n",
+					".rhizome/config.yml": "validation:\n  default:\n    add: [link-hygiene]\n",
+				}
+				for _, path := range []string{"--apply/in.md", "--skip-anchors.md", "--vault=x/in.md", "-v/in.md", "-v x/in.md", "--/in.md", "-/in.md", "tasks/in.md", "fix/in.md", "plain.md", "outside.md"} {
+					files[path] = "[[target.md]]\n"
+				}
+				root := writeValidationProductIntegrationVault(t, files)
+				run := func(args []string) actions.ValidationResult {
+					t.Helper()
+					runner := &capturingValidationProductRunner{delegate: newProductionValidationRunner()}
+					options := newRuntimeOptionsForTest(t)
+					rzm, agent := &cobra.Command{Use: "rzm", SilenceErrors: true, SilenceUsage: true}, &cobra.Command{Use: "agent"}
+					agent.AddCommand(options.newAgentValidateProductCmdWithRunner(runner))
+					rzm.AddCommand(options.newValidateProductCmdWithRunner(runner), agent)
+					rzm.SetContext(validationProductIntegrationContext(root))
+					rzm.SetIn(strings.NewReader("yes\n"))
+					_, stderr, err := executeValidationProductIntegrationCommand(rzm, args...)
+					require.Len(t, runner.results, 1, "%q: %v %s", args, err, stderr)
+					require.Equal(t, test.scope, runner.results[0].ScopePaths, "%q", args)
+					return runner.results[0]
+				}
+				requireFixed := func(scope []string, command string) {
+					t.Helper()
+					for path, content := range files {
+						if slices.ContainsFunc(scope, func(named string) bool { return path == named || strings.HasPrefix(path, named+"/") }) {
+							content = "[[target]]\n"
+						}
+						require.Equal(t, content, string(readValidationProductIntegrationFile(t, root, path)), "%s after %s", path, command)
+					}
+				}
+
+				found := run(append(slices.Clone(surface), test.args...))
+				remediated := 0
+				for _, outcome := range found.Outcomes {
+					if outcome.RemediationCommand == "" {
+						continue
+					}
+					remediated++
+					require.Nil(t, run(shellArguments(t, outcome.RemediationCommand)).FixExecution, outcome.RemediationCommand)
+					requireFixed(nil, outcome.RemediationCommand)
+				}
+				require.Positive(t, remediated)
+
+				apply := found.NextActions.SafeAutoFixCommand
+				fixed := run(shellArguments(t, apply))
+				require.NotNil(t, fixed.FixExecution, apply)
+				requireFixed(test.scope, apply)
+
+				replan := fixed.FixExecution.ReplanCommand
+				require.Nil(t, run(shellArguments(t, replan)).FixExecution, replan)
+				requireFixed(test.scope, replan)
+			})
+		}
+	}
+}
+
+// shellArguments returns what a shell passes to rzm for a generated command.
+func shellArguments(t *testing.T, command string) []string {
+	t.Helper()
+	sh, err := exec.LookPath("sh")
+	if err != nil {
+		t.Skip("needs a POSIX shell")
+	}
+	out, err := exec.Command(sh, "-c", `rzm() { printf '%s\0' "$@"; }; `+command).Output()
+	require.NoError(t, err, command)
+	return strings.Split(strings.TrimSuffix(string(out), "\x00"), "\x00")
 }
 
 func TestValidateSaysWhenTheIssueListIsCut(t *testing.T) {

@@ -151,7 +151,7 @@ func buildValidationProductCommand(request ValidationProductRequest, apply bool)
 		if i == 0 && len(request.Selectors) == 0 && validate.IsSelector(path) {
 			path = "./" + path
 		}
-		parts = append(parts, shellquote.Quote(path))
+		parts = append(parts, validate.QuoteScopePath(path))
 	}
 	if apply {
 		parts = append(parts, "--apply")

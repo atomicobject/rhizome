@@ -5,7 +5,6 @@ import (
 	"slices"
 	"strings"
 
-	"github.com/atomicobject/rhizome/pkg/shellquote"
 	"github.com/atomicobject/rhizome/pkg/validate"
 )
 
@@ -52,7 +51,7 @@ func BuildValidationResult(
 			continue
 		}
 		for _, scopePath := range suite.ScopePaths {
-			outcomes[i].RemediationCommand += " " + shellquote.Quote(scopePath)
+			outcomes[i].RemediationCommand += " " + validate.QuoteScopePath(scopePath)
 		}
 	}
 	suite.SelectedChecks = slices.Clone(effective)

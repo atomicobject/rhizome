@@ -134,6 +134,10 @@ func TestBrokenLinksSeparatesPlaceholdersUsingGitHistory(t *testing.T) {
 	require.Equal(t, []string{"Hiring Plan Draft Final.md"}, later.CandidatePaths, "the rename destination is listed once")
 	require.Equal(t, candidateConfidenceLow, later.Confidence)
 
+	scoped := runCtx
+	scoped.scopePaths = []string{"--json", "Source.md"}
+	require.Contains(t, RunBrokenLinksContext(context.Background(), scoped, ScanOptions{}).Notes[0], "`rzm validate placeholder-links ./--json Source.md`")
+
 	placeholders := RunPlaceholderLinks(context.Background(), runCtx, ScanOptions{})
 	require.Empty(t, placeholders.Error)
 	require.Equal(t, 1, placeholders.IssueCount)
