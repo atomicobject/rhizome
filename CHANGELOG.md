@@ -3,10 +3,11 @@
 ## [Unreleased]
 
 - The AO Knowledge index check now treats `#` in a filename such as `fees#2026.md` as part of the name. Previously it looked for a fragment and reported the note as missing.
-- A GraphQL query now uses one validation run for all scopes and record issue counts, even if a new run finishes while the query is running.
+- `rzm agent semantic-query` omits `parentNodeID` for whole-note matches. A match could previously list the note itself or one of its sections as its parent.
 - `rzm validate` and the app's issue list report a number without quotes in a text or ID field when reading it changes how it is written. `version: 1.10` reads as `1.1`, `serial: 007` as `7`. Put the value in quotes, as in `version: "1.10"`, to keep it. A vault with such a value now fails `rzm validate` until it is fixed. The first start after this update rewrites the ontology index once; no text is sent to the embedding provider again.
 - `rzm agent next-id` reports an unknown type, unsupported identifier, or invalid path before it builds or refreshes the index. Valid requests still check the latest identifiers.
 - GraphQL `linked` now includes notes named in declared link fields, including plain note paths. `backlinked` follows the same links in reverse, and `connected` lists each note once across both directions. Results now follow path order, so the first page can change.
+- A GraphQL query now uses one validation run for all scopes and record issue counts, even if a new run finishes while the query is running.
 - The index takes about a quarter less disk space, because two tables no longer give every note a page of its own that is mostly empty. An index of 5,000 notes shrinks from 151 MB to 110 MB. Existing indexes are converted once, the first time this version opens them. Nothing is sent to an embedding provider again.
 - A first `rzm index`, and one after a large change, reads and prepares several notes at once where it took them one by one. In a vault of 5,000 notes a first index takes about 3.6 s instead of 4.0 s.
 - `rzm index` does less repeated work after a small edit: it no longer resolves the folders of a note before each time it opens it, and it sorts the link graph once instead of twice. In a vault of 5,000 notes this saves about 0.08 s per run.
