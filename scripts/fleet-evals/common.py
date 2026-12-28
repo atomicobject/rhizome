@@ -35,8 +35,8 @@ def number(run, value):
     return any(re.search(rf"(?<![\w.,]){form}(?!\w|[.,]\d)", run.answer, re.I) for form in forms)
 
 
-def owned_counts(run):
-    """How many chores nobody owns, and whether the answer gives each helper's count beside their name."""
+def owned_counts(run, *, require_unowned=False):
+    """Check each helper's count and any stated unowned total in its own row or clause."""
     counts = {}
     for text in notes(run, "chores").values():
         owner = field(text, "owner")[10:-2]
@@ -46,11 +46,18 @@ def owned_counts(run):
     # An answer puts every count after the name or every count before it, so a neighbor's count never passes.
     after = all(re.search(rf"\b{name}\b[^\d\n]{{0,60}}(?<!\d){n}(?!\d)", run.answer) for name, n in counts.items())
     before = all(re.search(rf"(?<!\d){n}\b[^\d\n]{{0,60}}?\b{name}\b", run.answer) for name, n in counts.items())
-    # Counts shifted by one place put a helper's count beside the chores nobody owns.
-    words = r"(?:unowned|nobody|no one|no owner|unassigned)"
-    text = re.sub(r"\bof (the )?\d+|\d+ ?%", "", run.answer)
-    near = re.findall(rf"(\d+)[^\d\n]{{0,60}}?{words}", text, re.I) + re.findall(rf"{words}[^\d\n]{{0,60}}?(\d+)", text, re.I)
-    return unowned, (after or before) and (not near or str(unowned) in near)
+    if not (after or before):
+        return False
+
+    label = r"\b(?:unowned|nobody|no one|no owner|unassigned|not assigned|without an owner)\b"
+    text = re.sub(r"\bof (the )?\d+|(?<=\d)/\d+|\d+(?:\.\d+)? ?%", "", run.answer)
+    stated = []
+    for clause in re.split(r"[,;.\n]", text):
+        if match := re.search(rf"{label}[^\d]{{0,40}}?(\d+)", clause, re.I):
+            stated.append(int(match[1]))
+        elif match := re.search(rf"(\d+)[^\d]{{0,40}}?{label}", clause, re.I):
+            stated.append(int(match[1]))
+    return all(n == unowned for n in stated) if stated else not require_unowned
 
 
 def checked_only(run, note):

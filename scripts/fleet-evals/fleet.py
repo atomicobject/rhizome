@@ -102,6 +102,8 @@ def remove_space(space, env):
 
 
 def build(arm, ref):
+    if (arm / "runs").exists():
+        raise SystemExit(f"{arm} has saved runs. Choose a new arm name to keep each result with the build it tested.")
     source = REPO
     shutil.rmtree(arm / "vaults", ignore_errors=True)
     arm.mkdir(parents=True, exist_ok=True)
@@ -109,7 +111,9 @@ def build(arm, ref):
         source = arm / "source"
         sh(["git", "worktree", "add", "--detach", "--force", str(source), ref], REPO)
     try:
-        sh(["go", "build", "-mod=vendor", "-tags", "fts5", "-ldflags", "-w", "-overlay", str(private_home(arm, source)), "-o", str(arm / "rzm"), "."], source)
+        with tempfile.TemporaryDirectory() as tmp:
+            overlay = private_home(Path(tmp).resolve(), source)
+            sh(["go", "build", "-mod=vendor", "-tags", "fts5", "-ldflags", "-w", "-overlay", str(overlay), "-o", str(arm / "rzm"), "."], source)
         commit = sh(["git", "rev-parse", "HEAD"], source).stdout.strip()
         dirty = bool(sh(["git", "status", "--porcelain", "pkg", "cmd", "internal"], source).stdout)
     finally:

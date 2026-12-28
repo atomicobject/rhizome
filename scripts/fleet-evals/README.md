@@ -10,7 +10,7 @@ python3 scripts/fleet-evals/fleet.py run candidate --case validate-one-note --tr
 python3 scripts/fleet-evals/fleet.py report base candidate
 ```
 
-Runs use the Claude Code login on this computer. A trial takes about half a minute. A finished trial is kept, so delete its folder to run it again.
+Runs use the Claude Code login on this computer. A trial takes about half a minute. Repeating `run` resumes an experiment and reuses finished trials. Use a fresh arm name when you change the build, prompt, model, effort or vault. The build command refuses to overwrite saved runs.
 
 Three trials show a clear failure or a clear fix, not a small change. When one case moves, run it with `--trials 10` on both arms before you believe it.
 
@@ -25,7 +25,16 @@ An arm is a plain folder, `.tmp/fleet/<arm>/`, which Git ignores:
 | `vaults/<vault>/` | The vault as `rzm init` installed it: `CLAUDE.md`, `AGENTS.md`, `.claude/skills`, `.rhizome/modules` |
 | `runs/<case>/<trial>/` | `answer.md`, `trace.jsonl`, `metrics.json`, `grade.json`, and the vault afterwards in `after/` |
 
-For a quick try, copy an arm, edit any of those files by hand and run it. To keep a change, make it in the source template (`pkg/app/cli/init/templates/`) or in Go, and build the arm again.
+To try a different prompt or skill, copy only the inputs to a new arm. Edit the copy before its first run.
+
+```sh
+mkdir .tmp/fleet/experiment
+cp -R .tmp/fleet/candidate/{arm.json,rzm,system.md,vaults} .tmp/fleet/experiment/
+# Edit .tmp/fleet/experiment/system.md or the installed skills inside vaults/.
+python3 scripts/fleet-evals/fleet.py run experiment --case validate-one-note
+```
+
+To keep a change, make it in the source template (`pkg/app/cli/init/templates/`) or in Go, then build a new arm.
 
 ## Add a case
 
@@ -34,6 +43,7 @@ For a quick try, copy an arm, edit any of those files by hand and run it. To kee
 - Write the prompt the way a person asks. Never mention the failure, a test or a score.
 - Check what the person would notice, then the tool output that misled the agent. Read a few traces by hand before trusting a new check.
 - Changing a check needs `fleet.py grade ARM...`, not new runs.
+- Run the grader tests with `python3 -m unittest discover -s scripts/fleet-evals -p '*_test.py'`. They use synthetic answers and files without calling Claude.
 
 ## What a run is protected from
 
