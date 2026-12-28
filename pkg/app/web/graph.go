@@ -314,7 +314,8 @@ func (s *Server) buildLocalGraphRefUncached(ctx context.Context, ref ontology.No
 	}
 	centerKind := string(ref.Kind)
 	centerPath := ref.NotePath
-	if centerKind == "" || centerKind == string(ontology.NodeKindSection) || centerKind == string(ontology.NodeKindEmbedded) {
+	switch ref.Kind {
+	case "", ontology.NodeKindNote, ontology.NodeKindSection, ontology.NodeKindEmbedded:
 		centerKind = "note"
 	}
 	if centerPath == "" {
