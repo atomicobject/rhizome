@@ -899,8 +899,7 @@ function useOntologyEditSessionState(vaultKey: string | null) {
 
           if (isDivergence(err)) pendingStage.current = undefined;
 
-          if (isDivergence(err) || (!accepted.current && !isRepairOverlap(err)))
-            needsPreview.current = true;
+          if (isDivergence(err) || !accepted.current) needsPreview.current = true;
 
           if (needsPreview.current && sessionRef.current)
             applySession({ ...sessionRef.current, revision: undefined });
@@ -1046,13 +1045,10 @@ function useOntologyEditSessionState(vaultKey: string | null) {
         return visibleResult;
       })
       .catch((err) => {
-        if (commitRefused(err)) {
+        if (commitRefused(err) || isRepairOverlap(err)) {
           pendingCommitRef.current = undefined;
           applySession(sessionRef.current);
-        } else if (
-          isDivergence(err) ||
-          (!accepted.current && !pendingCommitRef.current && !isRepairOverlap(err))
-        ) {
+        } else if (isDivergence(err) || (!accepted.current && !pendingCommitRef.current)) {
           needsPreview.current = true;
 
           if (isDivergence(err)) {

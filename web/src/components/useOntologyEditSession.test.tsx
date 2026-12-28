@@ -689,18 +689,33 @@ describe("useOntologyEditSession", () => {
       { notePath: later.path, fingerprint: "fresh-b", content: "# B\n" },
     ];
 
-    http.json("POST", path + "/stage", { error: "not found", code: "BAD_REQUEST" }, 400);
-    http.json("POST", api, {
+    let revision = 1;
+    let serverOps: OntologyEditOp[] = [];
+    http.json("POST", path + "/preview", {
       ...sessionResponse(),
       sessionId,
-      revision: 1,
-      ops: [typeChoice, later],
-      baseDocuments,
+      revision,
+      status: "clean",
+      ops: serverOps,
+      hasUncommittedChanges: false,
+    });
+    http.on("POST", path + "/stage", ({ body }) => {
+      const parsed = JSON.parse(body || "{}");
+      serverOps = parsed.replace ? parsed.ops : [...serverOps, ...parsed.ops];
+      revision += 1;
+
+      return jsonReply({
+        ...sessionResponse(),
+        sessionId,
+        revision,
+        ops: serverOps,
+        baseDocuments,
+      });
     });
     http.json("POST", path + "/commit", {
       ...sessionResponse(),
       sessionId,
-      revision: 2,
+      revision: 4,
       outcome: "committed",
       hasUncommittedChanges: false,
     });
@@ -709,10 +724,8 @@ describe("useOntologyEditSession", () => {
       await result.current.commit();
     });
 
-    expect(JSON.parse(http.requests("POST", api).at(-1)?.body || "{}")).toMatchObject({
-      sessionId,
-      ops: [typeChoice, later],
-    });
+    const saved = JSON.parse(http.requests("POST", path + "/commit")[0].body || "{}");
+    expect(saved.snapshot.ops).toEqual([typeChoice, later]);
     expect(http.count("POST", path + "/commit")).toBe(1);
     expect(result.current.session).toBeNull();
     expect(readStoredSnapshot("/test-vault")).toBeNull();
@@ -796,19 +809,37 @@ describe("useOntologyEditSession", () => {
     });
 
     const { sessionId } = JSON.parse(http.requests("POST", api)[0].body || "{}");
-    const stageUrl = api + "/" + sessionId + "/stage";
-    http.json("POST", stageUrl, { error: "not found", code: "BAD_REQUEST" }, 400);
+    const path = api + "/" + sessionId;
+    let revision = 1;
+    let serverOps: OntologyEditOp[] = [];
+    http.json("POST", path + "/preview", {
+      ...sessionResponse(),
+      sessionId,
+      revision,
+      status: "clean",
+      ops: serverOps,
+      hasUncommittedChanges: false,
+    });
+    http.on("POST", path + "/stage", ({ body }) => {
+      const parsed = JSON.parse(body || "{}");
+
+      if (parsed.ops.some((op: OntologyEditOp) => op.id === bad.id)) {
+        return jsonReply({ error: "invalid bad edit", code: "BAD_REQUEST" }, 400);
+      }
+
+      serverOps = parsed.replace ? parsed.ops : [...serverOps, ...parsed.ops];
+      revision += 1;
+
+      return jsonReply({ ...sessionResponse(), sessionId, revision, ops: serverOps });
+    });
 
     await act(async () => {
       const badPending = result.current.stageOps([bad]);
       const goodPending = result.current.stageOps([good]);
       await expect(badPending).rejects.toThrow("invalid bad edit");
-      await expect(goodPending).rejects.toMatchObject({ code: repairOverlap.code });
+      await goodPending;
     });
 
-    const creates = http.requests("POST", api).map((req) => JSON.parse(req.body || "{}").ops);
-
-    expect(creates).toEqual([[held], [held, bad], [held, good]]);
     expect(result.current.session?.ops).toEqual([held, good]);
     expect(readStoredSnapshot("/test-vault")?.ops).toEqual([held, good]);
   });
@@ -818,29 +849,8 @@ describe("useOntologyEditSession", () => {
     const held = { ...setField("held"), id: "cell-a", path: "notes/a.md" };
     const bad = { ...held, value: "bad" };
     const good = { ...setField("good"), id: "cell-c", path: "notes/c.md" };
-    let holding = true;
 
-    http.on("POST", api, ({ body }) => {
-      const parsed = JSON.parse(body || "{}");
-
-      if (parsed.ops.some((op: OntologyEditOp) => op.value === "bad")) {
-        return jsonReply({ error: "invalid bad edit", code: "BAD_REQUEST" }, 400);
-      }
-
-      if (holding) return jsonReply(repairOverlap, 503);
-
-      return jsonReply({
-        ...sessionResponse(),
-        sessionId: parsed.sessionId,
-        revision: 1,
-        ops: parsed.ops,
-        baseDocuments: [
-          { notePath: held.path, fingerprint: "a", content: "# A\n" },
-          { notePath: good.path, fingerprint: "c", content: "# C\n" },
-        ],
-      });
-    });
-
+    http.json("POST", api, repairOverlap, 503);
     const { result } = renderHook(() => useOntologyEditSession(), { wrapper });
     await act(async () => {
       await expect(result.current.stageOps([held])).rejects.toMatchObject({
@@ -849,13 +859,29 @@ describe("useOntologyEditSession", () => {
     });
 
     const { sessionId } = JSON.parse(http.requests("POST", api)[0].body || "{}");
-    http.json(
-      "POST",
-      api + "/" + sessionId + "/stage",
-      { error: "not found", code: "BAD_REQUEST" },
-      400,
-    );
-    holding = false;
+    const path = api + "/" + sessionId;
+    let revision = 1;
+    let serverOps: OntologyEditOp[] = [];
+    http.json("POST", path + "/preview", {
+      ...sessionResponse(),
+      sessionId,
+      revision,
+      status: "clean",
+      ops: serverOps,
+      hasUncommittedChanges: false,
+    });
+    http.on("POST", path + "/stage", ({ body }) => {
+      const parsed = JSON.parse(body || "{}");
+
+      if (parsed.ops.some((op: OntologyEditOp) => op.value === "bad")) {
+        return jsonReply({ error: "invalid bad edit", code: "BAD_REQUEST" }, 400);
+      }
+
+      serverOps = parsed.replace ? parsed.ops : [...serverOps, ...parsed.ops];
+      revision += 1;
+
+      return jsonReply({ ...sessionResponse(), sessionId, revision, ops: serverOps });
+    });
 
     await act(async () => {
       const badPending = result.current.stageOps([bad]);
@@ -864,8 +890,6 @@ describe("useOntologyEditSession", () => {
       await goodPending;
     });
 
-    const creates = http.requests("POST", api).map((req) => JSON.parse(req.body || "{}").ops);
-    expect(creates).toEqual([[held], [bad], [held, good]]);
     expect(result.current.session?.ops).toEqual([held, good]);
     expect(readStoredSnapshot("/test-vault")?.ops).toEqual([held, good]);
   });
@@ -876,33 +900,8 @@ describe("useOntologyEditSession", () => {
     const bad = { ...held, value: "bad" };
     const newer = { ...held, value: "newer" };
     const good = { ...setField("good"), id: "cell-c", path: "notes/c.md" };
-    let holding = true;
-    let liveOps: OntologyEditOp[] | null = null;
-    let revision = 0;
 
-    http.on("POST", api, ({ body }) => {
-      const parsed = JSON.parse(body || "{}");
-
-      if (parsed.ops.some((op: OntologyEditOp) => op.value === "bad")) {
-        return jsonReply({ error: "invalid bad edit", code: "BAD_REQUEST" }, 400);
-      }
-
-      if (holding) return jsonReply(repairOverlap, 503);
-      liveOps = parsed.ops;
-      revision = 1;
-
-      return jsonReply({
-        ...sessionResponse(),
-        sessionId: parsed.sessionId,
-        revision,
-        ops: liveOps,
-        baseDocuments: [
-          { notePath: held.path, fingerprint: "a", content: "# A\n" },
-          { notePath: good.path, fingerprint: "c", content: "# C\n" },
-        ],
-      });
-    });
-
+    http.json("POST", api, repairOverlap, 503);
     const { result } = renderHook(() => useOntologyEditSession(), { wrapper });
     await act(async () => {
       await expect(result.current.stageOps([held])).rejects.toMatchObject({
@@ -911,27 +910,32 @@ describe("useOntologyEditSession", () => {
     });
 
     const { sessionId } = JSON.parse(http.requests("POST", api)[0].body || "{}");
-    http.on("POST", api + "/" + sessionId + "/stage", ({ body }) => {
-      if (!liveOps) return jsonReply({ error: "not found", code: "BAD_REQUEST" }, 400);
+    const path = api + "/" + sessionId;
+    let revision = 1;
+    let liveOps: OntologyEditOp[] = [];
+    http.json("POST", path + "/preview", {
+      ...sessionResponse(),
+      sessionId,
+      revision,
+      status: "clean",
+      ops: liveOps,
+      hasUncommittedChanges: false,
+    });
+    http.on("POST", path + "/stage", ({ body }) => {
       const parsed = JSON.parse(body || "{}");
+
+      if (parsed.ops.some((op: OntologyEditOp) => op.value === "bad")) {
+        return jsonReply({ error: "invalid bad edit", code: "BAD_REQUEST" }, 400);
+      }
+
       const merged = new Map(liveOps.map((op) => [op.id, op]));
 
       for (const op of parsed.ops) merged.set(op.id, op);
       liveOps = [...merged.values()];
       revision += 1;
 
-      return jsonReply({
-        ...sessionResponse(),
-        sessionId,
-        revision,
-        ops: liveOps,
-        baseDocuments: [
-          { notePath: held.path, fingerprint: "a", content: "# A\n" },
-          { notePath: good.path, fingerprint: "c", content: "# C\n" },
-        ],
-      });
+      return jsonReply({ ...sessionResponse(), sessionId, revision, ops: liveOps });
     });
-    holding = false;
 
     await act(async () => {
       const badPending = result.current.stageOps([bad]);
@@ -942,8 +946,6 @@ describe("useOntologyEditSession", () => {
       await newerPending;
     });
 
-    const creates = http.requests("POST", api).map((req) => JSON.parse(req.body || "{}").ops);
-    expect(creates).toEqual([[held], [bad], [held, good]]);
     expect(result.current.session?.ops).toEqual([newer, good]);
     expect(readStoredSnapshot("/test-vault")?.ops).toEqual([newer, good]);
   });
@@ -953,29 +955,8 @@ describe("useOntologyEditSession", () => {
     const held = { ...setField("held"), id: "cell-a", path: "notes/a.md" };
     const bad = { ...held, value: "bad" };
     const good = { ...setField("good"), id: "cell-c", path: "notes/c.md" };
-    let holding = true;
 
-    http.on("POST", api, ({ body }) => {
-      const parsed = JSON.parse(body || "{}");
-
-      if (parsed.ops.some((op: OntologyEditOp) => op.value === "bad")) {
-        return jsonReply({ error: "invalid bad edit", code: "BAD_REQUEST" }, 400);
-      }
-
-      if (holding) return jsonReply(repairOverlap, 503);
-
-      return jsonReply({
-        ...sessionResponse(),
-        sessionId: parsed.sessionId,
-        revision: 1,
-        ops: parsed.ops,
-        baseDocuments: [
-          { notePath: held.path, fingerprint: "a", content: "# A\n" },
-          { notePath: good.path, fingerprint: "c", content: "# C\n" },
-        ],
-      });
-    });
-
+    http.json("POST", api, repairOverlap, 503);
     const { result } = renderHook(() => useOntologyEditSession(), { wrapper });
     await act(async () => {
       await expect(result.current.stageOps([held])).rejects.toMatchObject({
@@ -984,13 +965,29 @@ describe("useOntologyEditSession", () => {
     });
 
     const { sessionId } = JSON.parse(http.requests("POST", api)[0].body || "{}");
-    http.json(
-      "POST",
-      api + "/" + sessionId + "/stage",
-      { error: "not found", code: "BAD_REQUEST" },
-      400,
-    );
-    holding = false;
+    const path = api + "/" + sessionId;
+    let revision = 1;
+    let serverOps: OntologyEditOp[] = [];
+    http.json("POST", path + "/preview", {
+      ...sessionResponse(),
+      sessionId,
+      revision,
+      status: "clean",
+      ops: serverOps,
+      hasUncommittedChanges: false,
+    });
+    http.on("POST", path + "/stage", ({ body }) => {
+      const parsed = JSON.parse(body || "{}");
+
+      if (parsed.ops.some((op: OntologyEditOp) => op.value === "bad")) {
+        return jsonReply({ error: "invalid bad edit", code: "BAD_REQUEST" }, 400);
+      }
+
+      serverOps = parsed.replace ? parsed.ops : [...serverOps, ...parsed.ops];
+      revision += 1;
+
+      return jsonReply({ ...sessionResponse(), sessionId, revision, ops: serverOps });
+    });
 
     await act(async () => {
       const firstBad = result.current.stageOps([bad]);
@@ -1001,10 +998,150 @@ describe("useOntologyEditSession", () => {
       await goodPending;
     });
 
-    const creates = http.requests("POST", api).map((req) => JSON.parse(req.body || "{}").ops);
-    expect(creates).toEqual([[held], [bad], [bad], [held, good]]);
     expect(result.current.session?.ops).toEqual([held, good]);
     expect(readStoredSnapshot("/test-vault")?.ops).toEqual([held, good]);
+  });
+
+  it("stages a second field edit on the same note after repair updates its source hash", async () => {
+    const api = "/api/v1/edit-sessions";
+    const vault = "/test-vault";
+
+    const held = {
+      ...setField("held-x"),
+      id: "field-x",
+      expected: { sourceHash: "H0", sourceContent: "# Before repair\n" },
+    } satisfies OntologyEditOp;
+
+    const afterRepair = {
+      ...setField("new-y"),
+      id: "field-y",
+      field: "y",
+      expected: { sourceHash: "H1", sourceContent: "# After repair\n" },
+    } satisfies OntologyEditOp;
+
+    http.json("POST", api, repairOverlap, 503);
+    const { result } = renderHook(() => useOntologyEditSession(), { wrapper });
+    writePersistedEditorDraft(vault, afterRepair.id, "new-y");
+    await act(async () => {
+      await expect(result.current.stageOps([held])).rejects.toMatchObject({
+        code: repairOverlap.code,
+      });
+    });
+
+    const { sessionId } = JSON.parse(http.requests("POST", api)[0].body || "{}");
+    const path = api + "/" + sessionId;
+    let revision = 1;
+    let serverOps: OntologyEditOp[] = [];
+    http.json("POST", path + "/preview", {
+      ...sessionResponse(),
+      sessionId,
+      revision,
+      status: "clean",
+      ops: serverOps,
+      hasUncommittedChanges: false,
+    });
+    http.on("POST", path + "/stage", ({ body }) => {
+      const parsed = JSON.parse(body || "{}");
+
+      const hashes = new Set(
+        parsed.ops
+          .map((op: OntologyEditOp) => op.expected?.sourceHash)
+          .filter((hash: string | undefined): hash is string => Boolean(hash)),
+      );
+
+      if (!parsed.replace && hashes.size > 1) {
+        return jsonReply(
+          { error: "multiple source revisions supplied for notes/a.md", code: "BAD_REQUEST" },
+          400,
+        );
+      }
+
+      serverOps = parsed.replace ? parsed.ops : [...serverOps, ...parsed.ops];
+      revision += 1;
+
+      return jsonReply({
+        ...sessionResponse(),
+        sessionId,
+        revision,
+        ops: serverOps,
+        baseDocuments: [{ notePath: held.path, fingerprint: "H0", content: "# Before repair\n" }],
+      });
+    });
+
+    await act(async () => {
+      await result.current.stageOps([afterRepair]);
+    });
+
+    expect(http.count("POST", api)).toBe(1);
+    expect(result.current.session?.ops).toEqual([held, afterRepair]);
+    expect(readPersistedEditorDraft(vault, afterRepair.id)).toBe("new-y");
+    expect(readStoredSnapshot(vault)?.ops).toEqual([held, afterRepair]);
+  });
+
+  it("keeps an edit in another note when an earlier repair-held list-item click became stale", async () => {
+    const api = "/api/v1/edit-sessions";
+    const vault = "/test-vault";
+
+    const staleClick = {
+      ...setField("true"),
+      id: "click-item",
+      field: "done",
+      path: "notes/a.md#item-12",
+      nodeId: "notes/a.md#item-12",
+    } satisfies OntologyEditOp;
+
+    const otherNoteEdit = {
+      ...setField("fresh-draft"),
+      id: "field-other",
+      path: "notes/b.md",
+    } satisfies OntologyEditOp;
+
+    http.json("POST", api, repairOverlap, 503);
+    const { result } = renderHook(() => useOntologyEditSession(), { wrapper });
+    writePersistedEditorDraft(vault, otherNoteEdit.id, "fresh-draft");
+    await act(async () => {
+      await expect(result.current.stageOps([staleClick])).rejects.toMatchObject({
+        code: repairOverlap.code,
+      });
+    });
+
+    const { sessionId } = JSON.parse(http.requests("POST", api)[0].body || "{}");
+    const path = api + "/" + sessionId;
+    http.json("POST", path + "/preview", {
+      ...sessionResponse(),
+      sessionId,
+      revision: 1,
+      status: "clean",
+      ops: [],
+      hasUncommittedChanges: false,
+    });
+    http.on("POST", path + "/stage", ({ body }) => {
+      const parsed = JSON.parse(body || "{}");
+
+      if (parsed.ops.some((op: OntologyEditOp) => op.id === staleClick.id)) {
+        return jsonReply(
+          { error: "This note changed. Please reload it and try again.", code: "BAD_REQUEST" },
+          400,
+        );
+      }
+
+      return jsonReply({
+        ...sessionResponse(),
+        sessionId,
+        revision: 2,
+        ops: parsed.ops,
+        baseDocuments: [{ notePath: otherNoteEdit.path, fingerprint: "b", content: "# B\n" }],
+      });
+    });
+
+    await act(async () => {
+      await result.current.stageOps([otherNoteEdit]);
+    });
+
+    expect(http.count("POST", api)).toBe(1);
+    expect(result.current.session?.ops).toEqual([staleClick, otherNoteEdit]);
+    expect(readPersistedEditorDraft(vault, otherNoteEdit.id)).toBe("fresh-draft");
+    expect(readStoredSnapshot(vault)?.ops).toEqual([staleClick, otherNoteEdit]);
   });
 
   it("keeps a repair-held draft when a refusal, an accepted edit, and a second refusal queue together", async () => {
