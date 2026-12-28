@@ -136,7 +136,8 @@ type EnsureOptions struct {
 	VaultPath string
 	// Executable is the binary to spawn; empty means os.Executable().
 	Executable string
-	// BuildID is the caller's own build; a headless runtime with another build is replaced.
+	// BuildID is the build the caller requires. On a headless mismatch,
+	// Ensure consults CheckBuildReplacement before automatic replacement.
 	BuildID string
 	// SameExecutableBuildID applies when BuildID is empty and a live headless
 	// runtime records the selected executable. Shims may run a different binary.
