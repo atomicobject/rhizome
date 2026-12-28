@@ -63,7 +63,7 @@ func (e *executor) rootTypedNotes(ctx context.Context, typeName string, args map
 	findArg := strings.TrimSpace(stringValue(args["find"]))
 	semanticArgs := semanticArgList(args["semantic"])
 	first := rootFirst(args, len(semanticArgs) > 0)
-	var records []*noteRecord
+	var page rootPage[*noteRecord]
 	var err error
 
 	switch {
@@ -78,16 +78,16 @@ func (e *executor) rootTypedNotes(ctx context.Context, typeName string, args map
 		if record == nil || !e.typeMatchesOrImplements(record.TypeName, typeName) {
 			return rootPage[*noteRecord]{}, nil
 		}
-		records = []*noteRecord{record}
+		page.records = []*noteRecord{record}
 	case findArg != "":
-		records, err = e.findTypedNotes(ctx, findArg, typeName, first)
+		page.records, err = e.findTypedNotes(ctx, findArg, typeName, first)
 	case args["property"] != nil:
 		propertyArgs, _ := args["property"].(map[string]any)
-		records, err = e.propertyTypedNotes(ctx, propertyArgs, typeName, first)
+		page.records, err = e.propertyTypedNotes(ctx, propertyArgs, typeName, first)
 	case len(semanticArgs) > 0:
-		records, err = e.semanticTypedNotes(ctx, semanticArgs, typeName, first)
+		page.records, err = e.semanticTypedNotes(ctx, semanticArgs, typeName, first)
 	case args["text"] != nil:
-		records, err = e.textTypedNotes(ctx, stringValue(args["text"]), typeName, first)
+		page, err = e.textTypedNotes(ctx, stringValue(args["text"]), typeName, first)
 	default:
 		return e.indexedRootTypedNotes(ctx, typeName, args, set)
 	}
@@ -95,9 +95,11 @@ func (e *executor) rootTypedNotes(ctx context.Context, typeName string, args map
 		return rootPage[*noteRecord]{}, err
 	}
 	limited, _ := args["__selectorCandidateLimit"].(bool)
-	candidateBound := limited && len(records) >= publicRootFirstMax
-	records, err = e.applyNoteRootConstraints(ctx, records, args)
-	return rootPage[*noteRecord]{records: records, candidateBound: candidateBound}, err
+	if limited && len(page.records) >= publicRootFirstMax {
+		page.candidateBound = true
+	}
+	page.records, err = e.applyNoteRootConstraints(ctx, page.records, args)
+	return page, err
 }
 
 func (e *executor) validateRootFilters(ctx context.Context, typeName string, raw any) error {
