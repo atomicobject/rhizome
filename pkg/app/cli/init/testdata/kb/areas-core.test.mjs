@@ -369,6 +369,45 @@ test('resolveTargets narrows ambiguous candidates to Assertions and rejects mult
   assert.equal(resolved['two-assertions'], null);
 });
 
+test('client link checks do work in proportion to the links and hold the same claims', async () => {
+  // Every third claim is restricted. The index follows [[policy/cap]] to c0; [[policy/open]] to c1, though c0 is at that path.
+  const refs = { '[[policy/cap]]': 0, '[[policy/open]]': 1, 'policy/open.md': 0 };
+  for (const n of [60, 600]) {
+    let calls = 0;
+    let reads = 0;
+    const gql = async (q) => {
+      calls++;
+      if (q.includes('resolve(ref:')) {
+        return Object.fromEntries([...q.matchAll(/(r\d+): resolve\(ref: "([^"]+)"\)/g)].map(([, alias, ref]) => {
+          const id = refs[ref] ?? ref.match(/^assertions\/c(\d+)\.md$/)?.[1];
+          return [alias, id === undefined ? { found: false } : { found: true, path: `assertions/c${id}.md`, resolvedType: 'Assertion' }];
+        }));
+      }
+      const ids = JSON.parse(q.match(/values: (\[.*?\])/)[1]).map((path) => Number(path.match(/\d+/)[0])).sort((x, y) => x - y);
+      return { r: ids.map((id) => ({ get path() { reads++; return `assertions/c${id}.md`; }, sensitivity: id % 3 ? 'public' : 'internal' })) };
+    };
+    const texts = ['[[assertions/c6]], [[assertions/c1]], [[policy/cap]] and [[assertions/c6|again]]', '[[policy/open]]', 'No link', ...Array.from({ length: n }, (_, i) => `[[assertions/c${i}]]`)];
+    const notes = texts.map((text, i) => ({ path: `neighborhoods/n${i}.md`, text }));
+    assert.deepEqual(await core.restrictedInText(gql, notes), [['assertions/c0.md', 'assertions/c6.md'], [], [], ...Array.from({ length: n }, (_, i) => (i % 3 ? [] : [`assertions/c${i}.md`]))]);
+    assert.ok(reads <= 2 * n, `${reads} claim paths read for ${n} links`);
+    assert.ok(calls <= 2 + n / 40, `${calls} queries for ${n} links`);
+
+    const resolved = await core.resolveText(gql, notes.map(({ path, text }) => ({ path, summary: text, findings: [] })));
+    const entries = [...new Set(resolved.map((a) => a.resolved))].reduce((sum, map) => sum + Object.keys(map).length, 0);
+    assert.ok(entries <= 5 * n, `${entries} resolutions kept for ${n} links`);
+  }
+});
+
+test('resolveText adds to the resolutions each area came with, and never to another area\'s', async () => {
+  const gql = async () => ({ r0: { found: true, path: 'assertions/new.md', resolvedType: 'Assertion' } });
+  const own = { mine: 'assertions/mine.md', '[[x]]': null };
+  const [a, b, c] = await core.resolveText(gql, [own, own, undefined].map((resolved, i) => ({ path: `areas/${i}.md`, summary: '[[x]]', findings: [], resolved })));
+  assert.deepEqual([a.resolved.mine, a.resolved['[[x]]']], ['assertions/mine.md', 'assertions/new.md']);
+  assert.deepEqual(b.resolved, a.resolved);
+  assert.deepEqual([Object.hasOwn(c.resolved, 'mine'), c.resolved['[[x]]']], [false, 'assertions/new.md']);
+  assert.deepEqual(own, { mine: 'assertions/mine.md', '[[x]]': null }, 'the map passed in is left alone');
+});
+
 test('hasExactDomainTag matches authored tag spelling with or without # and rejects case mismatches (S10)', () => {
   assert.equal(core.hasExactDomainTag(['domain/system'], ['domain/system']), true);
   assert.equal(core.hasExactDomainTag(['#domain/system'], ['domain/system']), true);

@@ -307,7 +307,9 @@ const textLinks = (area) => [...new Set(linkTargets(ownText(area)).map((t) => re
 export async function resolveText(gql, areas) {
   const targets = areas.flatMap((a) => linkTargets(ownText(a)).flatMap((t) => readings(a, t)));
   const resolved = await resolveTargets(gql, [{ findings: [{ targets }] }]);
-  return areas.map((a) => ({ ...a, resolved: { ...a.resolved, ...resolved } }));
+  // One merged map for all areas that came with the same one: a copy each would grow with areas times links.
+  const merged = new Map([...new Set(areas.map((a) => a.resolved))].map((r) => [r, { ...r, ...resolved }]));
+  return areas.map((a) => ({ ...a, resolved: merged.get(a.resolved) }));
 }
 
 /** `areas`, with `change` applied to those that `need` it, in one call. */
@@ -333,10 +335,10 @@ export const restrictedLinks = (area, rows) => {
 
 /** For each note, the claims a client reader may not see that its `text` links to. */
 export async function restrictedInText(gql, notes) {
-  const texts = await resolveText(gql, notes.map(({ path, text }) => ({ path, audience: 'client', summary: text, findings: [], cited: [] })));
+  const texts = await resolveText(gql, notes.map(({ path, text }) => ({ path, summary: text, findings: [] })));
   const links = [...new Set(Object.values(texts[0]?.resolved ?? {}).filter(Boolean))];
-  const rows = await readCitedRows(gql, links);
-  return texts.map((t) => restrictedLinks({ ...t, links }, rows).ours);
+  const order = new Map((await readCitedRows(gql, links)).filter(isRestricted).map((r, i) => [r.path, i]));
+  return texts.map((t) => textLinks(t).filter((p) => order.has(p)).sort((a, b) => order.get(a) - order.get(b)));
 }
 
 /** Checks each finding's citations (US4). A problem is one of: `uncited`, `unresolved`,
