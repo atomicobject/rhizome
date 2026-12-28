@@ -170,9 +170,6 @@ func firstPathSegment(rel string) string {
 // probeCaseDir probes a non-symlink directory entry. Directories cannot be
 // hardlinked on POSIX filesystems, so SameFile under swapped case is conclusive.
 func probeCaseDir(dir, name string) (CasePolicy, bool) {
-	if swapCase(name) == name {
-		return CasePolicy{}, false
-	}
 	info, err := os.Lstat(filepath.Join(dir, name))
 	if err != nil || !info.IsDir() || info.Mode()&os.ModeSymlink != 0 {
 		return CasePolicy{}, false
@@ -226,9 +223,6 @@ func probeCaseAlt(dir string, info os.FileInfo, alt string) (CasePolicy, bool) {
 
 func probeCaseEntry(dir, name string) (CasePolicy, bool) {
 	swapped := swapCase(name)
-	if swapped == name {
-		return CasePolicy{}, false
-	}
 	info, err := os.Lstat(filepath.Join(dir, name))
 	if err != nil {
 		return CasePolicy{}, false

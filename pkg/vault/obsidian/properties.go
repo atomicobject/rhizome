@@ -58,9 +58,9 @@ func AnalyzePropertyValue(v interface{}) PropertyValueInfo {
 	case int64:
 		return PropertyValueInfo{Shape: "scalar", ValueType: "int", Values: []string{strconv.FormatInt(val, 10)}}
 	case float64:
-		return PropertyValueInfo{Shape: "scalar", ValueType: "float", Values: []string{trimTrailingZeros(val)}}
+		return PropertyValueInfo{Shape: "scalar", ValueType: "float", Values: []string{strconv.FormatFloat(val, 'f', -1, 64)}}
 	case float32:
-		return PropertyValueInfo{Shape: "scalar", ValueType: "float", Values: []string{trimTrailingZeros(float64(val))}}
+		return PropertyValueInfo{Shape: "scalar", ValueType: "float", Values: []string{strconv.FormatFloat(float64(val), 'f', -1, 64)}}
 	case string:
 		return analyzeString(val)
 	case time.Time:
@@ -140,15 +140,4 @@ func isDate(s string) bool {
 
 func hasTimeComponent(t time.Time) bool {
 	return t.Hour() != 0 || t.Minute() != 0 || t.Second() != 0 || t.Nanosecond() != 0
-}
-
-func trimTrailingZeros(f float64) string {
-	s := strconv.FormatFloat(f, 'f', -1, 64)
-	if strings.Contains(s, ".") {
-		s = strings.TrimRight(strings.TrimRight(s, "0"), ".")
-	}
-	if s == "" {
-		return "0"
-	}
-	return s
 }

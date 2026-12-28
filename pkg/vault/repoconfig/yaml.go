@@ -331,7 +331,7 @@ func (c *LocalConfig) UsesYAMLAnchors() bool {
 	return walk(c.sourceYAML)
 }
 
-func hasAnyTopLevelYAMLKey(data []byte, keys ...string) bool {
+func hasAnyTopLevelYAMLKey(data []byte, key string) bool {
 	var doc yaml.Node
 	if err := yaml.Unmarshal(data, &doc); err != nil || len(doc.Content) == 0 {
 		return false
@@ -340,14 +340,5 @@ func hasAnyTopLevelYAMLKey(data []byte, keys ...string) bool {
 	if root.Kind != yaml.MappingNode {
 		return false
 	}
-	wanted := make(map[string]struct{}, len(keys))
-	for _, key := range keys {
-		wanted[key] = struct{}{}
-	}
-	for i := 0; i+1 < len(root.Content); i += 2 {
-		if _, ok := wanted[root.Content[i].Value]; ok {
-			return true
-		}
-	}
-	return false
+	return yamlMappingKeyIndex(root, key) >= 0
 }

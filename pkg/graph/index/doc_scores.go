@@ -152,12 +152,14 @@ func ComputeDocScores(ctx context.Context, store *semdb.Store, opts DocScoresOpt
 		if src == "" || dst == "" {
 			continue
 		}
-		if graphScoreNoteEndpoint(fact.SourceKind) {
+		srcType := graphScoreDocType(fact.SourceKind)
+		if srcType == "note" {
 			if _, current := currentNotes[src]; !current {
 				continue
 			}
 		}
-		if graphScoreNoteEndpoint(fact.TargetKind) {
+		dstType := graphScoreDocType(fact.TargetKind)
+		if dstType == "note" {
 			if _, current := currentNotes[dst]; !current {
 				continue
 			}
@@ -165,11 +167,11 @@ func ComputeDocScores(ctx context.Context, store *semdb.Store, opts DocScoresOpt
 		isDocDomain := fact.Kind != "calls"
 		weight := graphScoreFactWeight(fact)
 		addWeight(src, dst, weight, isDocDomain)
-		if docType := graphScoreDocType(fact.SourceKind); docType != "" {
-			docTypes[src] = docType
+		if srcType != "" {
+			docTypes[src] = srcType
 		}
-		if docType := graphScoreDocType(fact.TargetKind); docType != "" {
-			docTypes[dst] = docType
+		if dstType != "" {
+			docTypes[dst] = dstType
 		}
 	}
 
@@ -181,9 +183,6 @@ func ComputeDocScores(ctx context.Context, store *semdb.Store, opts DocScoresOpt
 	outDeg := make(map[string]int, len(adjacency))
 	for src, dsts := range adjacency {
 		outDeg[src] = len(dsts)
-		if _, ok := inDeg[src]; !ok {
-			inDeg[src] = 0
-		}
 		for dst := range dsts {
 			inDeg[dst]++
 		}
@@ -196,16 +195,12 @@ func ComputeDocScores(ctx context.Context, store *semdb.Store, opts DocScoresOpt
 		if docType == "" {
 			continue
 		}
-		comm := communities[node]
-		if comm == "" {
-			comm = node
-		}
 		out = append(out, semdb.GraphDocScore{
 			DocPath:   node,
 			DocType:   docType,
 			Hub:       hits.Hubs[node],
 			Authority: hits.Authorities[node],
-			Community: comm,
+			Community: communities[node],
 			Inbound:   inDeg[node],
 			Outbound:  outDeg[node],
 			UpdatedAt: ts,
@@ -219,15 +214,6 @@ func currentPersistedNoteProjection(row semdb.NoteMetadataRow) bool {
 	return row.Projection.Status == semdb.NoteProjectionStatusCurrent &&
 		row.Projection.SourceContentHash != "" &&
 		row.Projection.SourceContentHash == row.ContentHash
-}
-
-func graphScoreNoteEndpoint(kind noderead.GraphEndpointKind) bool {
-	switch kind {
-	case noderead.GraphEndpointNote, noderead.GraphEndpointEmbedded, noderead.GraphEndpointSection:
-		return true
-	default:
-		return false
-	}
 }
 
 func cappedLogWeight(count int, cap float64) float64 {

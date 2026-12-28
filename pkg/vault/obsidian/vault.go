@@ -53,24 +53,10 @@ const (
 
 // SupportsWikilinks returns true if the vault supports wikilink syntax.
 func (d VaultDefinition) SupportsWikilinks() bool {
-	switch d.Links {
-	case LinkTypeMarkdown:
-		return false
-	case LinkTypeBoth, LinkTypeWikilinks, "":
-		return true
-	default:
-		return true // default to supporting wikilinks
-	}
+	return d.Links != LinkTypeMarkdown
 }
 
 // SupportsMarkdownLinks returns true if the vault supports markdown link syntax.
 func (d VaultDefinition) SupportsMarkdownLinks() bool {
-	switch d.Links {
-	case LinkTypeWikilinks:
-		return false
-	case LinkTypeBoth, LinkTypeMarkdown, "":
-		return true // default to supporting both
-	default:
-		return true
-	}
+	return d.Links != LinkTypeWikilinks
 }

@@ -110,6 +110,36 @@ func HasHiddenSegment(rel string) bool {
 	return false
 }
 
+// HiddenPathExplicitlyIncluded reports whether a pattern names the deepest
+// hidden directory in rel. A hidden file itself never matches.
+func HiddenPathExplicitlyIncluded(includes []string, rel string, isDir bool) bool {
+	rel = strings.Trim(filepath.ToSlash(strings.TrimSpace(rel)), "/")
+	if rel == "" || len(includes) == 0 {
+		return false
+	}
+	parts := strings.Split(rel, "/")
+	if !isDir && strings.HasPrefix(parts[len(parts)-1], ".") {
+		return false
+	}
+	hiddenDir := ""
+	for i, part := range parts {
+		if strings.HasPrefix(part, ".") {
+			hiddenDir = strings.Join(parts[:i+1], "/")
+		}
+	}
+	if hiddenDir == "" {
+		return false
+	}
+	prefix := strings.ToLower(hiddenDir) + "/"
+	for _, raw := range includes {
+		pat := strings.TrimPrefix(filepath.ToSlash(strings.TrimSpace(raw)), "./")
+		if strings.HasPrefix(strings.ToLower(pat), prefix) {
+			return true
+		}
+	}
+	return false
+}
+
 // IsValidationAllowedHiddenPath reports whether a hidden-segment vault-relative
 // path belongs to one of the hidden locations validation inspects on disk:
 // admitted .rhizome/ assets, .obsidianignore, or .agents/skills/ (without nested
@@ -158,9 +188,9 @@ func IsRecipeFile(path string) bool {
 	}
 }
 
-// isNoisyInternalPath filters high-churn local build/cache paths that can flood
+// shouldDropBackendPath filters high-churn local build/cache paths that can flood
 // watcher buffers without contributing useful index updates.
-func isNoisyInternalPath(path string) bool {
+func shouldDropBackendPath(path string) bool {
 	if strings.TrimSpace(path) == "" {
 		return false
 	}
@@ -169,21 +199,6 @@ func isNoisyInternalPath(path string) bool {
 		return true
 	}
 	if strings.Contains(p, "/.gotmp/") || strings.HasSuffix(p, "/.gotmp") {
-		return true
-	}
-	// Worktree-local Go build cache can generate extreme event volume.
-	if strings.Contains(p, "/worktrees/") && strings.Contains(p, "/.gocache/") {
-		return true
-	}
-	return false
-}
-
-func shouldDropBackendPath(path string) bool {
-	if strings.TrimSpace(path) == "" {
-		return false
-	}
-	p := strings.ToLower(filepath.ToSlash(filepath.Clean(path)))
-	if isNoisyInternalPath(p) {
 		return true
 	}
 	return false
@@ -214,10 +229,6 @@ func (h *Hub) ShouldDropVaultRelPath(rel string) bool {
 		return MatchesExcludedRelPath(*excluded, rel)
 	}
 	return false
-}
-
-func shouldDropVaultRelPath(path string) bool {
-	return ShouldDropVaultRelPath(path)
 }
 
 // ShouldDropVaultRelPath reports whether a vault-relative path belongs to

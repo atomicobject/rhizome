@@ -4,7 +4,6 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"sort"
 	"sync"
 
 	"github.com/atomicobject/rhizome/pkg/noteformat"
@@ -34,18 +33,11 @@ func NewIndexer(formats noteformat.Runtime) (Indexer, error) {
 	return Indexer{formats: formats}, nil
 }
 
-func (i Indexer) runtime() (noteformat.Runtime, error) {
-	if len(i.formats.Registry().IDs()) == 0 {
-		return noteformat.Runtime{}, fmt.Errorf("note format runtime is required")
-	}
-	return i.formats, nil
-}
-
 // Validate reports whether the indexer has an explicit note-format runtime.
 // Application entry points use this before opening stores or acquiring locks
 // so a missing composition dependency fails without mutating durable state.
 func (i Indexer) Validate() error {
-	_, err := i.runtime()
+	_, err := i.FormatRuntime()
 	return err
 }
 
@@ -53,7 +45,10 @@ func (i Indexer) Validate() error {
 // for this indexer. It applies the same validation as every Indexer operation
 // so application composition cannot accidentally construct a second runtime.
 func (i Indexer) FormatRuntime() (noteformat.Runtime, error) {
-	return i.runtime()
+	if len(i.formats.Registry().IDs()) == 0 {
+		return noteformat.Runtime{}, fmt.Errorf("note format runtime is required")
+	}
+	return i.formats, nil
 }
 
 // projectionCurrentForRow verifies one persisted row against the selected
@@ -71,7 +66,7 @@ func (i Indexer) projectionCurrentForRow(row semdb.NoteMetadataRow) bool {
 // canonical path, format, and provider/projection versions match the active
 // runtime provider.
 func (i Indexer) ProjectionDescriptorMatches(rawPath, formatID, providerVersion, projectionVersion string) bool {
-	runtime, err := i.runtime()
+	runtime, err := i.FormatRuntime()
 	if err != nil {
 		return false
 	}
@@ -98,7 +93,6 @@ func (i Indexer) UsableNoteMetadataRowsByPaths(ctx context.Context, store Store,
 		return map[string]MetadataRow{}, nil
 	}
 	pathsList := dedupeStrings(rawPaths)
-	sort.Strings(pathsList)
 	rows, err := store.DurableNoteMetadataRowsByPaths(ctx, pathsList)
 	if err != nil {
 		return nil, err
@@ -116,7 +110,7 @@ func (i Indexer) UsableNoteMetadataRowsByPaths(ctx context.Context, store Store,
 // so a reader must not wait for their facts. A note that changed since the
 // failure is not settled: read returns the source on disk to check that.
 func (i Indexer) SettledFatalPaths(ctx context.Context, store Store, rawPaths []string, read func(path string) (string, error)) (map[string]bool, error) {
-	runtime, err := i.runtime()
+	runtime, err := i.FormatRuntime()
 	if err != nil {
 		return nil, err
 	}

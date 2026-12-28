@@ -2,7 +2,6 @@ package notemeta
 
 import (
 	"path"
-	"sort"
 	"strings"
 
 	"github.com/atomicobject/rhizome/pkg/noteformat"
@@ -115,15 +114,12 @@ func uniqueURIPathCandidate(cache *obsidian.NotePathCache, target string) (strin
 			}
 		}
 	}
-	if len(candidates) != 1 {
-		return "", false
+	if len(candidates) == 1 {
+		for notePath := range candidates {
+			return notePath, true
+		}
 	}
-	resolved := make([]string, 0, 1)
-	for notePath := range candidates {
-		resolved = append(resolved, notePath)
-	}
-	sort.Strings(resolved)
-	return resolved[0], true
+	return "", false
 }
 
 func uriHasExplicitSuffix(cache *obsidian.NotePathCache, target string) bool {

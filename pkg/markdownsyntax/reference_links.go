@@ -29,7 +29,7 @@ func ScanMarkdownReferenceDefinitions(content string, protected []Span) []Struct
 		for cursor < lineEnd && cursor-lineStart < 3 && content[cursor] == ' ' {
 			cursor++
 		}
-		if cursor < lineEnd && content[cursor] == '[' && !spanContains(protected, cursor) {
+		if cursor < lineEnd && content[cursor] == '[' && !Contains(protected, cursor) {
 			if closeLabel, ok := markdownLabelClose(content, cursor); ok && closeLabel < lineEnd && closeLabel > cursor+1 && closeLabel+1 < lineEnd && content[closeLabel+1] == ':' {
 				start := closeLabel + 2
 				for start < lineEnd && (content[start] == ' ' || content[start] == '\t') {
@@ -45,7 +45,7 @@ func ScanMarkdownReferenceDefinitions(content string, protected []Span) []Struct
 					for start < destinationEnd && start-(lineEnd+1) < 3 && content[start] == ' ' {
 						start++
 					}
-					if spanContains(protected, start) {
+					if Contains(protected, start) {
 						start = destinationEnd
 					}
 				}

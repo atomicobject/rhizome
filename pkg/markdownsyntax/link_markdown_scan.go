@@ -16,7 +16,7 @@ func scanStructuredMarkdownLinks(content string, options MdLinkOptions, excluded
 			break
 		}
 		idx := i + next
-		if spanContains(excluded, idx) || isBackslashEscaped(content, idx) {
+		if Contains(excluded, idx) || isBackslashEscaped(content, idx) {
 			i = idx + 1
 			continue
 		}

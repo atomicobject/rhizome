@@ -44,9 +44,6 @@ func DefaultStore() (Store, error) {
 	if processUserHomeErr != nil {
 		return Store{}, processUserHomeErr
 	}
-	if strings.TrimSpace(processUserHome) == "" {
-		return Store{}, errors.New("user home directory is required for repository trust")
-	}
 	return Store{Dir: filepath.Join(processUserHome, ".config", "rhizome", storeDirectoryName)}, nil
 }
 

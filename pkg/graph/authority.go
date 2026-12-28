@@ -75,25 +75,14 @@ func authorityBuckets(members []string, nodes map[string]GraphNode) ([]Authority
 		})
 	}
 
-	// Convert to simple slice for stats
-	vals := make([]struct {
-		path string
-		val  float64
-	}, len(values))
+	vals := make([]float64, len(values))
 	for i, v := range values {
-		vals[i] = struct {
-			path string
-			val  float64
-		}{path: v.path, val: v.val}
+		vals[i] = v.val
 	}
-	stats := authorityStatsFromValues(vals)
-	return buckets, stats
+	return buckets, authorityStatsFromValues(vals)
 }
 
 func bucketCountFor(size int) int {
-	if size <= 0 {
-		return 0
-	}
 	c := int(math.Ceil(math.Sqrt(float64(size))))
 	if c < 5 {
 		c = 5
@@ -104,32 +93,15 @@ func bucketCountFor(size int) int {
 	return c
 }
 
-func authorityStatsFromValues(values []struct {
-	path string
-	val  float64
-}) *AuthorityStats {
-	if len(values) == 0 {
-		return nil
-	}
-	vals := make([]float64, len(values))
+func authorityStatsFromValues(vals []float64) *AuthorityStats {
 	sum := 0.0
-	for i, v := range values {
-		vals[i] = v.val
-		sum += v.val
+	for _, v := range vals {
+		sum += v
 	}
 	mean := sum / float64(len(vals))
 	sort.Float64s(vals) // ascending
 	p := func(q float64) float64 {
-		if len(vals) == 1 {
-			return vals[0]
-		}
 		idx := int(math.Ceil(q*float64(len(vals)))) - 1
-		if idx < 0 {
-			idx = 0
-		}
-		if idx >= len(vals) {
-			idx = len(vals) - 1
-		}
 		return vals[idx]
 	}
 	return &AuthorityStats{
@@ -141,27 +113,6 @@ func authorityStatsFromValues(values []struct {
 		P99:  p(0.99),
 		Max:  vals[len(vals)-1],
 	}
-}
-
-func anchorForCommunity(members []string, nodes map[string]GraphNode) string {
-	if len(members) == 0 {
-		return ""
-	}
-	type pr struct {
-		path string
-		val  float64
-	}
-	var list []pr
-	for _, m := range members {
-		list = append(list, pr{path: m, val: nodes[m].Authority})
-	}
-	sort.Slice(list, func(i, j int) bool {
-		if list[i].val == list[j].val {
-			return list[i].path < list[j].path
-		}
-		return list[i].val > list[j].val
-	})
-	return list[0].path
 }
 
 func density(members []string, nodes map[string]GraphNode) float64 {

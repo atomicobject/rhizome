@@ -22,39 +22,7 @@ func assignIDs(components [][]string, prefix string) map[string]string {
 }
 
 func weakComponents(adjacency map[string]map[string]struct{}) [][]string {
-	visited := make(map[string]bool)
-	var comps [][]string
-
-	for node := range adjacency {
-		if visited[node] {
-			continue
-		}
-		var queue []string
-		queue = append(queue, node)
-		visited[node] = true
-		var comp []string
-		for len(queue) > 0 {
-			cur := queue[0]
-			queue = queue[1:]
-			comp = append(comp, cur)
-
-			for neigh := range adjacency[cur] {
-				if !visited[neigh] {
-					visited[neigh] = true
-					queue = append(queue, neigh)
-				}
-			}
-			for neigh, targets := range adjacency {
-				if _, ok := targets[cur]; ok && !visited[neigh] {
-					visited[neigh] = true
-					queue = append(queue, neigh)
-				}
-			}
-		}
-		sort.Strings(comp)
-		comps = append(comps, comp)
-	}
-
+	comps := algorithms.WeakComponents(adjacency)
 	sort.Slice(comps, func(i, j int) bool {
 		if len(comps[i]) == len(comps[j]) {
 			return comps[i][0] < comps[j][0]
@@ -119,14 +87,6 @@ type HITSResult struct {
 	Authorities map[string]float64
 }
 
-// computeHITS computes HITS (Hyperlink-Induced Topic Search) scores.
-// Hub score: measures how well a note curates/aggregates links to good authorities.
-// Authority score: measures how often a note is referenced by good hubs.
-func computeHITS(adjacency map[string]map[string]struct{}) HITSResult {
-	res := algorithms.ComputeHITS(adjacency)
-	return HITSResult{Hubs: res.Hubs, Authorities: res.Authorities}
-}
-
 func sortedKeys(m map[string]struct{}) []string {
 	keys := make([]string, 0, len(m))
 	for k := range m {
@@ -189,10 +149,6 @@ func filterMutualEdges(adjacency map[string]map[string]struct{}) map[string]map[
 }
 
 func filterByMinDegree(adjacency map[string]map[string]struct{}, min int) map[string]map[string]struct{} {
-	if min <= 0 {
-		return adjacency
-	}
-
 	adj := adjacency
 	for {
 		inDeg := make(map[string]int)
@@ -230,9 +186,4 @@ func filterByMinDegree(adjacency map[string]map[string]struct{}, min int) map[st
 	}
 
 	return adj
-}
-
-// labelPropagation performs synchronous label propagation on an undirected view of the graph.
-func labelPropagation(adjacency map[string]map[string]struct{}) map[string]string {
-	return algorithms.LabelPropagation(adjacency)
 }

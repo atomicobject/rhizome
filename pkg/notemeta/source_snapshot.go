@@ -43,7 +43,7 @@ type NoteSourceSnapshot struct {
 // Indexer's explicit runtime before adapting them into the downstream raw-note
 // contract. It never re-parses provider syntax in notemeta.
 func (i Indexer) BuildNoteSourceSnapshots(ctx context.Context, vaultDef obsidian.VaultDefinition, noteMgr obsidian.NoteReader) ([]NoteSourceSnapshot, error) {
-	if _, err := i.runtime(); err != nil {
+	if _, err := i.FormatRuntime(); err != nil {
 		return nil, err
 	}
 	if err := ctx.Err(); err != nil {
@@ -134,7 +134,7 @@ func (i Indexer) LoadNoteSourceSnapshots(ctx context.Context, vaultDef obsidian.
 	if noteMgr == nil {
 		return nil, fmt.Errorf("note reader is required")
 	}
-	formats, err := i.runtime()
+	formats, err := i.FormatRuntime()
 	if err != nil {
 		return nil, err
 	}

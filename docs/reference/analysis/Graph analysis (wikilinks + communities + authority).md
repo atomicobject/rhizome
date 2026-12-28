@@ -16,8 +16,8 @@ The **Obsidian vault graph**: an in-memory, wikilink-only graph computed on dema
 
 `ComputeGraphAnalysis` (`pkg/vault/obsidian/graph.go`) builds a directed wikilink adjacency from notes, then derives:
 
-- **HITS hub/authority** — `computeHITS` delegates to `graphalg.ComputeHITS` (30 L2-normalized iterations). Hub = curates links; authority = referenced.
-- **Communities** — `labelPropagation` delegates to `graphalg.LabelPropagation` (unweighted, undirected view, up to 20 iters, lexical tie-break).
+- **HITS hub/authority** — `algorithms.ComputeHITS` (30 L2-normalized iterations). Hub = curates links; authority = referenced.
+- **Communities** — `algorithms.LabelPropagation` (unweighted, undirected view, up to 20 iters, lexical tie-break).
 - **Recency** — `applyNeighborRecency` infers freshness from frontmatter/filename dates; cascades up to `recencyPropagationPasses` (2) when `RecencyCascade` is on (default true), each hop staler by `neighborStalenessOffset`.
 - **Bridges** — `computeBridges` flags nodes on cross-community edges.
 - **Structure** — `stronglyConnectedComponents`, weak components, orphans (`ComputeGraphStats`).

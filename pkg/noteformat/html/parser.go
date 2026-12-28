@@ -110,10 +110,6 @@ func wrapDOM(dom *xhtml.Node, parent *node) *node {
 	case xhtml.TextNode:
 		result.kind = textNode
 		result.text = dom.Data
-	case xhtml.CommentNode, xhtml.DoctypeNode:
-		// Comments and doctypes are both non-content leaves for this provider.
-		result.kind = commentNode
-		result.text = dom.Data
 	default:
 		result.kind = commentNode
 		result.text = dom.Data
@@ -434,12 +430,7 @@ func canonicalMarker(n *node) bool {
 }
 
 func firstAttr(n *node, name string) (attribute, bool) {
-	for _, attr := range n.attrs {
-		if attr.name == name {
-			return attr, true
-		}
-	}
-	return attribute{}, false
+	return firstAttribute(n.attrs, name)
 }
 
 func voidElement(tag string) bool {

@@ -5,6 +5,7 @@ import (
 	"encoding/hex"
 	"errors"
 	"fmt"
+	"slices"
 
 	"github.com/atomicobject/rhizome/pkg/paths"
 )
@@ -259,27 +260,14 @@ func projectionMatchesDescriptor(projection Projection, descriptor Descriptor) b
 }
 
 func descriptorsEqual(first, second Descriptor) bool {
-	if first.ID != second.ID || first.ProviderVersion != second.ProviderVersion || first.ProjectionVersion != second.ProjectionVersion || first.OwnershipPolicy != second.OwnershipPolicy || !capabilitiesEqual(first.Capabilities, second.Capabilities) || len(first.Extensions) != len(second.Extensions) {
-		return false
-	}
-	for index := range first.Extensions {
-		if first.Extensions[index] != second.Extensions[index] {
-			return false
-		}
-	}
-	return true
+	return first.ID == second.ID &&
+		first.ProviderVersion == second.ProviderVersion &&
+		first.ProjectionVersion == second.ProjectionVersion &&
+		first.OwnershipPolicy == second.OwnershipPolicy &&
+		capabilitiesEqual(first.Capabilities, second.Capabilities) &&
+		slices.Equal(first.Extensions, second.Extensions)
 }
 
 func capabilitiesEqual(first, second Capabilities) bool {
-	firstValues := first.Values()
-	secondValues := second.Values()
-	if len(firstValues) != len(secondValues) {
-		return false
-	}
-	for index := range firstValues {
-		if firstValues[index] != secondValues[index] {
-			return false
-		}
-	}
-	return true
+	return slices.Equal(first.Values(), second.Values())
 }

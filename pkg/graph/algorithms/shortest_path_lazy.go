@@ -175,9 +175,6 @@ func ShortestPathLazy(ctx context.Context, fromPath, toPath string, maxHops int,
 	}
 
 	checkLookahead := func(node *pathNode) {
-		if node.Hops+1 > maxHops {
-			return
-		}
 		edgesToTarget, ok := toByNeighbor[node.Path]
 		if !ok {
 			return
@@ -296,13 +293,8 @@ func ShortestPathLazy(ctx context.Context, fromPath, toPath string, maxHops int,
 					continue
 				}
 				nextCost := cur.Cost + ConfidenceCost(e.Confidence, e.ConfidenceScore)
-				if bestTo != nil {
-					if nextCost > bestTo.Cost+pathStateEpsilon {
-						continue
-					}
-					if nextCost >= bestTo.Cost-pathStateEpsilon && nextHops > bestTo.Hops {
-						continue
-					}
+				if cannotBeatBest(nextCost, cur.Hops) {
+					continue
 				}
 				cand := &pathNode{
 					Path:    e.Path,

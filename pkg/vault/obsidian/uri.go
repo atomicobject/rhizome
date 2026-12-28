@@ -31,7 +31,6 @@ func (u *Uri) Construct(baseUri string, params map[string]string) string {
 var Run = open.Run
 
 func (u *Uri) Execute(uri string) error {
-	//fmt.Println("Opening URI: ", uri)
 	err := Run(uri)
 	if err != nil {
 		return errors.New(ExecuteUriError)

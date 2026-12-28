@@ -68,8 +68,6 @@ func hintPathOp(kind string) Op {
 		return OpRename
 	case "recreated":
 		return OpRemove | OpCreate
-	case "modified", "unknown", "":
-		return OpWrite
 	default:
 		return OpWrite
 	}
@@ -163,12 +161,6 @@ func (h *Hub) handleBackendEvent(ev BackendEvent) {
 	}
 
 	abs := filepath.Clean(ev.Path)
-	if abs == "" {
-		if h.debug {
-			h.logger.Printf("watchhub: dropping event with empty path")
-		}
-		return
-	}
 	if shouldDropBackendPath(abs) {
 		if h.debug {
 			h.logger.Printf("watchhub: dropping internal path: %s", abs)

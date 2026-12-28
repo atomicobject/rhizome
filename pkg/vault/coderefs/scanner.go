@@ -51,20 +51,9 @@ func ScanFile(path string, content []byte, noteCache *obsidian.NotePathCache) ([
 // pkg/notemeta/link_inputs.go so note create/delete/alias changes can locate
 // dependent code files without rescanning the repository.
 func ScanFileWithInputs(path string, content []byte, noteCache *obsidian.NotePathCache) ([]CodeRef, []string, error) {
-	// Skip files that are too large
-	if len(content) > MaxFileSizeBytes {
+	// Skip oversized and binary files.
+	if len(content) > MaxFileSizeBytes || isBinary(content) {
 		return nil, nil, nil
-	}
-
-	// Skip binary files (check for null bytes in first 8KB)
-	checkLen := len(content)
-	if checkLen > 8192 {
-		checkLen = 8192
-	}
-	for i := 0; i < checkLen; i++ {
-		if content[i] == 0 {
-			return nil, nil, nil // Likely binary
-		}
 	}
 
 	src := string(content)

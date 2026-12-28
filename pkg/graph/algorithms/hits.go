@@ -49,16 +49,7 @@ func ComputeHITS(adjacency map[string]map[string]struct{}) HITSResult {
 		capEdges += len(targets)
 	}
 	if capEdges == 0 {
-		resHubs := make(map[string]float64, n)
-		resAuth := make(map[string]float64, n)
-		for _, node := range nodes {
-			resHubs[node] = 0
-			resAuth[node] = 0
-		}
-		return HITSResult{
-			Hubs:        resHubs,
-			Authorities: resAuth,
-		}
+		return zeroHITS(nodes)
 	}
 	slices.Sort(nodes)
 
@@ -84,18 +75,12 @@ func ComputeHITS(adjacency map[string]map[string]struct{}) HITSResult {
 	}
 	outOffsets[n] = len(outTargets)
 
+	if len(outTargets) == 0 {
+		return zeroHITS(nodes)
+	}
+
 	resHubs := make(map[string]float64, n)
 	resAuth := make(map[string]float64, n)
-	if len(outTargets) == 0 {
-		for _, node := range nodes {
-			resHubs[node] = 0
-			resAuth[node] = 0
-		}
-		return HITSResult{
-			Hubs:        resHubs,
-			Authorities: resAuth,
-		}
-	}
 
 	hub := make([]float64, n)
 	auth := make([]float64, n)
@@ -161,4 +146,16 @@ func ComputeHITS(adjacency map[string]map[string]struct{}) HITSResult {
 		Hubs:        resHubs,
 		Authorities: resAuth,
 	}
+}
+
+func zeroHITS(nodes []string) HITSResult {
+	result := HITSResult{
+		Hubs:        make(map[string]float64, len(nodes)),
+		Authorities: make(map[string]float64, len(nodes)),
+	}
+	for _, node := range nodes {
+		result.Hubs[node] = 0
+		result.Authorities[node] = 0
+	}
+	return result
 }

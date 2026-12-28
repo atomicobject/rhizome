@@ -82,11 +82,7 @@ func (v VaultPaths) relStrict(p string, resolve func(string) string) (RelPath, e
 		}
 		rel = RelPath(relStr)
 	} else {
-		clean, cleanErr := cleanRelPath(p)
-		if cleanErr != nil {
-			return RelPath(""), cleanErr
-		}
-		return RelPath(clean), nil
+		return CleanRelPath(p)
 	}
 
 	clean, cleanErr := cleanRelPath(rel.String())
@@ -109,11 +105,7 @@ func (v VaultPaths) relStrict(p string, resolve func(string) string) (RelPath, e
 	if relErr != nil {
 		return RelPath(""), cleanErr
 	}
-	clean, cleanErr = cleanRelPath(relFallback)
-	if cleanErr != nil {
-		return RelPath(""), cleanErr
-	}
-	return RelPath(clean), nil
+	return CleanRelPath(relFallback)
 }
 
 // RelNotePathStrict converts a path to a normalized authored note path and

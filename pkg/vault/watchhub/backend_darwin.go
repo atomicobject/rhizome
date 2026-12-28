@@ -65,12 +65,7 @@ func (b *fseventsBackend) startStream() error {
 	b.restartMu.Lock()
 	defer b.restartMu.Unlock()
 
-	b.pathsMu.RLock()
-	paths := make([]string, 0, len(b.paths))
-	for p := range b.paths {
-		paths = append(paths, p)
-	}
-	b.pathsMu.RUnlock()
+	paths := b.WatchList()
 
 	if len(paths) == 0 {
 		b.swapStream(nil)
@@ -200,10 +195,7 @@ func (b *fseventsBackend) AddPath(path string) error {
 	b.startedMu.RUnlock()
 
 	if started {
-		if err := b.startStream(); err != nil {
-			return err
-		}
-		return nil
+		return b.startStream()
 	}
 	return nil
 }

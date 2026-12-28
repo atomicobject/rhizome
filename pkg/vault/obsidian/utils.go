@@ -8,10 +8,7 @@ import (
 )
 
 func RemoveMdSuffix(str string) string {
-	if strings.HasSuffix(str, ".md") {
-		return strings.TrimSuffix(str, ".md")
-	}
-	return str
+	return strings.TrimSuffix(str, ".md")
 }
 
 // NormalizeWithDefaultExt normalizes path separators and appends defaultExt when no extension is present.

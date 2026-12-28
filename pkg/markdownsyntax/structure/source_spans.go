@@ -86,37 +86,24 @@ func ParseMarkdownListSourceSpans(notePath, content string) []*SourceSpan {
 	headings = append(headings, fencedHeadings...)
 	assignListParents(raw)
 
-	out := make([]*SourceSpan, 0, len(raw))
-	byIndex := make(map[int]*SourceSpan, len(raw))
+	out := make([]*SourceSpan, len(raw))
 	for idx := range raw {
 		raw[idx].sourceEndByte = listItemEndByte(raw, idx, headings, len(content))
-		span := markdownSourceSpanFromRaw(notePath, content, raw[idx])
-		out = append(out, span)
-		byIndex[idx] = span
+		out[idx] = markdownSourceSpanFromRaw(notePath, content, raw[idx])
 	}
 	for idx := range raw {
 		parentIdx := raw[idx].parentIndex
 		if parentIdx < 0 {
 			continue
 		}
-		child := byIndex[idx]
-		parent := byIndex[parentIdx]
-		if child == nil || parent == nil {
-			continue
-		}
+		child := out[idx]
+		parent := out[parentIdx]
 		child.ParentID = parent.ID
 		parent.Children = append(parent.Children, child)
 	}
-	for idx := range raw {
-		span := byIndex[idx]
-		if span == nil {
-			continue
-		}
+	for _, span := range out {
 		childRanges := make([]ByteRange, 0, len(span.Children))
 		for _, child := range span.Children {
-			if child == nil {
-				continue
-			}
 			childRanges = append(childRanges, child.Range)
 		}
 		span.OwnContentRanges = subtractByteRanges(span.ContentRange, childRanges)
@@ -153,9 +140,6 @@ func sectionSourceSpans(nodes []*sectionparse.Node) []*SourceSpan {
 			walk(section.Children, span)
 			childRanges := make([]ByteRange, 0, len(span.Children))
 			for _, child := range span.Children {
-				if child == nil {
-					continue
-				}
 				childRanges = append(childRanges, child.Range)
 			}
 			span.OwnContentRanges = subtractByteRanges(span.ContentRange, childRanges)

@@ -41,13 +41,7 @@ func (e *Refusal) Error() string {
 	return fmt.Sprintf("%s is read-only (%s): %s", e.Path, e.Owner, e.Reason)
 }
 
-// Load reads only the ownership document. Invalid declarations fail closed;
-// projection refreshes never write or clear this independent configuration.
-func loadDeclaration(root string) (*Declaration, error) {
-	vault, err := paths.NewVaultPaths(root)
-	if err != nil {
-		return nil, err
-	}
+func loadDeclaration(vault paths.VaultPaths) (*Declaration, error) {
 	if vault.Root() == "" {
 		return &Declaration{}, nil
 	}
@@ -92,11 +86,13 @@ type Policy struct {
 	pathCase    paths.CasePolicy
 }
 
+// Load reads only the ownership document. Invalid declarations fail closed.
+// Projection refreshes never write or clear this independent configuration.
 func Load(root string) *Policy {
 	policy := &Policy{}
 	policy.vault, policy.err = paths.NewVaultPaths(root)
 	if policy.err == nil {
-		policy.declaration, policy.err = loadDeclaration(root)
+		policy.declaration, policy.err = loadDeclaration(policy.vault)
 		policy.pathCase = policy.vault.Case()
 	}
 	return policy

@@ -60,20 +60,12 @@ func applyNeighborRecency(adjacency map[string]map[string]struct{}, baseTimes ma
 }
 
 func recencyPass(nodes []string, adjacency map[string]map[string]struct{}, inbound map[string][]string, base map[string]time.Time, neighborTimes map[string]time.Time, now time.Time, previous map[string]time.Time) map[string]time.Time {
-	type neighborTime struct {
-		path string
-		ts   time.Time
-	}
-
 	effective := make(map[string]time.Time, len(adjacency))
 	if len(nodes) == 0 {
 		return effective
 	}
 
 	workerCount := runtime.NumCPU()
-	if workerCount < 1 {
-		workerCount = 1
-	}
 	if workerCount > len(nodes) {
 		workerCount = len(nodes)
 	}
@@ -101,48 +93,19 @@ func recencyPass(nodes []string, adjacency map[string]map[string]struct{}, inbou
 					best = prev
 				}
 
-				seen := make(map[string]struct{})
-				var neighbors []neighborTime
-
+				var newest time.Time
 				for dst := range adjacency[node] {
-					if ts := neighborTimes[dst]; !ts.IsZero() {
-						if ts.After(now) {
-							ts = now
-						}
-						if _, dup := seen[dst]; !dup {
-							seen[dst] = struct{}{}
-							neighbors = append(neighbors, neighborTime{path: dst, ts: ts})
-						}
+					if ts := neighborTimes[dst]; ts.After(newest) {
+						newest = ts
 					}
 				}
 				for _, src := range inbound[node] {
-					if ts := neighborTimes[src]; !ts.IsZero() {
-						if ts.After(now) {
-							ts = now
-						}
-						if _, dup := seen[src]; !dup {
-							seen[src] = struct{}{}
-							neighbors = append(neighbors, neighborTime{path: src, ts: ts})
-						}
+					if ts := neighborTimes[src]; ts.After(newest) {
+						newest = ts
 					}
 				}
-
-				sort.Slice(neighbors, func(i, j int) bool {
-					return neighbors[i].ts.After(neighbors[j].ts)
-				})
-				if len(neighbors) > neighborSampleLimit {
-					neighbors = neighbors[:neighborSampleLimit]
-				}
-
-				for _, n := range neighbors {
-					age := now.Sub(n.ts)
-					if age < -maxFutureTolerance {
-						continue
-					}
-					if age > neighborFreshWindow {
-						continue
-					}
-					adjusted := n.ts.Add(-neighborStalenessOffset)
+				if !newest.IsZero() && now.Sub(newest) <= neighborFreshWindow {
+					adjusted := newest.Add(-neighborStalenessOffset)
 					if best.IsZero() || adjusted.After(best) {
 						best = adjusted
 					}
@@ -281,9 +244,6 @@ func parseMostRecentHeadingDate(content string, now time.Time) (time.Time, bool)
 	}
 	var latest time.Time
 	for _, m := range matches {
-		if len(m) < 2 {
-			continue
-		}
 		candidate := m[1]
 		if t, ok := parseISOTimestamp(candidate, now); ok {
 			if latest.IsZero() || t.After(latest) {

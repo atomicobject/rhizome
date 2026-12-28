@@ -3,6 +3,7 @@ package html
 import (
 	"bytes"
 	"errors"
+	"slices"
 	"strings"
 	"unicode/utf8"
 
@@ -69,7 +70,7 @@ func authoredHeadBodyTokenIsInsideTemplate(tokens []htmlToken) bool {
 	for _, token := range tokens {
 		switch token.typ {
 		case xhtml.StartTagToken, xhtml.SelfClosingTagToken:
-			if (token.tag == "head" || token.tag == "body") && containsTag(stack, "template") {
+			if (token.tag == "head" || token.tag == "body") && slices.Contains(stack, "template") {
 				return true
 			}
 			if token.typ == xhtml.StartTagToken && !voidElement(token.tag) {
@@ -82,15 +83,6 @@ func authoredHeadBodyTokenIsInsideTemplate(tokens []htmlToken) bool {
 					break
 				}
 			}
-		}
-	}
-	return false
-}
-
-func containsTag(stack []string, tag string) bool {
-	for _, current := range stack {
-		if current == tag {
-			return true
 		}
 	}
 	return false

@@ -21,9 +21,9 @@ func TestIsNoisyInternalPath(t *testing.T) {
 		{path: "", want: false},
 	}
 	for _, tc := range cases {
-		got := isNoisyInternalPath(tc.path)
+		got := shouldDropBackendPath(tc.path)
 		if got != tc.want {
-			t.Fatalf("isNoisyInternalPath(%q) = %v, want %v", tc.path, got, tc.want)
+			t.Fatalf("shouldDropBackendPath(%q) = %v, want %v", tc.path, got, tc.want)
 		}
 	}
 }
@@ -114,9 +114,9 @@ func TestShouldDropVaultRelPath(t *testing.T) {
 		{path: "notes/project.md", want: false},
 	}
 	for _, tc := range cases {
-		got := shouldDropVaultRelPath(tc.path)
+		got := ShouldDropVaultRelPath(tc.path)
 		if got != tc.want {
-			t.Fatalf("shouldDropVaultRelPath(%q) = %v, want %v", tc.path, got, tc.want)
+			t.Fatalf("ShouldDropVaultRelPath(%q) = %v, want %v", tc.path, got, tc.want)
 		}
 	}
 }

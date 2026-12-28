@@ -439,9 +439,6 @@ func renderMetadataInsertion(source []byte, insertion metadataInsertionPoint, me
 }
 
 func renderInsertionWithJSON(newline, indent string, lineIndent, hasHead bool, metadata []byte) string {
-	if metadata == nil {
-		metadata = []byte("{}")
-	}
 	scriptIndent := indent
 	if !hasHead {
 		scriptIndent += "  "
