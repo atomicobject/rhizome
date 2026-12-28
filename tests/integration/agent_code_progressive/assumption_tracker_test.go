@@ -50,16 +50,15 @@ func TestInstalledAssumptionTracker(t *testing.T) {
   assignee:: Sam
 `)
 	var queue strings.Builder
-	for i := range 94 {
+	queue.WriteString("- [ ] Explain `#action-item #assumption/schema` syntax #action-item\n  assignee:: Sam\n")
+	queue.WriteString("- [ ] Explain ``a ` #assumption/process example`` #action-item\n  assignee:: Sam\n")
+	for i := range 92 {
 		fmt.Fprintf(&queue, "- [ ] Follow up %d #action-item\n  assignee:: Sam\n", i)
 	}
 	write("Queue.md", queue.String())
-	write("Shipping.md", `- [ ] Confirm carrier API #assumption/integration #action-item
-  assignee:: Sam
-- [ ] Confirm dispatch order #action-item #assumption/process
-  assignee:: Sam
-  Internal detail stays in the note.
-`)
+	write("Shipping.md", "- [ ] Confirm carrier API #assumption/integration #action-item\n  assignee:: Sam\n"+
+		"- [ ] Confirm dispatch order #action-item `example #assumption/schema` #assumption/process\n"+
+		"  assignee:: Sam\n  Internal detail stays in the note.\n")
 	run("index")
 
 	guide := string(mustReadFile(t, filepath.Join(root, ".agents/skills/assumption-tracker/SKILL.md")))

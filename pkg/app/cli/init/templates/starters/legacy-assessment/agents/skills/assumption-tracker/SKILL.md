@@ -74,7 +74,7 @@ Flag mode is done for a note when every documented claim that the code or a cite
 
 Before a client kickoff or clarification session:
 
-1. **Group open assumptions by note in one read-only call.** The recipe returns up to 100 open action items per page. Check only the first line of each item's `content` for a supported tag. Later lines can mention other assumptions. Use `title` for display because it omits tags.
+1. **Group open assumptions by note in one read-only call.** The recipe returns up to 100 open action items per page. Check only the first line of each item's `content` for a supported tag outside inline code. Later lines can mention other assumptions. Use `title` for display because it omits tags.
    ```bash
    rzm agent code execute <<'JS'
    const byNote = {}, errors = [], warnings = [];
@@ -115,7 +115,7 @@ Before a client kickoff or clarification session:
          errors.push({ message: "Missing checkbox content", ref: item?.ref?.ref });
          continue;
        }
-       const line = item.content.split(/\r?\n/, 1)[0];
+       const line = item.content.split(/\r?\n/, 1)[0].replace(/(?<!`)(`+)(?!`).*?(?<!`)\1(?!`)/g, " ");
        const type = line.match(/(?:^|[\s([{])#assumption\/(business-logic|schema|integration|process)(?![\p{L}\p{N}_\/-])/u)?.[1];
        if (!type || item.done !== false) continue;
        (byNote[item.notePath] ??= []).push({ type, title: item.title, assignee: item.assignee?.displayName ?? item.assignee?.title, due: item.due });

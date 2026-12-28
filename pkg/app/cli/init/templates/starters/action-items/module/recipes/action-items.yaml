@@ -203,7 +203,7 @@ outputContract:
 adaptationGuidance:
   summary: The recipe returns all open action items. Classify each by the first line of content because title omits tags.
   rules:
-    - "Match only #assumption/business-logic, #assumption/schema, #assumption/integration, or #assumption/process as whole tags before or after #action-item. Ignore later lines."
+    - "Match only #assumption/business-logic, #assumption/schema, #assumption/integration, or #assumption/process as whole tags before or after #action-item. Ignore inline code and later lines."
     - Group by notePath and type. Keep the display title, assignee, and due date. Discard content after classification.
 tags:
   - action-items
