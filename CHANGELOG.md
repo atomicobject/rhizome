@@ -2,6 +2,7 @@
 
 ## [Unreleased]
 
+- The AO Knowledge index check now treats `#` in a filename such as `fees#2026.md` as part of the name. Previously it looked for a fragment and reported the note as missing.
 - `rzm validate` and the app's issue list report a number without quotes in a text or ID field when reading it changes how it is written. `version: 1.10` reads as `1.1`, `serial: 007` as `7`. Put the value in quotes, as in `version: "1.10"`, to keep it. A vault with such a value now fails `rzm validate` until it is fixed. The first start after this update rewrites the ontology index once; no text is sent to the embedding provider again.
 - `rzm agent next-id` reports an unknown type, unsupported identifier, or invalid path before it builds or refreshes the index. Valid requests still check the latest identifiers.
 - GraphQL `linked` now includes notes named in declared link fields, including plain note paths. `backlinked` follows the same links in reverse, and `connected` lists each note once across both directions. Results now follow path order, so the first page can change.
