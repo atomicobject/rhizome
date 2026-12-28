@@ -11,7 +11,6 @@ import (
 
 	vaultgraph "github.com/atomicobject/rhizome/pkg/graph"
 	"github.com/atomicobject/rhizome/pkg/notemeta"
-	"github.com/atomicobject/rhizome/pkg/paths"
 	semdb "github.com/atomicobject/rhizome/pkg/store"
 	"github.com/atomicobject/rhizome/pkg/vault/obsidian"
 
@@ -57,50 +56,13 @@ func GraphAnalysis(vault repoconfig.VaultManager, note obsidian.NoteReader, para
 	excludePatterns = expandPatterns(excludePatterns)
 	includePatterns := expandPatterns(params.IncludePatterns)
 
-	excludedSet := make(map[string]struct{})
-	if len(excludePatterns) > 0 {
-		parsed, expr, err := ParseInputsWithExpression(excludePatterns)
-		if err != nil {
-			return nil, err
-		}
-		matches, err := ListFiles(vault, note, ListParams{
-			Inputs:                parsed,
-			Expression:            expr,
-			MaxDepth:              0,
-			SkipAnchors:           false,
-			SkipEmbeds:            false,
-			SessionStore:          params.SessionStore,
-			MetadataStoreFallback: params.MetadataStoreFallback,
-		})
-		if err != nil {
-			return nil, err
-		}
-		for _, m := range matches {
-			excludedSet[string(paths.Normalize(m))] = struct{}{}
-		}
+	excludedSet, err := buildNoteFilterSet(vault, note, params.SessionStore, excludePatterns, params.MetadataStoreFallback)
+	if err != nil {
+		return nil, err
 	}
-
-	includedSet := make(map[string]struct{})
-	if len(includePatterns) > 0 {
-		parsed, expr, err := ParseInputsWithExpression(includePatterns)
-		if err != nil {
-			return nil, err
-		}
-		matches, err := ListFiles(vault, note, ListParams{
-			Inputs:                parsed,
-			Expression:            expr,
-			MaxDepth:              0,
-			SkipAnchors:           false,
-			SkipEmbeds:            false,
-			SessionStore:          params.SessionStore,
-			MetadataStoreFallback: params.MetadataStoreFallback,
-		})
-		if err != nil {
-			return nil, err
-		}
-		for _, m := range matches {
-			includedSet[string(paths.Normalize(m))] = struct{}{}
-		}
+	includedSet, err := buildNoteFilterSet(vault, note, params.SessionStore, includePatterns, params.MetadataStoreFallback)
+	if err != nil {
+		return nil, err
 	}
 
 	options := params.Options
@@ -207,25 +169,13 @@ func ApplyAuthorityFactorRules(analysis *vaultgraph.GraphAnalysis, vaultDef obsi
 
 		matches := evaluateExpressionMatches(nodePaths, note, expr)
 		for _, m := range matches {
-			if node, ok := analysis.Nodes[m]; ok {
-				if node.Kind == "code" {
-					continue
-				}
-				node.Authority *= rule.Factor
-				analysis.Nodes[m] = node
-				changed++
+			node := analysis.Nodes[m]
+			if node.Kind == "code" {
 				continue
 			}
-			// Be defensive: normalize and try again.
-			norm := string(paths.EnsureNoteExtension(m, ".md"))
-			if node, ok := analysis.Nodes[norm]; ok {
-				if node.Kind == "code" {
-					continue
-				}
-				node.Authority *= rule.Factor
-				analysis.Nodes[norm] = node
-				changed++
-			}
+			node.Authority *= rule.Factor
+			analysis.Nodes[m] = node
+			changed++
 		}
 	}
 

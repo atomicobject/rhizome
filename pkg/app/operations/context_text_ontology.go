@@ -28,13 +28,17 @@ func loadOntologyTextContextFromProvider(ctx context.Context, vaultDef obsidian.
 	if runtime == nil || runtime.Store == nil {
 		return nil, err
 	}
+	return newOntologyTextContext(vaultDef, noteMgr, runtime), err
+}
+
+func newOntologyTextContext(vaultDef obsidian.VaultDefinition, noteMgr obsidian.NoteReader, runtime *ontology.Runtime) *ontologyTextContext {
 	scope := noderead.NewService(vaultDef, noteMgr, runtime.Store, runtime.Schema).NewScope(noderead.ScopeOptions{})
 	return &ontologyTextContext{
 		Schema: runtime.Schema,
 		Store:  runtime.Store,
 		Scope:  scope,
 		Issues: append([]ontology.ValidationIssue(nil), runtime.Issues...),
-	}, err
+	}
 }
 
 func loadOntologyTextContext(vaultDef obsidian.VaultDefinition, noteMgr obsidian.NoteReader, noteMetadata notemeta.Indexer, store *semdb.Store) (*ontologyTextContext, func(), error) {
@@ -46,25 +50,13 @@ func loadOntologyTextContext(vaultDef obsidian.VaultDefinition, noteMgr obsidian
 		if runtime == nil || runtime.Store == nil {
 			return nil, nil, err
 		}
-		scope := noderead.NewService(vaultDef, noteMgr, runtime.Store, runtime.Schema).NewScope(noderead.ScopeOptions{})
-		return &ontologyTextContext{
-			Schema: runtime.Schema,
-			Store:  runtime.Store,
-			Scope:  scope,
-			Issues: append([]ontology.ValidationIssue(nil), runtime.Issues...),
-		}, nil, err
+		return newOntologyTextContext(vaultDef, noteMgr, runtime), nil, err
 	}
 	runtime, cleanup, err := ontology.OpenPublishedRuntime(context.Background(), noteMetadata, vaultDef)
 	if runtime == nil || runtime.Store == nil {
 		return nil, cleanup, err
 	}
-	scope := noderead.NewService(vaultDef, noteMgr, runtime.Store, runtime.Schema).NewScope(noderead.ScopeOptions{})
-	return &ontologyTextContext{
-		Schema: runtime.Schema,
-		Store:  runtime.Store,
-		Scope:  scope,
-		Issues: append([]ontology.ValidationIssue(nil), runtime.Issues...),
-	}, cleanup, err
+	return newOntologyTextContext(vaultDef, noteMgr, runtime), cleanup, err
 }
 
 // loadIndexedOntologyTextContext creates only a request-scoped reader over the

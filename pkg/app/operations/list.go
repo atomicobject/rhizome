@@ -12,9 +12,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
-	"runtime"
 	"strings"
-	"sync"
 
 	"github.com/atomicobject/rhizome/pkg/markdownsyntax"
 	"github.com/atomicobject/rhizome/pkg/paths"
@@ -68,9 +66,6 @@ func (params ListParams) debugf(format string, args ...any) {
 
 // hasAnySuppressedTags checks if a file contains any of the suppressed tags
 func hasAnySuppressedTags(tags []string, suppressedTags []string) bool {
-	if len(suppressedTags) == 0 {
-		return false
-	}
 	for _, suppressed := range suppressedTags {
 		for _, tag := range tags {
 			if tagMatchesParent(tag, suppressed) {
@@ -119,25 +114,13 @@ func ListFiles(vault repoconfig.VaultManager, note obsidian.NoteReader, params L
 		return nil, errors.New(obsidian.RhizomeVaultPathInvalidError)
 	}
 
-	var (
-		allNotes     []string
-		allNotesErr  error
-		allNotesOnce sync.Once
-	)
-	loadAllNotes := func() ([]string, error) {
-		allNotesOnce.Do(func() {
-			allNotes, allNotesErr = note.GetNotesList(vaultDef)
-		})
-		return allNotes, allNotesErr
-	}
-
 	// Process all inputs to get matching files
 	expr := params.Expression
 	if expr == nil {
 		expr = buildOrExpression(params.Inputs)
 	}
 	if expr == nil {
-		if _, err := loadAllNotes(); err != nil {
+		if _, err := note.GetNotesList(vaultDef); err != nil {
 			return nil, err
 		}
 	}
@@ -157,7 +140,7 @@ func ListFiles(vault repoconfig.VaultManager, note obsidian.NoteReader, params L
 		// has not published yet (a live runtime mid-batch, a preempted job), and
 		// the index adds nothing to a plain path match. Only expressions that
 		// need indexed rows or titles consult the store.
-		if err == nil && !expressionUsesOnlyFileInputs(expr) && metadataStoreReady(context.Background(), vaultDef, note, store) {
+		if err == nil && !expressionUsesOnlyFileInputs(expr) && metadataStoreReady(context.Background(), store) {
 			if metadataMatches, err := evaluateExpressionMatchesWithStore(context.Background(), store, expr, params.CandidatePaths); err == nil {
 				matches = metadataMatches
 			}
@@ -167,7 +150,7 @@ func ListFiles(vault repoconfig.VaultManager, note obsidian.NoteReader, params L
 			if targets, ok := boundedFileInputs(expr); ok {
 				candidates, err = obsidian.NotesListMatchingPaths(vaultDef, note, targets)
 			} else {
-				candidates, err = loadAllNotes()
+				candidates, err = note.GetNotesList(vaultDef)
 			}
 			if err != nil {
 				return nil, err
@@ -321,9 +304,6 @@ func buildOrExpression(inputs []ListInput) *InputExpression {
 }
 
 func buildNotePathCacheWithStore(ctx context.Context, vaultDef obsidian.VaultDefinition, note obsidian.NoteReader, store *semdb.Store) (*obsidian.NotePathCache, error) {
-	if ctx == nil {
-		ctx = context.Background()
-	}
 	var notes []string
 	var err error
 	if store != nil {
@@ -345,12 +325,4 @@ func buildNotePathCacheWithStore(ctx context.Context, vaultDef obsidian.VaultDef
 		}
 	}
 	return obsidian.BuildNotePathCacheWithAliases(notes, aliasesByPath), nil
-}
-
-func determineWorkerCount(noteCount int) int {
-	numWorkers := runtime.NumCPU()
-	if noteCount < numWorkers {
-		numWorkers = noteCount
-	}
-	return numWorkers
 }

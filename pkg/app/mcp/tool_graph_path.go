@@ -2,7 +2,6 @@ package mcp
 
 import (
 	"context"
-	"encoding/json"
 	"errors"
 	"fmt"
 	"strings"
@@ -58,11 +57,7 @@ func GraphPathTool(config Config) func(context.Context, mcp.CallToolRequest) (*m
 			return mcp.NewToolResultError(fmt.Sprintf("graph_path: %s", err)), nil
 		}
 
-		encoded, err := json.Marshal(result)
-		if err != nil {
-			return mcp.NewToolResultError(fmt.Sprintf("graph_path: marshal error: %s", err)), nil
-		}
-		return mcp.NewToolResultText(string(encoded)), nil
+		return respondJSON(result, "graph_path: marshal error")
 	}
 }
 

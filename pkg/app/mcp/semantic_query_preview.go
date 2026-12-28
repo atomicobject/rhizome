@@ -395,9 +395,6 @@ func codeSignatureLine(trim string) string {
 	if strings.Contains(trim, "(") && (strings.Contains(trim, "{") || strings.HasSuffix(trim, ")") || strings.Contains(trim, "=>")) {
 		return trim
 	}
-	if strings.Contains(trim, ":") && (strings.HasPrefix(lower, "def ") || strings.HasPrefix(lower, "class ")) {
-		return trim
-	}
 	return ""
 }
 
@@ -431,10 +428,6 @@ func previewFromAnchors(group semanticQueryGroup, anchors map[string]codeanchor.
 	if len(lines) == 0 {
 		return ""
 	}
-	remaining := max(0, group.spread-len(lines))
-	if remaining > 0 {
-		lines = append(lines, fmt.Sprintf("…and %d more matches", remaining))
-	}
 	return trimPreview(strings.Join(lines, "\n"), 240)
 }
 
@@ -459,17 +452,7 @@ func anchorPreviewLine(anchor codeanchor.IntelAnchor) string {
 
 func isLowSignalSignature(sig string) bool {
 	sig = strings.TrimSpace(sig)
-	if sig == "" {
-		return true
-	}
-	lower := strings.ToLower(sig)
-	if isBoilerplateLine(lower) {
-		return true
-	}
-	if strings.HasPrefix(lower, "package ") || strings.HasPrefix(lower, "module ") || strings.HasPrefix(lower, "namespace ") {
-		return true
-	}
-	return false
+	return sig == "" || isBoilerplateLine(sig)
 }
 
 func notePreviewText(config Config, relPath string, cache map[string]string) string {

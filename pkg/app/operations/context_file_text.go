@@ -386,7 +386,7 @@ func buildFileContextText(vault repoconfig.VaultManager, noteMgr obsidian.NoteRe
 		Compressor:     params.Compressor,
 	})
 
-	header := renderHeader("file_context", vaultDef.Name, vaultPath, string(profile), budget, len(result.Text), result.Meta.Trimmed || sourceTruncated)
+	header := renderHeader("file_context", vaultDef.Name, vaultPath, string(profile), budget, result.Meta.Trimmed || sourceTruncated)
 	final := strings.TrimSpace(header + "\n\n" + result.Text)
 	result.Delivery.shift(len(header) + 2)
 	final, retained := contextpack.TrimToBudgetDetailed(final, budget)

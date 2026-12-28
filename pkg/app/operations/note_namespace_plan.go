@@ -279,7 +279,7 @@ func namespaceHeadingPointers(hosts []noteNamespaceHost, target string) []Headin
 			continue
 		}
 		for _, link := range markdownsyntax.ScanWikilinks(string(host.file.content), markdownsyntax.DefaultWikilinkOptions) {
-			raw, fragment := splitHeadingPointerFragment(link.Target)
+			raw, fragment, _ := strings.Cut(link.Target, "#")
 			if fragment == "" || strings.HasPrefix(fragment, "^") {
 				continue
 			}

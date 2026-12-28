@@ -10,6 +10,7 @@ import (
 	"github.com/atomicobject/rhizome/pkg/markdownsyntax"
 	"github.com/atomicobject/rhizome/pkg/noteformat"
 	"github.com/atomicobject/rhizome/pkg/notemeta"
+	"github.com/atomicobject/rhizome/pkg/validate"
 )
 
 // headingRename answers what one heading rename does to a link fragment.
@@ -48,14 +49,14 @@ func (r headingRename) rewrite(fragment string, markdown, angle bool) (string, f
 	if markdown {
 		decode = markdownsyntax.DecodeMarkdownPath
 		encode = func(text string) string { return encodeHeadingFragment(text, fragment, angle) }
-		slug := indexOf(r.beforeSlugs, decode(fragment))
+		slug := slices.Index(r.beforeSlugs, decode(fragment))
 		if slug < 0 && r.before.find(decode(fragment)) < 0 {
-			slug = indexOf(r.beforeSlugs, strings.ToLower(decode(fragment)))
+			slug = slices.Index(r.beforeSlugs, strings.ToLower(decode(fragment)))
 		}
 		if slug >= 0 {
 			next := r.afterSlugs[slug]
 			switch {
-			case next == "" || indexOf(r.afterSlugs, next) != slug:
+			case next == "" || slices.Index(r.afterSlugs, next) != slug:
 				return "", fragmentUnsafe // Another heading now owns the anchor.
 			case slug != r.renamed && next == r.beforeSlugs[slug]:
 				return "", fragmentUnaffected
@@ -101,7 +102,7 @@ func (r headingRename) rewrite(fragment string, markdown, angle bool) (string, f
 		return "", fragmentUnaffected
 	case r.after.find(r.linkText(markdown)) != r.renamed || strings.HasPrefix(r.linkText(markdown), "^"):
 		return "", fragmentUnsafe
-	case markdown && len(parts) == 1 && !slices.Contains([]int{-1, r.renamed}, indexOf(r.afterSlugs, r.newHeading)):
+	case markdown && len(parts) == 1 && !slices.Contains([]int{-1, r.renamed}, slices.Index(r.afterSlugs, r.newHeading)):
 		return "", fragmentUnsafe // The new text is another heading's slug, and slugs win.
 	}
 	var next strings.Builder
@@ -131,8 +132,8 @@ func (r headingRename) linkText(markdown bool) string {
 
 func (r headingRename) resembles(fragment string) bool {
 	fragment = markdownsyntax.NormalizeMarkdownHeadingFragment(fragment)
-	return headingRenameDistanceAtMost(fragment, r.before[r.renamed].NormalizedText, 2) ||
-		headingRenameDistanceAtMost(fragment, r.beforeSlugs[r.renamed], 2)
+	return validate.LevenshteinAtMost(fragment, r.before[r.renamed].NormalizedText, 2) ||
+		validate.LevenshteinAtMost(fragment, r.beforeSlugs[r.renamed], 2)
 }
 
 var (
@@ -149,15 +150,6 @@ func encodeHeadingFragment(text, authored string, angle bool) string {
 	default:
 		return bareFragmentEscaper.Replace(text)
 	}
-}
-
-func indexOf(values []string, want string) int {
-	for i, value := range values {
-		if value == want {
-			return i
-		}
-	}
-	return -1
 }
 
 // links returns the links in one note that may open the renamed heading.

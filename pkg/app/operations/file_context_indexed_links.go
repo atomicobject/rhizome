@@ -96,15 +96,7 @@ func indexedCoderefsForRequestedFile(ctx context.Context, store *semdb.Store, co
 
 	aliasesByPath := make(map[string][]string)
 	if rows, aliasErr := store.CurrentNotePropertyValues(ctx, notePaths, []string{"aliases"}, semdb.NotePropertySourceFrontmatter); aliasErr == nil {
-		for _, row := range rows {
-			if row.ValueKind != semdb.NotePropertyValueString {
-				continue
-			}
-			alias := strings.TrimSpace(row.ValueText)
-			if alias != "" {
-				aliasesByPath[row.NotePath] = append(aliasesByPath[row.NotePath], alias)
-			}
-		}
+		appendIndexedAliases(aliasesByPath, rows)
 	} else if ctxErr := ctx.Err(); ctxErr != nil {
 		return nil, nil, truncated, ctxErr
 	}
@@ -225,14 +217,7 @@ func extendIndexedNotePathCache(ctx context.Context, store *semdb.Store, cache *
 	}
 	sort.Strings(notePaths)
 	if rows, aliasErr := store.CurrentNotePropertyValues(ctx, notePaths, []string{"aliases"}, semdb.NotePropertySourceFrontmatter); aliasErr == nil {
-		for _, row := range rows {
-			if row.ValueKind != semdb.NotePropertyValueString {
-				continue
-			}
-			if alias := strings.TrimSpace(row.ValueText); alias != "" {
-				aliasesByPath[row.NotePath] = append(aliasesByPath[row.NotePath], alias)
-			}
-		}
+		appendIndexedAliases(aliasesByPath, rows)
 	} else {
 		if ctxErr := ctx.Err(); ctxErr != nil {
 			return cache, truncated, ctxErr
@@ -240,6 +225,17 @@ func extendIndexedNotePathCache(ctx context.Context, store *semdb.Store, cache *
 		return cache, truncated, nil
 	}
 	return obsidian.BuildNotePathCacheWithAliases(notePaths, aliasesByPath), truncated, nil
+}
+
+func appendIndexedAliases(aliasesByPath map[string][]string, rows []semdb.NotePropertyValueRow) {
+	for _, row := range rows {
+		if row.ValueKind != semdb.NotePropertyValueString {
+			continue
+		}
+		if alias := strings.TrimSpace(row.ValueText); alias != "" {
+			aliasesByPath[row.NotePath] = append(aliasesByPath[row.NotePath], alias)
+		}
+	}
 }
 
 func indexedAliasLookupValue(target string) string {

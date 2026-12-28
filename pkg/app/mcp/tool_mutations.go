@@ -35,10 +35,6 @@ func RenameHeadingTool(config Config) func(context.Context, mcp.CallToolRequest)
 		if err != nil {
 			return mcp.NewToolResultError(fmt.Sprintf("rename heading failed: %s", err)), nil
 		}
-		encoded, err := json.Marshal(result)
-		if err != nil {
-			return mcp.NewToolResultError(fmt.Sprintf("error marshaling response: %s", err)), nil
-		}
-		return mcp.NewToolResultText(string(encoded)), nil
+		return respondJSON(result, "error marshaling response")
 	}
 }

@@ -16,13 +16,11 @@ import (
 type discoveredPkg struct {
 	ImportPath string
 	Canonical  string
-	DirAbs     string
 	DirRel     string
 	FilesAbs   []string
 	Files      int
 
-	ImportsTo map[string]struct{}
-	CallsTo   map[string]struct{}
+	CallsTo map[string]struct{}
 
 	ImportFanIn  int
 	ImportFanOut int
@@ -54,7 +52,6 @@ func discoverPackages(ctx context.Context, vaultPath string, roots []string, mat
 	}
 
 	type dirInfo struct {
-		abs   string
 		rel   string
 		files []string
 	}
@@ -83,7 +80,7 @@ func discoverPackages(ctx context.Context, vaultPath string, roots []string, mat
 		}
 		info := dirs[dir]
 		if info == nil {
-			info = &dirInfo{abs: dir, rel: relDir}
+			info = &dirInfo{rel: relDir}
 			dirs[dir] = info
 		}
 		info.files = append(info.files, abs)
@@ -129,7 +126,6 @@ func discoverPackages(ctx context.Context, vaultPath string, roots []string, mat
 		pkgs = append(pkgs, discoveredPkg{
 			ImportPath: importPath,
 			Canonical:  normalizePkgName(importPath),
-			DirAbs:     d.abs,
 			DirRel:     d.rel,
 			FilesAbs:   d.files,
 			Files:      len(d.files),
@@ -141,7 +137,6 @@ func discoverPackages(ctx context.Context, vaultPath string, roots []string, mat
 
 func discoverCodePackages(vaultPath string, roots []string, matcher *ignore.Matcher, includeTests bool) ([]discoveredPkg, int, error) {
 	type dirInfo struct {
-		abs   string
 		rel   string
 		files []string
 	}
@@ -161,7 +156,7 @@ func discoverCodePackages(vaultPath string, roots []string, matcher *ignore.Matc
 		}
 		info := dirs[dir]
 		if info == nil {
-			info = &dirInfo{abs: dir, rel: relDir}
+			info = &dirInfo{rel: relDir}
 			dirs[dir] = info
 		}
 		info.files = append(info.files, abs)
@@ -229,7 +224,6 @@ func discoverCodePackages(vaultPath string, roots []string, matcher *ignore.Matc
 		pkgs = append(pkgs, discoveredPkg{
 			ImportPath: importPath,
 			Canonical:  normalizePkgName(importPath),
-			DirAbs:     d.abs,
 			DirRel:     d.rel,
 			FilesAbs:   d.files,
 			Files:      len(d.files),
@@ -294,21 +288,17 @@ func withinRoots(abs string, roots []string) bool {
 	if len(roots) == 0 {
 		return true
 	}
-	abs = normalizeAbsPath(abs)
+	abs = paths.NormalizeAbsPathForCompare(abs)
 	for _, r := range roots {
 		if r == "" {
 			continue
 		}
-		root := normalizeAbsPath(r)
+		root := paths.NormalizeAbsPathForCompare(r)
 		if abs == root || strings.HasPrefix(abs, root+"/") {
 			return true
 		}
 	}
 	return false
-}
-
-func normalizeAbsPath(path string) string {
-	return paths.NormalizeAbsPathForCompare(path)
 }
 
 var langByExt = buildLangByExt()

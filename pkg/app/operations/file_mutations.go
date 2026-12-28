@@ -127,6 +127,34 @@ func admitFileMutations(ctx context.Context, root string, notes []string, previe
 	return sourceownership.Check(root, summary.filesChanged)
 }
 
+type mutationSource struct {
+	rel     paths.NotePath
+	abs     paths.AbsPath
+	content string
+	readErr error
+}
+
+func readMutationSource(ctx context.Context, vaultPaths paths.VaultPaths, notePath string) (mutationSource, error) {
+	select {
+	case <-ctx.Done():
+		return mutationSource{}, ctx.Err()
+	default:
+	}
+
+	rel, abs, err := paths.ResolveNotePathInputWithVaultPaths(vaultPaths, paths.EnsureNoteExtension(notePath, ".md").String())
+	if err != nil {
+		return mutationSource{}, err
+	}
+	if rel == "" || abs == "" {
+		return mutationSource{}, fmt.Errorf("invalid note path %q", notePath)
+	}
+	data, err := os.ReadFile(abs.String())
+	if err != nil {
+		return mutationSource{readErr: err}, nil
+	}
+	return mutationSource{rel: rel, abs: abs, content: string(data)}, nil
+}
+
 // publishFileMutation is the publication barrier for direct property and tag
 // writers. It loads the current ownership declaration immediately before the
 // write, so a declaration made after admission still refuses the file. It

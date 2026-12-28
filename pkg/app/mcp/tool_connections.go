@@ -112,16 +112,12 @@ func FindConnectionsTool(config Config) func(context.Context, mcp.CallToolReques
 		}
 
 		var (
-			queryChunks       []embeddings.StoredChunk
-			queryTextByIndex  map[int]string
-			skipID            embeddings.NoteID
-			queryTextForIndex func(int) string
+			queryChunks      []embeddings.StoredChunk
+			queryTextByIndex map[int]string
+			skipID           embeddings.NoteID
 		)
 
 		if inputType == "text" {
-			if provider == nil {
-				return mcp.NewToolResultError("semantic connections unavailable: embedding provider is not configured"), nil
-			}
 			chunks, err := embeddings.ChunkNote("<ad-hoc>", "Ad Hoc Input", normText)
 			if err != nil {
 				return mcp.NewToolResultError(fmt.Sprintf("chunk input: %v", err)), nil
@@ -153,7 +149,6 @@ func FindConnectionsTool(config Config) func(context.Context, mcp.CallToolReques
 				})
 				queryTextByIndex[ch.Index] = embeddings.CoreChunkBody(ch.Text)
 			}
-			queryTextForIndex = func(idx int) string { return queryTextByIndex[idx] }
 		} else {
 			var err error
 			queryChunks, err = semantic.NoteSemanticChunks(ctx, store, notePath, nil, 32)
@@ -168,7 +163,6 @@ func FindConnectionsTool(config Config) func(context.Context, mcp.CallToolReques
 				queryTextByIndex[ch.Index] = firstNonEmpty(ch.Breadcrumb, ch.Heading)
 			}
 			skipID = embeddings.NoteID(notePath)
-			queryTextForIndex = func(idx int) string { return queryTextByIndex[idx] }
 		}
 
 		perChunkLimit := limit * 4
@@ -221,7 +215,7 @@ func FindConnectionsTool(config Config) func(context.Context, mcp.CallToolReques
 			}
 			bestHit := hits[0]
 			text := hitText(res.id, bestHit)
-			queryText := queryTextForIndex(bestHit.QueryIndex)
+			queryText := queryTextByIndex[bestHit.QueryIndex]
 			matchLabel := firstNonEmpty(bestHit.Match.Breadcrumb, bestHit.Match.Heading)
 			queryLabel := firstNonEmpty(bestHit.QueryBreadcrumb, bestHit.QueryHeading)
 			reason := ""
@@ -233,7 +227,7 @@ func FindConnectionsTool(config Config) func(context.Context, mcp.CallToolReques
 			allowedChunks := make(map[string]bool, len(hits))
 			for _, h := range hits {
 				chunkText := hitText(res.id, h)
-				chunkQueryText := queryTextForIndex(h.QueryIndex)
+				chunkQueryText := queryTextByIndex[h.QueryIndex]
 				item := map[string]any{
 					"heading":         h.Match.Heading,
 					"breadcrumb":      h.Match.Breadcrumb,
@@ -300,11 +294,7 @@ func FindConnectionsTool(config Config) func(context.Context, mcp.CallToolReques
 			payload["skipped"] = totalSkipped
 		}
 
-		encoded, err := json.Marshal(payload)
-		if err != nil {
-			return mcp.NewToolResultError(fmt.Sprintf("marshal failed: %v", err)), nil
-		}
-		return mcp.NewToolResultText(string(encoded)), nil
+		return respondJSON(payload, "marshal failed")
 	}
 }
 

@@ -54,11 +54,7 @@ type IndexedContextFreshnessEvidence struct {
 
 func EvaluateIndexedContextFreshness(e IndexedContextFreshnessEvidence) IndexedContextFreshness {
 	if !e.SchemaCompatible {
-		remediation := "rzm index --rebuild"
-		if e.RequireOntology {
-			remediation = "rzm index --rebuild"
-		}
-		return unavailableIndexedContext(IndexedContextIncompatible, "indexed-context-incompatible", remediation)
+		return unavailableIndexedContext(IndexedContextIncompatible, "indexed-context-incompatible", "rzm index --rebuild")
 	}
 	if !e.HasIndexerVersion || !e.HasScopeHash {
 		return unavailableIndexedContext(IndexedContextMissing, "indexed-context-missing", "rzm index")

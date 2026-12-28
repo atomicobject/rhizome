@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"slices"
 
 	codeanchor "github.com/atomicobject/rhizome/pkg/anchors"
 	"github.com/atomicobject/rhizome/pkg/app/noteownership"
@@ -168,7 +169,6 @@ type FileContextParams struct {
 }
 
 // BuildFileContext builds code-file context (ancestor docs + linked notes).
-// Caller is responsible for providing sensible defaults in params.
 func BuildFileContext(target string, params FileContextParams) (FileContext, error) {
 	ctx := params.Context
 	if ctx == nil {
@@ -235,15 +235,11 @@ func BuildFileContext(target string, params FileContextParams) (FileContext, err
 		docStart = filepath.Join(absPath, "__dir__")
 	}
 	ancestorDocs, truncated := collectAncestorDocs(docStart, rootPaths, docPatterns, maxEmpty, budget)
-	if len(excludeDocs) > 0 && len(ancestorDocs) > 0 {
-		filtered := ancestorDocs[:0]
-		for _, d := range ancestorDocs {
-			if _, skip := excludeDocs[d.Path]; skip {
-				continue
-			}
-			filtered = append(filtered, d)
-		}
-		ancestorDocs = filtered
+	if len(excludeDocs) > 0 {
+		ancestorDocs = slices.DeleteFunc(ancestorDocs, func(d AncestorDocContext) bool {
+			_, skip := excludeDocs[d.Path]
+			return skip
+		})
 	}
 	fileCtx.AncestorDocs = ancestorDocs
 	fileCtx.Truncated = truncated
@@ -251,15 +247,11 @@ func BuildFileContext(target string, params FileContextParams) (FileContext, err
 	// Collect submodule docs if target is a directory and SubmoduleDepth > 0
 	if isDir && params.SubmoduleDepth > 0 {
 		submoduleDocs, subTruncated := collectSubmoduleDocs(absPath, rootPaths, docPatterns, params.SubmoduleDepth, SubmoduleDocsBudget)
-		if len(excludeDocs) > 0 && len(submoduleDocs) > 0 {
-			filtered := submoduleDocs[:0]
-			for _, d := range submoduleDocs {
-				if _, skip := excludeDocs[d.Path]; skip {
-					continue
-				}
-				filtered = append(filtered, d)
-			}
-			submoduleDocs = filtered
+		if len(excludeDocs) > 0 {
+			submoduleDocs = slices.DeleteFunc(submoduleDocs, func(d SubmoduleDocContext) bool {
+				_, skip := excludeDocs[d.Path]
+				return skip
+			})
 		}
 		fileCtx.SubmoduleDocs = submoduleDocs
 		if subTruncated {
@@ -365,15 +357,11 @@ func BuildFileContext(target string, params FileContextParams) (FileContext, err
 		fileCtx.LinkedNotes = expandFromMatchedNotes(fileCtx.LinkedNotes, params.NoteReader, params.VaultDef, noteCache, excludeNotes, expandExpr, expandLimit)
 	}
 
-	if len(excludeNotes) > 0 && len(fileCtx.LinkedNotes) > 0 {
-		filtered := fileCtx.LinkedNotes[:0]
-		for _, ln := range fileCtx.LinkedNotes {
-			if _, skip := excludeNotes[ln.Path]; skip {
-				continue
-			}
-			filtered = append(filtered, ln)
-		}
-		fileCtx.LinkedNotes = filtered
+	if len(excludeNotes) > 0 {
+		fileCtx.LinkedNotes = slices.DeleteFunc(fileCtx.LinkedNotes, func(n LinkedNoteContext) bool {
+			_, skip := excludeNotes[n.Path]
+			return skip
+		})
 	}
 	if params.EnsureLinkTarget == ontology.EnsureLinkTargetApply && params.NodeReadScope == nil {
 		for _, note := range fileCtx.LinkedNotes {
@@ -393,8 +381,8 @@ func BuildFileContext(target string, params FileContextParams) (FileContext, err
 		}
 	}
 
-	fileCtx.ReturnedNotePaths = uniqueNotePaths(fileCtx.LinkedNotes)
-	fileCtx.ReturnedDocPaths = uniqueDocPaths(fileCtx.AncestorDocs)
+	fileCtx.ReturnedNotePaths = uniqueContextPaths(fileCtx.LinkedNotes, func(n LinkedNoteContext) string { return n.Path })
+	fileCtx.ReturnedDocPaths = uniqueContextPaths(fileCtx.AncestorDocs, func(d AncestorDocContext) string { return d.Path })
 
 	return fileCtx, nil
 }

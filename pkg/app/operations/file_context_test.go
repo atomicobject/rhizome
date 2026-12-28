@@ -228,7 +228,6 @@ code-anchors:
 		store,
 		[]codeanchor.LanguageIndexer{codeanchor.NewPythonIndexerWithRoots([]string{"src", "lib"})},
 		codeanchor.WithBasePath(root),
-		codeanchor.WithoutWarmCache(),
 	)
 	_, err = ca.IngestNoteSource(context.Background(), fileContextTestNoteSource(t, root, notePath, noteContent))
 	require.NoError(t, err)
@@ -283,7 +282,6 @@ code-anchors:
 		store,
 		[]codeanchor.LanguageIndexer{codeanchor.NewPythonIndexerWithRoots([]string{"src", "lib"})},
 		codeanchor.WithBasePath(root),
-		codeanchor.WithoutWarmCache(),
 	)
 	_, err = ca.IngestNoteSource(context.Background(), fileContextTestNoteSource(t, root, notePath, noteContent))
 	require.NoError(t, err)
@@ -404,7 +402,6 @@ func NewWatcher() {}
 		store,
 		[]codeanchor.LanguageIndexer{codeanchor.NewGoIndexer()},
 		codeanchor.WithBasePath(root),
-		codeanchor.WithoutWarmCache(),
 	)
 	ctx := vaultconfig.WithEnv(context.Background(), env)
 	_, err = svc.IngestNoteSource(ctx, fileContextTestNoteSource(t, root, notePath, noteContent))
@@ -582,7 +579,7 @@ func TestRenderNoteSummaryBlockNoGraph_DoesNotWarnWhenSummaryPresent(t *testing.
 	require.NoError(t, os.WriteFile(notePath, []byte("---\nsummary: \"human description\"\n---\n\n# Summary\n"), 0o644))
 
 	vaultDef := obsidian.VaultDefinition{Path: root}
-	text := renderNoteSummaryBlockNoGraph(newProjectedFilesystemFactReader(t, vaultDef, &obsidian.Note{}), "Notes/Summary.md", nil)
+	text := renderNoteSummaryBlockNoGraphWithContext(t.Context(), newProjectedFilesystemFactReader(t, vaultDef, &obsidian.Note{}), "Notes/Summary.md", nil)
 	require.Contains(t, text, "- summary: human description")
 	require.NotContains(t, text, "thin_context")
 }
@@ -613,7 +610,6 @@ package main
 		store,
 		[]codeanchor.LanguageIndexer{&minimalTestIndexer{lang: codeanchor.LangGo}},
 		codeanchor.WithBasePath(root),
-		codeanchor.WithoutWarmCache(),
 	)
 	require.NoError(t, svc.IndexCodeFile(vaultconfig.WithEnv(context.Background(), env), codeanchor.LangGo, codePath, []byte(codeContent)))
 

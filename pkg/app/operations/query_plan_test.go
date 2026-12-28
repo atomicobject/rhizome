@@ -123,7 +123,7 @@ func TestListFilesMixedSpacedPathWithReadyIndex(t *testing.T) {
 	vaultDef := obsidian.VaultDefinition{Path: root}
 	_, err = testkit.NoteMetadataIndexer(t).EnsureIndexed(ctx, vaultDef, note, store)
 	require.NoError(t, err)
-	require.True(t, metadataStoreReady(ctx, vaultDef, note, store))
+	require.True(t, metadataStoreReady(ctx, store))
 
 	writeVaultFiles(t, root, map[string]string{" Inbox/a.md": original[" Inbox/a.md"]})
 

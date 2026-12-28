@@ -145,10 +145,7 @@ func (c Config) GetIntelStore() *semdb.Store {
 		snapshot := c.Runtime.Snapshot()
 		return snapshot.IntelStore
 	}
-	if c.IntelStore != nil {
-		return c.IntelStore
-	}
-	return nil
+	return c.IntelStore
 }
 
 // BudgetChars returns the effective budget for LLM context packing.

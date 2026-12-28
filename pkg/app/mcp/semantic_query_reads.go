@@ -29,12 +29,6 @@ type semanticQueryChunkCacheEntry struct {
 }
 
 func withSemanticQueryReadCache(ctx context.Context) context.Context {
-	if ctx == nil {
-		ctx = context.Background()
-	}
-	if semanticQueryReadCacheFromContext(ctx) != nil {
-		return ctx
-	}
 	return context.WithValue(ctx, semanticQueryReadCacheKey{}, &semanticQueryReadCache{
 		entries:      map[string]*semanticQueryReadCacheEntry{},
 		chunkEntries: map[string]*semanticQueryChunkCacheEntry{},
@@ -42,9 +36,6 @@ func withSemanticQueryReadCache(ctx context.Context) context.Context {
 }
 
 func semanticQueryReadCacheFromContext(ctx context.Context) *semanticQueryReadCache {
-	if ctx == nil {
-		return nil
-	}
 	cache, _ := ctx.Value(semanticQueryReadCacheKey{}).(*semanticQueryReadCache)
 	return cache
 }
@@ -84,25 +75,14 @@ func (c *semanticQueryReadCache) read(ctx context.Context, kind, path string) ([
 	return entry.data, entry.err
 }
 
-func semanticQueryChunkText(ctx context.Context, kind, vaultPath, relPath string, idx int, cache map[string][]embeddings.ChunkInput) string {
-	if cache == nil {
-		if requestCache := semanticQueryReadCacheFromContext(ctx); requestCache != nil {
-			return requestCache.chunkText(ctx, kind, vaultPath, relPath, idx)
-		}
+func semanticQueryChunkText(ctx context.Context, kind, vaultPath, relPath string, idx int) string {
+	if cache := semanticQueryReadCacheFromContext(ctx); cache != nil {
+		return cache.chunkText(ctx, kind, vaultPath, relPath, idx)
 	}
 	if relPath != "" {
-		cached := false
-		for _, chunk := range cache[relPath] {
-			if chunk.Index == idx {
-				cached = true
-				break
-			}
-		}
-		if !cached {
-			recordSemanticQueryRead(ctx, kind)
-		}
+		recordSemanticQueryRead(ctx, kind)
 	}
-	return embeddings.ChunkTextForPath(vaultPath, relPath, idx, cache)
+	return embeddings.ChunkTextForPath(vaultPath, relPath, idx, nil)
 }
 
 func (c *semanticQueryReadCache) chunkText(ctx context.Context, kind, vaultPath, relPath string, idx int) string {

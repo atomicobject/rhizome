@@ -137,7 +137,6 @@ func progressiveExpand(ctx context.Context, opts CodeOverviewOptions, dirTree ma
 
 	// Initialize heap with root-level directories
 	h := &nodeHeap{}
-	heap.Init(h)
 
 	// Find roots: directories with no parent in byDir
 	for dir := range byDir {
@@ -156,16 +155,6 @@ func progressiveExpand(ctx context.Context, opts CodeOverviewOptions, dirTree ma
 				included[dir] = true
 			}
 		}
-	}
-
-	// Also add the root ("") if it has direct anchors
-	if _, hasRoot := byDir[""]; hasRoot && !included[""] {
-		heap.Push(h, &OverviewNode{
-			Path:  "",
-			Depth: 0,
-			Score: dirScores[""],
-		})
-		included[""] = true
 	}
 
 	// Progressively expand

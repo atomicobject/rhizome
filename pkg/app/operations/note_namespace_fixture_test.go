@@ -10,13 +10,13 @@ import (
 	"github.com/atomicobject/rhizome/pkg/vault/obsidian"
 )
 
-type namespaceVault struct{ path string }
+type namespaceVault struct{ path, name string }
 
-func (v namespaceVault) DefaultName() (string, error) { return "", nil }
+func (v namespaceVault) DefaultName() (string, error) { return v.name, nil }
 func (v namespaceVault) SetDefaultName(string) error  { return nil }
 func (v namespaceVault) Path() (string, error)        { return v.path, nil }
 func (v namespaceVault) Definition() (obsidian.VaultDefinition, error) {
-	return obsidian.VaultDefinition{Path: v.path}, nil
+	return obsidian.VaultDefinition{Name: v.name, Path: v.path}, nil
 }
 
 func namespaceTestMetadata(t *testing.T) notemeta.Indexer {

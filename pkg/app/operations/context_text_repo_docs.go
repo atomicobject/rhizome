@@ -114,19 +114,17 @@ func buildRepoDocBlocks(ctx context.Context, projectRoot string, docPatterns []s
 
 	// Filter docs by depth tier: include root (depth 0) and up to repoDocMaxTiers
 	// levels beyond the first non-root tier where docs appear.
-	// Also filter out testdata/mocks paths.
-	var docs []string
+	// Resolve on each pass. A symlink can change while the tree is being walked.
+	docDepth := func(path string) (int, bool) {
+		rel, _ := vaultPaths.RelStrict(path)
+		if isTestOrFixturePath(rel.String()) {
+			return 0, false
+		}
+		return pathDepth(filepath.Dir(rel.String())), true
+	}
 	minNonRootDepth := -1
-	for _, d := range allDocs {
-		rel := ""
-		if relPath, err := vaultPaths.RelStrict(d); err == nil {
-			rel = relPath.String()
-		}
-		if isTestOrFixturePath(rel) {
-			continue
-		}
-		depth := pathDepth(filepath.Dir(rel)) // depth of the directory containing the doc
-		if depth > 0 && (minNonRootDepth < 0 || depth < minNonRootDepth) {
+	for _, path := range allDocs {
+		if depth, ok := docDepth(path); ok && depth > 0 && (minNonRootDepth < 0 || depth < minNonRootDepth) {
 			minNonRootDepth = depth
 		}
 	}
@@ -134,17 +132,10 @@ func buildRepoDocBlocks(ctx context.Context, projectRoot string, docPatterns []s
 	if minNonRootDepth > 0 {
 		maxDepth = minNonRootDepth + maxTiers - 1
 	}
-	for _, d := range allDocs {
-		rel := ""
-		if relPath, err := vaultPaths.RelStrict(d); err == nil {
-			rel = relPath.String()
-		}
-		if isTestOrFixturePath(rel) {
-			continue
-		}
-		depth := pathDepth(filepath.Dir(rel))
-		if depth <= maxDepth {
-			docs = append(docs, d)
+	var docs []string
+	for _, path := range allDocs {
+		if depth, ok := docDepth(path); ok && depth <= maxDepth {
+			docs = append(docs, path)
 		}
 	}
 	if len(docs) == 0 {

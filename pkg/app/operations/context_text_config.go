@@ -1,11 +1,9 @@
 package operations
 
 import (
-	"context"
 	"errors"
 	"os"
 	"path/filepath"
-	"time"
 
 	codeanchor "github.com/atomicobject/rhizome/pkg/anchors"
 	vaultgraph "github.com/atomicobject/rhizome/pkg/graph"
@@ -117,12 +115,11 @@ func loadCodeAnchorForContext(vaultPath string, store *semdb.Store) (*codeanchor
 	}
 	var cleanup func()
 	if store == nil {
-		resolvedConfig2, configErr2 := repoconfig.Load(basePath)
-		cfg, err := resolvedConfig2.Code, configErr2
+		loaded, err := repoconfig.Load(basePath)
 		if err != nil {
 			return nil, nil, err
 		}
-		opened, closeFn, err := indexstore.Open(basePath, indexstore.Options{Access: indexstore.ReadOnly, Config: &cfg, RequireEnabled: true})
+		opened, closeFn, err := indexstore.Open(basePath, indexstore.Options{Access: indexstore.ReadOnly, Config: &loaded.Code, RequireEnabled: true})
 		if err != nil {
 			return nil, nil, err
 		}
@@ -136,22 +133,7 @@ func loadCodeAnchorForContext(vaultPath string, store *semdb.Store) (*codeanchor
 		store,
 		nil,
 		codeanchor.WithBasePath(basePath),
-		codeanchor.WithoutWarmCache(),
 	)
-
-	timeout := 5 * time.Second
-	{
-		resolvedConfig1, configErr1 := repoconfig.Load(basePath)
-		cfg, err := resolvedConfig1.Code, configErr1
-		if err == nil {
-			if candidate := cfg.EffectiveRecomputeTimeout(); candidate > 0 {
-				timeout = candidate
-			}
-		}
-	}
-	ctx, cancel := context.WithTimeout(context.Background(), timeout)
-	defer cancel()
-	_ = svc.RecomputeAnchorScopes(ctx) // best-effort; fall back to existing scopes on error
 
 	return svc, cleanup, nil
 }

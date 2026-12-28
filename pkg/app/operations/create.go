@@ -53,11 +53,7 @@ func CreateNote(vault repoconfig.VaultManager, uri obsidian.UriManager, params C
 		"silent":    strconv.FormatBool(!params.ShouldOpen),
 	})
 
-	if err := uri.Execute(obsidianUri); err != nil {
-		return err
-	}
-
-	return nil
+	return uri.Execute(obsidianUri)
 }
 
 func NormalizeContent(content string) string {

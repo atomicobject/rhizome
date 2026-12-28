@@ -31,7 +31,7 @@ func (s CodeModeCurrentUserService) Call(ctx context.Context, input map[string]a
 		if !s.ReadWrite {
 			return codeModeFailure(fmt.Errorf(`{"code":"write_requires_read_write","message":"current_user set requires a read-write code-mode connection"}`), 1)
 		}
-		ref := codeModeString(input, "personTitleOrRef")
+		ref := CodeModeString(input, "personTitleOrRef")
 		if ref == "" {
 			return codeModeFailure(fmt.Errorf("ref is required for current_user set"), 1)
 		}
@@ -54,7 +54,7 @@ type CodeModeNextIDAllocator interface {
 type CodeModeNextIDService struct{ Allocator CodeModeNextIDAllocator }
 
 func (s CodeModeNextIDService) Call(ctx context.Context, input map[string]any) CodeModeOutcome {
-	typeName := codeModeString(input, "type")
+	typeName := CodeModeString(input, "type")
 	if typeName == "" {
 		return codeModeFailure(fmt.Errorf("type is required"), 1)
 	}
@@ -62,7 +62,7 @@ func (s CodeModeNextIDService) Call(ctx context.Context, input map[string]any) C
 	if count > idalloc.MaxBatchCount {
 		count = idalloc.MaxBatchCount
 	}
-	result, err := s.Allocator.Allocate(ctx, typeName, count, codeModeStrings(input, "paths"))
+	result, err := s.Allocator.Allocate(ctx, typeName, count, CodeModeStrings(input, "paths"))
 	if err == nil {
 		return CodeModeSuccess(result)
 	}
@@ -87,10 +87,10 @@ type CodeModeHeadingRenamer interface {
 type CodeModeRenameHeadingService struct{ Renamer CodeModeHeadingRenamer }
 
 func (s CodeModeRenameHeadingService) Call(ctx context.Context, input map[string]any) CodeModeOutcome {
-	if codeModeBool(input, "apply") {
+	if CodeModeBool(input, "apply") {
 		return codeModeFailure(fmt.Errorf(`{"code":"apply_requires_read_write","message":"note_rename_heading remains plan-only on the agent surface"}`), 1)
 	}
-	path, oldHeading, newHeading := codeModeString(input, "path"), codeModeString(input, "oldHeading"), codeModeString(input, "newHeading")
+	path, oldHeading, newHeading := CodeModeString(input, "path"), CodeModeString(input, "oldHeading"), CodeModeString(input, "newHeading")
 	if path == "" || oldHeading == "" || newHeading == "" {
 		return codeModeFailure(fmt.Errorf("path, oldHeading, and newHeading are required"), 1)
 	}
@@ -117,17 +117,17 @@ func (s CodeModeNoteMoveService) Call(ctx context.Context, input map[string]any)
 	if !s.ReadWrite {
 		return codeModeFailure(fmt.Errorf(`{"code":"write_requires_read_write","message":"note_move requires a read-write code-mode connection"}`), 1)
 	}
-	if codeModeBool(input, "open") {
+	if CodeModeBool(input, "open") {
 		return codeModeFailure(fmt.Errorf(`{"code":"machine_unsafe_option","message":"note_move open is unavailable in code mode"}`), 1)
 	}
-	sources := codeModeStrings(input, "sources")
-	if source := codeModeString(input, "source"); source != "" {
+	sources := CodeModeStrings(input, "sources")
+	if source := CodeModeString(input, "source"); source != "" {
 		sources = append([]string{source}, sources...)
 	}
 	if len(sources) == 0 {
 		return codeModeFailure(fmt.Errorf("note_move requires source or sources"), 1)
 	}
-	target, folder := codeModeString(input, "target"), codeModeString(input, "toFolder")
+	target, folder := CodeModeString(input, "target"), CodeModeString(input, "toFolder")
 	moves := make([]MoveRequest, 0, len(sources))
 	if folder != "" {
 		for _, source := range sources {
@@ -139,7 +139,7 @@ func (s CodeModeNoteMoveService) Call(ctx context.Context, input map[string]any)
 		}
 		moves = append(moves, MoveRequest{Source: sources[0], Target: target})
 	}
-	summary, err := s.Mover.Move(ctx, MoveParams{Moves: moves, Overwrite: codeModeBool(input, "overwrite"), UpdateBacklinks: codeModeBoolDefault(input, "updateBacklinks", true)})
+	summary, err := s.Mover.Move(ctx, MoveParams{Moves: moves, Overwrite: CodeModeBool(input, "overwrite"), UpdateBacklinks: CodeModeBoolDefault(input, "updateBacklinks", true)})
 	outcome := CodeModeSuccess(summary)
 	if err != nil {
 		outcome = codeModeFailure(err, 1)
@@ -157,7 +157,8 @@ func (s CodeModeNoteMoveService) Call(ctx context.Context, input map[string]any)
 	return outcome
 }
 
-func codeModeBoolDefault(input map[string]any, key string, fallback bool) bool {
+// CodeModeBoolDefault uses fallback when the input is missing or is not a boolean.
+func CodeModeBoolDefault(input map[string]any, key string, fallback bool) bool {
 	value, ok := input[key].(bool)
 	if !ok {
 		return fallback

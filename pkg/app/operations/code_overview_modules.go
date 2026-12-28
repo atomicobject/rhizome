@@ -254,19 +254,6 @@ func collectTests(anchors []codeanchor.IntelAnchor) []string {
 	return tests
 }
 
-// isTestOnlyDirectory returns true if all anchors in a directory are test files.
-func isTestOnlyDirectory(anchors []codeanchor.IntelAnchor) bool {
-	if len(anchors) == 0 {
-		return false
-	}
-	for _, a := range anchors {
-		if !isTestPath(a.Path) {
-			return false
-		}
-	}
-	return true
-}
-
 // countEntryPoints counts the number of anchors with PageRank above the threshold.
 func countEntryPoints(anchors []codeanchor.IntelAnchor, anchorScores map[string]float64) int {
 	const threshold = 0.1

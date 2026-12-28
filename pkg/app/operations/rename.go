@@ -2,7 +2,6 @@ package operations
 
 import (
 	"context"
-	"strings"
 
 	"github.com/atomicobject/rhizome/pkg/notemeta"
 	"github.com/atomicobject/rhizome/pkg/validate"
@@ -57,12 +56,4 @@ func RenameNote(vault repoconfig.VaultManager, params RenameParams) (RenameResul
 		result.GitHistoryPreserved = summary.Results[0].GitHistoryPreserved
 	}
 	return result, err
-}
-
-func splitHeadingPointerFragment(target string) (string, string) {
-	idx := strings.Index(target, "#")
-	if idx < 0 {
-		return target, ""
-	}
-	return target[:idx], target[idx+1:]
 }

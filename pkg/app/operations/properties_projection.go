@@ -45,12 +45,7 @@ func propertiesFromStore(ctx context.Context, store *semdb.Store, opts Propertie
 		}
 		pc := byProperty[key]
 		if pc == nil {
-			pc = &propertyCounts{
-				shapes:      make(map[string]int),
-				types:       make(map[string]int),
-				values:      make(map[string]struct{}),
-				valueCounts: make(map[string]int),
-			}
+			pc = newPropertyCounts()
 			byProperty[key] = pc
 		}
 		pc.shapes[shape]++
@@ -73,19 +68,14 @@ func propertiesFromStore(ctx context.Context, store *semdb.Store, opts Propertie
 		if row.IsList {
 			shape = "list"
 		}
-		addPerNote(row.NotePath, row.PropertyName, shape, propertyValueTypeFromRow(row), nonEmptyValues(row.ValueText))
+		addPerNote(row.NotePath, row.PropertyName, shape, propertyValueTypeFromRow(row), []string{row.ValueText})
 	}
 	merged := make(map[string]*propertyCounts)
 	for _, byProperty := range perNote {
 		for key, noteCounts := range byProperty {
 			target := merged[key]
 			if target == nil {
-				target = &propertyCounts{
-					shapes:      make(map[string]int),
-					types:       make(map[string]int),
-					values:      make(map[string]struct{}),
-					valueCounts: make(map[string]int),
-				}
+				target = newPropertyCounts()
 				merged[key] = target
 			}
 			target.noteCount++
@@ -205,16 +195,4 @@ func propertyValueTypeFromRow(row semdb.NotePropertyValueRow) string {
 	default:
 		return "unknown"
 	}
-}
-
-func nonEmptyValues(values ...string) []string {
-	out := make([]string, 0, len(values))
-	for _, value := range values {
-		value = strings.TrimSpace(value)
-		if value == "" {
-			continue
-		}
-		out = append(out, value)
-	}
-	return out
 }

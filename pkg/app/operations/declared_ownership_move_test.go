@@ -29,7 +29,7 @@ func TestMoveRefusesOwnedStructuredHostsWithOwnerReason(t *testing.T) {
 				require.NoError(t, os.MkdirAll(filepath.Dir(filepath.Join(root, name)), 0o755))
 				require.NoError(t, os.WriteFile(filepath.Join(root, name), []byte(content), 0o644))
 			}
-			_, err := operations.MoveNotes(namespaceVault{root}, nil, operations.MoveParams{Context: t.Context(), Moves: []operations.MoveRequest{move}, UpdateBacklinks: true, NoteMetadata: namespaceTestMetadata(t), PostApplyRefresher: namespaceTestRefresher(t, root)})
+			_, err := operations.MoveNotes(namespaceVault{path: root}, nil, operations.MoveParams{Context: t.Context(), Moves: []operations.MoveRequest{move}, UpdateBacklinks: true, NoteMetadata: namespaceTestMetadata(t), PostApplyRefresher: namespaceTestRefresher(t, root)})
 			require.ErrorContains(t, err, "Managed by the model tool. Change it there.")
 			for name, content := range files {
 				data, err := os.ReadFile(filepath.Join(root, name))

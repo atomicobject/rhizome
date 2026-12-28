@@ -15,10 +15,6 @@ import (
 	"github.com/atomicobject/rhizome/pkg/vault/obsidian"
 )
 
-func renderNoteSummaryBlock(noteMgr obsidian.NoteReader, analysis *vaultgraph.GraphAnalysis, reverseNeighbors map[string][]string, notePath string, onto *ontologyTextContext) string {
-	return renderNoteSummaryBlockWithContext(context.Background(), noteMgr, analysis, reverseNeighbors, notePath, onto)
-}
-
 func renderNoteSummaryBlockWithContext(ctx context.Context, noteMgr obsidian.NoteReader, analysis *vaultgraph.GraphAnalysis, reverseNeighbors map[string][]string, notePath string, onto *ontologyTextContext) string {
 	if analysis == nil || len(analysis.Nodes) == 0 || notePath == "" {
 		return ""
@@ -72,10 +68,6 @@ func renderNoteSummaryBlockWithContext(ctx context.Context, noteMgr obsidian.Not
 	}
 
 	return strings.TrimSpace(b.String())
-}
-
-func renderNoteSummaryBlockNoGraph(noteMgr obsidian.NoteReader, notePath string, onto *ontologyTextContext) string {
-	return renderNoteSummaryBlockNoGraphWithContext(context.Background(), noteMgr, notePath, onto)
 }
 
 func renderNoteSummaryBlockNoGraphWithContext(ctx context.Context, noteMgr obsidian.NoteReader, notePath string, onto *ontologyTextContext) string {
@@ -204,9 +196,6 @@ func renderNoteOntologyBlockWithContext(ctx context.Context, notePath string, on
 			keys = append(keys, key)
 		}
 		grouped[key] = append(grouped[key], edge.Target.NotePath)
-	}
-	if len(keys) == 0 {
-		return b.String()
 	}
 	sort.Slice(keys, func(i, j int) bool {
 		if keys[i].Relation != keys[j].Relation {
@@ -365,27 +354,32 @@ func buildReverseNeighborsForText(nodes map[string]vaultgraph.GraphNode) map[str
 	return reverse
 }
 
+type authorityPath struct {
+	path      string
+	authority float64
+}
+
 func topNeighborsByAuthority(paths []string, nodes map[string]vaultgraph.GraphNode, limit int) []string {
 	if len(paths) == 0 || limit == 0 {
 		return nil
 	}
-	type pr struct {
-		path string
-		val  float64
-	}
-	list := make([]pr, 0, len(paths))
+	list := make([]authorityPath, 0, len(paths))
 	for _, p := range paths {
 		if n, ok := nodes[p]; ok {
-			list = append(list, pr{path: p, val: n.Authority})
+			list = append(list, authorityPath{path: p, authority: n.Authority})
 		}
 	}
+	return rankedAuthorityPaths(list, limit)
+}
+
+func rankedAuthorityPaths(list []authorityPath, limit int) []string {
 	sort.Slice(list, func(i, j int) bool {
-		if list[i].val == list[j].val {
+		if list[i].authority == list[j].authority {
 			return list[i].path < list[j].path
 		}
-		return list[i].val > list[j].val
+		return list[i].authority > list[j].authority
 	})
-	if len(list) > limit {
+	if limit > 0 && len(list) > limit {
 		list = list[:limit]
 	}
 	out := make([]string, 0, len(list))

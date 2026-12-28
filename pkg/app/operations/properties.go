@@ -56,6 +56,15 @@ type propertyCounts struct {
 	overflow    bool
 }
 
+func newPropertyCounts() *propertyCounts {
+	return &propertyCounts{
+		shapes:      make(map[string]int),
+		types:       make(map[string]int),
+		values:      make(map[string]struct{}),
+		valueCounts: make(map[string]int),
+	}
+}
+
 // Properties returns summaries for all frontmatter properties in the vault.
 func Properties(vault repoconfig.VaultManager, note obsidian.NoteReader, opts PropertiesOptions) ([]PropertySummary, error) {
 	valueLimit := opts.ValueLimit
@@ -111,7 +120,7 @@ func Properties(vault repoconfig.VaultManager, note obsidian.NoteReader, opts Pr
 			defer cleanup()
 		}
 	}
-	if err == nil && metadataStoreReady(context.Background(), vaultDef, note, store) {
+	if err == nil && metadataStoreReady(context.Background(), store) {
 		if summaries, err := propertiesFromStore(context.Background(), store, opts, allowProperty, valueLimit, maxValues, filter); err == nil {
 			return summaries, nil
 		}
@@ -176,17 +185,9 @@ func Properties(vault repoconfig.VaultManager, note obsidian.NoteReader, opts Pr
 					if key == "tags" && opts.ExcludeTags {
 						return
 					}
-					if !allowProperty(key) {
-						return
-					}
 					np, ok := perNote[key]
 					if !ok {
-						np = &propertyCounts{
-							shapes:      make(map[string]int),
-							types:       make(map[string]int),
-							values:      make(map[string]struct{}),
-							valueCounts: make(map[string]int),
-						}
+						np = newPropertyCounts()
 						perNote[key] = np
 					}
 					np.shapes[info.Shape]++
@@ -224,12 +225,7 @@ func Properties(vault repoconfig.VaultManager, note obsidian.NoteReader, opts Pr
 				for key, noteCounts := range perNote {
 					pc, ok := local[key]
 					if !ok {
-						pc = &propertyCounts{
-							shapes:      make(map[string]int),
-							types:       make(map[string]int),
-							values:      make(map[string]struct{}),
-							valueCounts: make(map[string]int),
-						}
+						pc = newPropertyCounts()
 						local[key] = pc
 					}
 					pc.noteCount++

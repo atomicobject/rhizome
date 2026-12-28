@@ -166,10 +166,6 @@ func metadataStoreFallbackPolicy(config Config) actions.MetadataStoreFallbackPol
 	return actions.MetadataStoreFallbackLive
 }
 
-func respondContextText(sessionID string, tracker *sessionTracker, text string) (*mcp.CallToolResult, error) {
-	return respondContextTextResult(sessionID, tracker, actions.VaultContextTextResult{Text: text}, false)
-}
-
 func respondContextTextResult(sessionID string, tracker *sessionTracker, result actions.VaultContextTextResult, indexed bool) (*mcp.CallToolResult, error) {
 	payload := ContextTextResponse{
 		SessionID: sessionID,

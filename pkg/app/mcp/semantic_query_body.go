@@ -15,7 +15,7 @@ import (
 	semdb "github.com/atomicobject/rhizome/pkg/store"
 )
 
-func materializeSemanticBodies(ctx context.Context, cfg Config, intel *semdb.Store, groups []semanticQueryGroup, selected map[int]semanticSelection, optionsByIndex map[int][]semanticContentOption, anchors map[string]codeanchor.IntelAnchor, offset int) map[int]semanticBody {
+func materializeSemanticBodies(ctx context.Context, cfg Config, intel *semdb.Store, groups []semanticQueryGroup, selected map[int]semanticSelection, anchors map[string]codeanchor.IntelAnchor, offset int) map[int]semanticBody {
 	type task struct {
 		idx      int
 		plan     contentPlan
@@ -50,12 +50,8 @@ func materializeSemanticBodies(ctx context.Context, cfg Config, intel *semdb.Sto
 
 	go func() {
 		for idx, sel := range selected {
-			planCost := planCostForOption(optionsByIndex[idx], sel.plan)
-			if planCost <= 0 {
-				planCost = 900
-			}
 			header := semanticHeader(offset+idx, groups[idx].match, groups[idx].score)
-			maxChars := max(400, planCost-len(header))
+			maxChars := max(400, sel.cost-len(header))
 			tasks <- task{idx: idx, plan: sel.plan, maxChars: maxChars}
 		}
 		close(tasks)
@@ -82,14 +78,8 @@ func renderSemanticPiece(rank int, match SemanticMatchPayload, score float64, bo
 }
 
 func assignContentField(match *SemanticMatchPayload, plan contentPlan, body string, truncated bool) {
-	if match == nil {
-		return
-	}
 	body = strings.TrimSpace(body)
 	if isLowSignalSpan(body) {
-		return
-	}
-	if body == "" {
 		return
 	}
 	match.ContentKind = string(plan)
@@ -160,8 +150,6 @@ func renderSemanticBody(ctx context.Context, cfg Config, intel *semdb.Store, gro
 		if group.match.Type == "code" {
 			body, truncated = renderAnchorSignatureWithTruncation(group, anchors, maxChars)
 		}
-	case planStub:
-		body = ""
 	}
 	body = strings.TrimSpace(body)
 	if !utf8.ValidString(body) {
@@ -192,7 +180,7 @@ func readNoteExcerptWithTruncation(ctx context.Context, vaultPath string, group 
 	for _, h := range group.hits {
 		// A node chunk's ordinal does not index the note's heading sections.
 		if h.ChunkIndex >= 0 && h.Kind != embeddings.OntologyNodeOwnerType {
-			txt := embeddings.CoreChunkBody(semanticQueryChunkText(ctx, semanticReadNote, vaultPath, h.Path, h.ChunkIndex, nil))
+			txt := embeddings.CoreChunkBody(semanticQueryChunkText(ctx, semanticReadNote, vaultPath, h.Path, h.ChunkIndex))
 			if strings.TrimSpace(txt) != "" {
 				return trimSemanticBody(strings.TrimSpace(txt), maxChars)
 			}

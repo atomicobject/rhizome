@@ -33,7 +33,7 @@ type CodeModeOntologyQueryRuntime interface {
 type CodeModeOntologyQueryService struct{ Runtime CodeModeOntologyQueryRuntime }
 
 func (s CodeModeOntologyQueryService) Call(ctx context.Context, input map[string]any) CodeModeOutcome {
-	rawQuery := codeModeString(input, "query")
+	rawQuery := CodeModeString(input, "query")
 	if rawQuery == "" {
 		return codeModeFailure(fmt.Errorf("query is required"), 1)
 	}
@@ -63,7 +63,7 @@ type CodeModeOntologyReferenceService struct {
 }
 
 func (s CodeModeOntologyReferenceService) Call(ctx context.Context, input map[string]any) CodeModeOutcome {
-	response, err := s.Runtime.Render(ctx, codeModeString(input, "type"), codeModeBool(input, "compact"))
+	response, err := s.Runtime.Render(ctx, CodeModeString(input, "type"), CodeModeBool(input, "compact"))
 	if err != nil {
 		return codeModeFailure(err, 1)
 	}
@@ -77,9 +77,9 @@ type CodeModeTextRuntime interface {
 type CodeModeOntologyAuthoringService struct{ Runtime CodeModeTextRuntime }
 
 func (s CodeModeOntologyAuthoringService) Call(ctx context.Context, input map[string]any) CodeModeOutcome {
-	requested := codeModeStrings(input, "types")
+	requested := CodeModeStrings(input, "types")
 	if len(requested) == 0 {
-		for _, item := range strings.Split(codeModeString(input, "type"), ",") {
+		for _, item := range strings.Split(CodeModeString(input, "type"), ",") {
 			if item = strings.TrimSpace(item); item != "" {
 				requested = append(requested, item)
 			}
@@ -99,7 +99,7 @@ type CodeModeInspectRuntime interface {
 type CodeModeOntologyInspectService struct{ Runtime CodeModeInspectRuntime }
 
 func (s CodeModeOntologyInspectService) Call(ctx context.Context, input map[string]any) CodeModeOutcome {
-	inputs := codeModeStrings(input, "inputs")
+	inputs := CodeModeStrings(input, "inputs")
 	if len(inputs) == 0 {
 		return codeModeFailure(fmt.Errorf("inputs is required"), 1)
 	}
@@ -117,7 +117,7 @@ type CodeModeRationaleRuntime interface {
 type CodeModeRationaleService struct{ Runtime CodeModeRationaleRuntime }
 
 func (s CodeModeRationaleService) Call(ctx context.Context, input map[string]any) CodeModeOutcome {
-	response, err := s.Runtime.Query(ctx, codeModeString(input, "path"), codeModeStrings(input, "kinds"))
+	response, err := s.Runtime.Query(ctx, CodeModeString(input, "path"), CodeModeStrings(input, "kinds"))
 	if err != nil {
 		return codeModeFailure(err, 1)
 	}

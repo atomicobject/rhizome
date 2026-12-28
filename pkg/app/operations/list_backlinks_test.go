@@ -316,7 +316,6 @@ func TestListFilesBacklinksStoreIgnoresNonStringAliases(t *testing.T) {
 	}
 
 	for _, tc := range cases {
-		tc := tc
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
 			root := t.TempDir()
@@ -633,7 +632,6 @@ func TestListFilesBacklinksWorkBoundedToReferrers(t *testing.T) {
 	t.Parallel()
 
 	for _, population := range []int{50, 500} {
-		population := population
 		t.Run(fmt.Sprintf("notes=%d", population), func(t *testing.T) {
 			t.Parallel()
 			root := t.TempDir()

@@ -45,15 +45,6 @@ note: some text
 
 	vaultManager.On("Definition").Return(obsidian.VaultDefinition{Name: "mock", Path: "/mock/vault"}, nil)
 
-	var notesList []string
-	for notePath := range notes {
-		notesList = append(notesList, notePath)
-	}
-	noteManager.On("GetNotesList", mock.Anything).Return(notesList, nil)
-	for path, content := range notes {
-		noteManager.On("GetContents", mock.Anything, path).Return(content, nil)
-	}
-
 	result, err := Properties(vaultManager, newFactReader(noteManager, notes), PropertiesOptions{
 		ExcludeTags: false,
 		ValueLimit:  5,
@@ -155,7 +146,6 @@ custom: yes
 
 	vaultManager.On("Definition").Return(obsidian.VaultDefinition{Name: "mock", Path: "/mock/vault"}, nil)
 	noteManager.On("GetNotesList", mock.Anything).Return([]string{"note.md"}, nil)
-	noteManager.On("GetContents", mock.Anything, "note.md").Return(notes["note.md"], nil)
 
 	result, err := Properties(vaultManager, newFactReader(noteManager, notes), PropertiesOptions{
 		ExcludeTags: true,
@@ -184,7 +174,6 @@ tags: [project, work]
 
 	vaultManager.On("Definition").Return(obsidian.VaultDefinition{Name: "mock", Path: "/mock/vault"}, nil)
 	noteManager.On("GetNotesList", mock.Anything).Return([]string{"note.md"}, nil)
-	noteManager.On("GetContents", mock.Anything, "note.md").Return(notes["note.md"], nil)
 
 	result, err := Properties(vaultManager, newFactReader(noteManager, notes), PropertiesOptions{
 		ValueLimit: 10,
@@ -289,9 +278,6 @@ prop: b
 	noteManager := &mocks.NoteReader{}
 
 	vaultManager.On("Definition").Return(obsidian.VaultDefinition{Name: "mock", Path: "/mock/vault"}, nil)
-	noteManager.On("GetNotesList", mock.Anything).Return([]string{"one.md", "two.md"}, nil)
-	noteManager.On("GetContents", mock.Anything, "one.md").Return(notes["one.md"], nil)
-	noteManager.On("GetContents", mock.Anything, "two.md").Return(notes["two.md"], nil)
 
 	result, err := Properties(vaultManager, newFactReader(noteManager, notes), PropertiesOptions{
 		Notes:      []string{"one.md"},
@@ -324,7 +310,6 @@ drop:: nope
 
 	vaultManager.On("Definition").Return(obsidian.VaultDefinition{Name: "mock", Path: "/mock/vault"}, nil)
 	noteManager.On("GetNotesList", mock.Anything).Return([]string{"note.md"}, nil)
-	noteManager.On("GetContents", mock.Anything, "note.md").Return(notes["note.md"], nil)
 
 	result, err := Properties(vaultManager, newFactReader(noteManager, notes), PropertiesOptions{
 		ValueLimit: 10,
@@ -368,9 +353,6 @@ prop: d
 
 	vaultManager.On("Definition").Return(obsidian.VaultDefinition{Name: "mock", Path: "/mock/vault"}, nil)
 	noteManager.On("GetNotesList", mock.Anything).Return([]string{"one.md", "two.md", "three.md", "four.md"}, nil)
-	for path, content := range notes {
-		noteManager.On("GetContents", mock.Anything, path).Return(content, nil)
-	}
 
 	result, err := Properties(vaultManager, newFactReader(noteManager, notes), PropertiesOptions{
 		ValueLimit: 4,
@@ -410,8 +392,6 @@ prop: 1
 
 	vaultManager.On("Definition").Return(obsidian.VaultDefinition{Name: "mock", Path: "/mock/vault"}, nil)
 	noteManager.On("GetNotesList", mock.Anything).Return([]string{"one.md", "two.md"}, nil)
-	noteManager.On("GetContents", mock.Anything, "one.md").Return(notes["one.md"], nil)
-	noteManager.On("GetContents", mock.Anything, "two.md").Return(notes["two.md"], nil)
 
 	result, err := Properties(vaultManager, newFactReader(noteManager, notes), PropertiesOptions{
 		ValueLimit: 10,
@@ -451,8 +431,6 @@ office: AOG
 
 	vaultManager.On("Definition").Return(obsidian.VaultDefinition{Name: "mock", Path: "/mock/vault"}, nil)
 	noteManager.On("GetNotesList", mock.Anything).Return([]string{"one.md", "two.md"}, nil)
-	noteManager.On("GetContents", mock.Anything, "one.md").Return(notes["one.md"], nil)
-	noteManager.On("GetContents", mock.Anything, "two.md").Return(notes["two.md"], nil)
 
 	result, err := Properties(vaultManager, newFactReader(noteManager, notes), PropertiesOptions{
 		ValueLimit:         5,

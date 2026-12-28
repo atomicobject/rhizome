@@ -129,11 +129,7 @@ func renderModuleHierarchical(m CodeOverviewModule) string {
 			if i > 0 {
 				b.WriteString("; ")
 			}
-			base := filepath.Base(sub)
-			if base == "" {
-				base = sub
-			}
-			b.WriteString(base)
+			b.WriteString(filepath.Base(sub))
 		}
 		b.WriteString("\n")
 	}

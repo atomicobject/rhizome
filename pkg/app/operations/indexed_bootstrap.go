@@ -276,9 +276,6 @@ func indexedBootstrapTarget(inputs resolvedContextInputs, raw string) (string, I
 		abs = filepath.Join(inputs.ProjectRoot, abs)
 	}
 	abs = paths.ResolveSymlinks(abs).String()
-	if abs == "" {
-		abs = filepath.Clean(filepath.Join(inputs.ProjectRoot, display))
-	}
 	if _, err := inputs.ProjectRootPaths.RelStrict(abs); err != nil {
 		return "", "", fmt.Errorf("indexed bootstrap target %q: %w", display, err)
 	}
@@ -312,13 +309,8 @@ func rankIndexedContextLinks(links []codeanchor.IndexedCodeNoteLink, intent stri
 			continue
 		}
 		seen[key] = struct{}{}
-		haystack := strings.ToLower(strings.Join([]string{link.CodePath, link.NotePath, link.Label, link.Snippet}, " "))
-		score := 0
-		for _, term := range terms {
-			if strings.Contains(haystack, term) {
-				score++
-			}
-		}
+		haystack := strings.Join([]string{link.CodePath, link.NotePath, link.Label, link.Snippet}, " ")
+		score := indexedTextScore(haystack, terms)
 		scored = append(scored, scoredIndexedLink{link: link, score: score})
 	}
 	sort.SliceStable(scored, func(i, j int) bool {

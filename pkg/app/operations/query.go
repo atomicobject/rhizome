@@ -153,7 +153,7 @@ func parseTokens(rawTokens []string, cfg parseConfig) ([]ListInput, *InputExpres
 		tokens: tokens,
 		cfg:    cfg,
 	}
-	expr, err := parser.parseExpression()
+	expr, err := parser.parseOr()
 	if err != nil {
 		return nil, nil, err
 	}

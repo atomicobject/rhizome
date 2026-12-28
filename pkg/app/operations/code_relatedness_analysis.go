@@ -29,10 +29,9 @@ func intersectCount(a, b map[string]struct{}) int {
 }
 
 type pkgGraphSignal struct {
-	anchorPR      float64
-	maxAuthority  float64
-	maxHub        float64
-	authoritySeen bool
+	anchorPR     float64
+	maxAuthority float64
+	maxHub       float64
 }
 
 func (s pkgGraphSignal) strength() float64 {
@@ -96,12 +95,27 @@ func computePkgGraphSignals(ctx context.Context, pkgs []discoveredPkg, intel Cod
 				if sc.Hub > sig.maxHub {
 					sig.maxHub = sc.Hub
 				}
-				sig.authoritySeen = sig.authoritySeen || sc.DocType != ""
 			}
 		}
 		signals[p.ImportPath] = sig
 	}
 	return signals
+}
+
+func cachedAnchorNotePaths(ctx context.Context, intel CodeRelatednessIntel, cache map[int64]map[string]struct{}, id int64) map[string]struct{} {
+	if cached, ok := cache[id]; ok {
+		return cached
+	}
+	notes := make(map[string]struct{})
+	if fetched, err := intel.NotesForAnchor(ctx, id); err == nil {
+		for _, n := range fetched {
+			if n.Path != "" {
+				notes[n.Path] = struct{}{}
+			}
+		}
+	}
+	cache[id] = notes
+	return notes
 }
 
 func buildCriticalSymbols(
@@ -117,9 +131,6 @@ func buildCriticalSymbols(
 	noteCache map[int64]map[string]struct{},
 	limit int,
 ) []CodeRelatednessSymbol {
-	if limit <= 0 {
-		limit = 25
-	}
 	type item struct {
 		key symKey
 		agg *symAgg
@@ -152,9 +163,6 @@ func buildCriticalSymbols(
 			byLang[it.key.lang] = append(byLang[it.key.lang], fqn)
 		}
 		for lang, fqns := range byLang {
-			if len(fqns) == 0 {
-				continue
-			}
 			if m, err := docStore.DocStatsForFQNs(ctx, string(lang), fqns); err == nil {
 				for k, v := range m {
 					docByFQN[k] = v
@@ -187,19 +195,7 @@ func buildCriticalSymbols(
 					if a, ok := anchorByID[id]; ok && a.Label != "" {
 						labels[a.Label] = struct{}{}
 					}
-					paths, ok := noteCache[id]
-					if !ok {
-						paths = make(map[string]struct{})
-						if fetched, err := intel.NotesForAnchor(ctx, id); err == nil {
-							for _, n := range fetched {
-								if n.Path != "" {
-									paths[n.Path] = struct{}{}
-								}
-							}
-						}
-						noteCache[id] = paths
-					}
-					for p := range paths {
+					for p := range cachedAnchorNotePaths(ctx, intel, noteCache, id) {
 						notes[p] = struct{}{}
 					}
 				}
@@ -231,16 +227,6 @@ func buildCriticalSymbols(
 }
 
 func buildCallerNeighborhood(vaultPath string, fileToPkg map[string]string, agg *symAgg, topPkgs, topFiles int) ([]CodeRelatednessCallerPkg, []CodeRelatednessCallerFile, float64) {
-	if agg == nil {
-		return nil, nil, 0
-	}
-	if topPkgs <= 0 {
-		topPkgs = 8
-	}
-	if topFiles <= 0 {
-		topFiles = 8
-	}
-
 	type pkgItem struct {
 		pkg   string
 		calls int
@@ -334,9 +320,6 @@ func sortedKeys(m map[string]struct{}) []string {
 }
 
 func hotFilesForPackage(vaultPath string, byFile map[string]*fileHotspotAgg, limit int) []CodeRelatednessFileHotspot {
-	if limit <= 0 {
-		limit = 6
-	}
 	if len(byFile) == 0 {
 		return nil
 	}
