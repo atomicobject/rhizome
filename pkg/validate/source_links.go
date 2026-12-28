@@ -156,6 +156,8 @@ func sourceBrokenLinks(ctx context.Context, run RunContext, opts ScanOptions) ([
 		return nil, err
 	}
 	var broken []vaulthealth.BrokenLink
+	var tableSource string
+	var tables []markdownsyntax.Span
 	var readErrors vaulthealth.NoteReadErrors
 	extraTargets := map[string]notemeta.NoteLinkSource{}
 	for _, link := range inventory.links {
@@ -222,7 +224,23 @@ func sourceBrokenLinks(ctx context.Context, run RunContext, opts ScanOptions) ([
 			kind = markdownsyntax.BacklinkTypeAlias
 		}
 		line := 1 + strings.Count(source.Content[:max(0, min(len(source.Content), fact.RawRange.StartByte))], "\n")
-		broken = append(broken, vaulthealth.BrokenLink{Source: link.Source, Target: fact.Path, LinkType: kind, Alias: fact.Display, Fragment: fact.Fragment, Reason: reason, Line: line, Raw: raw, Markdown: fact.Resolution != noteformat.LinkResolutionNoteReference})
+		item := vaulthealth.BrokenLink{
+			Source: link.Source, Target: fact.Path, LinkType: kind, Alias: fact.Display,
+			Fragment: fact.Fragment, Reason: reason, Line: line, Raw: raw,
+			Markdown:   fact.Resolution != noteformat.LinkResolutionNoteReference,
+			TargetSpan: markdownsyntax.Span{Start: fact.TargetRange.StartByte, End: fact.TargetRange.EndByte, Present: true},
+		}
+		if !item.Markdown && !fact.Embed && !fact.DisplayRange.Present {
+			if tableSource != link.Source {
+				tableSource = link.Source
+				tables = markdownsyntax.TableSpans(source.Content)
+			}
+			item.DisplaySuffix = "|" + fact.Target
+			if markdownsyntax.Contains(tables, item.TargetSpan.Start) {
+				item.DisplaySuffix = `\` + item.DisplaySuffix
+			}
+		}
+		broken = append(broken, item)
 	}
 	if len(readErrors) > 0 {
 		return broken, readErrors

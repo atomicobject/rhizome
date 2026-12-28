@@ -384,3 +384,50 @@ func assertStructuredLink(t *testing.T, content string, got, want StructuredLink
 	require.Equal(t, got.Fragment, got.FragmentSpan.Text(content))
 	require.Equal(t, got.Display, got.DisplaySpan.Text(content))
 }
+
+func TestScanStructuredLinksHandlesEscapedPipeInTables(t *testing.T) {
+	t.Parallel()
+	content := "| Guide | Status |\n| --- | --- |\n| [[Project Guide#Intro\\|label]] | kept |\n[[Project Guide#Intro\\|short]]\n#todo | [[Project Guide#Intro\\|tag]]\n## Next\n[[Note\\|heading]]\n\n> [!note]\n> | Guide | Status |\n> | --- | --- |\n> | [[Project Guide#Intro\\|callout]] | kept |\n\nProse [[Note\\|literal]]\n"
+	links := ScanStructuredLinks(content)
+	require.Len(t, links, 6)
+	assertStructuredLink(t, content, links[0], StructuredLink{
+		Kind:     StructuredLinkWikilink,
+		Target:   "Project Guide#Intro",
+		Path:     "Project Guide",
+		Fragment: "Intro",
+		Display:  "label",
+	})
+	assertStructuredLink(t, content, links[1], StructuredLink{
+		Kind:     StructuredLinkWikilink,
+		Target:   "Project Guide#Intro",
+		Path:     "Project Guide",
+		Fragment: "Intro",
+		Display:  "short",
+	})
+	assertStructuredLink(t, content, links[2], StructuredLink{
+		Kind:     StructuredLinkWikilink,
+		Target:   "Project Guide#Intro",
+		Path:     "Project Guide",
+		Fragment: "Intro",
+		Display:  "tag",
+	})
+	assertStructuredLink(t, content, links[3], StructuredLink{
+		Kind:    StructuredLinkWikilink,
+		Target:  `Note\`,
+		Path:    `Note\`,
+		Display: "heading",
+	})
+	assertStructuredLink(t, content, links[4], StructuredLink{
+		Kind:     StructuredLinkWikilink,
+		Target:   "Project Guide#Intro",
+		Path:     "Project Guide",
+		Fragment: "Intro",
+		Display:  "callout",
+	})
+	assertStructuredLink(t, content, links[5], StructuredLink{
+		Kind:    StructuredLinkWikilink,
+		Target:  `Note\`,
+		Path:    `Note\`,
+		Display: "literal",
+	})
+}

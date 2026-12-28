@@ -293,3 +293,11 @@ func TestRewriteLinksPreservingDisplay_AngleLinks(t *testing.T) {
 	assert.Equal(t, `[[Old Note]] [[Old Note#B|Old Note#A]] [x](<Old Note.md> "T") [y](<Old Note.md#B> "T")`, got)
 	assert.Equal(t, 2, count)
 }
+
+func TestRewriteLinksPreservingDisplay_TableCells(t *testing.T) {
+	content := "| Guide | Status |\n| --- | --- |\n| [[Old Note#A]] | [[Old Note#A\\|custom]] |\n"
+
+	got, count := RewriteLinksPreservingDisplay(content, "Old Note#A", "New Note#A", true)
+	assert.Equal(t, "| Guide | Status |\n| --- | --- |\n| [[New Note#A\\|Old Note#A]] | [[New Note#A\\|custom]] |\n", got)
+	assert.Equal(t, 2, count)
+}

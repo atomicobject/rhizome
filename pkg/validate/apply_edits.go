@@ -75,6 +75,12 @@ func ApplyLinkTargetRewriteInMemory(content string, edit FixEdit) (string, error
 	if edit.StartByte < 0 || edit.EndByte < edit.StartByte || edit.EndByte > len(content) {
 		return content, fmt.Errorf("invalid link rewrite range %d..%d", edit.StartByte, edit.EndByte)
 	}
+	if edit.OldTarget != "" {
+		got := content[edit.StartByte:edit.EndByte]
+		if got != edit.OldTarget && !(strings.HasSuffix(got, "#") && strings.TrimSuffix(got, "#") == edit.OldTarget) {
+			return content, fmt.Errorf("link target changed at byte %d", edit.StartByte)
+		}
+	}
 	return content[:edit.StartByte] + edit.Value + content[edit.EndByte:], nil
 }
 
@@ -88,11 +94,6 @@ func ApplyFixEditInMemory(content string, edit FixEdit) (string, error) {
 	case FixKindSetFrontmatter:
 		return ApplySetFrontmatterInMemory(content, edit.Property, edit.Value, edit.Values)
 	case FixKindRewriteLinkGroup:
-		if edit.PreserveDisplay {
-			// A path-qualified target must not also match bare same-named links.
-			updated, _ := obsidian.RewriteLinksPreservingDisplay(content, edit.OldTarget, edit.NewTarget, !strings.Contains(edit.OldTarget, "/"))
-			return updated, nil
-		}
 		updated, _ := ApplyRewriteLinkInMemory(content, edit.OldTarget, edit.NewTarget)
 		return updated, nil
 	case FixKindRewriteLinkTarget:

@@ -240,16 +240,17 @@ func sealStructuredLinks(links []StructuredLink, hasher *sealHasher, contentDige
 
 func scanStructuredWikilinks(content string, protected []Span) []StructuredLink {
 	var links []StructuredLink
+	tables := escapedAliasTables(content)
 	segmentStart := 0
 	for _, span := range protected {
-		links = append(links, scanStructuredWikilinkSegment(content, segmentStart, span.Start)...)
+		links = append(links, scanStructuredWikilinkSegment(content, tables, segmentStart, span.Start)...)
 		segmentStart = span.End
 	}
-	links = append(links, scanStructuredWikilinkSegment(content, segmentStart, len(content))...)
+	links = append(links, scanStructuredWikilinkSegment(content, tables, segmentStart, len(content))...)
 	return links
 }
 
-func scanStructuredWikilinkSegment(content string, start, end int) []StructuredLink {
+func scanStructuredWikilinkSegment(content string, tables []Span, start, end int) []StructuredLink {
 	var links []StructuredLink
 	for cursor := start; cursor < end; {
 		open := indexUnescapedToken(content[:end], cursor, "[[")
@@ -295,6 +296,9 @@ func scanStructuredWikilinkSegment(content string, start, end int) []StructuredL
 		if pipe := strings.IndexByte(content[innerStart:innerEnd], '|'); pipe >= 0 {
 			targetEnd = innerStart + pipe
 			displaySpan = linkSpan(targetEnd+1, innerEnd)
+			if isBackslashEscaped(content, targetEnd) && Contains(tables, targetEnd) {
+				targetEnd--
+			}
 		}
 		link := structuredLink(content, StructuredLinkWikilink, embed,
 			linkSpan(rawStart, closeStart+2), linkSpan(innerStart, targetEnd), displaySpan)
