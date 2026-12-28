@@ -291,18 +291,18 @@ setup:
 	@echo "OK: git hooks will run from .githooks"
 	@echo "Undo: make setup-reset"
 
-setup-reset:
+setup-reset hooks-reset:
 	@if ! git rev-parse --is-inside-work-tree >/dev/null 2>&1; then \
 		echo "error: not inside a git work tree"; \
 		exit 1; \
 	fi
-	@if git ls-files --error-unmatch .codex/config.toml >/dev/null 2>&1; then \
+	@if [ "$@" = setup-reset ] && git ls-files --error-unmatch .codex/config.toml >/dev/null 2>&1; then \
 		git update-index --no-skip-worktree .codex/config.toml; \
 	fi
 	@if [ "$$(git config --get core.hooksPath || true)" = ".githooks" ]; then \
 		git config --unset core.hooksPath; \
 	fi
-	@echo "OK: .codex/config.toml changes will show up in git status again"
+	@if [ "$@" = setup-reset ]; then echo "OK: .codex/config.toml changes will show up in git status again"; fi
 	@echo "OK: repo git hooks disabled"
 
 hooks-setup:
@@ -313,16 +313,6 @@ hooks-setup:
 	git config core.hooksPath .githooks
 	@echo "OK: git hooks will run from .githooks"
 	@echo "Undo: make hooks-reset"
-
-hooks-reset:
-	@if ! git rev-parse --is-inside-work-tree >/dev/null 2>&1; then \
-		echo "error: not inside a git work tree"; \
-		exit 1; \
-	fi
-	@if [ "$$(git config --get core.hooksPath || true)" = ".githooks" ]; then \
-		git config --unset core.hooksPath; \
-	fi
-	@echo "OK: repo git hooks disabled"
 
 vendor-treesitter:
 	./scripts/vendor/update_tree_sitter.sh

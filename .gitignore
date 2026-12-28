@@ -52,8 +52,6 @@ worktrees/*
 .tmp
 .claude/worktrees
 
-__pycache__
-
 # Private 1Password tenant defaults
 .1password/account
 .1password/environment-id

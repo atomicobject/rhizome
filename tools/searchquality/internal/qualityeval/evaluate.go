@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"fmt"
 
+	"slices"
 	"sort"
 	"strings"
 )
@@ -277,15 +278,7 @@ func caseFailures(c Case, scored scoredCase) []Failure {
 }
 
 func selectedValue(value string, allowed []string) bool {
-	if len(allowed) == 0 {
-		return true
-	}
-	for _, candidate := range allowed {
-		if value == candidate {
-			return true
-		}
-	}
-	return false
+	return len(allowed) == 0 || slices.Contains(allowed, value)
 }
 
 func validateCorpus(c Corpus) (string, error) {

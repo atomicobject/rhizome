@@ -62,10 +62,6 @@ class GenerationResult:
     def changelog_entries(self) -> tuple[str, ...]:
         return tuple(theme.changelog_entry for theme in self.themes)
 
-    @property
-    def source_attributions(self) -> tuple[str, ...]:
-        return _ordered_sources(self.themes)
-
     def to_dict(self) -> dict[str, Any]:
         return {
             "recommended_bump": self.recommended_bump,
@@ -79,10 +75,6 @@ class GenerationResult:
                 for theme in self.themes
             ],
         }
-
-
-def _ordered_sources(themes: Sequence[ReleaseTheme]) -> tuple[str, ...]:
-    return tuple(dict.fromkeys(source for theme in themes for source in theme.source_ids))
 
 
 def merge_curated_themes(

@@ -73,13 +73,12 @@ class PublishGithubReleaseTest(unittest.TestCase):
             calls.append(kwargs)
             return subprocess.CompletedProcess(command, 0, "", "")
 
-        with patch("scripts.teamkeys.release.repo_visibility", return_value="PRIVATE"):
-            publish_github_release(
-                "/repo/notes.md",
-                environ={"RZM_RELEASE_GITHUB_TOKEN": "release-secret", "RZM_INTERNAL_S3_BUCKET": "example-bucket"},
-                runner=runner,
-                gate=lambda *args, **kwargs: {},
-            )
+        publish_github_release(
+            "/repo/notes.md",
+            environ={"RZM_RELEASE_GITHUB_TOKEN": "release-secret", "RZM_INTERNAL_S3_BUCKET": "example-bucket"},
+            runner=runner,
+            gate=lambda *args, **kwargs: {},
+        )
 
         self.assertNotIn("RZM_RELEASE_DESKTOP", calls[0]["env"])
 

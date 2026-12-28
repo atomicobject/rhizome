@@ -131,20 +131,19 @@ func executeCorpus(ctx context.Context, corpus qualityeval.Corpus, selection qua
 			if loadErr != nil {
 				return qualityeval.Run{}, fmt.Errorf("load vault %s: %w", root, loadErr)
 			}
-			resolvedConfig1, configErr1 := repoconfig.Load(root)
-			embCfg, loadErr := resolvedConfig1.NoteEmbeddings, configErr1
+			cfg, loadErr := repoconfig.Load(root)
 			if loadErr != nil {
 				return qualityeval.Run{}, fmt.Errorf("load embeddings %s: %w", root, loadErr)
 			}
-			embCfg.IndexPath = repoconfig.UnifiedIndexPath(root, embCfg.IndexPath)
+			cfg.NoteEmbeddings.IndexPath = repoconfig.UnifiedIndexPath(root, cfg.NoteEmbeddings.IndexPath)
 			sourceFingerprint, fingerprintErr := sourceFingerprintForCorpus(base, root, executionFingerprint)
 			if fingerprintErr != nil {
 				return qualityeval.Run{}, fmt.Errorf("fingerprint corpus %s: %w", c.Corpus, fingerprintErr)
 			}
-			lv = loadedVault{root: root, prefix: prefix, def: def, emb: embCfg, sourceFingerprint: sourceFingerprint}
+			lv = loadedVault{root: root, prefix: prefix, def: def, emb: cfg.NoteEmbeddings, sourceFingerprint: sourceFingerprint}
 			loaded[root] = lv
 			if !fast && run.EmbeddingFingerprint == "" {
-				run.EmbeddingFingerprint = strings.Join([]string{embCfg.Provider, embCfg.Model, fmt.Sprintf("%d", embCfg.Dimensions)}, ":")
+				run.EmbeddingFingerprint = strings.Join([]string{cfg.NoteEmbeddings.Provider, cfg.NoteEmbeddings.Model, fmt.Sprintf("%d", cfg.NoteEmbeddings.Dimensions)}, ":")
 			}
 		}
 		if _, exists := run.Corpora[c.Corpus]; !exists {
@@ -220,9 +219,6 @@ func executeCorpus(ctx context.Context, corpus qualityeval.Corpus, selection qua
 					trace.Evidence = append(trace.Evidence, ev.Type)
 				}
 				qr.Candidates = append(qr.Candidates, trace)
-				if page != 1 {
-					continue
-				}
 			}
 		}
 		appendPageSources(1, result)

@@ -145,7 +145,6 @@ def deploy_cloud(
 
     start = clock()
     run_id = None
-    announced = False
     while clock() - start <= WAIT_SECONDS:
         if run_id is None:
             run = find_run(runner, req_id, source_commit, expected_workflow)
@@ -155,9 +154,7 @@ def deploy_cloud(
                 sleep(POLL_SECONDS)
                 continue
             run_id = run["id"]
-            if not announced:
-                output(f"Rhizome Cloud deployment: {run['html_url']}")
-                announced = True
+            output(f"Rhizome Cloud deployment: {run['html_url']}")
         else:
             run = validate_run(api(runner, f"{API}/runs/{run_id}"), req_id, source_commit, expected_workflow)
 

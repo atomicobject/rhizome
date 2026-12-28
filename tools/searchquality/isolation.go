@@ -140,13 +140,12 @@ func prepareIsolatedCorpora(ctx context.Context, base string, corpus qualityeval
 			cleanup()
 			return nil, nil, "", nil, nil, fmt.Errorf("fresh index %s: %w\n%s", name, err, output.String())
 		}
-		resolvedConfig1, configErr1 := repoconfig.Load(destination)
-		codeConfig, err := resolvedConfig1.Code, configErr1
+		cfg, err := repoconfig.Load(destination)
 		if err != nil {
 			cleanup()
 			return nil, nil, "", nil, nil, err
 		}
-		store, err := semdb.OpenReadOnlyExisting(repoconfig.UnifiedIndexPath(destination, codeConfig.IndexPath), ctx, sqliteutil.Options{})
+		store, err := semdb.OpenReadOnlyExisting(repoconfig.UnifiedIndexPath(destination, cfg.Code.IndexPath), ctx, sqliteutil.Options{})
 		if err != nil {
 			cleanup()
 			return nil, nil, "", nil, nil, err

@@ -25,9 +25,8 @@ import { existsSync, mkdirSync, readdirSync, readFileSync, renameSync, writeFile
 import { join } from "node:path";
 import { jevBatch, screenState } from "./jev.mjs";
 import { SETS } from "./jevlab-sets.mjs";
-import { generate, screen as shipped } from "./shipped.mjs";
+import { generate, JEV, screen as shipped } from "./shipped.mjs";
 
-const MODEL = "jev-1.13.0";
 const LEVELS = ["any", "strong", "proposed", "accepted"];
 const FRACTIONS = [0.1, 0.15, 0.2, 0.25, 0.3, 0.4, 0.5, 0.6];
 
@@ -74,7 +73,7 @@ function units(e, q) {
 // Answers are cached per question meaning and episode state, so a renamed set
 // or a repeated experiment costs nothing.
 function cachePath(q) {
-  return join(".rhizome/session-memory/eval/jevlab/answers", `${sha([MODEL, q.instructions, q.criteria ?? null])}.json`);
+  return join(".rhizome/session-memory/eval/jevlab/answers", `${sha([JEV.model, q.instructions, q.criteria ?? null])}.json`);
 }
 
 async function ask(a) {
@@ -87,7 +86,6 @@ async function ask(a) {
 // Asks Jev every question in a set that is not cached yet, and returns the
 // Jev input tokens spent.
 async function askSet(episodes, set, label) {
-  const a = { set: label };
   mkdirSync(".rhizome/session-memory/eval/jevlab/answers", { recursive: true });
   const caches = Object.fromEntries(Object.entries(set).map(([id, q]) => [id, readJson(cachePath(q), {})]));
   const byUnit = new Map();
@@ -97,7 +95,7 @@ async function askSet(episodes, set, label) {
       for (const u of units(e, q)) {
         const key = sha(u.state);
         if (caches[id][`${u.id}|${key}`] !== undefined) continue;
-        const item = byUnit.get(u.id) ?? { id: u.id, model: MODEL, state: u.state, questions: {}, _key: key };
+        const item = byUnit.get(u.id) ?? { id: u.id, model: JEV.model, state: u.state, questions: {}, _key: key };
         item.questions[id] = { type: "noul", instructions: q.instructions, ...(q.criteria ? { criteria: q.criteria } : {}) };
         byUnit.set(u.id, item);
       }
@@ -116,9 +114,9 @@ async function askSet(episodes, set, label) {
       for (const [qid, v] of Object.entries(ans ?? {})) caches[qid][`${id}|${keys.get(id)}`] = v?.noul ?? null;
     }
     for (const [id, q] of Object.entries(set)) writeJson(cachePath(q), caches[id]);
-    process.stderr.write(`ask ${a.set}: ${Math.min(k + 128, items.length)}/${items.length} ${Math.round((Date.now() - started) / 1000)}s\n`);
+    process.stderr.write(`ask ${label}: ${Math.min(k + 128, items.length)}/${items.length} ${Math.round((Date.now() - started) / 1000)}s\n`);
   }
-  process.stderr.write(`ask ${a.set}: ${items.length} items asked, ${failed} failed, ${spend.inputTokens} input tokens ($${((spend.inputTokens * 0.042) / 1e6).toFixed(3)}), ${Math.round((Date.now() - started) / 1000)}s\n`);
+  process.stderr.write(`ask ${label}: ${items.length} items asked, ${failed} failed, ${spend.inputTokens} input tokens ($${((spend.inputTokens * 0.042) / 1e6).toFixed(3)}), ${Math.round((Date.now() - started) / 1000)}s\n`);
   return spend.inputTokens;
 }
 

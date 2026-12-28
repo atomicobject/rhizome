@@ -8,7 +8,6 @@ from datetime import date
 import hashlib
 import os
 from pathlib import Path
-import re
 import shlex
 import shutil
 import subprocess
@@ -17,7 +16,7 @@ from typing import Callable, Mapping, Sequence
 
 from collect_evidence import collect_release_evidence
 from effort_evidence import CanonicalContractError
-from evidence import GhGitHubClient
+from evidence import GhGitHubClient, client_for_remote
 from notes import (
     DEFAULT_MODEL,
     DEFAULT_REASONING_EFFORT,
@@ -53,11 +52,6 @@ class OrchestrationError(RuntimeError):
 
 def _run_command(command: Sequence[str], cwd: Path) -> subprocess.CompletedProcess[str]:
     return subprocess.run(command, cwd=cwd, capture_output=True, text=True)
-
-
-def _repo_slug(remote: str) -> str:
-    match = re.search(r"(?:github\.com[:/])([^/]+/[^/]+?)(?:\.git)?$", remote.strip())
-    return match.group(1) if match else ""
 
 
 class Orchestrator:
@@ -147,8 +141,7 @@ class Orchestrator:
             remote = self._git("remote", "get-url", "origin")
         except OrchestrationError:
             return None
-        slug = _repo_slug(remote)
-        return GhGitHubClient(slug) if slug else None
+        return client_for_remote(remote.strip())
 
     def _collect(self, base: str, head: str) -> ReleaseEvidence:
         return self.evidence_collector(

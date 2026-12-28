@@ -1,6 +1,7 @@
 package main
 
 import (
+	"bytes"
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
@@ -227,10 +228,11 @@ func captureExecutionIdentity(indexPath string) (executionIdentity, error) {
 		return executionIdentity{}, err
 	}
 	h := sha256.New()
-	_, _ = h.Write(trimSpace(head))
+	head = bytes.TrimSpace(head)
+	_, _ = h.Write(head)
 	_, _ = h.Write([]byte{0})
 	_, _ = h.Write(diff)
-	for _, rel := range splitZero(untracked) {
+	for _, rel := range strings.Split(string(untracked), "\x00") {
 		if filepath.Ext(rel) != ".go" && !(filepath.Ext(rel) == ".json" && strings.HasPrefix(filepath.Base(rel), "performance-workload-")) {
 			continue
 		}
@@ -250,7 +252,7 @@ func captureExecutionIdentity(indexPath string) (executionIdentity, error) {
 	if err != nil {
 		return executionIdentity{}, err
 	}
-	return executionIdentity{GitHead: string(trimSpace(head)), Dirty: len(status) > 0, WorkingTreeFingerprint: hex.EncodeToString(h.Sum(nil)), BinaryFingerprint: binaryFingerprint, IndexFingerprint: indexFingerprint, IndexBytes: indexBytes}, nil
+	return executionIdentity{GitHead: string(head), Dirty: len(status) > 0, WorkingTreeFingerprint: hex.EncodeToString(h.Sum(nil)), BinaryFingerprint: binaryFingerprint, IndexFingerprint: indexFingerprint, IndexBytes: indexBytes}, nil
 }
 
 func fingerprintBytes(data []byte) string {
@@ -270,28 +272,6 @@ func fingerprintFile(path string) (string, int64, error) {
 		return "", 0, err
 	}
 	return hex.EncodeToString(h.Sum(nil)), size, nil
-}
-
-func splitZero(value []byte) []string {
-	var out []string
-	start := 0
-	for i, b := range value {
-		if b != 0 {
-			continue
-		}
-		if i > start {
-			out = append(out, string(value[start:i]))
-		}
-		start = i + 1
-	}
-	return out
-}
-
-func trimSpace(value []byte) []byte {
-	for len(value) > 0 && (value[len(value)-1] == '\n' || value[len(value)-1] == '\r' || value[len(value)-1] == ' ') {
-		value = value[:len(value)-1]
-	}
-	return value
 }
 
 func fail(message string) {

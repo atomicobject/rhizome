@@ -1,4 +1,3 @@
-// Package qualityeval evaluates frozen search result artifacts without running retrieval.
 package qualityeval
 
 import (
@@ -224,9 +223,6 @@ func roleCoverage(c Case, a []RoleAssignment) float64 {
 }
 
 func evidenceCoverage(required []string, judgments map[string]Judgment, assignments []EvidenceAssignment, supported func(Judgment) []string) float64 {
-	if len(required) == 0 {
-		return 0
-	}
 	covered := map[string]struct{}{}
 	for _, assignment := range assignments {
 		judgment := judgments[assignment.Source]

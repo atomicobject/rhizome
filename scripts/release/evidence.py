@@ -33,14 +33,11 @@ class PullRequestRecord:
     head_ref: str = ""
     merge_sha: str = ""
     merged_at: str = ""
-    confidence: str = "github"
 
 
 @dataclass(frozen=True)
 class PrimarySelection:
     primary: tuple[PullRequestRecord, ...]
-    covered_shas: tuple[str, ...]
-    direct_shas: tuple[str, ...]
     diagnostics: tuple[Diagnostic, ...]
 
 
@@ -50,20 +47,6 @@ class GitHubClient(Protocol):
     ) -> Mapping[str, Sequence[PullRequestRecord]]: ...
 
     def pr_commits(self, number: int) -> Sequence[str]: ...
-
-
-@dataclass
-class StaticGitHubClient:
-    associations: Mapping[str, Sequence[PullRequestRecord]]
-    inventories: Mapping[int, Sequence[str]]
-
-    def associated_prs(
-        self, commit_shas: Sequence[str]
-    ) -> Mapping[str, Sequence[PullRequestRecord]]:
-        return {sha: self.associations.get(sha, ()) for sha in commit_shas}
-
-    def pr_commits(self, number: int) -> Sequence[str]:
-        return self.inventories.get(number, ())
 
 
 def _run_git(repo: Path, args: list[str]) -> str:
@@ -196,8 +179,6 @@ def select_primary_prs(
 ) -> PrimarySelection:
     mainline_shas = {commit.sha for commit in mainline}
     selected_by_number: dict[int, PullRequestRecord] = {}
-    covered: set[str] = set()
-    ambiguous: set[str] = set()
     diagnostics: list[Diagnostic] = []
 
     for commit in mainline:
@@ -209,7 +190,6 @@ def select_primary_prs(
             and pr.merge_sha in mainline_shas
         }
         if len(exact) > 1:
-            ambiguous.add(commit.sha)
             diagnostics.append(
                 Diagnostic(
                     code="ambiguous_primary_pr",
@@ -223,7 +203,6 @@ def select_primary_prs(
         if len(exact) == 1:
             pr = next(iter(exact.values()))
             selected_by_number[pr.number] = pr
-            covered.add(commit.sha)
 
     selected = tuple(
         sorted(
@@ -235,15 +214,8 @@ def select_primary_prs(
             ),
         )
     )
-    direct = tuple(
-        commit.sha
-        for commit in mainline
-        if commit.sha not in covered or commit.sha in ambiguous
-    )
     return PrimarySelection(
         primary=selected,
-        covered_shas=tuple(commit.sha for commit in mainline if commit.sha in covered),
-        direct_shas=direct,
         diagnostics=tuple(diagnostics),
     )
 
@@ -328,7 +300,6 @@ def local_pr_stubs(commits: Sequence[GitCommit]) -> tuple[PullRequestRecord, ...
                 number=number,
                 title=commit.subject,
                 merge_sha=commit.sha,
-                confidence="local_marker",
             )
         )
     return tuple(stubs)
@@ -384,6 +355,11 @@ class GhGitHubClient:
     def pr_commits(self, number: int) -> Sequence[str]:
         payload = self._api(f"repos/{self.repo_slug}/pulls/{number}/commits")
         return tuple(item["sha"] for item in payload)
+
+
+def client_for_remote(remote: str) -> GhGitHubClient | None:
+    match = re.search(r"(?:github\.com[:/])([^/]+/[^/]+?)(?:\.git)?$", remote)
+    return GhGitHubClient(match.group(1)) if match else None
 
 
 def _pr_from_rest(payload: Mapping[str, object]) -> PullRequestRecord:

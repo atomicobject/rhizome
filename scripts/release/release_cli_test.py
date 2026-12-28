@@ -262,7 +262,6 @@ class OrchestratorTest(unittest.TestCase):
         self.assertEqual(run.plan.model, "gpt-5.6-luna")
         self.assertEqual(run.plan.reasoning_effort, "medium")
         self.assertEqual(run.plan.selected_version, VERSION)
-        self.assertEqual(run.plan.source_attributions, ("unreleased:1",))
         self.assertEqual(len(run.plan.themes), 1)
         self.assertEqual(run.plan.themes[0].changelog_entry, "Added bounded release planning.")
         self.assertEqual(run.plan.themes[0].source_ids, ("unreleased:1",))

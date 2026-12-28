@@ -5,7 +5,6 @@ import (
 	"crypto/cipher"
 	"encoding/base64"
 	"encoding/json"
-	"os"
 	"os/exec"
 	"path/filepath"
 	"regexp"
@@ -28,7 +27,6 @@ func TestGeneratorIncludesTypeSafeAndRequiresEveryKey(t *testing.T) {
 	build := exec.Command("go", "build", "-o", binary, source)
 	output, err := build.CombinedOutput()
 	require.NoError(t, err, "%s", output)
-	require.NoError(t, os.MkdirAll(filepath.Join(dir, "pkg", "teamkeys"), 0o755))
 	key := make([]byte, 32)
 	variables := map[string]string{
 		"ATOMIC_RHIZOME_KEY": base64.StdEncoding.EncodeToString(key),
@@ -49,14 +47,12 @@ func TestGeneratorIncludesTypeSafeAndRequiresEveryKey(t *testing.T) {
 	}
 	output, err = run("")
 	require.NoError(t, err, "%s", output)
-	generated := output
 	for name, value := range variables {
 		if name != "ATOMIC_RHIZOME_KEY" {
-			require.NotContains(t, string(generated), value)
 			require.NotContains(t, string(output), value)
 		}
 	}
-	match := regexp.MustCompile(`var encryptedKeys = ("[^"]+")`).FindSubmatch(generated)
+	match := regexp.MustCompile(`var encryptedKeys = ("[^"]+")`).FindSubmatch(output)
 	require.Len(t, match, 2)
 	encoded, err := strconv.Unquote(string(match[1]))
 	require.NoError(t, err)

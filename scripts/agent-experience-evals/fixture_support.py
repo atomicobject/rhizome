@@ -107,13 +107,6 @@ def _before_content(before: Mapping[str, Any] | None, relative: str) -> bytes | 
     return None
 
 
-def _before_sha256(before: Mapping[str, Any] | None, relative: str) -> str | None:
-    record = _before_file_map(before).get(relative)
-    if isinstance(record, Mapping) and isinstance(record.get("sha256"), str):
-        return record["sha256"]
-    return None
-
-
 def _before_paths(before: Mapping[str, Any] | None) -> set[str]:
     return {str(path) for path in _before_file_map(before)}
 

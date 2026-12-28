@@ -95,7 +95,6 @@ class PacketTest(unittest.TestCase):
         self.assertTrue(payload["unreleased_entries"])
         self.assertFalse(payload["delivery_units"][0].get("efforts"))
         self.assertIn("effort:EFF-0000", packet.omitted_sources)
-        self.assertTrue(packet.truncated_sources or packet.omitted_sources)
         self.assertLessEqual(len(packet.prompt_payload()), budget)
 
     def test_minimal_overflow_chunks_without_dropping_units(self):

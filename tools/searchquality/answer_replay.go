@@ -14,6 +14,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"reflect"
+	"slices"
 	"sort"
 	"strings"
 	"time"
@@ -290,7 +291,7 @@ func applyAnswerPacketToQueryResult(c qualityeval.Case, prefix string, sources [
 			roles = []string{item.Role}
 		}
 		for _, role := range roles {
-			result.Roles = appendUniqueRole(result.Roles, qualityeval.RoleAssignment{Role: evaluationRole(role, source), Source: source})
+			result.Roles = appendUniqueAssignment(result.Roles, qualityeval.RoleAssignment{Role: evaluationRole(role, source), Source: source})
 		}
 	}
 	for _, assessed := range sources {
@@ -302,32 +303,21 @@ func applyAnswerPacketToQueryResult(c qualityeval.Case, prefix string, sources [
 			continue
 		}
 		if assessed.Relevance == unifiedsearch.RelevanceStrong && assessed.Eligibility == unifiedsearch.EvidencePrimary && assessed.Relationship != "" {
-			result.Relationships = appendUniqueEvidence(result.Relationships, qualityeval.EvidenceAssignment{Value: assessed.Relationship, Source: source})
+			result.Relationships = appendUniqueAssignment(result.Relationships, qualityeval.EvidenceAssignment{Value: assessed.Relationship, Source: source})
 		}
 		for _, facet := range assessed.FacetSupport {
 			if !facet.Covers() {
 				continue
 			}
-			result.Facets = appendUniqueEvidence(result.Facets, qualityeval.EvidenceAssignment{Value: strings.TrimSpace(facet.Text), Source: source})
+			result.Facets = appendUniqueAssignment(result.Facets, qualityeval.EvidenceAssignment{Value: strings.TrimSpace(facet.Text), Source: source})
 		}
 	}
 	result.Confidence = packet.Confidence.Level
 }
 
-func appendUniqueRole(values []qualityeval.RoleAssignment, value qualityeval.RoleAssignment) []qualityeval.RoleAssignment {
-	for _, existing := range values {
-		if existing == value {
-			return values
-		}
-	}
-	return append(values, value)
-}
-
-func appendUniqueEvidence(values []qualityeval.EvidenceAssignment, value qualityeval.EvidenceAssignment) []qualityeval.EvidenceAssignment {
-	for _, existing := range values {
-		if existing == value {
-			return values
-		}
+func appendUniqueAssignment[T comparable](values []T, value T) []T {
+	if slices.Contains(values, value) {
+		return values
 	}
 	return append(values, value)
 }

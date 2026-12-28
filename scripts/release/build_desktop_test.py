@@ -119,7 +119,6 @@ class BuildTest(unittest.TestCase):
         with self.assertRaisesRegex(DesktopBuildError, "release updater public key"):
             self.build({"RZM_RELEASE_DESKTOP": "1", "TAURI_SIGNING_PRIVATE_KEY": "synthetic-key"})
         self.assertEqual([], self.runner.calls)
-        self.config.write_text('{"plugins": {"updater": {"pubkey": "%s"}}}' % build_desktop.PUBKEY_PLACEHOLDER)
         self.build({})  # A snapshot may build with the placeholder.
 
     def test_snapshot_without_key_builds_without_updater_artifacts(self) -> None:

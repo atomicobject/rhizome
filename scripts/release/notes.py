@@ -423,10 +423,6 @@ def _invoke(
         return validate_result(output_path.read_text(encoding="utf-8"), known_sources)
 
 
-def _packet_prompt(packet: GenerationPacket, guidance: str) -> str:
-    return generation_prompt(packet.prompt_payload(), guidance)
-
-
 def generate_release_notes(
     evidence: ReleaseEvidence,
     *,
@@ -450,7 +446,7 @@ def generate_release_notes(
     known_sources = _known_sources(evidence)
     results = [
         _invoke(
-            _packet_prompt(packet, extra_guidance),
+            generation_prompt(packet.prompt_payload(), extra_guidance),
             codex_bin=executable,
             repo_root=root,
             model=model,
