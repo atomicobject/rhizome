@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"github.com/atomicobject/rhizome/pkg/markdownsyntax"
 	ontoschema "github.com/atomicobject/rhizome/pkg/ontology/schema"
+	"maps"
 	"slices"
 	"strings"
 )
@@ -23,6 +24,9 @@ func setInlineField(snapshot *DocumentSnapshot, projection *NodeProjection, fiel
 func unsetInlineField(snapshot *DocumentSnapshot, projection *NodeProjection, field *ontoschema.Field) (string, error) {
 	if snapshot == nil || projection == nil || field == nil {
 		return "", fmt.Errorf("%w: inline field projection is required", errMissingNode)
+	}
+	if field.List {
+		return setInlineField(snapshot, projection, field, nil)
 	}
 	binding := projection.Fields[field.Name]
 	if len(binding.InlineSpans) == 0 {
@@ -247,4 +251,226 @@ func replaceRange(content string, r ByteRange, replacement string) string {
 		return content
 	}
 	return content[:r.Start] + replacement + content[r.End:]
+}
+
+func inlineFieldEdits(snapshot *DocumentSnapshot, projection *NodeProjection, field *ontoschema.Field, values []string) ([]contentEdit, error) {
+	spans := projection.Fields[field.Name].InlineSpans
+	propertyName := ontoschema.DefaultPropertyName(field.Name, projection.PropertyCase)
+	if !field.List && len(values) == 0 {
+		values = []string{""}
+	}
+	if field.List {
+		if len(spans) > 0 {
+			propertyName = spans[0].Key
+		} else if field.Source != "" {
+			propertyName = field.Source
+		}
+	}
+
+	item := snapshot.SourceSpansByID[projection.Ref.NodeID]
+	if field.List {
+		for _, value := range values {
+			if value == "" || strings.ContainsAny(value, "\r\n") {
+				return nil, fmt.Errorf("%w: each %s value must be nonempty and fit on one line", errUnsupportedTarget, field.Name)
+			}
+		}
+	}
+	edits := make([]contentEdit, len(spans), len(spans)+1)
+	var insertion contentEdit
+	var added []InlineFieldSpan
+	spansBeforeInsert := -1
+	if extra := len(values) - len(spans); extra > 0 {
+		indent := ""
+		insertAt, separator := inlineInsertOffset(snapshot, projection)
+		if projection.Ref.Kind == NodeKindEmbedded && item != nil {
+			if at, itemIndent, ok := listItemInlineInsert(snapshot.Content, item); ok {
+				insertAt, indent, separator = at, itemIndent, ""
+			}
+		}
+		if insertAt < 0 || insertAt > len(snapshot.Content) {
+			return nil, fmt.Errorf("%w: invalid inline insert offset for %s", errUnsupportedTarget, field.Name)
+		}
+		spansBeforeInsert = 0
+		for spansBeforeInsert < len(spans) && spans[spansBeforeInsert].WholeRange.Start < insertAt {
+			spansBeforeInsert++
+		}
+		eol := documentEOL(snapshot.Content)
+		var lines strings.Builder
+		if insertAt > 0 && snapshot.Content[insertAt-1] != '\n' {
+			lines.WriteString(eol)
+		}
+		for _, value := range values[spansBeforeInsert : spansBeforeInsert+extra] {
+			lines.WriteString(indent + propertyName + ":: " + value + eol)
+			if field.List {
+				added = append(added, InlineFieldSpan{Key: propertyName, Value: value})
+			}
+		}
+		lines.WriteString(separator)
+		insertion = contentEdit{r: ByteRange{Start: insertAt, End: insertAt}, replacement: lines.String()}
+		values = slices.Concat(values[:spansBeforeInsert], values[spansBeforeInsert+extra:])
+	}
+	for i, span := range spans {
+		if i >= len(values) {
+			edits[i] = contentEdit{r: inlineFieldRemovalRange(snapshot.Content, span)}
+			continue
+		}
+		if field.List {
+			edit := contentEdit{r: span.ValueRange, replacement: values[i]}
+			if span.Key != propertyName {
+				edit.r.Start = span.KeyRange.Start
+				edit.replacement = propertyName + snapshot.Content[span.KeyRange.End:span.ValueRange.Start] + values[i]
+			}
+			edits[i] = edit
+			continue
+		}
+		text := propertyName + ":: " + values[i]
+		editRange := inlineFieldEditRange(snapshot.Content, span)
+		replacement, err := inlineFieldReplacement(snapshot.Content, span, text)
+		if err != nil {
+			return nil, err
+		}
+		endsLine := editRange.End == len(snapshot.Content) || strings.HasSuffix(snapshot.Content[:editRange.End], "\n")
+		if editRange == span.LineRange && endsLine && rangeStartsLine(snapshot.Content, span.LineRange.Start) {
+			replacement += documentEOL(snapshot.Content)
+		}
+		edits[i] = contentEdit{r: editRange, replacement: replacement}
+	}
+	if spansBeforeInsert >= 0 {
+		edits = slices.Insert(edits, spansBeforeInsert, insertion)
+	}
+	if field.List && len(edits) > 0 && !inlineListEditsReadBack(snapshot, projection.Ref, spans, edits, added, values, propertyName) {
+		return nil, fmt.Errorf("%w: editing %s would change an inline value or a neighboring field", errUnsupportedTarget, field.Name)
+	}
+	return edits, nil
+}
+
+func inlineListEditsReadBack(snapshot *DocumentSnapshot, ref NodeRef, spans []InlineFieldSpan, edits []contentEdit, added []InlineFieldSpan, values []string, propertyName string) bool {
+	source := snapshot.Content
+	scope := ByteRange{Start: snapshot.FrontmatterRange.End, End: len(source)}
+	scan := scanInlineFields
+	var section *SectionNode
+	if item := snapshot.SourceSpansByID[ref.NodeID]; item != nil && item.Shape != ontoschema.EmbeddedSourceShapeSection {
+		scope = item.Range
+		scan = scanInlineFieldsInListOwnContent
+	} else if sec := snapshot.SectionsByID[ref.NodeID]; sec != nil {
+		section = sec
+		scope = ByteRange{Start: sec.StartByte, End: sectionOwnEnd(sec)}
+		scan = scanSectionInlineFields
+	}
+	var updated strings.Builder
+	cursor := scope.Start
+	var insertAt int
+	for _, edit := range edits {
+		if edit.r.Start < cursor || edit.r.End > scope.End {
+			return false
+		}
+		updated.WriteString(source[cursor:edit.r.Start])
+		updated.WriteString(edit.replacement)
+		cursor = edit.r.End
+		if edit.r.Len() == 0 {
+			insertAt = edit.r.Start
+		}
+	}
+	updated.WriteString(source[cursor:scope.End])
+	var want []InlineFieldSpan
+	var targetSpans []int
+	i := 0
+	for _, f := range scan(source, []ByteRange{scope}) {
+		if len(added) > 0 && f.KeyRange.Start >= insertAt {
+			for _, a := range added {
+				targetSpans = append(targetSpans, len(want))
+				want = append(want, a)
+			}
+			added = nil
+		}
+		if i < len(spans) && f.KeyRange.Start == spans[i].KeyRange.Start {
+			if i >= len(values) {
+				i++
+				continue
+			}
+			f.Key = propertyName
+			f.Value = values[i]
+			targetSpans = append(targetSpans, len(want))
+			i++
+		}
+		want = append(want, f)
+	}
+	for _, a := range added {
+		targetSpans = append(targetSpans, len(want))
+		want = append(want, a)
+	}
+	updatedScope := updated.String()
+	got := scan(updatedScope, []ByteRange{{End: len(updatedScope)}})
+	if i != len(spans) || !slices.EqualFunc(got, want, func(a, b InlineFieldSpan) bool {
+		return a.Key == b.Key && a.Value == b.Value
+	}) {
+		return false
+	}
+	if section != nil {
+		before := SectionInlineProperties(SectionOwnContent(&SectionNode{Content: source[scope.Start:scope.End]}))
+		after := SectionInlineProperties(SectionOwnContent(&SectionNode{Content: updatedScope}))
+		if len(targetSpans) > 0 {
+			isolated := isolateTargetSpanLines(updatedScope, 0, got, targetSpans)
+			isolatedProps := SectionInlineProperties(SectionOwnContent(&SectionNode{Content: isolated}))
+			if !slices.Equal(after[propertyName], isolatedProps[propertyName]) {
+				return false
+			}
+		}
+		return wrappedInlineNeighborsMatch(before, after, spans, propertyName, len(targetSpans) > 0, false)
+	}
+	fmEnd := snapshot.FrontmatterRange.End
+	beforeBody := source[fmEnd:]
+	afterBody := source[fmEnd:scope.Start] + updatedScope + source[scope.End:]
+	bodyOffset := scope.Start - fmEnd
+	before := proseInlineProperties(beforeBody)
+	after := proseInlineProperties(afterBody)
+	if ref.Kind != NodeKindNote {
+		return wrappedInlineNeighborsMatch(before, after, spans, propertyName, true, true)
+	}
+	if len(targetSpans) > 0 {
+		isolated := isolateTargetSpanLines(afterBody, bodyOffset, got, targetSpans)
+		if !slices.Equal(after[propertyName], proseInlineProperties(isolated)[propertyName]) {
+			return false
+		}
+	}
+	return wrappedInlineNeighborsMatch(before, after, spans, propertyName, len(targetSpans) > 0, false)
+}
+
+func wrappedInlineNeighborsMatch(before, after map[string][]string, spans []InlineFieldSpan, propertyName string, keepTarget, ignoreTargetAliasesAfter bool) bool {
+	for _, span := range spans {
+		delete(before, span.Key)
+		if ignoreTargetAliasesAfter {
+			delete(after, span.Key)
+		}
+	}
+	delete(before, propertyName)
+	if keepTarget || ignoreTargetAliasesAfter {
+		delete(after, propertyName)
+	}
+	return maps.EqualFunc(before, after, slices.Equal)
+}
+
+func isolateTargetSpanLines(full string, scopeStart int, got []InlineFieldSpan, targetSpans []int) string {
+	var breaks []int
+	for _, idx := range targetSpans {
+		if got[idx].AuthoringStyle == ontoschema.FieldAuthoringStyleListMetadata {
+			continue
+		}
+		lineEnd := scopeStart + got[idx].LineRange.End
+		if len(breaks) == 0 || breaks[len(breaks)-1] != lineEnd {
+			breaks = append(breaks, lineEnd)
+		}
+	}
+	var b strings.Builder
+	cursor := 0
+	for _, at := range breaks {
+		b.WriteString(full[cursor:at])
+		if at == len(full) && (at == 0 || full[at-1] != '\n') {
+			b.WriteByte('\n')
+		}
+		b.WriteString(">\n")
+		cursor = at
+	}
+	b.WriteString(full[cursor:])
+	return b.String()
 }

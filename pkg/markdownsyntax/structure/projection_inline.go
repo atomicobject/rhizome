@@ -35,21 +35,31 @@ func ScanSectionInlineFields(content string, ranges []ByteRange) []InlineFieldSp
 // markdown. Unlike note-wide extraction, it also accepts lightweight metadata
 // bullets such as `- status:: ready`, which are scoped to section-backed
 // embedded nodes.
-//
-// ExtractInlineProperties joins wrapped lines but reads no key inside brackets, so a line
-// with such a field comes from the scanner that edits use.
 func SectionInlineProperties(content string) map[string][]string {
+	props := ProseInlineProperties(content)
 	all := []ByteRange{{Start: 0, End: len(content)}}
-	inCode := markdownsyntax.CodeMask(content)
+	for _, span := range scanBulletMetadataInlineFields(content, all) {
+		props[span.PropertyKey] = append(props[span.PropertyKey], span.Value)
+	}
+	return props
+}
+
+// ProseInlineProperties extracts prose inline properties with wrapped-line
+// joining while keeping bracketed fields on the same or adjacent lines out of
+// neighboring values.
+func ProseInlineProperties(content string) map[string][]string {
+	all := []ByteRange{{Start: 0, End: len(content)}}
+	protected := markdownsyntax.ProtectedSpans(content)
+	masked := markdownsyntax.MaskProtectedSpans(content, protected)
 	var spans []InlineFieldSpan
 	for _, span := range ScanInlineFields(content, all) {
-		if !inCode(span.KeyRange.Start) {
+		if !markdownsyntax.Contains(protected, span.KeyRange.Start) {
 			spans = append(spans, span)
 		}
 	}
 	props := map[string][]string{}
 	addProse := func(text string) {
-		for _, property := range markdownsyntax.ExtractInlinePropertyOccurrences(text) {
+		for _, property := range markdownsyntax.ExtractInlinePropertyOccurrencesFromMasked(text) {
 			props[property.Key] = append(props[property.Key], property.Value)
 		}
 	}
@@ -71,7 +81,7 @@ func SectionInlineProperties(content string) map[string][]string {
 			if brackets := spans[first].Brackets; brackets.Len() > 0 {
 				start = min(start, brackets.Start)
 			}
-			addProse(content[cursor:start])
+			addProse(masked[cursor:start])
 			last := next
 			cursor = line.End
 			if spans[next-1].Brackets.Len() == 0 {
@@ -83,8 +93,7 @@ func SectionInlineProperties(content string) map[string][]string {
 		}
 		first = next
 	}
-	addProse(content[cursor:])
-	addSpans(scanBulletMetadataInlineFields(content, all))
+	addProse(masked[cursor:])
 	return props
 }
 

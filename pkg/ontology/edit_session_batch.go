@@ -46,7 +46,7 @@ func tryApplySetFieldOpsBatch(state *documentState, ops []setFieldOp) (string, [
 			edits = append(edits, opEdits[j])
 		}
 	}
-	if editsOverlap(edits) || editsPairMarks(snapshot.Content, edits) {
+	if editsOverlap(edits) || editsNeedSequentialReplay(snapshot.Content, edits) {
 		return "", nil, nil, false, nil, nil
 	}
 	sort.SliceStable(edits, func(i, j int) bool {
@@ -214,18 +214,22 @@ func editsOverlap(edits []contentEdit) bool {
 	return false
 }
 
-// editsPairMarks reports edits of one line where a new text has an unpaired bracket or
-// backtick, which could pair with one in another. Those run one at a time, so that each is
-// checked against what the line then holds.
-func editsPairMarks(content string, edits []contentEdit) bool {
+func editsNeedSequentialReplay(content string, edits []contentEdit) bool {
 	sorted := slices.Clone(edits)
 	slices.SortFunc(sorted, func(a, b contentEdit) int { return a.r.Start - b.r.Start })
-	for i := 1; i < len(sorted); i++ {
-		before, after := sorted[i-1], sorted[i]
-		if strings.Contains(content[before.r.Start:after.r.Start], "\n") {
-			continue
+	hasRemoval, multiOp := false, false
+	for i, edit := range sorted {
+		if edit.replacement == "" {
+			hasRemoval = true
 		}
-		if mdstructure.HasUnpairedMark(before.replacement) || mdstructure.HasUnpairedMark(after.replacement) {
+		if i > 0 && edit.order != sorted[0].order {
+			multiOp = true
+		}
+		if hasRemoval && multiOp {
+			return true
+		}
+		if i > 0 && !strings.Contains(content[sorted[i-1].r.Start:edit.r.Start], "\n") &&
+			(mdstructure.HasUnpairedMark(sorted[i-1].replacement) || mdstructure.HasUnpairedMark(edit.replacement)) {
 			return true
 		}
 	}
@@ -339,43 +343,4 @@ func checkboxBatchEdits(snapshot *DocumentSnapshot, projection *NodeProjection, 
 		token = "[x]"
 	}
 	return []contentEdit{{r: r, replacement: token}}, true, nil
-}
-
-func inlineFieldEdits(snapshot *DocumentSnapshot, projection *NodeProjection, field *ontoschema.Field, values []string) ([]contentEdit, error) {
-	binding := projection.Fields[field.Name]
-	propertyName := ontoschema.DefaultPropertyName(field.Name, projection.PropertyCase)
-	lineText := propertyName + ":: " + strings.Join(values, ", ")
-	if len(binding.InlineSpans) > 0 {
-		edits := make([]contentEdit, 0, len(binding.InlineSpans))
-		first := binding.InlineSpans[0]
-		editRange := inlineFieldEditRange(snapshot.Content, first)
-		replacement, err := inlineFieldReplacement(snapshot.Content, first, lineText)
-		if err != nil {
-			return nil, err
-		}
-		endsLine := editRange.End == len(snapshot.Content) || strings.HasSuffix(snapshot.Content[:editRange.End], "\n")
-		if editRange == first.LineRange && endsLine && rangeStartsLine(snapshot.Content, first.LineRange.Start) {
-			replacement += documentEOL(snapshot.Content)
-		}
-		edits = append(edits, contentEdit{r: editRange, replacement: replacement})
-		for i := 1; i < len(binding.InlineSpans); i++ {
-			edits = append(edits, contentEdit{r: inlineFieldRemovalRange(snapshot.Content, binding.InlineSpans[i])})
-		}
-		return edits, nil
-	}
-	indent := ""
-	insertAt, separator := inlineInsertOffset(snapshot, projection)
-	if span := snapshot.SourceSpansByID[projection.Ref.NodeID]; projection.Ref.Kind == NodeKindEmbedded && span != nil {
-		if at, itemIndent, ok := listItemInlineInsert(snapshot.Content, span); ok {
-			insertAt, indent, separator = at, itemIndent, ""
-		}
-	}
-	if insertAt < 0 || insertAt > len(snapshot.Content) {
-		return nil, fmt.Errorf("%w: invalid inline insert offset for %s", errUnsupportedTarget, field.Name)
-	}
-	prefix := ""
-	if insertAt > 0 && snapshot.Content[insertAt-1] != '\n' {
-		prefix = documentEOL(snapshot.Content)
-	}
-	return []contentEdit{{r: ByteRange{Start: insertAt, End: insertAt}, replacement: prefix + indent + lineText + documentEOL(snapshot.Content) + separator}}, nil
 }

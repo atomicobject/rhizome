@@ -34,6 +34,9 @@ func scanInlineFieldsInListSegment(content string, offset int) []InlineFieldSpan
 func SectionInlineProperties(content string) map[string][]string {
 	return mdstructure.SectionInlineProperties(content)
 }
+func proseInlineProperties(content string) map[string][]string {
+	return mdstructure.ProseInlineProperties(content)
+}
 
 func trimSpaceLeftBounded(line string, start, end int) int {
 	return mdstructure.TrimSpaceLeftBounded(line, start, end)
