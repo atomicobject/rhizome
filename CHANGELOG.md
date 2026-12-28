@@ -47,6 +47,7 @@
 - Rhizome rejects a Codex session when the handshake omits or garbles the Codex version. Previously, the operating system version could enable features the client did not support.
 - The AO Knowledge index check now treats `#` in a filename such as `fees#2026.md` as part of the name. Previously it looked for a fragment and reported the note as missing.
 - `rzm agent semantic-query` omits `parentNodeID` for whole-note matches. A match could previously list the note itself or one of its sections as its parent.
+- The legacy assessment tracker now finds open assumptions on every page by reading the tag on each checkbox line. Previously it looked in the display title, which omits tags.
 - `rzm validate` and the app's issue list report a number without quotes in a text or ID field when reading it changes how it is written. `version: 1.10` reads as `1.1`, `serial: 007` as `7`. Put the value in quotes, as in `version: "1.10"`, to keep it. A vault with such a value now fails `rzm validate` until it is fixed. The first start after this update rewrites the ontology index once; no text is sent to the embedding provider again.
 - `rzm agent next-id` reports an unknown type, unsupported identifier, or invalid path before it builds or refreshes the index. Valid requests still check the latest identifiers.
 - `rzm validate ontology` now reports missing or wrong-type targets in embedded link fields, including assignees on open and completed action items. Existing ontology indexes refresh once on upgrade.

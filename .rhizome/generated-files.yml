@@ -4,7 +4,7 @@ version: 1
 writtenBy:
   version: v0.62.0
   channel: dev
-  commit: 2bcfb89b5
+  commit: abd213a00
 written:
   .agents/skills/action-items/SKILL.md: 409fa2d7d93a2d01
   .agents/skills/agentic-engineering/SKILL.md: f685e304e80d9a49
@@ -123,7 +123,7 @@ written:
   .claude/skills/rhizome/references/views.md: 6eaff5c0db5e3766
   .codex/config.toml#rhizome-sandbox: 54d9924328c49a3b
   .rhizome/modules/action-items/ontology/action-items.graphql: 00df1c82e4584554
-  .rhizome/modules/action-items/recipes/action-items.yaml: 7b7e12dfa5f63abd
+  .rhizome/modules/action-items/recipes/action-items.yaml: 0547f47368dd4c14
   .rhizome/modules/action-items/views/action-items.yaml: 0b15e4b263ebdbc8
   .rhizome/modules/agentic-engineering/actions/decision-record.yaml: c286cb45b626fc84
   .rhizome/modules/agentic-engineering/actions/drift.yaml: 0ead1f9ed2b7a87f
