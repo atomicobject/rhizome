@@ -596,9 +596,8 @@ describe("NotesIssuesHome", () => {
       review: { ...review, state: "applied" },
       result: { ok: true, issueCount: 0, results: [] },
     });
-    renderWithQueryClient(
-      <NotesIssuesHome validationEnvelope={snapshotEnvelope()} onOpenNote={vi.fn()} />,
-    );
+    const props = { validationEnvelope: snapshotEnvelope(), onOpenNote: vi.fn() };
+    const view = renderWithQueryClient(<NotesIssuesHome {...props} />);
 
     fireEvent.click(await screen.findByRole("checkbox"));
     fireEvent.click(screen.getByRole("button", { name: "Stage 1 fix" }));
@@ -611,6 +610,21 @@ describe("NotesIssuesHome", () => {
     expect(save).toBeDisabled();
     fireEvent.click(screen.getByRole("checkbox", { name: /Use this target/ }));
     expect(save).toBeEnabled();
+
+    view.rerender(
+      <NotesIssuesHome
+        {...props}
+        validationEnvelope={{ ...props.validationEnvelope, refreshPending: true }}
+      />,
+    );
+    expect(save).toBeDisabled();
+    expect(screen.getByText("Waiting for validation to finish.")).toBeVisible();
+    view.rerender(<NotesIssuesHome {...props} error={new Error("Validation unavailable")} />);
+    expect(save).toBeDisabled();
+    expect(screen.getByText(/Return to issues and refresh validation/)).toBeVisible();
+    view.rerender(<NotesIssuesHome {...props} />);
+    expect(save).toBeEnabled();
+    expect(screen.getByText("No files change until you save.")).toBeVisible();
     fireEvent.click(save);
     expect(await screen.findByText(/Saved 2 of 2 planned file changes/)).toBeVisible();
     const [apply] = http.requests("POST", "/api/v1/validation/repair-reviews/review-1/apply");

@@ -46,6 +46,7 @@ const count = (total: number, word: string) => `${total} ${word}${total === 1 ? 
 type Props = {
   review: ValidationRepairReview;
   canApply: boolean;
+  validationPending: boolean;
   requestedActionCount: number;
   applying: boolean;
   restoring?: boolean;
@@ -75,6 +76,7 @@ function ChoiceBox({ item, onToggle }: { item: Choice; onToggle: (item: Choice) 
 export function ValidationRepairReviewPanel({
   review,
   canApply,
+  validationPending,
   requestedActionCount,
   applying,
   restoring = false,
@@ -109,6 +111,24 @@ export function ValidationRepairReviewPanel({
 
   const openChoice = choices.find((item) => choiceId(item) === selection.selected);
   const openFile = review.preview.find((file) => fileId(file) === selection.selected);
+
+  function saveStatus() {
+    if (applying || review.state !== "pending") return null;
+
+    if (restoring) return "Checking the saved review…";
+
+    if (onRetryRecovery) return "Retry loading the review before saving.";
+
+    if (!canApply) {
+      return validationPending
+        ? "Waiting for validation to finish."
+        : "Could not verify these fixes. Return to issues and refresh validation.";
+    }
+
+    return open > 0
+      ? `Confirm ${count(open, "more choice")} to enable saving.`
+      : "No files change until you save.";
+  }
 
   return (
     <section className="problems-workspace" aria-label="Repair review">
@@ -226,13 +246,7 @@ export function ValidationRepairReviewPanel({
         </div>
       </Confirmed>
       <div className="ledger-bar" role="region" aria-label="Save fixes">
-        <span role="status">
-          {applied
-            ? null
-            : open > 0
-              ? `Confirm ${count(open, "more choice")} to enable saving.`
-              : "No files change until you save."}
-        </span>
+        <span role="status">{saveStatus()}</span>
         {execution?.replanCommand && (
           <button
             type="button"

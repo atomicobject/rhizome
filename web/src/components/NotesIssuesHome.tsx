@@ -340,11 +340,15 @@ function NotesIssuesHomeContent({
     void stageActions(actionIds);
   };
 
+  const refreshing =
+    refresh.busy || Boolean(envelope?.refreshPending) || envelope?.status === "running";
+
   if (repair.review) {
     return (
       <ValidationRepairReviewPanel
         review={repair.review}
         canApply={repair.canApply}
+        validationPending={!error && (loading || refreshing)}
         requestedActionCount={reviewedSelectionCount || repair.review.actionIds.length}
         applying={repair.busy === "apply"}
         restoring={repair.busy === "restore"}
@@ -408,9 +412,7 @@ function NotesIssuesHomeContent({
         onClearFilters={clearFilters}
         onShowAll={onShowAll}
         onRefresh={refresh.refresh}
-        refreshing={
-          refresh.busy || Boolean(envelope?.refreshPending) || envelope?.status === "running"
-        }
+        refreshing={refreshing}
         refreshError={refresh.error ?? (validationEnvelope ? error : null)}
       >
         {/* These fixes are the whole vault's, so a page of one scope leaves them out. */}
