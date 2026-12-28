@@ -8,24 +8,32 @@ OWNERS = {
 }
 
 
-def owned(answer, check, owner):
-    """Allow a shared owner heading or blank table cells, but never pool several owners."""
+def assignments(answer):
     current = None
-    for line in answer.splitlines():
-        continuation = re.match(r"\s*(?:\|\s*\||(?:[-*+]|\d+[.)])\s+)", line)
-        if continuation:
-            line = line[continuation.end():]
-        for clause in re.split(r"[;.!?]\s+", line):
-            named = [o for o in OWNERS if re.search(rf"\b(?:{o})\b", clause, re.I)]
+    table = False
+    for line in answer_lines(answer):
+        if table != ("|" in line):
+            table = "|" in line
+            current = None
+        bullet = re.match(r"\s*(?:[-*+]|\d+[.)])\s+", line)
+        if bullet:
+            line = line[bullet.end():]
+        separator = r"(?<=\|)[;.!?]\s+(?=\|)" if table else r"[;.!?]\s+"
+        for clause in re.split(separator, line):
+            cells = clause.split("|")
+            named = [(i, owner) for i, cell in enumerate(cells) for owner in OWNERS
+                     if re.search(rf"\b(?:{owner})\b", cell, re.I)]
             if named:
                 current = named[0] if len(named) == 1 else None
-            elif clause.strip() and not continuation:
-                current = None
-            if current == owner and re.search(check, clause, re.I):
-                return True
-    return False
+            elif current and clause.strip() and not bullet:
+                column, _ = current
+                if len(cells) == 1 or column >= len(cells) or cells[column].strip():
+                    current = None
+            if current:
+                yield current[1], clause
 
 
 def check(run):
-    text = answer_columns(run.answer, r"owner|who(?: owes it)?|owes it|owed by|assignee", r"(?:owed )?(?:checks?|tasks?|what)\b")
-    return {f"{check} is with its owner": owned(text, check, owner) for owner, checks in OWNERS.items() for check in checks}
+    rows = list(assignments(run.answer))
+    return {f"{check} is with its owner": {who for who, row in rows if re.search(check, row, re.I)} == {owner}
+            for owner, checks in OWNERS.items() for check in checks}

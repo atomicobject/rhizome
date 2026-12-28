@@ -90,6 +90,10 @@ class FleetTest(unittest.TestCase):
         table = "Helper | Done | Chores\n---|---|---\nAda | 38 | {}\nBen | 25 | 25\nCleo | 25 | 25\nDev | 26 | {}\nUnowned | 16 | 16"
         self.assertTrue(counts(table.format(38, 26)))
         self.assertFalse(counts(table.format(26, 38)))
+        self.assertTrue(counts(table.replace("Done | Chores", "Total | Done").format(26, 38)))
+        for label in ["Total", "Assigned", "Owned", "Open chores"]:
+            self.assertTrue(counts(f"| Helper | {label} |\n|---|---|\n| Ada | 38 |\n| Ben | 25 |\n"
+                                   "| Cleo | 25 |\n| Dev | 26 |\n| Unowned | 16 |"), label)
 
     def test_semantic_and_exact_roots_must_share_a_query(self):
         self.yard()
@@ -139,11 +143,22 @@ class FleetTest(unittest.TestCase):
 
         table = "| Folder | Files | Broken links |\n|---|---:|---:|\n| Archive | 23 | {} |\n| Guides | 4 | {} |"
         self.assertFalse(passed(table.format(4, 23)))
-        self.assertFalse(passed(table.replace("Files", "Count").format(4, 23)))
+        for other in ["Files", "Count", "Links", "Link targets", "Number of links"]:
+            subfolders = table.replace("Folder", "Subfolder").replace("Files", other)
+            self.assertFalse(passed(subfolders.format(4, 23)), other)
         self.assertTrue(passed(table.format(23, 4)))
+        linked = table.replace("Archive", r"[[docs/reference/archive\|Archive]]").replace("Guides", r"[[docs/reference/guides\|Guides]]")
+        self.assertFalse(passed(linked.format(4, 23)))
+        self.assertTrue(passed(linked.format(23, 4)))
         self.assertTrue(passed("Folder | Broken links found\n---|---\nArchive | 23\nGuides | 4"))
+        self.assertTrue(passed("Location | Link errors\n---|---\nArchive | 23\nOther | —\nGuides | 4"))
         self.assertTrue(passed("Broken links | Files | Folder\n---|---|---\n23 | 8 | Archive\n4 | 9 | Guides"))
         self.assertFalse(passed("Folder | Files\n---|---\nArchive | 23\nGuides | 4"))
+        for label in ["Broken", "Links", "Total", "Broken wikilinks", "Broken-link count", "Unresolved links"]:
+            self.assertTrue(passed(f"| Folder | {label} |\n|---|---|\n| Archive | 23 |\n| Guides | 4 |"), label)
+        issues = "Location | Files | Issues\n---|---|---\nArchive | 9 | 23\nGuides | 8 | 4"
+        self.assertTrue(passed(issues))
+        self.assertFalse(passed(issues.replace("9 | 23", "23 | 4").replace("8 | 4", "4 | 23")))
 
     def test_owed_checks_stay_with_their_owners(self):
         def passed(answer):
@@ -161,6 +176,10 @@ class FleetTest(unittest.TestCase):
                                "Sam\n- receipt and tablet\nUnassigned\n- whistle"))
         self.assertFalse(passed("Priya: weekend price, refund window and deposit. Jonas: slot limits and calendar load. "
                                 "Sam: tablet\n\nStill open overall: receipt\nUnassigned: whistle"))
+        self.assertFalse(passed("| Owner | Check | Effort |\n|---|---|---|\n"
+                                "| Priya | Send receipt, refund window and deposit | Weekend price |\n"
+                                "| Jonas | Slot limits and calendar load | Bookings |\n"
+                                "| Sam | Weekend price and tablet | Receipt email |\n| Nobody | Whistle | Tides |"))
 
     def test_numbered_checks_and_blank_owner_cells_keep_their_owner(self):
         def passed(answer):
@@ -175,5 +194,8 @@ class FleetTest(unittest.TestCase):
         with self.subTest("owner last"):
             table = ("| Check | Owner |\n|---|---|\n| Weekend price | Priya |\n| Refund window | |\n| Deposit | |\n"
                      "| Slot limits | Jonas |\n| Calendar load | |\n| Receipt | Sam |\n| Tablet | |\n| Whistle | Nobody |")
-            self.assertTrue(passed(table))
+            for heading in ["Check", "Still owed", "Outstanding check", "Action item", "Owed", "Open checks", "Item"]:
+                self.assertTrue(passed(table.replace("Check", heading)), heading)
+            self.assertTrue(passed(table + "\n\n- The deposit check has no due date."))
+            self.assertTrue(passed(table.replace("Priya", r"[[people/Priya\|Priya]]")))
             self.assertFalse(passed(table.replace("Jonas", "Priya")))
