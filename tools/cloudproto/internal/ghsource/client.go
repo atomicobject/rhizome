@@ -351,18 +351,8 @@ func (c *Client) resolveAndMatchLink(subject string, expected hosted.Link) (User
 	actual := current.ToHostedLink()
 	if actual.UserID != expected.UserID ||
 		subtle.ConstantTimeCompare(actual.Fingerprint[:], expected.Fingerprint[:]) != 1 ||
-		!sameLinkExpiry(actual.Expires, expected.Expires) {
+		!actual.Expires.Equal(expected.Expires) {
 		return UserLink{}, deny("linked github identity changed", nil)
 	}
 	return current, nil
-}
-
-func sameLinkExpiry(a, b time.Time) bool {
-	if a.IsZero() && b.IsZero() {
-		return true
-	}
-	if a.IsZero() || b.IsZero() {
-		return false
-	}
-	return a.Equal(b)
 }

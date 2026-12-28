@@ -11,6 +11,7 @@ import (
 	"log"
 	"net"
 	"net/http"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -328,7 +329,7 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		s.writeError(rw, reject(http.StatusNotFound, "not_found", "NOT_FOUND", "Operation not registered."))
 		return
 	}
-	if !containsMethod(allowed, r.Method) {
+	if !slices.Contains(allowed, r.Method) {
 		s.writeMethodNotAllowed(rw, allowed)
 		return
 	}
@@ -416,9 +417,6 @@ func (s *Server) writeError(w http.ResponseWriter, reqErr *requestError) {
 
 func (s *Server) writeMethodNotAllowed(w http.ResponseWriter, allowed []string) {
 	w.Header().Set("Allow", strings.Join(allowed, ", "))
-	s.writeJSON(w, http.StatusMethodNotAllowed, map[string]any{
-		"error":   "method_not_allowed",
-		"code":    "METHOD_NOT_ALLOWED",
-		"message": "HTTP method is not permitted for this operation.",
-	})
+	s.writeError(w, reject(http.StatusMethodNotAllowed, "method_not_allowed", "METHOD_NOT_ALLOWED",
+		"HTTP method is not permitted for this operation."))
 }

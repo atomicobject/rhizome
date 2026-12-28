@@ -23,7 +23,7 @@ func (m *Managed) Prepare(ctx context.Context, vault, issuerHex string) (map[str
 	if err != nil {
 		return nil, err
 	}
-	readerImage, err := m.resolveReaderImage(ctx, outputs["RepositoryUri"])
+	readerImage, err := m.resolveCachedImage(ctx, outputs["RepositoryUri"], &m.readerImageRef, "reader")
 	if err != nil {
 		return nil, err
 	}
@@ -203,7 +203,7 @@ func (m *Managed) Floor(ctx context.Context, n int) error {
 	if n > HostCapMaxHosts {
 		return errf(ErrHostCap, "requested host floor %d exceeds R2 host cap of %d", n, HostCapMaxHosts)
 	}
-	active, err := m.listActiveReservationTasks(ctx)
+	active, err := m.Reservations(ctx)
 	if err != nil {
 		return err
 	}

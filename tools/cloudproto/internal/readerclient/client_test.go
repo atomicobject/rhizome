@@ -674,14 +674,22 @@ func startRealGuest(
 	onG2C func([]byte) ([][]byte, bool),
 ) (*Client, *maliciousRelayProxy) {
 	t.Helper()
-	rec := newInProcessTestRecipient(t)
-	pg, err := confidential.NewPooledGuest(confidential.PooledGuestConfig{
-		Issuer:        priv.Public().(ed25519.PublicKey),
-		OnBeforeExec:  before,
-		Recipient:     rec,
-		TmpDir:        t.TempDir(),
-		VerifyScratch: func(string) error { return nil },
-	})
+	return startConfiguredGuest(t, priv, confidential.PooledGuestConfig{OnBeforeExec: before}, onC2G, onG2C)
+}
+
+func startConfiguredGuest(
+	t *testing.T,
+	priv ed25519.PrivateKey,
+	cfg confidential.PooledGuestConfig,
+	onC2G func([]byte, bool) ([][]byte, bool),
+	onG2C func([]byte) ([][]byte, bool),
+) (*Client, *maliciousRelayProxy) {
+	t.Helper()
+	cfg.Issuer = priv.Public().(ed25519.PublicKey)
+	cfg.Recipient = newInProcessTestRecipient(t)
+	cfg.TmpDir = t.TempDir()
+	cfg.VerifyScratch = func(string) error { return nil }
+	pg, err := confidential.NewPooledGuest(cfg)
 	if err != nil {
 		t.Fatalf("NewPooledGuest: %v", err)
 	}

@@ -3,7 +3,6 @@ package main
 import (
 	"crypto/sha512"
 	"encoding/binary"
-	"errors"
 	"fmt"
 )
 
@@ -58,14 +57,11 @@ func encodeVaultBinding(run, vault string) ([]byte, error) {
 
 // computeExtendedPCR16 computes the expected SHA-384 PCR16 digest after extending
 // an all-zero PCR16 with the canonical vault binding payload.
-func computeExtendedPCR16(binding []byte) ([pcrSHA384Bytes]byte, error) {
-	if len(binding) == 0 {
-		return [pcrSHA384Bytes]byte{}, errors.New("empty vault binding")
-	}
+func computeExtendedPCR16(binding []byte) [pcrSHA384Bytes]byte {
 	h := sha512.New384()
 	h.Write(zeroPCRDigest[:])
 	h.Write(binding)
 	var out [pcrSHA384Bytes]byte
 	h.Sum(out[:0])
-	return out, nil
+	return out
 }

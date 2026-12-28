@@ -22,6 +22,14 @@ func (p *Pool) runBGHostLaunch(ctx context.Context, token string, snap launchSna
 	}
 }
 
+func (p *Pool) saveLaunches(snap launchSnapshot) {
+	if err := p.store.save(snap); err != nil {
+		p.mu.Lock()
+		p.lastError = err
+		p.mu.Unlock()
+	}
+}
+
 func (p *Pool) executeHostLaunch(ctx context.Context, token string, snap launchSnapshot) (string, error) {
 	// Persist the client token before invoking the provider so a crash or lost reply stays bounded.
 	if err := p.store.save(snap); err != nil {
@@ -67,11 +75,7 @@ func (p *Pool) executeHostLaunch(ctx context.Context, token string, snap launchS
 			p.notifyLocked()
 			p.mu.Unlock()
 
-			if saveErr := p.store.save(postSnap); saveErr != nil {
-				p.mu.Lock()
-				p.lastError = saveErr
-				p.mu.Unlock()
-			}
+			p.saveLaunches(postSnap)
 			return "", err
 		}
 
@@ -83,11 +87,7 @@ func (p *Pool) executeHostLaunch(ctx context.Context, token string, snap launchS
 		p.notifyLocked()
 		p.mu.Unlock()
 
-		if saveErr := p.store.save(postSnap); saveErr != nil {
-			p.mu.Lock()
-			p.lastError = saveErr
-			p.mu.Unlock()
-		}
+		p.saveLaunches(postSnap)
 		return "", err
 	}
 
@@ -125,11 +125,7 @@ func (p *Pool) executeHostLaunch(ctx context.Context, token string, snap launchS
 	p.notifyLocked()
 	p.mu.Unlock()
 
-	if saveErr := p.store.save(postSnap); saveErr != nil {
-		p.mu.Lock()
-		p.lastError = saveErr
-		p.mu.Unlock()
-	}
+	p.saveLaunches(postSnap)
 	for _, dg := range sparesToDestroy {
 		_ = p.destroySlotGuest(dg.hostID, dg.slotIdx, dg.guest, true)
 	}
@@ -261,11 +257,7 @@ func (p *Pool) executeTerminateHost(ctx context.Context, hostID string) error {
 	p.mu.Unlock()
 
 	if postSnap != nil {
-		if saveErr := p.store.save(*postSnap); saveErr != nil {
-			p.mu.Lock()
-			p.lastError = saveErr
-			p.mu.Unlock()
-		}
+		p.saveLaunches(*postSnap)
 	}
 	return nil
 }

@@ -230,7 +230,6 @@ func TestPolicyStateStoreReconcilesAmbiguousRetryAndConcurrentRestore(t *testing
 	// S39: Simulate concurrent generation advance deleting v1 chunks while a
 	// reader had just read v1 metadata -> Restore retries on v2 and succeeds!
 	v1Meta := base.items["state/vaults/catalog.sqlite"]
-	v1WID := v1Meta["write_id"].(*types.AttributeValueMemberS).Value
 	// Advance to v2 & v3 so v1's chunk gets pruned.
 	_ = os.WriteFile(catPath, []byte("gen-2"), 0o600)
 	if err := st.Sync(context.Background(), dir); err != nil {
@@ -252,7 +251,6 @@ func TestPolicyStateStoreReconcilesAmbiguousRetryAndConcurrentRestore(t *testing
 			return nil
 		},
 	}
-	_ = v1WID
 	rStore, _ := NewPolicyStateStore(racy, "policy-state")
 	dirRacy := t.TempDir()
 	if err := rStore.Restore(context.Background(), dirRacy); err != nil {

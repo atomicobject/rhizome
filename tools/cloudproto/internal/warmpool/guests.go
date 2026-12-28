@@ -164,16 +164,9 @@ func (p *Pool) executeBootClaim(ctx context.Context, vault, releaseID string, re
 	p.mu.Lock()
 	h := p.hosts[hostID]
 	now := p.now()
-	if p.closed || ctx.Err() != nil {
+	if p.closed || ctx.Err() != nil || h == nil || h.state == HostStateUnhealthy || h.state == HostStateTerminating {
 		mustDestroy = true
 		closedAbort = p.closed
-		if h != nil && slotIdx >= 0 && slotIdx < len(h.slots) {
-			s := &h.slots[slotIdx]
-			s.state = slotDestroying
-			s.replacing = false
-		}
-	} else if h == nil || h.state == HostStateUnhealthy || h.state == HostStateTerminating {
-		mustDestroy = true
 		if h != nil && slotIdx >= 0 && slotIdx < len(h.slots) {
 			s := &h.slots[slotIdx]
 			s.state = slotDestroying

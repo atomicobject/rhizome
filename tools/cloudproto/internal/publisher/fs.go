@@ -334,8 +334,7 @@ func (p *Publisher) saveCleanBaseline(head string, files map[string]string) erro
 	}
 	var headPtr *string
 	if head != "" {
-		h := head
-		headPtr = &h
+		headPtr = &head
 	}
 	payload, err := json.Marshal(cleanBaseline{Version: 1, Head: headPtr, Files: files})
 	if err != nil {

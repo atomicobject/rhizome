@@ -104,14 +104,7 @@ func parseStrictArray(dec *json.Decoder, depth, maxDepth int) ([]any, error) {
 }
 
 func extractPositiveInt(obj map[string]any, key string) (int64, bool) {
-	if obj == nil {
-		return 0, false
-	}
-	v, ok := obj[key]
-	if !ok {
-		return 0, false
-	}
-	return asPositiveInt(v)
+	return asPositiveInt(obj[key])
 }
 
 func extractOptPositiveInt(obj map[string]any, key string) (int64, bool) {
@@ -139,9 +132,6 @@ func asNonNegativeInt(v any) (int64, bool) {
 		return 0, false
 	}
 	s := string(num)
-	if len(s) == 0 {
-		return 0, false
-	}
 	for i := 0; i < len(s); i++ {
 		if s[i] < '0' || s[i] > '9' {
 			return 0, false
@@ -160,9 +150,6 @@ func asMap(v any) map[string]any {
 }
 
 func extractNonEmptyString(obj map[string]any, key string) (string, bool) {
-	if obj == nil {
-		return "", false
-	}
 	s, ok := obj[key].(string)
 	if !ok || s == "" {
 		return "", false

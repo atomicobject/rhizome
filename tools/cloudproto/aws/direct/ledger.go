@@ -4,6 +4,8 @@ import (
 	"encoding/json"
 	"os"
 	"path/filepath"
+
+	"github.com/atomicobject/rhizome/tools/cloudproto/aws/direct/hostagent"
 )
 
 type ledgerStore struct {
@@ -54,34 +56,7 @@ func (s *ledgerStore) Save(ledger Ledger) error {
 	if err := os.MkdirAll(filepath.Dir(s.path), 0o700); err != nil {
 		return err
 	}
-	payload, err := json.MarshalIndent(ledger, "", "  ")
-	if err != nil {
-		return err
-	}
-	payload = append(payload, '\n')
-	tmp := s.path + ".tmp"
-	f, err := os.OpenFile(tmp, os.O_CREATE|os.O_WRONLY|os.O_TRUNC, 0o600)
-	if err != nil {
-		return err
-	}
-	_, wErr := f.Write(payload)
-	sErr := f.Sync()
-	cErr := f.Close()
-	if wErr != nil || sErr != nil || cErr != nil {
-		_ = os.Remove(tmp)
-		if wErr != nil {
-			return wErr
-		}
-		if sErr != nil {
-			return sErr
-		}
-		return cErr
-	}
-	if err := os.Rename(tmp, s.path); err != nil {
-		_ = os.Remove(tmp)
-		return err
-	}
-	return nil
+	return hostagent.ReplaceJSONFile(s.path, ledger)
 }
 
 func (s *ledgerStore) Remove() error {

@@ -6,6 +6,7 @@ import (
 	"crypto/tls"
 	"errors"
 	"fmt"
+	"net"
 	"net/netip"
 	"time"
 
@@ -72,18 +73,18 @@ func stop(d *direct.Direct, handle string) error {
 }
 
 func boot(d *direct.Direct, hosts map[string]netip.AddrPort, cfg *tls.Config, signer ed25519.PrivateKey) func(context.Context, string, int) (hosted.Guest, error) {
-	return bootWithFactory(d, hosts, cfg, func(ctx context.Context, conn *tls.Conn) (hosted.Guest, error) {
+	return bootWithFactory(d, hosts, cfg, func(ctx context.Context, conn net.Conn) (hosted.Guest, error) {
 		return readerclient.New(ctx, conn, signer)
 	})
 }
 
 func bootRemote(d *direct.Direct, hosts map[string]netip.AddrPort, cfg *tls.Config, remote readerclient.TranscriptSigner) func(context.Context, string, int) (hosted.Guest, error) {
-	return bootWithFactory(d, hosts, cfg, func(ctx context.Context, conn *tls.Conn) (hosted.Guest, error) {
+	return bootWithFactory(d, hosts, cfg, func(ctx context.Context, conn net.Conn) (hosted.Guest, error) {
 		return readerclient.NewWithRemoteIssuer(ctx, conn, remote)
 	})
 }
 
-func bootWithFactory(d *direct.Direct, hosts map[string]netip.AddrPort, cfg *tls.Config, factory func(context.Context, *tls.Conn) (hosted.Guest, error)) func(context.Context, string, int) (hosted.Guest, error) {
+func bootWithFactory(d *direct.Direct, hosts map[string]netip.AddrPort, cfg *tls.Config, factory func(context.Context, net.Conn) (hosted.Guest, error)) func(context.Context, string, int) (hosted.Guest, error) {
 	return func(ctx context.Context, id string, _ int) (hosted.Guest, error) {
 		ctx, cancel := context.WithTimeout(ctx, 2*time.Minute)
 		defer cancel()
@@ -102,12 +103,7 @@ func bootWithFactory(d *direct.Direct, hosts map[string]netip.AddrPort, cfg *tls
 		if err != nil {
 			return g, err
 		}
-		tlsConn, ok := conn.(*tls.Conn)
-		if !ok {
-			conn.Close()
-			return g, hosted.ErrDenied
-		}
-		client, err := factory(ctx, tlsConn)
+		client, err := factory(ctx, conn)
 		if err != nil {
 			conn.Close()
 			return g, err

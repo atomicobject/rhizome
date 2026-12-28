@@ -197,36 +197,19 @@ func (c *RunCleaner) listOwnedTaskDefinitions(ctx context.Context, statuses ...e
 	seen := make(map[string]struct{})
 
 	for _, status := range statuses {
-		for _, family := range families {
-			var nextToken *string
-			for {
-				out, err := c.clients.ECS.ListTaskDefinitions(ctx, &ecs.ListTaskDefinitionsInput{
-					FamilyPrefix: aws.String(family),
-					Status:       status,
-					NextToken:    nextToken,
-				})
-				if err != nil {
-					return nil, err
-				}
-				for _, arn := range out.TaskDefinitionArns {
-					if _, dup := seen[arn]; !dup && IsOwnedTaskDefinitionARN(arn, c.account, c.run) {
-						seen[arn] = struct{}{}
-						candidates = append(candidates, ownedTaskDefinition{ARN: arn, Status: string(status)})
-					}
-				}
-				if out.NextToken == nil || *out.NextToken == "" {
-					break
-				}
-				nextToken = out.NextToken
-			}
-		}
+		passes := len(families)
 		if status == ecstypes.TaskDefinitionStatusDeleteInProgress {
+			// List all families last to catch deleting revisions missing from the family list.
+			passes++
+		}
+		for i := range passes {
 			var nextToken *string
 			for {
-				out, err := c.clients.ECS.ListTaskDefinitions(ctx, &ecs.ListTaskDefinitionsInput{
-					Status:    ecstypes.TaskDefinitionStatusDeleteInProgress,
-					NextToken: nextToken,
-				})
+				input := &ecs.ListTaskDefinitionsInput{Status: status, NextToken: nextToken}
+				if i < len(families) {
+					input.FamilyPrefix = aws.String(families[i])
+				}
+				out, err := c.clients.ECS.ListTaskDefinitions(ctx, input)
 				if err != nil {
 					return nil, err
 				}

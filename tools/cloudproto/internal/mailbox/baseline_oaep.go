@@ -7,7 +7,6 @@ import (
 	"crypto/rand"
 	"crypto/rsa"
 	"crypto/sha256"
-	"crypto/x509"
 	"errors"
 	"fmt"
 	"io"
@@ -79,16 +78,9 @@ func WrapTestOAEP(vaultKey [32]byte) WrapFunc {
 		if err != nil {
 			return nil, err
 		}
-		if err := readerwire.ValidateRSAPublicKeySPKI(pubDER); err != nil {
-			return nil, fmt.Errorf("%w: test recipient key is not valid RSA", ErrAuthentication)
-		}
-		parsed, err := x509.ParsePKIXPublicKey(pubDER)
+		rsaPub, err := readerwire.ParseRSAPublicKeySPKI(pubDER)
 		if err != nil {
-			return nil, fmt.Errorf("%w: parse test recipient key failed", ErrAuthentication)
-		}
-		rsaPub, ok := parsed.(*rsa.PublicKey)
-		if !ok {
-			return nil, fmt.Errorf("%w: test recipient key is not RSA", ErrAuthentication)
+			return nil, fmt.Errorf("%w: test recipient key is not valid RSA", ErrAuthentication)
 		}
 		payload := keyCopy[:]
 		if challenge != nil {
@@ -203,20 +195,6 @@ func readBoundedLineWithNL(r *bufio.Reader, maxBytes int) ([]byte, bool, error) 
 	}
 }
 
-func writeAllBytes(w io.Writer, data []byte) error {
-	for len(data) > 0 {
-		n, err := w.Write(data)
-		if err != nil {
-			return err
-		}
-		if n == 0 {
-			return io.ErrShortWrite
-		}
-		data = data[n:]
-	}
-	return nil
-}
-
 func bridgeUnixToGuest(
 	ln net.Listener,
 	guestStdin io.Writer,
@@ -244,14 +222,14 @@ func bridgeUnixToGuest(
 		if err != nil || eof {
 			return
 		}
-		if err := writeAllBytes(guestStdin, reqLine); err != nil {
+		if _, err := guestStdin.Write(reqLine); err != nil {
 			return
 		}
 		replyLine, eof, err := readBoundedLineWithNL(guestReader, readerwire.MaxLineBytes)
 		if err != nil || eof {
 			return
 		}
-		if err := writeAllBytes(conn, replyLine); err != nil {
+		if _, err := conn.Write(replyLine); err != nil {
 			return
 		}
 	}

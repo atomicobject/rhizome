@@ -92,7 +92,7 @@ func TestSyncingHandlerQuarantinesTaskOnPersistenceFailure(t *testing.T) {
 		_, _ = w.Write([]byte(`{"ok":true}`))
 	})
 	fatalCalled := false
-	h := newSyncingHandler(inner, st, dir, func(error) { fatalCalled = true })
+	h := newStateSyncGuard(st, dir, func(error) { fatalCalled = true }).Wrap(inner)
 
 	readReq := httptest.NewRequest(http.MethodGet, "https://d1.cloudfront.net/api/me", nil)
 	readRec := httptest.NewRecorder()
@@ -132,7 +132,7 @@ func TestSyncingHandlerPanicDoesNotLeakReadLock(t *testing.T) {
 		}
 		w.WriteHeader(http.StatusOK)
 	})
-	h := newSyncingHandler(inner, st, dir, nil)
+	h := newStateSyncGuard(st, dir, nil).Wrap(inner)
 
 	// Mimic net/http.Server recovering a handler panic on a local-read route.
 	func() {

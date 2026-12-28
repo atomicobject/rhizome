@@ -13,7 +13,6 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"net"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -38,41 +37,11 @@ func startRealE2EGuest(
 	onG2C func([]byte) ([][]byte, bool),
 ) (*Client, *maliciousRelayProxy) {
 	t.Helper()
-	rec := newInProcessTestRecipient(t)
-	pg, err := confidential.NewPooledGuest(confidential.PooledGuestConfig{
-		Issuer:             issuerPriv.Public().(ed25519.PublicKey),
+	return startConfiguredGuest(t, issuerPriv, confidential.PooledGuestConfig{
 		PolicySigner:       policyPub,
 		DeliveryGatePubKey: deliveryGatePub,
 		BundleDigest:       bundleDigest,
-		Recipient:          rec,
-		TmpDir:             t.TempDir(),
-		VerifyScratch:      func(string) error { return nil },
-	})
-	if err != nil {
-		t.Fatalf("NewPooledGuest: %v", err)
-	}
-	guestConn, relayConn := net.Pipe()
-	ctx, cancel := context.WithCancel(context.Background())
-	done := make(chan struct{})
-	go func() {
-		defer close(done)
-		_ = pg.ServeStdio(ctx, guestConn, guestConn)
-		_ = guestConn.Close()
-	}()
-	proxy := startMaliciousRelayProxy(relayConn, onC2G, onG2C)
-	t.Cleanup(func() {
-		cancel()
-		proxy.close()
-		_ = guestConn.Close()
-		<-done
-		_ = pg.Close()
-	})
-	guest, err := New(context.Background(), proxy.clientStream, issuerPriv)
-	if err != nil {
-		t.Fatalf("New over real pooled guest: %v", err)
-	}
-	t.Cleanup(func() { _ = guest.Close() })
-	return guest.(*Client), proxy
+	}, onC2G, onG2C)
 }
 
 func TestE2ERelayIdentityGuardsAndRevocationAtDelivery(t *testing.T) {
@@ -89,6 +58,95 @@ func TestE2ERelayIdentityGuardsAndRevocationAtDelivery(t *testing.T) {
 	cli := buildTestCLI(t)
 	vaultKey, ct, probes := buildTestSnapshot(t, cli, "alpha", "r1", 4)
 	bundleDigest := "sha256:bundle-alpha-test"
+
+	type browserSession struct {
+		binding    readerwire.SessionBinding
+		id, viewer string
+		keys       readerwire.E2ESessionKeys
+	}
+	finishHandshake := func(
+		t *testing.T, binding readerwire.SessionBinding, e2eSessID, viewer string,
+		browserECDH *ecdh.PrivateKey, browserNonce [32]byte, hsResp E2EHandshakeResponse, e2ePub []byte,
+	) browserSession {
+		t.Helper()
+		vmNonceSlice, _ := readerwire.DecodeBase64Exact(hsResp.VMNonce, 32)
+		vmECDHBytes, _ := readerwire.DecodeBase64Exact(hsResp.VMECDHPub, 65)
+		vmSignBytes, _ := readerwire.DecodeBase64Exact(hsResp.VMSignPub, 65)
+		if e2ePub != nil && !bytes.Equal(vmSignBytes, e2ePub) {
+			t.Fatal("handshake vm_sign_pub does not match attested E2EPublicKey")
+		}
+		var vmNonce [32]byte
+		copy(vmNonce[:], vmNonceSlice)
+		transcript := readerwire.E2EHandshakeTranscript(readerwire.E2EHandshakeParams{
+			Vault:          binding.Vault,
+			Revision:       binding.Revision,
+			Lease:          binding.Lease,
+			Generation:     binding.Generation,
+			BundleDigest:   bundleDigest,
+			E2ESessionID:   e2eSessID,
+			BrowserNonce:   browserNonce,
+			VMNonce:        vmNonce,
+			BrowserECDHPub: browserECDH.PublicKey().Bytes(),
+			VMECDHPub:      vmECDHBytes,
+			VMSignPub:      vmSignBytes,
+		})
+		if e2ePub != nil {
+			sigBytes, _ := readerwire.DecodeBase64Exact(hsResp.Signature, 64)
+			vmPubParsed, _ := readerwire.ParseP256PublicKeyRaw(vmSignBytes)
+			if !readerwire.VerifyP256Raw(vmPubParsed, transcript, sigBytes) {
+				t.Fatal("handshake signature invalid")
+			}
+		}
+		vmECDHPub, _ := readerwire.ParseP256ECDHPublicKeyRaw(vmECDHBytes)
+		shared, _ := browserECDH.ECDH(vmECDHPub)
+		keys, err := readerwire.DeriveE2ESessionKeys(shared, transcript)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return browserSession{binding: binding, id: e2eSessID, viewer: viewer, keys: keys}
+	}
+
+	makeSearchRequest := func(t *testing.T, session browserSession, seq uint64, value string, sealResp *bool) (E2ERelayRequest, [32]byte, [16]byte) {
+		t.Helper()
+		binding, keys := session.binding, session.keys
+		var reqNonce [16]byte
+		_, _ = rand.Read(reqNonce[:])
+		digest := readerwire.E2ERequestDigest(readerwire.ActionSearch, value, reqNonce)
+		nowMS := time.Now().UnixMilli()
+		permit := readerwire.SignE2EPermit(policyPriv, readerwire.E2EPermitParams{
+			Vault:         binding.Vault,
+			Revision:      binding.Revision,
+			Lease:         binding.Lease,
+			Generation:    binding.Generation,
+			Viewer:        session.viewer,
+			E2ESessionID:  session.id,
+			Operation:     readerwire.ActionSearch,
+			RequestDigest: digest,
+			Seq:           seq,
+			RequestNonce:  reqNonce,
+			IssuedAtMS:    nowMS - 1000,
+			ExpiresAtMS:   nowMS + 30_000,
+		})
+		payload := map[string]any{"permit": permit, "value": value}
+		if sealResp != nil {
+			payload["seal_response"] = *sealResp
+		}
+		inner, _ := json.Marshal(payload)
+		ctBytes, err := readerwire.SealAESGCM(
+			keys.B2GKey,
+			readerwire.DeriveE2ENonce(keys.B2GIV, readerwire.DirE2EB2G, seq),
+			inner,
+			readerwire.E2ERequestAAD(binding.Vault, binding.Revision, binding.Lease, binding.Generation, session.id, bundleDigest, seq),
+		)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return E2ERelayRequest{
+			E2ESessionID: session.id,
+			Seq:          seq,
+			Ciphertext:   base64.StdEncoding.EncodeToString(ctBytes),
+		}, digest, reqNonce
+	}
 
 	t.Run("tampered e2e_public_key in assign response is rejected before wrap", func(t *testing.T) {
 		impostorECDSA, _ := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
@@ -179,83 +237,13 @@ func TestE2ERelayIdentityGuardsAndRevocationAtDelivery(t *testing.T) {
 		if err != nil {
 			t.Fatalf("E2EHandshake: %v", err)
 		}
-		vmNonceSlice, _ := readerwire.DecodeBase64Exact(hsResp.VMNonce, 32)
-		vmECDHBytes, _ := readerwire.DecodeBase64Exact(hsResp.VMECDHPub, 65)
-		vmSignBytes, _ := readerwire.DecodeBase64Exact(hsResp.VMSignPub, 65)
-		sigBytes, _ := readerwire.DecodeBase64Exact(hsResp.Signature, 64)
-		if !bytes.Equal(vmSignBytes, e2ePub) {
-			t.Fatal("handshake vm_sign_pub does not match attested E2EPublicKey")
-		}
-		var vmNonce [32]byte
-		copy(vmNonce[:], vmNonceSlice)
-		transcript := readerwire.E2EHandshakeTranscript(readerwire.E2EHandshakeParams{
-			Vault:          binding.Vault,
-			Revision:       binding.Revision,
-			Lease:          binding.Lease,
-			Generation:     binding.Generation,
-			BundleDigest:   bundleDigest,
-			E2ESessionID:   e2eSessID,
-			BrowserNonce:   browserNonce,
-			VMNonce:        vmNonce,
-			BrowserECDHPub: browserECDH.PublicKey().Bytes(),
-			VMECDHPub:      vmECDHBytes,
-			VMSignPub:      vmSignBytes,
-		})
-		vmPubParsed, _ := readerwire.ParseP256PublicKeyRaw(vmSignBytes)
-		if !readerwire.VerifyP256Raw(vmPubParsed, transcript, sigBytes) {
-			t.Fatal("handshake signature invalid")
-		}
-		vmECDHPub, _ := readerwire.ParseP256ECDHPublicKeyRaw(vmECDHBytes)
-		shared, _ := browserECDH.ECDH(vmECDHPub)
-		keys, err := readerwire.DeriveE2ESessionKeys(shared, transcript)
-		if err != nil {
-			t.Fatal(err)
-		}
-
-		makeSealedReq := func(seq uint64, op, value string, sealResp bool) (E2ERelayRequest, [32]byte, [16]byte) {
-			var reqNonce [16]byte
-			_, _ = rand.Read(reqNonce[:])
-			digest := readerwire.E2ERequestDigest(op, value, reqNonce)
-			nowMS := time.Now().UnixMilli()
-			permit := readerwire.SignE2EPermit(policyPriv, readerwire.E2EPermitParams{
-				Vault:         binding.Vault,
-				Revision:      binding.Revision,
-				Lease:         binding.Lease,
-				Generation:    binding.Generation,
-				Viewer:        "alice",
-				E2ESessionID:  e2eSessID,
-				Operation:     op,
-				RequestDigest: digest,
-				Seq:           seq,
-				RequestNonce:  reqNonce,
-				IssuedAtMS:    nowMS - 1000,
-				ExpiresAtMS:   nowMS + 30_000,
-			})
-			inner, _ := json.Marshal(map[string]any{
-				"permit":        permit,
-				"value":         value,
-				"seal_response": sealResp,
-			})
-			ctBytes, err := readerwire.SealAESGCM(
-				keys.B2GKey,
-				readerwire.DeriveE2ENonce(keys.B2GIV, readerwire.DirE2EB2G, seq),
-				inner,
-				readerwire.E2ERequestAAD(binding.Vault, binding.Revision, binding.Lease, binding.Generation, e2eSessID, bundleDigest, seq),
-			)
-			if err != nil {
-				t.Fatal(err)
-			}
-			return E2ERelayRequest{
-				E2ESessionID: e2eSessID,
-				Seq:          seq,
-				Ciphertext:   base64.StdEncoding.EncodeToString(ctBytes),
-			}, digest, reqNonce
-		}
+		session := finishHandshake(t, binding, e2eSessID, "alice", browserECDH, browserNonce, hsResp, e2ePub)
+		keys := session.keys
 
 		// Revocation between dispatch (call 1) and delivery (call 2) MUST withhold response + wrapped_key!
 		revoked := errors.New("viewer revoked before delivery")
 		calls := 0
-		req1, _, _ := makeSealedReq(1, readerwire.ActionSearch, probes[0].query, true)
+		req1, _, _ := makeSearchRequest(t, session, 1, probes[0].query, new(true))
 		resp1, err := c.E2ERelay(context.Background(), req1, func(context.Context) error {
 			calls++
 			if calls == 2 {
@@ -270,7 +258,7 @@ func TestE2ERelayIdentityGuardsAndRevocationAtDelivery(t *testing.T) {
 		// Gate-protected sealed response: hostile relay captures raw {ciphertext, wrapped_key}
 		// BEFORE DeliveryGate runs and forwards it directly to a revoked browser -> MUST FAIL!
 		// Authorized DeliveryGateUnwrap strips outer gate layer -> browser decrypts exact plaintext!
-		reqSealed, dSealed, nSealed := makeSealedReq(5, readerwire.ActionSearch, probes[0].query, true)
+		reqSealed, dSealed, nSealed := makeSearchRequest(t, session, 5, probes[0].query, new(true))
 		rawCapturedResp, err := c.E2ERelay(context.Background(), reqSealed, noopAuthorize)
 		if err != nil || rawCapturedResp.Ciphertext == "" || rawCapturedResp.WrappedKey == "" {
 			t.Fatalf("sealed E2ERelay failed: resp=%+v err=%v", rawCapturedResp, err)
@@ -383,7 +371,7 @@ func TestE2ERelayIdentityGuardsAndRevocationAtDelivery(t *testing.T) {
 
 		// Attempting seal_response=false against a gated guest MUST be refused with ErrAuthentication
 		// so a viewer cannot opt out of delivery-gate revocation enforcement.
-		optOutReq, _, _ := makeSealedReq(99, readerwire.ActionSearch, probes[0].query, false)
+		optOutReq, _, _ := makeSearchRequest(t, session, 99, probes[0].query, new(false))
 		if _, err := c.E2ERelay(context.Background(), optOutReq, noopAuthorize); !errors.Is(err, ErrAuthentication) {
 			t.Fatalf("gated guest allowed seal_response=false opt-out: got %v, want ErrAuthentication", err)
 		}
@@ -415,7 +403,7 @@ func TestE2ERelayIdentityGuardsAndRevocationAtDelivery(t *testing.T) {
 			go func(idx int) {
 				defer wg.Done()
 				seq := uint64(idx + 2)
-				e2eReq, d, n := makeSealedReq(seq, readerwire.ActionSearch, probes[idx].query, true)
+				e2eReq, d, n := makeSearchRequest(t, session, seq, probes[idx].query, new(true))
 				rawResp, err := c.E2ERelay(context.Background(), e2eReq, noopAuthorize)
 				if err != nil {
 					errCh <- fmt.Errorf("E2ERelay %d failed: %v", idx, err)
@@ -552,64 +540,10 @@ func TestE2ERelayIdentityGuardsAndRevocationAtDelivery(t *testing.T) {
 		}
 
 		binding := c.Binding()
-		vmNonceSlice, _ := readerwire.DecodeBase64Exact(hs2Resp.VMNonce, 32)
-		vmECDHBytes, _ := readerwire.DecodeBase64Exact(hs2Resp.VMECDHPub, 65)
-		vmSignBytes, _ := readerwire.DecodeBase64Exact(hs2Resp.VMSignPub, 65)
-		var vmNonce [32]byte
-		copy(vmNonce[:], vmNonceSlice)
-		transcript := readerwire.E2EHandshakeTranscript(readerwire.E2EHandshakeParams{
-			Vault:          binding.Vault,
-			Revision:       binding.Revision,
-			Lease:          binding.Lease,
-			Generation:     binding.Generation,
-			BundleDigest:   bundleDigest,
-			E2ESessionID:   "survivor-hs",
-			BrowserNonce:   hs2Nonce,
-			VMNonce:        vmNonce,
-			BrowserECDHPub: hs2ECDH.PublicKey().Bytes(),
-			VMECDHPub:      vmECDHBytes,
-			VMSignPub:      vmSignBytes,
-		})
-		vmECDHPub, _ := readerwire.ParseP256ECDHPublicKeyRaw(vmECDHBytes)
-		shared, _ := hs2ECDH.ECDH(vmECDHPub)
-		keys, err := readerwire.DeriveE2ESessionKeys(shared, transcript)
-		if err != nil {
-			t.Fatal(err)
-		}
-
-		var reqNonce [16]byte
-		_, _ = rand.Read(reqNonce[:])
-		digest := readerwire.E2ERequestDigest(readerwire.ActionSearch, probes[0].query, reqNonce)
-		nowMS := time.Now().UnixMilli()
-		permit := readerwire.SignE2EPermit(policyPriv, readerwire.E2EPermitParams{
-			Vault:         binding.Vault,
-			Revision:      binding.Revision,
-			Lease:         binding.Lease,
-			Generation:    binding.Generation,
-			Viewer:        "bob",
-			E2ESessionID:  "survivor-hs",
-			Operation:     readerwire.ActionSearch,
-			RequestDigest: digest,
-			Seq:           1,
-			RequestNonce:  reqNonce,
-			IssuedAtMS:    nowMS - 1000,
-			ExpiresAtMS:   nowMS + 30_000,
-		})
-		inner, _ := json.Marshal(map[string]any{"permit": permit, "value": probes[0].query})
-		ctBytes, err := readerwire.SealAESGCM(
-			keys.B2GKey,
-			readerwire.DeriveE2ENonce(keys.B2GIV, readerwire.DirE2EB2G, 1),
-			inner,
-			readerwire.E2ERequestAAD(binding.Vault, binding.Revision, binding.Lease, binding.Generation, "survivor-hs", bundleDigest, 1),
-		)
-		if err != nil {
-			t.Fatal(err)
-		}
-		relayResp, err := c.E2ERelay(context.Background(), E2ERelayRequest{
-			E2ESessionID: "survivor-hs",
-			Seq:          1,
-			Ciphertext:   base64.StdEncoding.EncodeToString(ctBytes),
-		}, noopAuthorize)
+		session := finishHandshake(t, binding, "survivor-hs", "bob", hs2ECDH, hs2Nonce, hs2Resp, nil)
+		keys := session.keys
+		req, digest, reqNonce := makeSearchRequest(t, session, 1, probes[0].query, nil)
+		relayResp, err := c.E2ERelay(context.Background(), req, noopAuthorize)
 		if err != nil {
 			t.Fatalf("survivor E2ERelay failed: %v", err)
 		}
@@ -670,68 +604,10 @@ func TestE2ERelayIdentityGuardsAndRevocationAtDelivery(t *testing.T) {
 			t.Fatalf("E2EHandshake: %v", err)
 		}
 		binding := c.Binding()
-		vmNonceSlice, _ := readerwire.DecodeBase64Exact(hsResp.VMNonce, 32)
-		vmECDHBytes, _ := readerwire.DecodeBase64Exact(hsResp.VMECDHPub, 65)
-		vmSignBytes, _ := readerwire.DecodeBase64Exact(hsResp.VMSignPub, 65)
-		var vmNonce [32]byte
-		copy(vmNonce[:], vmNonceSlice)
-		transcript := readerwire.E2EHandshakeTranscript(readerwire.E2EHandshakeParams{
-			Vault:          binding.Vault,
-			Revision:       binding.Revision,
-			Lease:          binding.Lease,
-			Generation:     binding.Generation,
-			BundleDigest:   bundleDigest,
-			E2ESessionID:   "cancel-retry-sess",
-			BrowserNonce:   hsNonce,
-			VMNonce:        vmNonce,
-			BrowserECDHPub: hsECDH.PublicKey().Bytes(),
-			VMECDHPub:      vmECDHBytes,
-			VMSignPub:      vmSignBytes,
-		})
-		vmECDHPub, _ := readerwire.ParseP256ECDHPublicKeyRaw(vmECDHBytes)
-		shared, _ := hsECDH.ECDH(vmECDHPub)
-		keys, err := readerwire.DeriveE2ESessionKeys(shared, transcript)
-		if err != nil {
-			t.Fatal(err)
-		}
+		session := finishHandshake(t, binding, "cancel-retry-sess", "alice", hsECDH, hsNonce, hsResp, nil)
+		keys := session.keys
 
-		makeSeqReq := func(seq uint64) (E2ERelayRequest, [32]byte, [16]byte) {
-			var reqNonce [16]byte
-			_, _ = rand.Read(reqNonce[:])
-			digest := readerwire.E2ERequestDigest(readerwire.ActionSearch, probes[0].query, reqNonce)
-			nowMS := time.Now().UnixMilli()
-			permit := readerwire.SignE2EPermit(policyPriv, readerwire.E2EPermitParams{
-				Vault:         binding.Vault,
-				Revision:      binding.Revision,
-				Lease:         binding.Lease,
-				Generation:    binding.Generation,
-				Viewer:        "alice",
-				E2ESessionID:  "cancel-retry-sess",
-				Operation:     readerwire.ActionSearch,
-				RequestDigest: digest,
-				Seq:           seq,
-				RequestNonce:  reqNonce,
-				IssuedAtMS:    nowMS - 1000,
-				ExpiresAtMS:   nowMS + 30_000,
-			})
-			inner, _ := json.Marshal(map[string]any{"permit": permit, "value": probes[0].query})
-			ctBytes, err := readerwire.SealAESGCM(
-				keys.B2GKey,
-				readerwire.DeriveE2ENonce(keys.B2GIV, readerwire.DirE2EB2G, seq),
-				inner,
-				readerwire.E2ERequestAAD(binding.Vault, binding.Revision, binding.Lease, binding.Generation, "cancel-retry-sess", bundleDigest, seq),
-			)
-			if err != nil {
-				t.Fatal(err)
-			}
-			return E2ERelayRequest{
-				E2ESessionID: "cancel-retry-sess",
-				Seq:          seq,
-				Ciphertext:   base64.StdEncoding.EncodeToString(ctBytes),
-			}, digest, reqNonce
-		}
-
-		req1, _, _ := makeSeqReq(1)
+		req1, _, _ := makeSearchRequest(t, session, 1, probes[0].query, nil)
 		cancelCtx, cancel := context.WithCancel(context.Background())
 		defer cancel()
 		req1Done := make(chan error, 1)
@@ -754,7 +630,7 @@ func TestE2ERelayIdentityGuardsAndRevocationAtDelivery(t *testing.T) {
 
 		// Deliver the late reply and confirm the pooled session stays healthy for subsequent requests.
 		close(releaseReply)
-		req2, d2, n2 := makeSeqReq(2)
+		req2, d2, n2 := makeSearchRequest(t, session, 2, probes[0].query, nil)
 		resp2, err := c.E2ERelay(context.Background(), req2, noopAuthorize)
 		if err != nil {
 			t.Fatalf("subsequent E2ERelay after cancelled peer failed: %v", err)

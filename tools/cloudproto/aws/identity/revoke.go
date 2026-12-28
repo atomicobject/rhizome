@@ -51,18 +51,7 @@ func (i *Identity) probeRevocationAVPWithToken(
 	callCtx, cancel := context.WithTimeout(ctx, i.lambdaTimeout)
 	defer cancel()
 
-	resp, err := i.clients.avp.IsAuthorizedWithToken(callCtx, &verifiedpermissions.IsAuthorizedWithTokenInput{
-		PolicyStoreId: aws.String(snapshot.policyStoreID),
-		AccessToken:   aws.String(snapshot.accessToken.value),
-		Action: &avptypes.ActionIdentifier{
-			ActionType: aws.String(ActionType),
-			ActionId:   aws.String(operation),
-		},
-		Resource: &avptypes.EntityIdentifier{
-			EntityType: aws.String(EntityTypeVault),
-			EntityId:   aws.String(vault),
-		},
-	})
+	resp, err := i.authorizeWithToken(callCtx, snapshot, vault, operation)
 	if err != nil {
 		if isTimeoutError(err) {
 			return false, "", &RevocationProofError{Reason: "Verified Permissions token check timed out"}

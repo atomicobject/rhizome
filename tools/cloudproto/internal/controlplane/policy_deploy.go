@@ -52,9 +52,6 @@ func NewReleaseAuthorityWithKey(ownerID string, priv ed25519.PrivateKey) (*Relea
 	}, nil
 }
 
-// OwnerID returns the identifier of this release approver.
-func (r *ReleaseAuthority) OwnerID() string { return r.ownerID }
-
 // PublicKey returns a copy of the release approver's Ed25519 public key.
 func (r *ReleaseAuthority) PublicKey() ed25519.PublicKey {
 	return slices.Clone(r.pub)

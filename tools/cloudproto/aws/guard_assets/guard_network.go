@@ -30,9 +30,6 @@ func (g *Guard) CreateWithReport(ctx context.Context) (*CreatedInfrastructure, e
 		return nil, err
 	}
 	expiresAt := info.DeadlineUTC
-	if expiresAt == "" {
-		expiresAt = FormatUTC(g.clock().UTC().Add(g.ttl))
-	}
 	nstack := NetworkStackName(g.run)
 	outputs, err := g.ensureStack(
 		ctx,

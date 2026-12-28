@@ -47,9 +47,7 @@ type wireResponse struct {
 
 func newRequestID() (string, error) {
 	var buf [16]byte
-	if _, err := rand.Read(buf[:]); err != nil {
-		return "", fmt.Errorf("generate request id: %w", err)
-	}
+	rand.Read(buf[:])
 	return hex.EncodeToString(buf[:]), nil
 }
 

@@ -80,7 +80,6 @@ type clientOptions struct {
 }
 
 type pendingRequest struct {
-	seq       uint64
 	operation string
 	reqDigest [32]byte
 	reqNonce  [16]byte
@@ -96,11 +95,10 @@ type cancelledMeta struct {
 
 // Client implements hosted.Guest over a framed confidential v2 pooled-guest stream.
 type Client struct {
-	stream  io.ReadWriteCloser
-	stager  objectStager
-	clock   func() time.Time
-	maxConc int
-	slots   chan struct{}
+	stream io.ReadWriteCloser
+	stager objectStager
+	clock  func() time.Time
+	slots  chan struct{}
 
 	aliveProbe     func() bool
 	extraClose     func() error
@@ -123,7 +121,6 @@ type Client struct {
 	closing            bool
 	closedCh           chan struct{}
 	closedChOnce       sync.Once
-	fenceErr           error
 
 	signer       []byte
 	remoteSigner TranscriptSigner
@@ -145,7 +142,6 @@ type Client struct {
 
 	readerDone chan struct{}
 	metrics    hosted.Metrics
-	lastQuery  time.Duration
 }
 
 var _ hosted.Guest = (*Client)(nil)
@@ -225,7 +221,6 @@ func newClient(ctx context.Context, stream io.ReadWriteCloser, signer ed25519.Pr
 		grantTTL:               grantTTL,
 		cancelWriteTimeout:     cancelWriteTimeout,
 		clock:                  clockFn,
-		maxConc:                maxConc,
 		slots:                  make(chan struct{}, maxConc),
 		writeSem:               make(chan struct{}, 1),
 		aliveProbe:             opts.aliveProbe,

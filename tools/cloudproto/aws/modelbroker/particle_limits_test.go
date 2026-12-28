@@ -29,132 +29,21 @@ import (
 // with atomic all-or-nothing TransactWriteItems semantics for budget counters
 // (global, user/*, particle/*) and fixed-window rate counters (rate/*/*).
 type particleLedgerStore struct {
-	mu             sync.Mutex
-	authority      map[string]attributes
-	seen           map[string]bool
-	spent          map[string]int64
-	rateCalls      map[string]int64
-	ratePurgeAt    map[string]int64
-	putHook        func(pk string, item attributes)
-	beforeTransact func()
-	leaked         bool
+	ledgerFixture
+	rateCalls   map[string]int64
+	ratePurgeAt map[string]int64
 }
 
 func newParticleLedgerStore() *particleLedgerStore {
 	return &particleLedgerStore{
-		authority:   map[string]attributes{},
-		seen:        map[string]bool{},
-		spent:       map[string]int64{},
+		ledgerFixture: ledgerFixture{
+			authority: map[string]attributes{},
+			seen:      map[string]bool{},
+			spent:     map[string]int64{},
+		},
 		rateCalls:   map[string]int64{},
 		ratePurgeAt: map[string]int64{},
 	}
-}
-
-func (db *particleLedgerStore) checkClean(item attributes) {
-	for k, v := range item {
-		if s, ok := v.(*types.AttributeValueMemberS); ok {
-			for _, forbidden := range []string{"Which?", "private evidence", "sk-", "ao-subject", "session-id", "particle-a", "particle-b", "test-vault"} {
-				if strings.Contains(s.Value, forbidden) || strings.Contains(k, forbidden) {
-					db.leaked = true
-				}
-			}
-		}
-	}
-}
-
-func (db *particleLedgerStore) PutItem(ctx context.Context, in *dynamodb.PutItemInput, _ ...func(*dynamodb.Options)) (*dynamodb.PutItemOutput, error) {
-	if ctx.Err() != nil {
-		return nil, ctx.Err()
-	}
-	db.mu.Lock()
-	defer db.mu.Unlock()
-	if aws.ToString(in.TableName) != "authority" || aws.ToString(in.ConditionExpression) != "attribute_not_exists(pk)" {
-		return nil, denied
-	}
-	for k := range in.Item {
-		switch k {
-		case "pk", "grantDigest", "challenge", "purgeAt":
-		default:
-			return nil, denied
-		}
-	}
-	db.checkClean(in.Item)
-	pk, ok := stringAttr(in.Item, "pk")
-	if !ok || !strings.HasPrefix(pk, "challenge/") {
-		return nil, denied
-	}
-	if _, exists := db.authority[pk]; exists {
-		return nil, denied
-	}
-	stored := cloneAttrs(in.Item)
-	db.authority[pk] = stored
-	if db.putHook != nil {
-		db.putHook(pk, stored)
-	}
-	return &dynamodb.PutItemOutput{}, nil
-}
-
-func (db *particleLedgerStore) GetItem(ctx context.Context, in *dynamodb.GetItemInput, _ ...func(*dynamodb.Options)) (*dynamodb.GetItemOutput, error) {
-	if ctx.Err() != nil {
-		return nil, ctx.Err()
-	}
-	db.mu.Lock()
-	defer db.mu.Unlock()
-	if aws.ToString(in.TableName) != "authority" || !aws.ToBool(in.ConsistentRead) {
-		return nil, denied
-	}
-	pk, ok := stringAttr(in.Key, "pk")
-	if !ok {
-		return nil, denied
-	}
-	item, exists := db.authority[pk]
-	if !exists {
-		return &dynamodb.GetItemOutput{}, nil
-	}
-	return &dynamodb.GetItemOutput{Item: cloneAttrs(item)}, nil
-}
-
-func (db *particleLedgerStore) UpdateItem(ctx context.Context, in *dynamodb.UpdateItemInput, _ ...func(*dynamodb.Options)) (*dynamodb.UpdateItemOutput, error) {
-	if ctx.Err() != nil {
-		return nil, ctx.Err()
-	}
-	db.mu.Lock()
-	defer db.mu.Unlock()
-	if aws.ToString(in.TableName) != "authority" ||
-		aws.ToString(in.UpdateExpression) != "SET approved = :yes, approvedUntilMs = :until" ||
-		aws.ToString(in.ConditionExpression) != "attribute_exists(pk) AND grantDigest = :digest AND challenge = :challenge AND attribute_not_exists(approved) AND attribute_not_exists(approvedUntilMs)" {
-		return nil, denied
-	}
-	pk, ok := stringAttr(in.Key, "pk")
-	if !ok {
-		return nil, denied
-	}
-	item, exists := db.authority[pk]
-	if !exists {
-		return nil, denied
-	}
-	wantDigest, ok1 := stringAttr(in.ExpressionAttributeValues, ":digest")
-	wantChallenge, ok2 := stringAttr(in.ExpressionAttributeValues, ":challenge")
-	yes, ok3 := boolAttr(in.ExpressionAttributeValues, ":yes")
-	until, ok4 := int64Attr(in.ExpressionAttributeValues, ":until")
-	gotDigest, ok5 := stringAttr(item, "grantDigest")
-	gotChallenge, ok6 := stringAttr(item, "challenge")
-	if !ok1 || !ok2 || !ok3 || !ok4 || !ok5 || !ok6 {
-		return nil, denied
-	}
-	if _, hasApproved := item["approved"]; hasApproved {
-		return nil, denied
-	}
-	if _, hasUntil := item["approvedUntilMs"]; hasUntil {
-		return nil, denied
-	}
-	if gotDigest != wantDigest || gotChallenge != wantChallenge {
-		return nil, denied
-	}
-	item["approved"] = &types.AttributeValueMemberBOOL{Value: yes}
-	item["approvedUntilMs"] = number(until)
-	db.checkClean(item)
-	return &dynamodb.UpdateItemOutput{}, nil
 }
 
 func (db *particleLedgerStore) TransactWriteItems(ctx context.Context, in *dynamodb.TransactWriteItemsInput, _ ...func(*dynamodb.Options)) (*dynamodb.TransactWriteItemsOutput, error) {

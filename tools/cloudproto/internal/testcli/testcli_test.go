@@ -21,7 +21,7 @@ func TestResolveHonorsExplicitEnvVar(t *testing.T) {
 	}
 
 	builtCalled := false
-	got, createdTmp, err := resolve("  "+fakeCLI+"  ", func() (string, error) {
+	got, createdTmp, err := resolveWithEnvName(EnvVar, "  "+fakeCLI+"  ", func() (string, error) {
 		t.Fatal("findRoot should not be called when RZM_CLOUDPROTO_CLI is set")
 		return "", nil
 	}, func(_, _ string) error {
@@ -62,7 +62,7 @@ func TestResolveRejectsInvalidEnvVar(t *testing.T) {
 		{"non-executable", nonExec},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			_, createdTmp, err := resolve(tc.envVal, FindRepoRoot, func(_, _ string) error {
+			_, createdTmp, err := resolveWithEnvName(EnvVar, tc.envVal, FindRepoRoot, func(_, _ string) error {
 				t.Fatal("build should not run when RZM_CLOUDPROTO_CLI is invalid")
 				return nil
 			})
@@ -92,7 +92,7 @@ func TestResolveBuildsFreshEvenWhenBinExists(t *testing.T) {
 	}
 
 	var builtRoot, builtOut string
-	got, createdTmp, err := resolve("", func() (string, error) {
+	got, createdTmp, err := resolveWithEnvName(EnvVar, "", func() (string, error) {
 		return fakeRoot, nil
 	}, func(repoRoot, outPath string) error {
 		builtRoot = repoRoot
@@ -121,7 +121,7 @@ func TestResolveCleansTempDirOnBuildError(t *testing.T) {
 		t.Skip("executable permission bits require Unix")
 	}
 	var seenDir string
-	_, createdTmp, err := resolve("", func() (string, error) {
+	_, createdTmp, err := resolveWithEnvName(EnvVar, "", func() (string, error) {
 		return t.TempDir(), nil
 	}, func(_, outPath string) error {
 		seenDir = filepath.Dir(outPath)

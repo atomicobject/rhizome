@@ -72,6 +72,12 @@ func atomicWriteJSON(path string, v any) error {
 	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
 		return err
 	}
+	return ReplaceJSONFile(path, v)
+}
+
+// ReplaceJSONFile writes indented JSON via path + ".tmp" in an existing directory.
+// Callers must serialize writes to the same path.
+func ReplaceJSONFile(path string, v any) error {
 	data, err := json.MarshalIndent(v, "", "  ")
 	if err != nil {
 		return err

@@ -193,8 +193,7 @@ type fakeAVPStore struct {
 }
 
 type fakeECSService struct {
-	ARN          string
-	DesiredCount int32
+	ARN string
 }
 
 type fakeECSTask struct {
@@ -202,9 +201,7 @@ type fakeECSTask struct {
 }
 
 type fakeECSCI struct {
-	ARN           string
-	EC2InstanceID string
-	Status        string
+	ARN string
 }
 
 type fakeAWS struct {
@@ -224,7 +221,6 @@ type fakeAWS struct {
 	logGroups         map[string]*fakeLogGroup
 	iamRoles          map[string]*fakeRole
 	iamPolicies       map[string]*fakePolicy
-	iamProfiles       map[string]struct{}
 
 	buckets         map[string]*fakeBucket
 	vpcs            map[string]*ec2types.Vpc
@@ -293,7 +289,6 @@ func newFakeAWS() *fakeAWS {
 		logGroups:                 map[string]*fakeLogGroup{},
 		iamRoles:                  map[string]*fakeRole{},
 		iamPolicies:               map[string]*fakePolicy{},
-		iamProfiles:               map[string]struct{}{},
 		buckets:                   map[string]*fakeBucket{},
 		vpcs:                      map[string]*ec2types.Vpc{},
 		subnets:                   map[string]*ec2types.Subnet{},

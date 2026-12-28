@@ -31,12 +31,7 @@ type ObjectWriterStats struct {
 type ObjectWriterOption func(*owConfig)
 
 type owConfig struct {
-	maxFrameBytes  int
 	maxObjectBytes int
-}
-
-func WithMaxFrameBytes(n int) ObjectWriterOption {
-	return func(c *owConfig) { c.maxFrameBytes = n }
 }
 
 func WithMaxObjectBytes(n int) ObjectWriterOption {
@@ -52,7 +47,6 @@ type ObjectWriter struct {
 
 	mu             sync.Mutex
 	root           *os.Root
-	dir            string
 	maxFrameBytes  int
 	maxObjectBytes int
 	closed         bool
@@ -80,7 +74,6 @@ func NewObjectWriter(stream io.WriteCloser, dir string, opts ...ObjectWriterOpti
 		return nil, fmt.Errorf("%w: stream is required", ErrRelayValidation)
 	}
 	cfg := owConfig{
-		maxFrameBytes:  MaxObjectBytes,
 		maxObjectBytes: MaxObjectBytes,
 	}
 	for _, opt := range opts {
@@ -88,30 +81,22 @@ func NewObjectWriter(stream io.WriteCloser, dir string, opts ...ObjectWriterOpti
 			opt(&cfg)
 		}
 	}
-	if cfg.maxFrameBytes < 1 || cfg.maxFrameBytes > MaxObjectBytes {
-		return nil, fmt.Errorf("%w: max_frame_bytes must be in [1, %d]", ErrRelayValidation, MaxObjectBytes)
-	}
 	if cfg.maxObjectBytes < 1 || cfg.maxObjectBytes > MaxObjectBytes {
 		return nil, fmt.Errorf("%w: max_object_bytes must be in [1, %d]", ErrRelayValidation, MaxObjectBytes)
 	}
-	root, resolved, err := openObjectsRoot(dir)
+	root, _, err := openObjectsRoot(dir)
 	if err != nil {
 		return nil, err
 	}
 	return &ObjectWriter{
 		stream:         stream,
 		root:           root,
-		dir:            resolved,
-		maxFrameBytes:  cfg.maxFrameBytes,
+		maxFrameBytes:  MaxObjectBytes,
 		maxObjectBytes: cfg.maxObjectBytes,
 		publishedByLen: make(map[uint32]map[string]struct{}),
 		candDigests:    make(map[string]struct{}),
 		candFiles:      make(map[string]*os.File),
 	}, nil
-}
-
-func (w *ObjectWriter) Directory() string {
-	return w.dir
 }
 
 func (w *ObjectWriter) Stats() ObjectWriterStats {

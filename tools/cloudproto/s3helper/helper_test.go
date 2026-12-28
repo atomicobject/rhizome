@@ -108,15 +108,13 @@ func startLoopbackTLSServer(t *testing.T, handler http.Handler) (string, []byte,
 }
 
 type fakeS3State struct {
-	mu          sync.Mutex
-	buckets     map[string]bool
-	objects     map[string][]byte
-	lastAuth    string
-	lastHost    string
-	lastPath    string
-	putCount    int
-	getCount    int
-	createCount int
+	mu       sync.Mutex
+	buckets  map[string]bool
+	objects  map[string][]byte
+	lastAuth string
+	lastPath string
+	putCount int
+	getCount int
 }
 
 func newFakeS3Handler() (*fakeS3State, http.Handler) {
@@ -127,7 +125,6 @@ func newFakeS3Handler() (*fakeS3State, http.Handler) {
 	h := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		st.mu.Lock()
 		st.lastAuth = r.Header.Get("Authorization")
-		st.lastHost = r.Host
 		st.lastPath = r.URL.Path
 		st.mu.Unlock()
 
@@ -138,7 +135,6 @@ func newFakeS3Handler() (*fakeS3State, http.Handler) {
 		case r.Method == http.MethodPut && !hasKey:
 			st.mu.Lock()
 			st.buckets[bucket] = true
-			st.createCount++
 			st.mu.Unlock()
 			w.WriteHeader(http.StatusOK)
 

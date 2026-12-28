@@ -174,9 +174,6 @@ func launchContainerAttempt(ctx context.Context, imageTag string, port uint16, r
 }
 
 func waitForEmulatorReady(ctx context.Context, handle *containerHandle, startupCh <-chan startupInfo, readinessLimit time.Duration) (emulatorArtifacts, error) {
-	if readinessLimit <= 0 {
-		readinessLimit = defaultReadinessLimit
-	}
 	readyCtx, cancel := context.WithTimeout(ctx, readinessLimit)
 	defer cancel()
 

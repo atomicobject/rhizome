@@ -181,16 +181,12 @@ func marshalTaskDefForGenpolicy(in *ecs.RegisterTaskDefinitionInput) ([]byte, er
 	}
 	containers := make([]genpolicyContainerDef, 0, len(in.ContainerDefinitions))
 	for _, c := range in.ContainerDefinitions {
-		cmd := c.Command
-		if cmd == nil {
-			cmd = []string{}
-		}
 		gc := genpolicyContainerDef{
 			Name:                   aws.ToString(c.Name),
 			Image:                  aws.ToString(c.Image),
 			Essential:              aws.ToBool(c.Essential),
 			EntryPoint:             append([]string(nil), c.EntryPoint...),
-			Command:                append([]string(nil), cmd...),
+			Command:                append([]string(nil), c.Command...),
 			User:                   aws.ToString(c.User),
 			Privileged:             aws.ToBool(c.Privileged),
 			ReadonlyRootFilesystem: aws.ToBool(c.ReadonlyRootFilesystem),

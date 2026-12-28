@@ -38,8 +38,7 @@ type VMConfig struct {
 }
 
 type pendingCommit struct {
-	opID string
-	req  CommitRequest
+	req CommitRequest
 }
 
 // EncryptedSQLiteVM simulates one Particle VM hosting a live decrypted SQLite
@@ -53,7 +52,6 @@ type EncryptedSQLiteVM struct {
 	baseSeq       int64
 	baseDigest    string
 	baseVersionID string
-	dirty         bool
 	crashed       bool
 	closed        bool
 
@@ -205,7 +203,6 @@ func (v *EncryptedSQLiteVM) ReloadFromBlob(ctx context.Context, blob BlobRecord,
 	v.baseSeq = blob.Seq
 	v.baseDigest = blob.Digest
 	v.baseVersionID = blob.VersionID
-	v.dirty = false
 	v.pending = nil
 
 	if oldDB != nil {
@@ -258,7 +255,6 @@ func (v *EncryptedSQLiteVM) Exec(ctx context.Context, query string, args ...any)
 	if err != nil {
 		return nil, err
 	}
-	v.dirty = true
 	return res, nil
 }
 
@@ -395,7 +391,7 @@ func (v *EncryptedSQLiteVM) Save(ctx context.Context, opID string) (CommitReceip
 			KeyID:        stored.KeyID,
 			OpID:         opID,
 		}
-		v.pending = &pendingCommit{opID: opID, req: req}
+		v.pending = &pendingCommit{req: req}
 	}
 
 	receipt, err := v.commitFn(ctx, req)
@@ -411,7 +407,6 @@ func (v *EncryptedSQLiteVM) Save(ctx context.Context, opID string) (CommitReceip
 	v.baseSeq = receipt.Seq
 	v.baseDigest = receipt.Digest
 	v.baseVersionID = receipt.VersionID
-	v.dirty = false
 	return receipt, nil
 }
 

@@ -53,7 +53,6 @@ const (
 )
 
 type WorkloadItem struct {
-	Index     int
 	Subject   string
 	Operation string
 	Kind      WorkloadKind
@@ -231,6 +230,20 @@ func BuildFixture(ctx context.Context, artifacts string, noteCount int) (Fixture
 	}, nil
 }
 
+func sampleProbeIndices(total int) []int {
+	indices := make([]int, min(total, 12))
+	if total <= 12 {
+		for i := range indices {
+			indices[i] = i
+		}
+	} else {
+		for i := range indices {
+			indices[i] = i * (total - 1) / 11
+		}
+	}
+	return indices
+}
+
 func BuildWorkloadPlan(fix Fixture, count, warmup int) (WorkloadPlan, error) {
 	total := len(fix.Probes)
 	if total == 0 {
@@ -243,18 +256,7 @@ func BuildWorkloadPlan(fix Fixture, count, warmup int) (WorkloadPlan, error) {
 		return WorkloadPlan{}, fmt.Errorf("%w: warmup must be >= 0", ErrInvalidInput)
 	}
 
-	var sampleIndices []int
-	if total <= 12 {
-		sampleIndices = make([]int, total)
-		for i := range total {
-			sampleIndices[i] = i
-		}
-	} else {
-		sampleIndices = make([]int, 12)
-		for n := range 12 {
-			sampleIndices[n] = n * (total - 1) / 11
-		}
-	}
+	sampleIndices := sampleProbeIndices(total)
 
 	var broadTerms []string
 	if total >= 2 && fix.BroadMatches == nil {
@@ -285,7 +287,6 @@ func BuildWorkloadPlan(fix Fixture, count, warmup int) (WorkloadPlan, error) {
 			switch {
 			case phase == 0:
 				items[i] = WorkloadItem{
-					Index:     i,
 					Subject:   subject,
 					Operation: "search",
 					Kind:      KindUniqueSearch,
@@ -293,7 +294,6 @@ func BuildWorkloadPlan(fix Fixture, count, warmup int) (WorkloadPlan, error) {
 				}
 			case phase == 1:
 				items[i] = WorkloadItem{
-					Index:     i,
 					Subject:   subject,
 					Operation: "read",
 					Kind:      KindRead,
@@ -301,7 +301,6 @@ func BuildWorkloadPlan(fix Fixture, count, warmup int) (WorkloadPlan, error) {
 				}
 			case phase == 2 && broadN > 0:
 				items[i] = WorkloadItem{
-					Index:     i,
 					Subject:   subject,
 					Operation: "search",
 					Kind:      KindBroadSearch,
@@ -310,7 +309,6 @@ func BuildWorkloadPlan(fix Fixture, count, warmup int) (WorkloadPlan, error) {
 				}
 			case phase == 2:
 				items[i] = WorkloadItem{
-					Index:     i,
 					Subject:   subject,
 					Operation: "search",
 					Kind:      KindUniqueSearch,
@@ -318,7 +316,6 @@ func BuildWorkloadPlan(fix Fixture, count, warmup int) (WorkloadPlan, error) {
 				}
 			default:
 				items[i] = WorkloadItem{
-					Index:     i,
 					Subject:   subject,
 					Operation: "read",
 					Kind:      KindRead,

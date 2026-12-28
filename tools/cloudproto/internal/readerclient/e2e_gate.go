@@ -6,7 +6,6 @@ import (
 	"encoding/base64"
 	"fmt"
 
-	"github.com/atomicobject/rhizome/tools/cloudproto/internal/hosted"
 	"github.com/atomicobject/rhizome/tools/cloudproto/internal/readerwire"
 )
 
@@ -59,25 +58,6 @@ type DeliveryGate interface {
 	Release(ctx context.Context, resp E2ERelayResponse) (E2ERelayResponse, error)
 }
 
-type authorizeDeliveryGate struct {
-	check hosted.Authorize
-}
-
-// AuthorizeDeliveryGate wraps a hosted.Authorize callback as a DeliveryGate.
-func AuthorizeDeliveryGate(check hosted.Authorize) DeliveryGate {
-	return authorizeDeliveryGate{check: check}
-}
-
-func (g authorizeDeliveryGate) Release(ctx context.Context, resp E2ERelayResponse) (E2ERelayResponse, error) {
-	if g.check == nil {
-		return E2ERelayResponse{}, fmt.Errorf("%w: authorize callback is required", ErrInvalidInput)
-	}
-	if err := g.check(ctx); err != nil {
-		return E2ERelayResponse{}, err
-	}
-	return resp, nil
-}
-
 // AtomicGateAuthorize executes releaseFn while holding the authoritative
 // authorization/revocation lock (for example, controlplane.DeliveryGate.Deliver).
 // If live authorization fails (viewer revoked, permit expired/replayed, or
@@ -95,8 +75,8 @@ type unwrappingDeliveryGate struct {
 // DeliveryGateUnwrap constructs a DeliveryGate that checks live authorization
 // and strips the outer DeliveryGate ECDH+AES-256-GCM layer from resp.WrappedKey
 // atomically inside gate's critical section, recovering the browser-wrapped DEK
-// only while authorization holds. On any denial or unwrap error, WrappedKey and
-// Ciphertext are cleared and an empty E2ERelayResponse is returned.
+// only while authorization holds. On denial or unwrap error, Release returns
+// an empty E2ERelayResponse.
 func DeliveryGateUnwrap(gatePriv *ecdh.PrivateKey, respKeyAAD []byte, gate AtomicGateAuthorize) DeliveryGate {
 	return unwrappingDeliveryGate{
 		gate:       gate,
@@ -117,8 +97,6 @@ func (g unwrappingDeliveryGate) Release(ctx context.Context, resp E2ERelayRespon
 	}
 	gateWrapped, err := readerwire.DecodeBase64Strict(resp.WrappedKey, 1024)
 	if err != nil {
-		resp.WrappedKey = ""
-		resp.Ciphertext = ""
 		return E2ERelayResponse{}, authErr("malformed base64 gate wrapped_key")
 	}
 	var unwrapped string
@@ -131,13 +109,9 @@ func (g unwrappingDeliveryGate) Release(ctx context.Context, resp E2ERelayRespon
 		unwrapped = base64.StdEncoding.EncodeToString(browserWrapped)
 		return nil
 	}); err != nil {
-		resp.WrappedKey = ""
-		resp.Ciphertext = ""
 		return E2ERelayResponse{}, err
 	}
 	if unwrapped == "" {
-		resp.WrappedKey = ""
-		resp.Ciphertext = ""
 		return E2ERelayResponse{}, authErr("delivery gate did not release wrapped key")
 	}
 	resp.WrappedKey = unwrapped
@@ -193,13 +167,15 @@ func (c *Client) handleE2EHandshakeReply(resp jsonObject) error {
 		return staleReplyErr("unexpected e2e handshake reply")
 	}
 
+	fail := func(cause error) error {
+		pending.err = disconnectedErr(cause)
+		close(pending.done)
+		return cause
+	}
 	if !okVal {
 		code, err := resp.reqString("code")
 		if err != nil || code == "" {
-			cause := authErr("guest returned malformed e2e handshake error code")
-			pending.err = disconnectedErr(cause)
-			close(pending.done)
-			return cause
+			return fail(authErr("guest returned malformed e2e handshake error code"))
 		}
 		pending.err = errorFromCode(code)
 		close(pending.done)
@@ -208,58 +184,35 @@ func (c *Client) handleE2EHandshakeReply(resp jsonObject) error {
 
 	vmNonce, err := resp.reqString("vm_nonce")
 	if err != nil {
-		pending.err = disconnectedErr(err)
-		close(pending.done)
-		return err
+		return fail(err)
 	}
 	if _, err := readerwire.DecodeBase64Exact(vmNonce, readerwire.E2ENonceSize); err != nil {
-		cause := authErr("malformed vm_nonce in e2e handshake reply")
-		pending.err = disconnectedErr(cause)
-		close(pending.done)
-		return cause
+		return fail(authErr("malformed vm_nonce in e2e handshake reply"))
 	}
 	vmECDHPub, err := resp.reqString("vm_ecdh_pub")
 	if err != nil {
-		pending.err = disconnectedErr(err)
-		close(pending.done)
-		return err
+		return fail(err)
 	}
 	if _, err := readerwire.DecodeBase64Exact(vmECDHPub, readerwire.E2EP256PublicKeySize); err != nil {
-		cause := authErr("malformed vm_ecdh_pub in e2e handshake reply")
-		pending.err = disconnectedErr(cause)
-		close(pending.done)
-		return cause
+		return fail(authErr("malformed vm_ecdh_pub in e2e handshake reply"))
 	}
 	vmSignPub, err := resp.reqString("vm_sign_pub")
 	if err != nil {
-		pending.err = disconnectedErr(err)
-		close(pending.done)
-		return err
+		return fail(err)
 	}
 	if _, err := readerwire.DecodeBase64Exact(vmSignPub, readerwire.E2EP256PublicKeySize); err != nil {
-		cause := authErr("malformed vm_sign_pub in e2e handshake reply")
-		pending.err = disconnectedErr(cause)
-		close(pending.done)
-		return cause
+		return fail(authErr("malformed vm_sign_pub in e2e handshake reply"))
 	}
 	bundleDigest, err := resp.reqString("bundle_digest")
 	if err != nil || readerwire.ValidateToken(bundleDigest) != nil {
-		cause := authErr("malformed bundle_digest in e2e handshake reply")
-		pending.err = disconnectedErr(cause)
-		close(pending.done)
-		return cause
+		return fail(authErr("malformed bundle_digest in e2e handshake reply"))
 	}
 	sig, err := resp.reqString("signature")
 	if err != nil {
-		pending.err = disconnectedErr(err)
-		close(pending.done)
-		return err
+		return fail(err)
 	}
 	if _, err := readerwire.DecodeBase64Exact(sig, readerwire.E2EP256SignatureSize); err != nil {
-		cause := authErr("malformed signature in e2e handshake reply")
-		pending.err = disconnectedErr(cause)
-		close(pending.done)
-		return cause
+		return fail(authErr("malformed signature in e2e handshake reply"))
 	}
 
 	pending.resp = E2EHandshakeResponse{
@@ -331,13 +284,15 @@ func (c *Client) handleE2ERequestReply(resp jsonObject) error {
 		return nil
 	}
 
+	fail := func(cause error) error {
+		pending.err = disconnectedErr(cause)
+		close(pending.done)
+		return cause
+	}
 	if !okVal {
 		code, err := resp.reqString("code")
 		if err != nil || code == "" {
-			cause := authErr("guest returned malformed e2e error code")
-			pending.err = disconnectedErr(cause)
-			close(pending.done)
-			return cause
+			return fail(authErr("guest returned malformed e2e error code"))
 		}
 		pending.err = errorFromCode(code)
 		close(pending.done)
@@ -346,29 +301,19 @@ func (c *Client) handleE2ERequestReply(resp jsonObject) error {
 
 	ct, err := resp.reqString("ciphertext")
 	if err != nil {
-		pending.err = disconnectedErr(err)
-		close(pending.done)
-		return err
+		return fail(err)
 	}
 	if _, err := readerwire.DecodeBase64Strict(ct, MaxReplyFrameBytes); err != nil {
-		cause := authErr("malformed base64 ciphertext in e2e reply")
-		pending.err = disconnectedErr(cause)
-		close(pending.done)
-		return cause
+		return fail(authErr("malformed base64 ciphertext in e2e reply"))
 	}
 	var wrappedKey string
 	if _, hasWK := resp["wrapped_key"]; hasWK {
 		wrappedKey, err = resp.reqString("wrapped_key")
 		if err != nil {
-			pending.err = disconnectedErr(err)
-			close(pending.done)
-			return err
+			return fail(err)
 		}
 		if _, err := readerwire.DecodeBase64Strict(wrappedKey, 1024); err != nil {
-			cause := authErr("malformed base64 wrapped_key in e2e reply")
-			pending.err = disconnectedErr(cause)
-			close(pending.done)
-			return cause
+			return fail(authErr("malformed base64 wrapped_key in e2e reply"))
 		}
 	}
 

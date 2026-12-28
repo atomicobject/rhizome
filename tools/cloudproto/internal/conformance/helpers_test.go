@@ -3,32 +3,26 @@ package conformance_test
 import (
 	"bytes"
 	"context"
-	"crypto/ed25519"
 	"crypto/rand"
 	"crypto/rsa"
 	"crypto/sha256"
 	"crypto/subtle"
 	"crypto/x509"
-	"encoding/base64"
-	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
-	"net"
 	"strings"
 	"sync"
 	"testing"
 	"time"
 
-	"github.com/atomicobject/rhizome/tools/cloudproto/internal/confidential"
+	"github.com/atomicobject/rhizome/tools/cloudproto/internal/confidential/recipienttest"
 	"github.com/atomicobject/rhizome/tools/cloudproto/internal/controlplane"
 	"github.com/atomicobject/rhizome/tools/cloudproto/internal/hosted"
 	"github.com/atomicobject/rhizome/tools/cloudproto/internal/readerclient"
 	"github.com/atomicobject/rhizome/tools/cloudproto/internal/snapshot"
 	"github.com/atomicobject/rhizome/tools/cloudproto/internal/testcli"
 )
-
-const testEnvelopeLabel = "rhizome-cloudproto-test-envelope-v1"
 
 func TestMain(m *testing.M) {
 	testcli.Main(m)
@@ -97,90 +91,14 @@ func (f forwarderFunc) Forward(ctx context.Context, assignment controlplane.Assi
 	return f(ctx, assignment, req)
 }
 
-// inProcessTestRecipient implements confidential.PooledRecipient for offline
-// conformance tests paired with readerclient.TestEnvelopes.
-type inProcessTestRecipient struct {
-	mu         sync.Mutex
-	key        *rsa.PrivateKey
-	pubDER     []byte
-	prepared   bool
-	bound      bool
-	boundRun   string
-	boundVault string
-}
-
-func newInProcessTestRecipient(t *testing.T) *inProcessTestRecipient {
+func newInProcessTestRecipient(t *testing.T) *recipienttest.Recipient {
 	t.Helper()
-	key, err := rsa.GenerateKey(rand.Reader, 2048)
+	rec, err := recipienttest.New(readerclient.ExpectedTestPCR16)
 	if err != nil {
-		t.Fatalf("rsa keygen: %v", err)
+		t.Fatalf("new test recipient: %v", err)
 	}
-	pubDER, err := x509.MarshalPKIXPublicKey(&key.PublicKey)
-	if err != nil {
-		t.Fatalf("marshal spki: %v", err)
-	}
-	return &inProcessTestRecipient{key: key, pubDER: pubDER}
+	return rec
 }
-
-func (r *inProcessTestRecipient) Prepare(context.Context) ([]byte, error) {
-	r.mu.Lock()
-	defer r.mu.Unlock()
-	if r.prepared || r.bound {
-		return nil, errors.New("already prepared")
-	}
-	r.prepared = true
-	return append([]byte(nil), r.pubDER...), nil
-}
-
-func (r *inProcessTestRecipient) Bind(_ context.Context, run, vault string) error {
-	r.mu.Lock()
-	defer r.mu.Unlock()
-	if !r.prepared || r.bound {
-		return errors.New("not bindable")
-	}
-	r.bound = true
-	r.boundRun = run
-	r.boundVault = vault
-	return nil
-}
-
-func (r *inProcessTestRecipient) Attest(_ context.Context, nonce [32]byte) ([]byte, []byte, error) {
-	r.mu.Lock()
-	defer r.mu.Unlock()
-	if !r.bound {
-		return nil, nil, errors.New("not bound")
-	}
-	pcr16, err := readerclient.ExpectedTestPCR16(r.boundRun, r.boundVault)
-	if err != nil {
-		return nil, nil, err
-	}
-	doc, err := json.Marshal(map[string]any{
-		"test_only":    true,
-		"pooled":       true,
-		"nonce":        base64.StdEncoding.EncodeToString(nonce[:]),
-		"public_key":   base64.StdEncoding.EncodeToString(r.pubDER),
-		"run":          r.boundRun,
-		"vault":        r.boundVault,
-		"pcr16":        pcr16,
-		"pcr16_locked": true,
-	})
-	if err != nil {
-		return nil, nil, err
-	}
-	return doc, append([]byte(nil), r.pubDER...), nil
-}
-
-func (r *inProcessTestRecipient) Unwrap(_ context.Context, envelope []byte) ([32]byte, error) {
-	plain, err := rsa.DecryptOAEP(sha256.New(), rand.Reader, r.key, envelope, []byte(testEnvelopeLabel))
-	if err != nil || len(plain) != 32 {
-		return [32]byte{}, errors.New("unwrap failed")
-	}
-	var out [32]byte
-	copy(out[:], plain)
-	return out, nil
-}
-
-func (r *inProcessTestRecipient) Close() error { return nil }
 
 // wireTap wraps an io.ReadWriteCloser and captures all bytes written in both
 // directions so conformance tests can prove zero plaintext leakage on the wire.
@@ -222,54 +140,6 @@ func (w *wireTap) Snapshot() (rx, tx []byte) {
 	w.mu.Lock()
 	defer w.mu.Unlock()
 	return append([]byte(nil), w.rx.Bytes()...), append([]byte(nil), w.tx.Bytes()...)
-}
-
-func startRealPooledGuest(
-	t *testing.T,
-	routerPriv ed25519.PrivateKey,
-	policyPub ed25519.PublicKey,
-	bundleDigest string,
-	nowFn func() time.Time,
-) (*readerclient.Client, *wireTap) {
-	t.Helper()
-	rec := newInProcessTestRecipient(t)
-	pg, err := confidential.NewPooledGuest(confidential.PooledGuestConfig{
-		Issuer:        routerPriv.Public().(ed25519.PublicKey),
-		PolicySigner:  policyPub,
-		BundleDigest:  bundleDigest,
-		Recipient:     rec,
-		TmpDir:        t.TempDir(),
-		VerifyScratch: func(string) error { return nil },
-		Now:           nowFn,
-	})
-	if err != nil {
-		t.Fatalf("NewPooledGuest: %v", err)
-	}
-	guestConn, clientConn := net.Pipe()
-	tap := newWireTap(clientConn)
-
-	ctx, cancel := context.WithCancel(context.Background())
-	done := make(chan struct{})
-	go func() {
-		defer close(done)
-		_ = pg.ServeStdio(ctx, guestConn, guestConn)
-		_ = guestConn.Close()
-	}()
-
-	t.Cleanup(func() {
-		cancel()
-		_ = tap.Close()
-		_ = guestConn.Close()
-		<-done
-		_ = pg.Close()
-	})
-
-	guest, err := readerclient.New(context.Background(), tap, routerPriv)
-	if err != nil {
-		t.Fatalf("readerclient.New over real PooledGuest: %v", err)
-	}
-	t.Cleanup(func() { _ = guest.Close() })
-	return guest.(*readerclient.Client), tap
 }
 
 // kmsKeyPolicy models an independent per-Particle AWS KMS key policy enforcing

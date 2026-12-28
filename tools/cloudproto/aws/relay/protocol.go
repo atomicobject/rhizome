@@ -86,7 +86,6 @@ type objectRef struct {
 }
 
 type inboundFrame struct {
-	seq   uint64
 	frame json.RawMessage
 	refs  []objectRef
 }
@@ -145,27 +144,18 @@ func parseIssuerHex(raw string) (issuerHex, error) {
 }
 
 func parseBucketName(raw string) (bucketName, error) {
-	if len(raw) < 3 || len(raw) > 63 {
-		return "", errors.New("bucket name length must be between 3 and 63")
-	}
-	for i := 0; i < len(raw); i++ {
-		c := raw[i]
-		isLower := c >= 'a' && c <= 'z'
-		isDigit := c >= '0' && c <= '9'
-		isDash := c == '-'
-		if !isLower && !isDigit && !isDash {
-			return "", errors.New("bucket name contains invalid characters")
-		}
-		if (i == 0 || i == len(raw)-1) && isDash {
-			return "", errors.New("bucket name cannot start or end with a hyphen")
-		}
-	}
-	return bucketName(raw), nil
+	name, err := parseName(raw, "bucket", 3, 63)
+	return bucketName(name), err
 }
 
 func parseRegionName(raw string) (regionName, error) {
-	if len(raw) < 2 || len(raw) > 32 {
-		return "", errors.New("region name length must be between 2 and 32")
+	name, err := parseName(raw, "region", 2, 32)
+	return regionName(name), err
+}
+
+func parseName(raw, kind string, minLen, maxLen int) (string, error) {
+	if len(raw) < minLen || len(raw) > maxLen {
+		return "", fmt.Errorf("%s name length must be between %d and %d", kind, minLen, maxLen)
 	}
 	for i := 0; i < len(raw); i++ {
 		c := raw[i]
@@ -173,13 +163,13 @@ func parseRegionName(raw string) (regionName, error) {
 		isDigit := c >= '0' && c <= '9'
 		isDash := c == '-'
 		if !isLower && !isDigit && !isDash {
-			return "", errors.New("region name contains invalid characters")
+			return "", errors.New(kind + " name contains invalid characters")
 		}
 		if (i == 0 || i == len(raw)-1) && isDash {
-			return "", errors.New("region name cannot start or end with a hyphen")
+			return "", errors.New(kind + " name cannot start or end with a hyphen")
 		}
 	}
-	return regionName(raw), nil
+	return raw, nil
 }
 
 func parseHexNonce(raw string) (hexNonce, error) {
@@ -196,12 +186,10 @@ func parseObjectDigest(raw string) (objectDigest, error) {
 	return objectDigest(raw), nil
 }
 
-func newRandomNonce() (hexNonce, error) {
+func newRandomNonce() hexNonce {
 	var buf [32]byte
-	if _, err := rand.Read(buf[:]); err != nil {
-		return "", fmt.Errorf("generate random nonce: %w", err)
-	}
-	return hexNonce(hex.EncodeToString(buf[:])), nil
+	rand.Read(buf[:])
+	return hexNonce(hex.EncodeToString(buf[:]))
 }
 
 func parseLoopbackEndpoint(raw string) (loopbackEndpoint, error) {
@@ -404,7 +392,6 @@ func parseInboundEnvelope(data []byte, expectedVault vaultID, expectedChallenge,
 	}
 
 	return inboundFrame{
-		seq:   raw.Seq,
 		frame: raw.Frame,
 		refs:  refs,
 	}, nil

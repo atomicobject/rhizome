@@ -51,10 +51,7 @@ func VerifyScratch(tmpDir string) error {
 		return fmt.Errorf("%w: cannot clean up scratch probe: %w", ErrScratchUnwritable, err)
 	}
 
-	if err := verifyNoSwap(); err != nil {
-		return err
-	}
-	return nil
+	return verifyNoSwap()
 }
 
 func verifyNoSwap() error {

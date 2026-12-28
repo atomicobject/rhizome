@@ -109,11 +109,6 @@ func New(cfg Config) (*Server, error) {
 	}, nil
 }
 
-// IssuerPublicKey returns the Ed25519 public key pinned into the Nitro EIF.
-func (s *Server) IssuerPublicKey() ed25519.PublicKey {
-	return s.cfg.IssuerPriv.Public().(ed25519.PublicKey)
-}
-
 // PublishRevision uploads an encrypted snapshot to S3, registers its KMS-wrapped
 // DEK with EnvelopeAuthority, and records the published revision metadata.
 func (s *Server) PublishRevision(ctx context.Context, vault, revision string, generation uint64, dek [32]byte, ciphertext []byte) (wire.PublishedRevision, error) {
@@ -147,44 +142,6 @@ func (s *Server) PublishRevision(ctx context.Context, vault, revision string, ge
 	s.revisions[vault] = rec
 	s.mu.Unlock()
 	return rec, nil
-}
-
-// DirectKeyIssuer returns an in-process adapter implementing both
-// readerclient.TranscriptSigner and router.KeyIssuerRPC (useful for tests).
-func (s *Server) DirectKeyIssuer() *DirectIssuerAdapter {
-	return &DirectIssuerAdapter{s: s}
-}
-
-type DirectIssuerAdapter struct {
-	s *Server
-}
-
-func (d *DirectIssuerAdapter) SignAssign(ctx context.Context, p readerwire.AssignParamsV2) ([]byte, error) {
-	return d.s.signAssign(ctx, p)
-}
-
-func (d *DirectIssuerAdapter) VerifyAndAttest(ctx context.Context, p readerclient.RemoteAttestParams) error {
-	return d.s.verifyAndAttest(ctx, p)
-}
-
-func (d *DirectIssuerAdapter) SignChallenge(ctx context.Context, p readerwire.ChallengeParamsV2) ([]byte, error) {
-	return d.s.signChallenge(ctx, p)
-}
-
-func (d *DirectIssuerAdapter) SignOpen(ctx context.Context, p readerwire.OpenParamsV2, _ readerclient.AttestedIdentity) ([]byte, error) {
-	return d.s.signOpen(ctx, p)
-}
-
-func (d *DirectIssuerAdapter) SignModelTurnGrant(ctx context.Context, p readerwire.GrantParamsV2) ([]byte, error) {
-	return d.s.signModelTurnGrant(ctx, p)
-}
-
-func (d *DirectIssuerAdapter) Attest(_ context.Context, _, _ string, _, _, _ []byte) error {
-	return hosted.ErrDenied
-}
-
-func (d *DirectIssuerAdapter) Wrap(ctx context.Context, vault, revision string, document, secret []byte) ([]byte, error) {
-	return d.s.cfg.Envelopes.Wrap(ctx, vault, revision, document, secret)
 }
 
 func sessionKeyFor(b readerwire.SessionBinding) handshakeSessionKey {

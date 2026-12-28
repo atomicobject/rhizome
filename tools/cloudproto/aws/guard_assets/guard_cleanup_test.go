@@ -56,12 +56,12 @@ func TestFullMultiWorkerDependencyOrderedCloseAndIdempotency(t *testing.T) {
 		Tags:        []ecstypes.Tag{{Key: aws.String(RunTagKey), Value: aws.String(testRun)}},
 	}
 	svcARN := "arn:aws:ecs:" + Region + ":" + testAccount + ":service/" + testRun + "/" + testRun + "-pause"
-	f.ecsServices[testRun] = map[string]*fakeECSService{svcARN: {ARN: svcARN, DesiredCount: 1}}
+	f.ecsServices[testRun] = map[string]*fakeECSService{svcARN: {ARN: svcARN}}
 	taskARN := "arn:aws:ecs:" + Region + ":" + testAccount + ":task/" + testRun + "/task-1"
 	f.ecsTasks[testRun] = map[string]*fakeECSTask{taskARN: {Task: ecstypes.Task{TaskArn: aws.String(taskARN), LastStatus: aws.String("RUNNING")}}}
 	ciARN := "arn:aws:ecs:" + Region + ":" + testAccount + ":container-instance/" + testRun + "/ci-1"
 	managedEC2 := "i-ecsmanaged1"
-	f.ecsContainerInstances[testRun] = map[string]*fakeECSCI{ciARN: {ARN: ciARN, EC2InstanceID: managedEC2, Status: "ACTIVE"}}
+	f.ecsContainerInstances[testRun] = map[string]*fakeECSCI{ciARN: {ARN: ciARN}}
 	f.instances[managedEC2] = &ec2types.Instance{
 		InstanceId: aws.String(managedEC2),
 		State:      &ec2types.InstanceState{Name: ec2types.InstanceStateNameRunning},

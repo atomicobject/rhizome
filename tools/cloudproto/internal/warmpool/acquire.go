@@ -30,12 +30,7 @@ func (p *Pool) AcquireWithOptions(ctx context.Context, vault string, opts Acquir
 		effectiveTimeout = *opts.Timeout
 	}
 	if err := ctx.Err(); err != nil {
-		if errors.Is(err, context.DeadlineExceeded) {
-			p.mu.Lock()
-			p.acquireTimeouts++
-			p.mu.Unlock()
-		}
-		return nil, err
+		return nil, p.recordAcquireContextError(err)
 	}
 
 	fakeDeadline := p.now().Add(effectiveTimeout)
@@ -96,7 +91,7 @@ func (p *Pool) AcquireWithOptions(ctx context.Context, vault string, opts Acquir
 		p.mu.Unlock()
 		return nil, err
 	}
-	if err := p.checkTeamQuotaLocked(vault, opts.Replacing, false); err != nil {
+	if err := p.checkTeamQuotaLocked(vault, opts.Replacing); err != nil {
 		p.mu.Unlock()
 		return nil, err
 	}
@@ -113,12 +108,7 @@ func (p *Pool) AcquireWithOptions(ctx context.Context, vault string, opts Acquir
 			}
 			if err := p.reconcileHostsForAcquire(ctx); err != nil {
 				if cerr := ctx.Err(); cerr != nil {
-					if errors.Is(cerr, context.DeadlineExceeded) {
-						p.mu.Lock()
-						p.acquireTimeouts++
-						p.mu.Unlock()
-					}
-					return nil, cerr
+					return nil, p.recordAcquireContextError(cerr)
 				}
 				return nil, fmt.Errorf("%w: %w", ErrCapacity, err)
 			}
@@ -151,18 +141,11 @@ func (p *Pool) AcquireWithOptions(ctx context.Context, vault string, opts Acquir
 			return nil, err
 		}
 		now := p.now()
-		if err := p.checkCrashPolicyLocked(vault, releaseID, now); err != nil {
-			if registeredWaiter {
-				p.removeWaiterLocked(w)
-				registeredWaiter = false
-				w.waitingOnBootingSpare = false
-			}
-			p.refreshSurplusLocked(now)
-			p.notifyLocked()
-			p.mu.Unlock()
-			return nil, err
+		admissionErr := p.checkCrashPolicyLocked(vault, releaseID, now)
+		if admissionErr == nil {
+			admissionErr = p.checkTeamQuotaLocked(vault, opts.Replacing)
 		}
-		if err := p.checkTeamQuotaLocked(vault, opts.Replacing, false); err != nil {
+		if admissionErr != nil {
 			if registeredWaiter {
 				p.removeWaiterLocked(w)
 				registeredWaiter = false
@@ -171,7 +154,7 @@ func (p *Pool) AcquireWithOptions(ctx context.Context, vault string, opts Acquir
 			p.refreshSurplusLocked(now)
 			p.notifyLocked()
 			p.mu.Unlock()
-			return nil, err
+			return nil, admissionErr
 		}
 		p.maybeCancelDrainForDemandLocked(vault, opts.Replacing, excluded)
 
@@ -283,9 +266,6 @@ func (p *Pool) AcquireWithOptions(ctx context.Context, vault string, opts Acquir
 					if p.customClock && waitSlice > 20*time.Millisecond {
 						waitSlice = 20 * time.Millisecond
 					}
-					if waitSlice < 0 {
-						waitSlice = 0
-					}
 				}
 			}
 		}
@@ -306,12 +286,7 @@ func (p *Pool) AcquireWithOptions(ctx context.Context, vault string, opts Acquir
 				return nil, fmt.Errorf("%w: host launch refused: %w", ErrCapacity, err)
 			}
 			if cerr := ctx.Err(); cerr != nil {
-				if errors.Is(cerr, context.DeadlineExceeded) {
-					p.mu.Lock()
-					p.acquireTimeouts++
-					p.mu.Unlock()
-				}
-				return nil, cerr
+				return nil, p.recordAcquireContextError(cerr)
 			}
 			continue
 		case actBootClaim:
@@ -324,12 +299,7 @@ func (p *Pool) AcquireWithOptions(ctx context.Context, vault string, opts Acquir
 			}
 			checkInventory = fixed
 			if cerr := ctx.Err(); cerr != nil {
-				if errors.Is(cerr, context.DeadlineExceeded) {
-					p.mu.Lock()
-					p.acquireTimeouts++
-					p.mu.Unlock()
-				}
-				return nil, cerr
+				return nil, p.recordAcquireContextError(cerr)
 			}
 			continue
 		case actWait:
@@ -339,17 +309,20 @@ func (p *Pool) AcquireWithOptions(ctx context.Context, vault string, opts Acquir
 				timer.Stop()
 			case <-ctx.Done():
 				timer.Stop()
-				err := ctx.Err()
-				if errors.Is(err, context.DeadlineExceeded) {
-					p.mu.Lock()
-					p.acquireTimeouts++
-					p.mu.Unlock()
-				}
-				return nil, err
+				return nil, p.recordAcquireContextError(ctx.Err())
 			case <-timer.C:
 			}
 		}
 	}
+}
+
+func (p *Pool) recordAcquireContextError(err error) error {
+	if errors.Is(err, context.DeadlineExceeded) {
+		p.mu.Lock()
+		p.acquireTimeouts++
+		p.mu.Unlock()
+	}
+	return err
 }
 
 func (p *Pool) removeWaiterLocked(target *waiter) bool {

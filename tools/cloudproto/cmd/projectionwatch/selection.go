@@ -1,7 +1,6 @@
 package main
 
 import (
-	"context"
 	"errors"
 	"fmt"
 	"path/filepath"
@@ -50,8 +49,8 @@ func (w *projectionWatcher) reloadSelection(current *watcherConfig) (*watcherCon
 	if current.resolved.Code.IndexPath != resolved.Code.IndexPath {
 		return nil, errors.New("indexPath changed; restart projection watcher")
 	}
-	updatedDef := definitionForConfiguration(w.vaultPath, current.vaultDef, resolved)
-	nextCfg, err := buildWatcherConfig(w.ctx, w.vaultPath, updatedDef, resolved, w.formats, w.store, current)
+	updatedDef := repoconfig.DefinitionForReload(w.vaultPath, current.vaultDef, resolved)
+	nextCfg, err := buildWatcherConfig(w.vaultPath, updatedDef, resolved, w.formats, w.store, current)
 	if err != nil {
 		return nil, err
 	}
@@ -86,7 +85,6 @@ func scopedOwnedPaths(d indexcore.Discovery) []paths.RelPath {
 }
 
 func buildWatcherConfig(
-	ctx context.Context,
 	vaultPath string,
 	vaultDef obsidian.VaultDefinition,
 	resolved repoconfig.Resolved,
@@ -119,17 +117,12 @@ func buildWatcherConfig(
 	if previous != nil && reflect.DeepEqual(previous.resolved.Code, codeCfg) {
 		noteSvc = previous.noteSvc
 	} else {
-		var warmCtx context.Context
-		if codeCfg.Enabled {
-			warmCtx = ctx
-		}
 		noteSvc, _ = codeintel.NewCodeAnchorService(codeintel.CodeAnchorServiceConfig{
-			VaultPath:        vaultPath,
-			CodeCfg:          codeCfg,
-			Store:            store,
-			WarmCacheContext: warmCtx,
-			IncludeIndexers:  codeCfg.Enabled,
-			WriteAccess:      codeCfg.Enabled,
+			VaultPath:       vaultPath,
+			CodeCfg:         codeCfg,
+			Store:           store,
+			IncludeIndexers: codeCfg.Enabled,
+			WriteAccess:     codeCfg.Enabled,
 		})
 	}
 
@@ -170,43 +163,4 @@ func resolvedIndexPaths(cfg repoconfig.Resolved) []string {
 		out = append(out, clean)
 	}
 	return out
-}
-
-func definitionForConfiguration(vaultPath string, current obsidian.VaultDefinition, resolved repoconfig.Resolved) obsidian.VaultDefinition {
-	if resolved.Local == nil {
-		return current
-	}
-	updated := repoconfig.LocalConfigToDefinition(vaultPath, resolved.Local)
-	if updated.Name == "" {
-		updated.Name = current.Name
-	}
-	return updated
-}
-
-func hiddenPathExplicitlyIncluded(includes []string, rel string, isDir bool) bool {
-	rel = strings.Trim(filepath.ToSlash(strings.TrimSpace(rel)), "/")
-	if rel == "" || len(includes) == 0 {
-		return false
-	}
-	parts := strings.Split(rel, "/")
-	if !isDir && strings.HasPrefix(parts[len(parts)-1], ".") {
-		return false
-	}
-	hiddenDir := ""
-	for i, part := range parts {
-		if strings.HasPrefix(part, ".") {
-			hiddenDir = strings.Join(parts[:i+1], "/")
-		}
-	}
-	if hiddenDir == "" {
-		return false
-	}
-	prefix := strings.ToLower(hiddenDir) + "/"
-	for _, raw := range includes {
-		pat := strings.TrimPrefix(filepath.ToSlash(strings.TrimSpace(raw)), "./")
-		if strings.HasPrefix(strings.ToLower(pat), prefix) {
-			return true
-		}
-	}
-	return false
 }

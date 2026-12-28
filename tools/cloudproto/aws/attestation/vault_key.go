@@ -133,9 +133,6 @@ func (v *VaultKey) KeyARN() string {
 func (v *VaultKey) WrappedKey() []byte {
 	v.mu.Lock()
 	defer v.mu.Unlock()
-	if v.wrappedKey == nil {
-		return nil
-	}
 	return append([]byte(nil), v.wrappedKey...)
 }
 

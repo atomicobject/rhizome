@@ -3,14 +3,13 @@ package publisher
 import "context"
 
 type similarityDoc struct {
-	raw        []byte
-	lineCount  int
-	lines      []string
-	counts     map[string]int
-	b2j        map[string][]int
-	prepared   bool
-	bounded    bool
-	b2jBounded bool
+	raw       []byte
+	lineCount int
+	lines     []string
+	counts    map[string]int
+	b2j       map[string][]int
+	prepared  bool
+	bounded   bool
 }
 
 func newSimilarityDoc(ctx context.Context, raw []byte) (*similarityDoc, error) {
@@ -57,10 +56,6 @@ func (d *similarityDoc) ensureLines(ctx context.Context, budget *similarityBudge
 		}
 		return !d.bounded, nil
 	}
-	if d.lineCount == 0 {
-		d.prepared = true
-		return true, nil
-	}
 	if d.lineCount > budget.maxDocLines {
 		if err := ctx.Err(); err != nil {
 			return false, err
@@ -99,36 +94,22 @@ func (d *similarityDoc) ensureLines(ctx context.Context, budget *similarityBudge
 	return true, nil
 }
 
-func (d *similarityDoc) ensureB2J(ctx context.Context, budget *similarityBudget) (bool, error) {
+func (d *similarityDoc) ensureB2J(ctx context.Context, budget *similarityBudget) error {
 	if d.b2j != nil {
-		if err := ctx.Err(); err != nil {
-			return false, err
-		}
-		return true, nil
+		return ctx.Err()
 	}
-	if d.b2jBounded {
-		if err := ctx.Err(); err != nil {
-			return false, err
-		}
-		return false, nil
-	}
-	ok, err := budget.consumeTotal(ctx, len(d.lines))
-	if err != nil {
-		return false, err
-	}
-	if !ok {
-		d.b2jBounded = true
-		return false, nil
+	if _, err := budget.consumeTotal(ctx, len(d.lines)); err != nil {
+		return err
 	}
 	b2j := make(map[string][]int, len(d.counts))
 	for j, line := range d.lines {
 		if j&1023 == 0 {
 			if err := ctx.Err(); err != nil {
-				return false, err
+				return err
 			}
 		}
 		b2j[line] = append(b2j[line], j)
 	}
 	d.b2j = b2j
-	return true, nil
+	return nil
 }

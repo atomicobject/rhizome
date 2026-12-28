@@ -20,9 +20,6 @@ func (p *Publisher) collectHistoryBlobCandidates(
 	candidatesByProj map[string][]string,
 	seenByProj map[string]map[string]struct{},
 ) {
-	if len(relPaths) == 0 {
-		return
-	}
 	args := []string{
 		"--literal-pathspecs", "log", "-m", "-n", strconv.Itoa(limit),
 		"--raw", "--no-renames", "--no-abbrev", "--format=", "-z",
@@ -45,10 +42,6 @@ func (p *Publisher) collectHistoryBlobCandidates(
 		if len(fields) != 5 || !strings.HasPrefix(fields[0], ":") {
 			continue
 		}
-		status := fields[4]
-		if len(status) > 0 && (status[0] == 'R' || status[0] == 'C') && i < len(tokens) {
-			i++
-		}
 		oldMode, newMode := fields[0][1:], fields[1]
 		oldOID, newOID := fields[2], fields[3]
 		projPath := "notes/" + relPath
@@ -63,7 +56,7 @@ func (p *Publisher) collectHistoryBlobCandidates(
 				break
 			}
 			mode, oid := pair[0], pair[1]
-			if mode != "100644" || oid == "" || isAllZero(oid) {
+			if mode != "100644" || strings.TrimLeft(oid, "0") == "" {
 				continue
 			}
 			if _, dup := seen[oid]; dup {
@@ -76,15 +69,6 @@ func (p *Publisher) collectHistoryBlobCandidates(
 			candidatesByProj[projPath] = append(candidatesByProj[projPath], oid)
 		}
 	}
-}
-
-func isAllZero(s string) bool {
-	for i := 0; i < len(s); i++ {
-		if s[i] != '0' {
-			return false
-		}
-	}
-	return len(s) > 0
 }
 
 func (p *Publisher) resolveRemovedNoteBlobs(

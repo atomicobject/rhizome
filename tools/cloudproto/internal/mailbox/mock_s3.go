@@ -6,7 +6,6 @@ import (
 	"io"
 	"net"
 	"net/http"
-	"sort"
 	"strconv"
 	"strings"
 	"sync"
@@ -33,13 +32,11 @@ type StrictMockS3 struct {
 	vault       string
 	listener    net.Listener
 	server      *http.Server
-	port        int
 	endpointURL string
 
 	mu             sync.Mutex
 	objects        map[string][]byte
 	putCounts      map[string]int
-	getCounts      map[string]int
 	forbiddenOps   []ForbiddenOp
 	forceErrorCode string
 	closed         bool
@@ -61,11 +58,9 @@ func NewStrictMockS3(bucket, vault string) (*StrictMockS3, error) {
 		bucket:      bucket,
 		vault:       vault,
 		listener:    ln,
-		port:        tcpAddr.Port,
 		endpointURL: fmt.Sprintf("http://127.0.0.1:%d", tcpAddr.Port),
 		objects:     make(map[string][]byte),
 		putCounts:   make(map[string]int),
-		getCounts:   make(map[string]int),
 	}
 	m.server = &http.Server{
 		Handler:           http.HandlerFunc(m.serveHTTP),
@@ -77,9 +72,6 @@ func NewStrictMockS3(bucket, vault string) (*StrictMockS3, error) {
 	return m, nil
 }
 
-func (m *StrictMockS3) Bucket() string      { return m.bucket }
-func (m *StrictMockS3) Vault() string       { return m.vault }
-func (m *StrictMockS3) Port() int           { return m.port }
 func (m *StrictMockS3) EndpointURL() string { return m.endpointURL }
 
 func (m *StrictMockS3) Close() error {
@@ -117,27 +109,10 @@ func (m *StrictMockS3) GetDirect(key string) ([]byte, bool) {
 	return append([]byte(nil), val...), true
 }
 
-func (m *StrictMockS3) SnapshotKeys() []string {
-	m.mu.Lock()
-	defer m.mu.Unlock()
-	keys := make([]string, 0, len(m.objects))
-	for k := range m.objects {
-		keys = append(keys, k)
-	}
-	sort.Strings(keys)
-	return keys
-}
-
 func (m *StrictMockS3) PutCount(key string) int {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	return m.putCounts[key]
-}
-
-func (m *StrictMockS3) GetCount(key string) int {
-	m.mu.Lock()
-	defer m.mu.Unlock()
-	return m.getCounts[key]
 }
 
 func (m *StrictMockS3) ForbiddenOps() []ForbiddenOp {
@@ -204,7 +179,6 @@ func (m *StrictMockS3) handleGet(w http.ResponseWriter, r *http.Request) {
 	}
 
 	m.mu.Lock()
-	m.getCounts[key]++
 	data, ok := m.objects[key]
 	m.mu.Unlock()
 

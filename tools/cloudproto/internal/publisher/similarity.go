@@ -117,10 +117,6 @@ func compareSimilarityDocs(
 	}
 
 	total := a.lineCount + b.lineCount
-	if total == 0 {
-		return similarityResult{score: 1.0, upperBound: 1.0}, nil
-	}
-
 	lenUpper := 2.0 * float64(min(a.lineCount, b.lineCount)) / float64(total)
 	if lenUpper < similarityAmbiguousFloor {
 		return similarityResult{score: lenUpper, upperBound: lenUpper}, nil
@@ -179,7 +175,7 @@ func compareSimilarityDocs(
 	minFirstPassWork := max(firstPassWork, int64(len(a.lines)))
 	availAfterB2J := pair.remaining()
 	if b.b2j == nil {
-		if b.b2jBounded || len(b.lines) > budget.totalRemaining {
+		if len(b.lines) > budget.totalRemaining {
 			if err := ctx.Err(); err != nil {
 				return similarityResult{}, err
 			}
@@ -194,12 +190,8 @@ func compareSimilarityDocs(
 		return similarityResult{upperBound: quickRatio, bounded: true}, nil
 	}
 
-	okB2J, err := b.ensureB2J(ctx, budget)
-	if err != nil {
+	if err := b.ensureB2J(ctx, budget); err != nil {
 		return similarityResult{}, err
-	}
-	if !okB2J {
-		return similarityResult{upperBound: quickRatio, bounded: true}, nil
 	}
 
 	type span struct{ alo, ahi, blo, bhi int }

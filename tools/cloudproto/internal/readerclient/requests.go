@@ -188,7 +188,6 @@ func (c *Client) request(ctx context.Context, subject, operation, value string, 
 	}
 
 	pending = &pendingRequest{
-		seq:       seq,
 		operation: operation,
 		reqDigest: reqDigest,
 		reqNonce:  reqNonce,

@@ -17,6 +17,7 @@ import (
 	"time"
 
 	"github.com/atomicobject/rhizome/tools/cloudproto/internal/snapshot"
+	"github.com/atomicobject/rhizome/tools/cloudproto/internal/testcli"
 )
 
 func TestRealStaticARM64GuestOfflineInDocker(t *testing.T) {
@@ -27,11 +28,11 @@ func TestRealStaticARM64GuestOfflineInDocker(t *testing.T) {
 		t.Fatal("docker daemon unavailable")
 	}
 
-	repoRoot, err := findRepoRoot()
+	repoRoot, err := testcli.FindRepoRoot()
 	if err != nil {
 		t.Fatalf("find repo root: %v", err)
 	}
-	cli := resolveTestCLI(t)
+	cli := testcli.Resolve(t)
 	keyA1, ctA1, err := snapshot.Build(context.Background(), cli, "alpha", "r1", 8)
 	if err != nil {
 		t.Fatalf("snapshot.Build: %v", err)

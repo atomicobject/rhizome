@@ -248,3 +248,53 @@ func decodeLockPCRResponse(raw []byte) error {
 	}
 	return errors.New("unexpected nsm lock_pcr response")
 }
+
+type nsmRoundTrip func([]byte) ([]byte, error)
+
+func (roundTrip nsmRoundTrip) Attest(nonce, publicKey []byte) ([]byte, error) {
+	reqBuf, err := encodeAttestationRequest(nonce, publicKey)
+	if err != nil {
+		return nil, err
+	}
+	raw, err := roundTrip(reqBuf)
+	if err != nil {
+		return nil, err
+	}
+	return decodeAttestationResponse(raw)
+}
+
+func (roundTrip nsmRoundTrip) DescribePCR(index uint16) (bool, []byte, error) {
+	reqBuf, err := encodeDescribePCRRequest(index)
+	if err != nil {
+		return false, nil, err
+	}
+	raw, err := roundTrip(reqBuf)
+	if err != nil {
+		return false, nil, err
+	}
+	return decodeDescribePCRResponse(raw)
+}
+
+func (roundTrip nsmRoundTrip) ExtendPCR(index uint16, data []byte) ([]byte, error) {
+	reqBuf, err := encodeExtendPCRRequest(index, data)
+	if err != nil {
+		return nil, err
+	}
+	raw, err := roundTrip(reqBuf)
+	if err != nil {
+		return nil, err
+	}
+	return decodeExtendPCRResponse(raw)
+}
+
+func (roundTrip nsmRoundTrip) LockPCR(index uint16) error {
+	reqBuf, err := encodeLockPCRRequest(index)
+	if err != nil {
+		return err
+	}
+	raw, err := roundTrip(reqBuf)
+	if err != nil {
+		return err
+	}
+	return decodeLockPCRResponse(raw)
+}

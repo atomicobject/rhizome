@@ -102,7 +102,7 @@ func (idp testIDP) handler(t *testing.T) http.Handler {
 	if err != nil {
 		t.Fatal(err)
 	}
-	return newSyncingHandler(server, state, dir, func(err error) { t.Errorf("sync: %v", err) })
+	return newStateSyncGuard(state, dir, func(err error) { t.Errorf("sync: %v", err) }).Wrap(server)
 }
 
 func edgeRequest(path string, cookie *http.Cookie, form url.Values) *http.Request {

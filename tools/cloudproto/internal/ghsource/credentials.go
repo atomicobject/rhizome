@@ -137,8 +137,7 @@ func NewAppCredentialsFromKey(appID int64, key *rsa.PrivateKey, jwtTTL time.Dura
 	}, nil
 }
 
-func (a *AppCredentials) AppID() int64          { return a.appID }
-func (a *AppCredentials) JWTTTL() time.Duration { return a.jwtTTL }
+func (a *AppCredentials) AppID() int64 { return a.appID }
 
 func (a *AppCredentials) IssueJWT(now time.Time) (string, error) {
 	nowSec := now.Unix()

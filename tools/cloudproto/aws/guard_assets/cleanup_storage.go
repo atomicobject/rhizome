@@ -71,18 +71,10 @@ func (c *RunCleaner) emptyS3Bucket(ctx context.Context, bucketName string, actio
 		}
 		toDelete := make([]s3types.ObjectIdentifier, 0, len(out.Versions)+len(out.DeleteMarkers))
 		for _, item := range out.Versions {
-			entry := s3types.ObjectIdentifier{Key: item.Key}
-			if item.VersionId != nil {
-				entry.VersionId = item.VersionId
-			}
-			toDelete = append(toDelete, entry)
+			toDelete = append(toDelete, s3types.ObjectIdentifier{Key: item.Key, VersionId: item.VersionId})
 		}
 		for _, item := range out.DeleteMarkers {
-			entry := s3types.ObjectIdentifier{Key: item.Key}
-			if item.VersionId != nil {
-				entry.VersionId = item.VersionId
-			}
-			toDelete = append(toDelete, entry)
+			toDelete = append(toDelete, s3types.ObjectIdentifier{Key: item.Key, VersionId: item.VersionId})
 		}
 		for start := 0; start < len(toDelete); start += 1000 {
 			end := min(start+1000, len(toDelete))

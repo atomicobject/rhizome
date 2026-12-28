@@ -72,14 +72,7 @@ func approvalUntilMs(now time.Time, grantExpires int64) int64 {
 
 func sleepBackoff(ctx context.Context, d time.Duration) bool {
 	timer := time.NewTimer(d)
-	defer func() {
-		if !timer.Stop() {
-			select {
-			case <-timer.C:
-			default:
-			}
-		}
-	}()
+	defer timer.Stop()
 	select {
 	case <-ctx.Done():
 		return false
@@ -89,9 +82,6 @@ func sleepBackoff(ctx context.Context, d time.Duration) bool {
 }
 
 func nextBackoff(cur, max time.Duration) time.Duration {
-	if cur <= 0 {
-		return pollInitialBackoff
-	}
 	next := cur * 2
 	if next > max {
 		return max
@@ -136,9 +126,7 @@ func int64Attr(item attributes, name string) (int64, bool) {
 
 func (b *Broker) issueChallenge(ctx context.Context, g grant, digest [32]byte) (string, error) {
 	var raw [32]byte
-	if _, err := rand.Read(raw[:]); err != nil {
-		return "", denied
-	}
+	rand.Read(raw[:])
 	challengeHex := hex.EncodeToString(raw[:])
 	out, err := b.db.PutItem(ctx, &dynamodb.PutItemInput{
 		TableName: &b.authority,
@@ -157,8 +145,8 @@ func (b *Broker) issueChallenge(ctx context.Context, g grant, digest [32]byte) (
 }
 
 func (b *Broker) waitApproval(ctx context.Context, g grant, digest [32]byte, challengeHex string) (int64, error) {
-	remaining := b.waitTimeout()
-	if untilExpiry := time.Unix(g.Expires, 0).Sub(b.clock()); untilExpiry < remaining {
+	remaining := b.wait
+	if untilExpiry := time.Unix(g.Expires, 0).Sub(b.now()); untilExpiry < remaining {
 		remaining = untilExpiry
 	}
 	if remaining <= 0 {
@@ -169,10 +157,10 @@ func (b *Broker) waitApproval(ctx context.Context, g grant, digest [32]byte, cha
 
 	pk := challengeKey(g.Nonce)
 	digestHex := hex.EncodeToString(digest[:])
-	backoff, maxBackoff := b.pollBounds()
+	backoff, maxBackoff := b.pollMin, b.pollMax
 
 	for {
-		if waitCtx.Err() != nil || !g.valid(b.clock(), b.alias) {
+		if waitCtx.Err() != nil || !g.valid(b.now(), b.alias) {
 			return 0, denied
 		}
 		out, err := b.db.GetItem(waitCtx, &dynamodb.GetItemInput{
@@ -195,7 +183,7 @@ func (b *Broker) waitApproval(ctx context.Context, g grant, digest [32]byte, cha
 		if hasApproved || hasUntil {
 			approved, okApproved := boolAttr(out.Item, "approved")
 			untilMs, okUntil := int64Attr(out.Item, "approvedUntilMs")
-			now := b.clock()
+			now := b.now()
 			nowMs := now.UnixMilli()
 			maxUntil := maxApprovalUntilMs(now, g.Expires)
 			if !hasApproved || !hasUntil || !okApproved || !approved || !okUntil || untilMs <= nowMs || untilMs > maxUntil {
@@ -214,18 +202,12 @@ func (b *Broker) reserve(ctx context.Context, g grant, digest [32]byte, challeng
 	if cost > b.subjectLimit || cost > b.globalLimit || (b.particleLimit > 0 && cost > b.particleLimit) {
 		return denied
 	}
-	if b.particleRateLimit > 0 && b.rateWindowSeconds <= 0 {
-		return denied
-	}
-	now := b.clock()
+	now := b.now()
 	if !g.valid(now, b.alias) {
 		return denied
 	}
 	nowMs := now.UnixMilli()
 	maxUntil := maxApprovalUntilMs(now, g.Expires)
-	if maxUntil <= nowMs {
-		return denied
-	}
 	table := aws.String(b.ledger)
 	items := []types.TransactWriteItem{
 		{Delete: &types.Delete{

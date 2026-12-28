@@ -35,9 +35,6 @@ func Start(ctx context.Context, image string) (*Client, error) {
 }
 
 func startWithLauncher(ctx context.Context, launcher helperLauncher) (*Client, error) {
-	if ctx == nil {
-		return nil, ErrInvalidInput
-	}
 	if err := ctx.Err(); err != nil {
 		return nil, err
 	}
@@ -194,11 +191,7 @@ func (c *Client) ensureLiveHelper(ctx context.Context) (*helperProcess, error) {
 	}
 
 	c.restarts.Add(1)
-	proc, err := c.launchAndVerify(ctx)
-	if err != nil {
-		return nil, err
-	}
-	return proc, nil
+	return c.launchAndVerify(ctx)
 }
 
 func (c *Client) launchAndVerify(ctx context.Context) (*helperProcess, error) {

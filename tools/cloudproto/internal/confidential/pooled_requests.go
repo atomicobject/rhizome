@@ -229,94 +229,23 @@ func (g *PooledGuest) handleRequest(
 
 		var replyPayload any
 		start := time.Now()
-		if err := reqCtx.Err(); err != nil {
-			if sessionCtx.Err() != nil {
-				return
+		if op == readerwire.ActionModelTurn && reqCtx.Err() == nil {
+			g.mu.Lock()
+			if g.state != pooledStateReady || reqCtx.Err() != nil || g.now().UnixMilli() >= grant.ExpiresAtMS {
+				replyPayload = contextErrorReply(flight, time.Since(start))
+			} else {
+				signature := ed25519.Sign(g.modelSigner, readerwire.ModelTurnTranscript(modelDigest))
+				replyPayload = pooledInnerModelReply{
+					OK:        true,
+					Revision:  binding.Revision,
+					Signature: base64.StdEncoding.EncodeToString(signature),
+				}
 			}
-			replyPayload = contextErrorReply(flight, time.Since(start))
+			g.mu.Unlock()
 		} else {
-			switch op {
-			case readerwire.ActionModelTurn:
-				g.mu.Lock()
-				if g.state != pooledStateReady || reqCtx.Err() != nil || g.now().UnixMilli() >= grant.ExpiresAtMS {
-					replyPayload = contextErrorReply(flight, time.Since(start))
-				} else {
-					signature := ed25519.Sign(g.modelSigner, readerwire.ModelTurnTranscript(modelDigest))
-					replyPayload = pooledInnerModelReply{
-						OK:        true,
-						Revision:  binding.Revision,
-						Signature: base64.StdEncoding.EncodeToString(signature),
-					}
-				}
-				g.mu.Unlock()
-			case readerwire.ActionSearch:
-				ids, err := reader.Search(reqCtx, val)
-				queryMS := float64(time.Since(start).Microseconds()) / 1000.0
-				if err != nil {
-					if sessionCtx.Err() != nil {
-						return
-					}
-					if reqCtx.Err() != nil {
-						replyPayload = contextErrorReply(flight, time.Since(start))
-					} else {
-						code := readerwire.CodeSnapshotError
-						if errors.Is(err, snapshot.ErrInvalidQuery) {
-							code = readerwire.CodeInvalidQuery
-						}
-						replyPayload = pooledInnerErrorReply{
-							OK:      false,
-							Code:    code,
-							QueryMS: queryMS,
-						}
-					}
-				} else {
-					if ids == nil {
-						ids = []string{}
-					}
-					replyPayload = pooledInnerSearchReply{
-						OK:       true,
-						Revision: binding.Revision,
-						IDs:      ids,
-						QueryMS:  queryMS,
-					}
-				}
-			case readerwire.ActionRead, readerwire.ActionBrowse:
-				var body []byte
-				var err error
-				if op == readerwire.ActionBrowse {
-					offset, _ := strconv.Atoi(val)
-					var page readerwire.BrowsePage
-					page, err = reader.Browse(reqCtx, offset)
-					if err == nil {
-						body, err = json.Marshal(page)
-					}
-				} else {
-					body, err = reader.Note(val)
-				}
-				queryMS := float64(time.Since(start).Microseconds()) / 1000.0
-				if err != nil {
-					code := readerwire.CodeSnapshotError
-					if errors.Is(err, snapshot.ErrNoteNotFound) {
-						code = readerwire.CodeStaleHandle
-					}
-					replyPayload = pooledInnerErrorReply{
-						OK:      false,
-						Code:    code,
-						QueryMS: queryMS,
-					}
-				} else {
-					replyPayload = pooledInnerReadReply{
-						OK:       true,
-						Revision: binding.Revision,
-						Body:     base64.StdEncoding.EncodeToString(body),
-						QueryMS:  queryMS,
-					}
-				}
-			default:
-				replyPayload = pooledInnerErrorReply{
-					OK:   false,
-					Code: readerwire.CodeInvalidRequest,
-				}
+			var sendReply bool
+			if replyPayload, sendReply = executeRequest(sessionCtx, reqCtx, flight, reader, binding.Revision, op, val, start); !sendReply {
+				return
 			}
 		}
 
@@ -326,6 +255,76 @@ func (g *PooledGuest) handleRequest(
 	}()
 
 	return nil
+}
+
+func executeRequest(
+	sessionCtx, reqCtx context.Context,
+	flight *inFlightRequest,
+	reader *snapshot.Reader,
+	revision, op, val string,
+	start time.Time,
+) (payload any, sendReply bool) {
+	if reqCtx.Err() != nil {
+		if sessionCtx.Err() != nil {
+			return nil, false
+		}
+		return contextErrorReply(flight, time.Since(start)), true
+	}
+	switch op {
+	case readerwire.ActionSearch:
+		ids, err := reader.Search(reqCtx, val)
+		readerElapsed := time.Since(start)
+		queryMS := float64(readerElapsed.Microseconds()) / 1000.0
+		if err != nil {
+			if sessionCtx.Err() != nil {
+				return nil, false
+			}
+			if reqCtx.Err() != nil {
+				if flight == nil {
+					return contextErrorReply(nil, readerElapsed), true
+				}
+				return contextErrorReply(flight, time.Since(start)), true
+			}
+			code := readerwire.CodeSnapshotError
+			if errors.Is(err, snapshot.ErrInvalidQuery) {
+				code = readerwire.CodeInvalidQuery
+			}
+			return pooledInnerErrorReply{OK: false, Code: code, QueryMS: queryMS}, true
+		}
+		if ids == nil {
+			ids = []string{}
+		}
+		return pooledInnerSearchReply{OK: true, Revision: revision, IDs: ids, QueryMS: queryMS}, true
+	case readerwire.ActionRead, readerwire.ActionBrowse:
+		var body []byte
+		var err error
+		if op == readerwire.ActionBrowse {
+			offset, _ := strconv.Atoi(val)
+			var page readerwire.BrowsePage
+			page, err = reader.Browse(reqCtx, offset)
+			if err == nil {
+				body, err = json.Marshal(page)
+			}
+		} else {
+			body, err = reader.Note(val)
+		}
+		queryMS := float64(time.Since(start).Microseconds()) / 1000.0
+		if err != nil {
+			code := readerwire.CodeSnapshotError
+			if errors.Is(err, snapshot.ErrNoteNotFound) {
+				code = readerwire.CodeStaleHandle
+			}
+			return pooledInnerErrorReply{OK: false, Code: code, QueryMS: queryMS}, true
+		}
+		return pooledInnerReadReply{
+			OK:       true,
+			Revision: revision,
+			Body:     base64.StdEncoding.EncodeToString(body),
+			QueryMS:  queryMS,
+		}, true
+	default:
+		return pooledInnerErrorReply{OK: false, Code: readerwire.CodeInvalidRequest}, true
+	}
 }
 
 func (g *PooledGuest) handleCancel(raw []byte, writer *pooledFrameWriter) error {
@@ -382,7 +381,7 @@ func (g *PooledGuest) handleCancel(raw []byte, writer *pooledFrameWriter) error 
 
 func contextErrorReply(flight *inFlightRequest, elapsed time.Duration) pooledInnerErrorReply {
 	code := readerwire.CodeGrantExpired
-	if flight.cancelledByClient.Load() {
+	if flight != nil && flight.cancelledByClient.Load() {
 		code = readerwire.CodeCancelled
 	}
 	return pooledInnerErrorReply{

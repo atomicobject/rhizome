@@ -6,14 +6,10 @@ import (
 	"crypto/ed25519"
 	"crypto/hmac"
 	"crypto/rand"
-	"crypto/rsa"
 	"crypto/sha256"
-	"crypto/x509"
-	"encoding/base64"
 	"encoding/binary"
 	"encoding/hex"
 	"encoding/json"
-	"errors"
 	"fmt"
 	"io"
 	"net"
@@ -33,12 +29,14 @@ import (
 	"github.com/atomicobject/rhizome/tools/cloudproto/internal/cloudauth"
 	"github.com/atomicobject/rhizome/tools/cloudproto/internal/cloudauth/authtest"
 	"github.com/atomicobject/rhizome/tools/cloudproto/internal/confidential"
+	"github.com/atomicobject/rhizome/tools/cloudproto/internal/confidential/recipienttest"
 	"github.com/atomicobject/rhizome/tools/cloudproto/internal/ghsource"
 	"github.com/atomicobject/rhizome/tools/cloudproto/internal/ghsource/fixture"
 	"github.com/atomicobject/rhizome/tools/cloudproto/internal/hosted"
 	"github.com/atomicobject/rhizome/tools/cloudproto/internal/modelcall"
 	"github.com/atomicobject/rhizome/tools/cloudproto/internal/readerclient"
 	"github.com/atomicobject/rhizome/tools/cloudproto/internal/readerwire"
+	"github.com/atomicobject/rhizome/tools/cloudproto/internal/testcli"
 	"github.com/atomicobject/rhizome/tools/cloudproto/internal/vaultcatalog"
 	"github.com/atomicobject/rhizome/tools/cloudproto/internal/warmpool"
 )
@@ -52,7 +50,7 @@ func TestMain(m *testing.M) {
 	if runtime.GOOS == "windows" {
 		os.Exit(m.Run())
 	}
-	root, err := findRepoRoot()
+	root, err := testcli.FindRepoRoot()
 	if err != nil {
 		fmt.Fprintf(os.Stderr, "locate repo root: %v\n", err)
 		os.Exit(1)
@@ -101,23 +99,6 @@ func TestMain(m *testing.M) {
 
 	_ = os.RemoveAll(dir)
 	os.Exit(code)
-}
-
-func findRepoRoot() (string, error) {
-	cur, err := os.Getwd()
-	if err != nil {
-		return "", err
-	}
-	for {
-		if _, err := os.Stat(filepath.Join(cur, "go.mod")); err == nil {
-			return cur, nil
-		}
-		parent := filepath.Dir(cur)
-		if parent == cur {
-			return "", errors.New("go.mod not found")
-		}
-		cur = parent
-	}
 }
 
 func requirePOSIX(t *testing.T) {
@@ -238,90 +219,6 @@ func newTestCatalog(t *testing.T, auth *cloudauth.Auth, fix *fixture.Fixture) *v
 	return cat
 }
 
-// inProcessTestRecipient pairs with readerclient.TestEnvelopes and runs inside
-// a real confidential.PooledGuest for fast offline integration tests.
-type inProcessTestRecipient struct {
-	mu         sync.Mutex
-	key        *rsa.PrivateKey
-	pubDER     []byte
-	prepared   bool
-	bound      bool
-	boundRun   string
-	boundVault string
-}
-
-func newInProcessTestRecipient() (*inProcessTestRecipient, error) {
-	key, err := rsa.GenerateKey(rand.Reader, 2048)
-	if err != nil {
-		return nil, err
-	}
-	pubDER, err := x509.MarshalPKIXPublicKey(&key.PublicKey)
-	if err != nil {
-		return nil, err
-	}
-	return &inProcessTestRecipient{key: key, pubDER: pubDER}, nil
-}
-
-func (r *inProcessTestRecipient) Prepare(context.Context) ([]byte, error) {
-	r.mu.Lock()
-	defer r.mu.Unlock()
-	if r.prepared || r.bound {
-		return nil, errors.New("already prepared")
-	}
-	r.prepared = true
-	return append([]byte(nil), r.pubDER...), nil
-}
-
-func (r *inProcessTestRecipient) Bind(_ context.Context, run, vault string) error {
-	r.mu.Lock()
-	defer r.mu.Unlock()
-	if !r.prepared || r.bound {
-		return errors.New("not bindable")
-	}
-	r.bound = true
-	r.boundRun = run
-	r.boundVault = vault
-	return nil
-}
-
-func (r *inProcessTestRecipient) Attest(_ context.Context, nonce [32]byte) ([]byte, []byte, error) {
-	r.mu.Lock()
-	defer r.mu.Unlock()
-	if !r.bound {
-		return nil, nil, errors.New("not bound")
-	}
-	pcr16, err := readerclient.ExpectedTestPCR16(r.boundRun, r.boundVault)
-	if err != nil {
-		return nil, nil, err
-	}
-	doc, err := json.Marshal(map[string]any{
-		"test_only":    true,
-		"pooled":       true,
-		"nonce":        base64.StdEncoding.EncodeToString(nonce[:]),
-		"public_key":   base64.StdEncoding.EncodeToString(r.pubDER),
-		"run":          r.boundRun,
-		"vault":        r.boundVault,
-		"pcr16":        pcr16,
-		"pcr16_locked": true,
-	})
-	if err != nil {
-		return nil, nil, err
-	}
-	return doc, append([]byte(nil), r.pubDER...), nil
-}
-
-func (r *inProcessTestRecipient) Unwrap(_ context.Context, envelope []byte) ([32]byte, error) {
-	plain, err := rsa.DecryptOAEP(sha256.New(), rand.Reader, r.key, envelope, []byte("rhizome-cloudproto-test-envelope-v1"))
-	if err != nil || len(plain) != 32 {
-		return [32]byte{}, errors.New("unwrap failed")
-	}
-	var out [32]byte
-	copy(out[:], plain)
-	return out, nil
-}
-
-func (r *inProcessTestRecipient) Close() error { return nil }
-
 type inProcessGuestHandle struct {
 	hosted.Guest
 	cancel func()
@@ -377,7 +274,7 @@ func newInProcessPool(t *testing.T) *warmpool.Pool {
 	cfg.TargetSpares = 1
 	cfg.Background = false
 	cfg.Boot = func(ctx context.Context, _ string, _ int) (hosted.Guest, error) {
-		rec, err := newInProcessTestRecipient()
+		rec, err := recipienttest.New(readerclient.ExpectedTestPCR16)
 		if err != nil {
 			return nil, err
 		}
@@ -439,9 +336,7 @@ type syntheticModel struct {
 	lastTurn       modelcall.Turn
 	lastDigest     [32]byte
 	lastSig        []byte
-	answer         string
 	beforeSign     func(context.Context, modelcall.Turn)
-	afterSign      func(context.Context, modelcall.Turn)
 	beforeResponse func(context.Context, modelcall.Turn)
 }
 
@@ -479,9 +374,7 @@ func (m *syntheticModel) Ask(ctx context.Context, t modelcall.Turn, sign modelca
 	m.mu.Lock()
 	m.calls++
 	beforeSign := m.beforeSign
-	afterSign := m.afterSign
 	beforeResp := m.beforeResponse
-	ans := m.answer
 	m.mu.Unlock()
 
 	if sign == nil || authorize == nil || len(t.GuestKey) != ed25519.PublicKeySize {
@@ -501,9 +394,6 @@ func (m *syntheticModel) Ask(ctx context.Context, t modelcall.Turn, sign modelca
 	if !ed25519.Verify(t.GuestKey, readerwire.ModelTurnTranscript(digest), sig) {
 		return "", hosted.ErrDenied
 	}
-	if afterSign != nil {
-		afterSign(ctx, t)
-	}
 	if err := authorize(ctx); err != nil {
 		return "", err
 	}
@@ -520,10 +410,7 @@ func (m *syntheticModel) Ask(ctx context.Context, t modelcall.Turn, sign modelca
 	m.lastSig = append([]byte(nil), sig...)
 	m.mu.Unlock()
 
-	if ans == "" {
-		ans = "Synthetic answer for: " + t.Question
-	}
-	return ans, nil
+	return "Synthetic answer for: " + t.Question, nil
 }
 
 func (m *syntheticModel) snapshot() (calls int, turn modelcall.Turn, digest [32]byte, sig []byte) {
@@ -532,11 +419,10 @@ func (m *syntheticModel) snapshot() (calls int, turn modelcall.Turn, digest [32]
 	return m.calls, m.lastTurn, m.lastDigest, append([]byte(nil), m.lastSig...)
 }
 
-func (m *syntheticModel) setHooks(beforeSign, afterSign, beforeResp func(context.Context, modelcall.Turn)) {
+func (m *syntheticModel) setHooks(beforeSign, beforeResp func(context.Context, modelcall.Turn)) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	m.beforeSign = beforeSign
-	m.afterSign = afterSign
 	m.beforeResponse = beforeResp
 }
 

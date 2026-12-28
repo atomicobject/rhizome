@@ -32,11 +32,6 @@ func TestMain(m *testing.M) {
 	testcli.Main(m)
 }
 
-func resolveTestCLI(t *testing.T) string {
-	t.Helper()
-	return testcli.Resolve(t)
-}
-
 const testEnvelopeLabel = "rhizome-cloudproto-test-envelope-v1"
 
 type fakeRecipient struct {
@@ -98,7 +93,6 @@ func (f *fakeRecipient) wrap(t *testing.T, secret [32]byte) []byte {
 type testClient struct {
 	t            *testing.T
 	priv         ed25519.PrivateKey
-	pub          ed25519.PublicKey
 	binding      readerwire.SessionBinding
 	recipient    *fakeRecipient
 	attestNonce  [32]byte
@@ -122,7 +116,6 @@ func newTestClient(t *testing.T, priv ed25519.PrivateKey, rec *fakeRecipient, va
 	return &testClient{
 		t:         t,
 		priv:      priv,
-		pub:       priv.Public().(ed25519.PublicKey),
 		recipient: rec,
 		binding: readerwire.SessionBinding{
 			Run:        run,
@@ -419,7 +412,7 @@ func allowScratch(string) error { return nil }
 
 func TestGuestEndToEndSearchReadChunkedAndCanaryIsolation(t *testing.T) {
 	t.Parallel()
-	cli := resolveTestCLI(t)
+	cli := testcli.Resolve(t)
 	tmp := t.TempDir()
 
 	keyA1, ctA1, err := snapshot.Build(context.Background(), cli, "alpha", "r1", 16)
@@ -522,7 +515,7 @@ func TestGuestEndToEndSearchReadChunkedAndCanaryIsolation(t *testing.T) {
 
 func TestGuestRejectsTamperingSwapReplayExpiredDuplicateAndStaleHandle(t *testing.T) {
 	t.Parallel()
-	cli := resolveTestCLI(t)
+	cli := testcli.Resolve(t)
 	tmp := t.TempDir()
 
 	keyA1, ctA1, err := snapshot.Build(context.Background(), cli, "alpha", "r1", 8)
@@ -823,7 +816,7 @@ func TestGuestRejectsTamperingSwapReplayExpiredDuplicateAndStaleHandle(t *testin
 
 func TestGuestConcurrentOpensSerializeCleanly(t *testing.T) {
 	t.Parallel()
-	cli := resolveTestCLI(t)
+	cli := testcli.Resolve(t)
 	tmp := t.TempDir()
 
 	keyA1, ctA1, err := snapshot.Build(context.Background(), cli, "alpha", "r1", 4)

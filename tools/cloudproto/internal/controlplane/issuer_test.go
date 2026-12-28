@@ -23,7 +23,6 @@ type fakeKMSWrapper struct {
 	expectedPCR16   map[ParticleID]string
 	particleDEKs    map[ParticleID][]byte
 	calls           int
-	skipPCRCheck    bool
 	delayBeforeWrap time.Duration
 }
 
@@ -37,19 +36,16 @@ func (f *fakeKMSWrapper) WrapDEKForRecipient(_ context.Context, req KMSWrapReque
 	expPCR0 := f.expectedPCR0
 	expPCR16 := f.expectedPCR16[req.ParticleID]
 	dek := f.particleDEKs[req.ParticleID]
-	skip := f.skipPCRCheck
 	f.mu.Unlock()
 
 	if allowedIssuer != "" && req.IssuerRoleARN != allowedIssuer {
 		return WrappedKeyEnvelope{}, errors.New("AccessDeniedException: non-issuer role")
 	}
-	if !skip {
-		if !strings.EqualFold(req.Attestation.PCR0, expPCR0) {
-			return WrappedKeyEnvelope{}, errors.New("AccessDeniedException: KMS PCR0 mismatch")
-		}
-		if !strings.EqualFold(req.Attestation.PCR16, expPCR16) {
-			return WrappedKeyEnvelope{}, errors.New("AccessDeniedException: KMS PCR16 mismatch")
-		}
+	if !strings.EqualFold(req.Attestation.PCR0, expPCR0) {
+		return WrappedKeyEnvelope{}, errors.New("AccessDeniedException: KMS PCR0 mismatch")
+	}
+	if !strings.EqualFold(req.Attestation.PCR16, expPCR16) {
+		return WrappedKeyEnvelope{}, errors.New("AccessDeniedException: KMS PCR16 mismatch")
 	}
 	pubAny, err := x509.ParsePKIXPublicKey(req.RecipientPubKey)
 	if err != nil {

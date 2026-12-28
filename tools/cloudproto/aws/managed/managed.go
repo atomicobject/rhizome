@@ -244,10 +244,6 @@ func (m *Managed) ReservationTasks() []string {
 	return append([]string(nil), m.reservations...)
 }
 
-func (m *Managed) Reservations(ctx context.Context) ([]string, error) {
-	return m.listActiveReservationTasks(ctx)
-}
-
 func (m *Managed) LastTaskDefinitionCleanup() *TaskDefinitionCleanupEvidence {
 	m.mu.Lock()
 	defer m.mu.Unlock()

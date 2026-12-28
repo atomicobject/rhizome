@@ -63,11 +63,6 @@ function reply(obj) {
         const resp = await page.goto(cmd.url, { waitUntil: "domcontentloaded" });
         return { status: resp ? resp.status() : 0, url: page.url() };
       }
-      case "fill": {
-        const { page } = pages.get(cmd.id);
-        await page.locator(cmd.selector).fill(cmd.value);
-        return { ok: true };
-      }
       case "click": {
         const { page } = pages.get(cmd.id);
         await page.locator(cmd.selector).click();

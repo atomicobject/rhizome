@@ -5,9 +5,9 @@ import (
 	"encoding/hex"
 	"errors"
 	"fmt"
-	"strings"
 	"unicode/utf8"
 
+	"github.com/atomicobject/rhizome/tools/cloudproto/internal/ghsource"
 	"github.com/atomicobject/rhizome/tools/cloudproto/internal/hosted"
 )
 
@@ -81,11 +81,6 @@ func IsFenceKind(kind string) bool {
 	return ok && scope != hosted.SyncOnly
 }
 
-func IsUserSignal(kind string) bool {
-	scope, ok := kindScopes[kind]
-	return ok && scope == hosted.InvalidateUsers
-}
-
 func ValidateBinding(b hosted.Binding) error {
 	if b.InstallationID <= 0 {
 		return errors.New("installation_id must be a positive integer")
@@ -106,37 +101,7 @@ func ValidateBranch(branch string) error {
 	if !utf8.ValidString(branch) {
 		return errors.New("branch must be valid UTF-8")
 	}
-	if len(branch) > 255 {
-		return errors.New("branch exceeds maximum length")
-	}
-	if strings.HasPrefix(branch, "refs/") {
-		return errors.New("branch must be a short branch name without refs/ prefix")
-	}
-	if strings.HasPrefix(branch, "/") || strings.HasSuffix(branch, "/") || strings.Contains(branch, "//") {
-		return errors.New("branch has invalid slash placement")
-	}
-	if strings.HasPrefix(branch, "-") || strings.HasSuffix(branch, ".") || strings.Contains(branch, "..") || strings.Contains(branch, "@{") {
-		return errors.New("branch violates git ref format rules")
-	}
-	if branch == "@" {
-		return errors.New("branch cannot be '@'")
-	}
-	for i := 0; i < len(branch); i++ {
-		c := branch[i]
-		if c < 0x20 || c == 0x7f || strings.IndexByte(" ~^:?*[\\", c) >= 0 {
-			return errors.New("branch contains forbidden character")
-		}
-	}
-	for _, part := range strings.Split(branch, "/") {
-		if part == "" || strings.HasPrefix(part, ".") || strings.HasSuffix(part, ".lock") {
-			return errors.New("branch segment violates git ref format rules")
-		}
-	}
-	return nil
-}
-
-func Ref(b hosted.Binding) string {
-	return "refs/heads/" + b.Branch
+	return ghsource.ValidateBranch(branch)
 }
 
 func OpaqueKey(b hosted.Binding) (string, error) {
@@ -157,14 +122,4 @@ func OpaqueKey(b hosted.Binding) (string, error) {
 func DeduplicationID(bindingKey, deliveryID string) string {
 	sum := sha256.Sum256([]byte(bindingKey + ":" + deliveryID))
 	return hex.EncodeToString(sum[:])
-}
-
-func Redact(text string, secrets ...string) string {
-	cleaned := text
-	for _, secret := range secrets {
-		if secret != "" {
-			cleaned = strings.ReplaceAll(cleaned, secret, "[REDACTED]")
-		}
-	}
-	return cleaned
 }

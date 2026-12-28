@@ -89,9 +89,6 @@ func openSourceSQLiteForBackup(ctx context.Context, srcDBPath string) (*sql.DB, 
 }
 
 func isSQLiteReadOnlyOrPermError(err error) bool {
-	if err == nil {
-		return false
-	}
 	if errors.Is(err, os.ErrPermission) {
 		return true
 	}

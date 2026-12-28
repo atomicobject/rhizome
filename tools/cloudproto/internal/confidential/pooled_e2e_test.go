@@ -15,6 +15,7 @@ import (
 
 	"github.com/atomicobject/rhizome/tools/cloudproto/internal/readerwire"
 	"github.com/atomicobject/rhizome/tools/cloudproto/internal/snapshot"
+	"github.com/atomicobject/rhizome/tools/cloudproto/internal/testcli"
 )
 
 func doE2EHandshake(
@@ -106,6 +107,31 @@ func doE2EHandshake(
 	return keys, vmSignBytes, resp
 }
 
+func signPermit(
+	signer ed25519.PrivateKey,
+	h *pooledTestHarness,
+	e2eSessionID, operation string,
+	digest [32]byte,
+	seq uint64,
+	nonce [16]byte,
+	issuedAt, expiresAt time.Time,
+) readerwire.E2EPermit {
+	return readerwire.SignE2EPermit(signer, readerwire.E2EPermitParams{
+		Vault:         h.binding.Vault,
+		Revision:      h.binding.Revision,
+		Lease:         h.binding.Lease,
+		Generation:    h.binding.Generation,
+		Viewer:        "alice",
+		E2ESessionID:  e2eSessionID,
+		Operation:     operation,
+		RequestDigest: digest,
+		Seq:           seq,
+		RequestNonce:  nonce,
+		IssuedAtMS:    issuedAt.UnixMilli(),
+		ExpiresAtMS:   expiresAt.UnixMilli(),
+	})
+}
+
 func sendE2ERequest(
 	t *testing.T,
 	h *pooledTestHarness,
@@ -150,7 +176,7 @@ func sendE2ERequest(
 
 func TestPooledGuestE2EHandshakeSearchReadAndPolicySeparation(t *testing.T) {
 	t.Parallel()
-	cli := resolveTestCLI(t)
+	cli := testcli.Resolve(t)
 	tmp := t.TempDir()
 
 	keyA1, ctA1, err := snapshot.Build(context.Background(), cli, "alpha", "r1", 4)
@@ -219,20 +245,7 @@ func TestPooledGuestE2EHandshakeSearchReadAndPolicySeparation(t *testing.T) {
 	query, wantBody := snapshot.Fixture("alpha", "r1", 0)
 	var reqNonce1 [16]byte
 	_, _ = rand.Read(reqNonce1[:])
-	badPermit := readerwire.SignE2EPermit(routerPriv, readerwire.E2EPermitParams{
-		Vault:         h.binding.Vault,
-		Revision:      h.binding.Revision,
-		Lease:         h.binding.Lease,
-		Generation:    h.binding.Generation,
-		Viewer:        "alice",
-		E2ESessionID:  "browser-sess-1",
-		Operation:     readerwire.ActionSearch,
-		RequestDigest: readerwire.E2ERequestDigest(readerwire.ActionSearch, query, reqNonce1),
-		Seq:           1,
-		RequestNonce:  reqNonce1,
-		IssuedAtMS:    now.UnixMilli(),
-		ExpiresAtMS:   now.UnixMilli() + 30_000,
-	})
+	badPermit := signPermit(routerPriv, h, "browser-sess-1", readerwire.ActionSearch, readerwire.E2ERequestDigest(readerwire.ActionSearch, query, reqNonce1), 1, reqNonce1, now, now.Add(30*time.Second))
 	badResp := sendE2ERequest(t, h, keys, bundleDigest, "browser-sess-1", 1, badPermit, query, true)
 	if badResp.OK || badResp.Code != readerwire.CodeUnauthorized {
 		t.Fatalf("router-signed permit accepted: %+v", badResp)
@@ -241,20 +254,7 @@ func TestPooledGuestE2EHandshakeSearchReadAndPolicySeparation(t *testing.T) {
 	// 1b. A viewer attempting seal_response=false on a gated guest MUST be refused with unauthorized
 	//     (cannot opt out of delivery gate; seq=1 stays free because rejection occurs before replay mark).
 	searchDigest := readerwire.E2ERequestDigest(readerwire.ActionSearch, query, reqNonce1)
-	searchPermit := readerwire.SignE2EPermit(policyPriv, readerwire.E2EPermitParams{
-		Vault:         h.binding.Vault,
-		Revision:      h.binding.Revision,
-		Lease:         h.binding.Lease,
-		Generation:    h.binding.Generation,
-		Viewer:        "alice",
-		E2ESessionID:  "browser-sess-1",
-		Operation:     readerwire.ActionSearch,
-		RequestDigest: searchDigest,
-		Seq:           1,
-		RequestNonce:  reqNonce1,
-		IssuedAtMS:    now.UnixMilli(),
-		ExpiresAtMS:   now.UnixMilli() + 30_000,
-	})
+	searchPermit := signPermit(policyPriv, h, "browser-sess-1", readerwire.ActionSearch, searchDigest, 1, reqNonce1, now, now.Add(30*time.Second))
 	optOutResp := sendE2ERequest(t, h, keys, bundleDigest, "browser-sess-1", 1, searchPermit, query, false)
 	if optOutResp.OK || optOutResp.Code != readerwire.CodeUnauthorized {
 		t.Fatalf("gated guest allowed viewer seal_response=false opt-out: %+v", optOutResp)
@@ -279,20 +279,7 @@ func TestPooledGuestE2EHandshakeSearchReadAndPolicySeparation(t *testing.T) {
 	var reqNonce2 [16]byte
 	_, _ = rand.Read(reqNonce2[:])
 	readDigest := readerwire.E2ERequestDigest(readerwire.ActionRead, handle, reqNonce2)
-	readPermit := readerwire.SignE2EPermit(policyPriv, readerwire.E2EPermitParams{
-		Vault:         h.binding.Vault,
-		Revision:      h.binding.Revision,
-		Lease:         h.binding.Lease,
-		Generation:    h.binding.Generation,
-		Viewer:        "alice",
-		E2ESessionID:  "browser-sess-1",
-		Operation:     readerwire.ActionRead,
-		RequestDigest: readDigest,
-		Seq:           2,
-		RequestNonce:  reqNonce2,
-		IssuedAtMS:    now.UnixMilli(),
-		ExpiresAtMS:   now.UnixMilli() + 30_000,
-	})
+	readPermit := signPermit(policyPriv, h, "browser-sess-1", readerwire.ActionRead, readDigest, 2, reqNonce2, now, now.Add(30*time.Second))
 	readResp := sendE2ERequest(t, h, keys, bundleDigest, "browser-sess-1", 2, readPermit, handle, true)
 	if !readResp.OK || readResp.WrappedKey == "" {
 		t.Fatalf("sealed read e2e failed: %+v", readResp)
@@ -347,20 +334,7 @@ func TestPooledGuestE2EHandshakeSearchReadAndPolicySeparation(t *testing.T) {
 	var reqNonce3 [16]byte
 	_, _ = rand.Read(reqNonce3[:])
 	expDigest := readerwire.E2ERequestDigest(readerwire.ActionSearch, query, reqNonce3)
-	expPermit := readerwire.SignE2EPermit(policyPriv, readerwire.E2EPermitParams{
-		Vault:         h.binding.Vault,
-		Revision:      h.binding.Revision,
-		Lease:         h.binding.Lease,
-		Generation:    h.binding.Generation,
-		Viewer:        "alice",
-		E2ESessionID:  "browser-sess-1",
-		Operation:     readerwire.ActionSearch,
-		RequestDigest: expDigest,
-		Seq:           3,
-		RequestNonce:  reqNonce3,
-		IssuedAtMS:    now.UnixMilli() - 60_000,
-		ExpiresAtMS:   now.UnixMilli() - 1_000,
-	})
+	expPermit := signPermit(policyPriv, h, "browser-sess-1", readerwire.ActionSearch, expDigest, 3, reqNonce3, now.Add(-60*time.Second), now.Add(-time.Second))
 	expResp := sendE2ERequest(t, h, keys, bundleDigest, "browser-sess-1", 3, expPermit, query, true)
 	expPlain := openGatedReply(keys, "browser-sess-1", 3, expDigest, reqNonce3, expResp)
 	var errReply pooledInnerErrorReply
@@ -387,20 +361,7 @@ func TestPooledGuestE2EHandshakeSearchReadAndPolicySeparation(t *testing.T) {
 	// Session 1 was evicted, so a subsequent request on browser-sess-1 must be rejected as unauthorized.
 	var reqNonceEvicted [16]byte
 	_, _ = rand.Read(reqNonceEvicted[:])
-	evictedPermit := readerwire.SignE2EPermit(policyPriv, readerwire.E2EPermitParams{
-		Vault:         h.binding.Vault,
-		Revision:      h.binding.Revision,
-		Lease:         h.binding.Lease,
-		Generation:    h.binding.Generation,
-		Viewer:        "alice",
-		E2ESessionID:  "browser-sess-1",
-		Operation:     readerwire.ActionSearch,
-		RequestDigest: readerwire.E2ERequestDigest(readerwire.ActionSearch, query, reqNonceEvicted),
-		Seq:           4,
-		RequestNonce:  reqNonceEvicted,
-		IssuedAtMS:    now.UnixMilli(),
-		ExpiresAtMS:   now.UnixMilli() + 30_000,
-	})
+	evictedPermit := signPermit(policyPriv, h, "browser-sess-1", readerwire.ActionSearch, readerwire.E2ERequestDigest(readerwire.ActionSearch, query, reqNonceEvicted), 4, reqNonceEvicted, now, now.Add(30*time.Second))
 	evictedResp := sendE2ERequest(t, h, keys, bundleDigest, "browser-sess-1", 4, evictedPermit, query, true)
 	if evictedResp.OK || evictedResp.Code != readerwire.CodeUnauthorized {
 		t.Fatalf("evicted session 1 accepted request: got %+v want unauthorized", evictedResp)
@@ -417,20 +378,7 @@ func TestPooledGuestE2EHandshakeSearchReadAndPolicySeparation(t *testing.T) {
 		var n [16]byte
 		_, _ = rand.Read(n[:])
 		d := readerwire.E2ERequestDigest(readerwire.ActionSearch, query, n)
-		p := readerwire.SignE2EPermit(policyPriv, readerwire.E2EPermitParams{
-			Vault:         h.binding.Vault,
-			Revision:      h.binding.Revision,
-			Lease:         h.binding.Lease,
-			Generation:    h.binding.Generation,
-			Viewer:        "alice",
-			E2ESessionID:  tc.sessID,
-			Operation:     readerwire.ActionSearch,
-			RequestDigest: d,
-			Seq:           1,
-			RequestNonce:  n,
-			IssuedAtMS:    now.UnixMilli(),
-			ExpiresAtMS:   now.UnixMilli() + 30_000,
-		})
+		p := signPermit(policyPriv, h, tc.sessID, readerwire.ActionSearch, d, 1, n, now, now.Add(30*time.Second))
 		resp := sendE2ERequest(t, h, tc.k, bundleDigest, tc.sessID, 1, p, query, true)
 		plain := openGatedReply(tc.k, tc.sessID, 1, d, n, resp)
 		var out pooledInnerSearchReply
@@ -442,7 +390,7 @@ func TestPooledGuestE2EHandshakeSearchReadAndPolicySeparation(t *testing.T) {
 
 func TestPooledGuestPolicySignerValidationAndModeIsolation(t *testing.T) {
 	t.Parallel()
-	cli := resolveTestCLI(t)
+	cli := testcli.Resolve(t)
 	tmp := t.TempDir()
 
 	keyA1, ctA1, err := snapshot.Build(context.Background(), cli, "alpha", "r1", 2)
@@ -493,20 +441,7 @@ func TestPooledGuestPolicySignerValidationAndModeIsolation(t *testing.T) {
 		var reqNonce [16]byte
 		_, _ = rand.Read(reqNonce[:])
 		digest := readerwire.E2ERequestDigest(readerwire.ActionSearch, query, reqNonce)
-		permit := readerwire.SignE2EPermit(policyPriv, readerwire.E2EPermitParams{
-			Vault:         h.binding.Vault,
-			Revision:      h.binding.Revision,
-			Lease:         h.binding.Lease,
-			Generation:    h.binding.Generation,
-			Viewer:        "alice",
-			E2ESessionID:  "browser-no-gate",
-			Operation:     readerwire.ActionSearch,
-			RequestDigest: digest,
-			Seq:           1,
-			RequestNonce:  reqNonce,
-			IssuedAtMS:    now.UnixMilli(),
-			ExpiresAtMS:   now.UnixMilli() + 30_000,
-		})
+		permit := signPermit(policyPriv, h, "browser-no-gate", readerwire.ActionSearch, digest, 1, reqNonce, now, now.Add(30*time.Second))
 		resp := sendE2ERequest(t, h, keys, bundleDigest, "browser-no-gate", 1, permit, query, true)
 		if resp.OK || resp.Code != readerwire.CodeUnauthorized || resp.WrappedKey != "" {
 			t.Fatalf("seal_response=true without DeliveryGatePubKey: got %+v, want unauthorized", resp)

@@ -83,9 +83,6 @@ func walkJSONObject(
 	minRefBytes int64,
 	refs *[]ObjectRef,
 ) error {
-	if depth > MaxJSONDepth {
-		return fmt.Errorf("%w: frame JSON nesting exceeds depth limit", ErrMailboxValidation)
-	}
 	out.WriteByte('{')
 	seen := make(map[string]struct{})
 	first := true
@@ -172,10 +169,8 @@ func walkJSONValue(
 					if len(*refs) >= MaxRefsPerFrame {
 						return fmt.Errorf("%w: frame exceeds maximum object reference count", ErrMailboxValidation)
 					}
-					pathCopy := make([]any, len(path))
-					copy(pathCopy, path)
 					*refs = append(*refs, ObjectRef{
-						Path:   pathCopy,
+						Path:   path,
 						SHA256: pub.SHA256,
 						Size:   pub.Size,
 					})

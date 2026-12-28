@@ -13,7 +13,6 @@ import (
 	"crypto/x509"
 	"encoding/base64"
 	"encoding/json"
-	"errors"
 	"net"
 	"net/http"
 	"net/http/httptest"
@@ -847,5 +846,4 @@ func TestSplitAuthoritiesE2EConfidentialityAndAtomicRevocation(t *testing.T) {
 	if loggedOutDeliver.StatusCode != http.StatusUnauthorized {
 		t.Fatalf("logged-out deliver: got %d, want 401", loggedOutDeliver.StatusCode)
 	}
-	_ = errors.New
 }

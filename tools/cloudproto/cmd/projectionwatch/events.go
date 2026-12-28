@@ -137,7 +137,7 @@ func (w *projectionWatcher) retainHubEvents(_ context.Context, events []watchhub
 			continue
 		}
 		effect := classifyInternalChange(rel)
-		if !effect.any() && watchhub.HasHiddenSegment(rel) && !hiddenPathExplicitlyIncluded(cfg.noteIncludes, rel, event.IsDir) {
+		if !effect.any() && watchhub.HasHiddenSegment(rel) && !watchhub.HiddenPathExplicitlyIncluded(cfg.noteIncludes, rel, event.IsDir) {
 			// On macOS kqueue fallback, atomic saves (notes/.tmp -> notes/a.md)
 			// emit only OpRename on the hidden temp path.
 			if !event.IsDir && event.Op.Has(watchhub.OpRename) && strings.HasPrefix(path.Base(rel), ".") {
@@ -188,22 +188,6 @@ func (w *projectionWatcher) retainWatchBatch(dirty map[string]struct{}, resync b
 	select {
 	case w.ownershipWake <- struct{}{}:
 	default:
-	}
-}
-
-func (w *projectionWatcher) prepareSync(changed map[string]struct{}, resync bool) {
-	w.pendingMu.Lock()
-	defer w.pendingMu.Unlock()
-	if len(changed) > 0 {
-		if w.pendingByRel == nil {
-			w.pendingByRel = make(map[string]struct{}, len(changed))
-		}
-		for rel := range changed {
-			w.pendingByRel[rel] = struct{}{}
-		}
-	}
-	if resync {
-		w.pendingResync = true
 	}
 }
 

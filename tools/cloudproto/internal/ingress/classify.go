@@ -1,6 +1,7 @@
 package ingress
 
 import (
+	"github.com/atomicobject/rhizome/tools/cloudproto/internal/ghsource"
 	"github.com/atomicobject/rhizome/tools/cloudproto/internal/hosted"
 )
 
@@ -152,7 +153,7 @@ func classifyPush(b hosted.Binding, deliveryID string, payload map[string]any) c
 		}
 		after = s
 	}
-	if instID != b.InstallationID || ownerID != b.OwnerID || repoID != b.RepoID || ref != Ref(b) {
+	if instID != b.InstallationID || ownerID != b.OwnerID || repoID != b.RepoID || ref != ghsource.BindingRef(b) {
 		return classification{outcome: outcomeIgnore}
 	}
 	if deleted || after == zeroSHA {

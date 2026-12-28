@@ -21,7 +21,7 @@ func CreateBareOrigin(originDir, branch string, files map[string][]byte, message
 	if message == "" {
 		message = "initial commit"
 	}
-	gitBin := resolveGitBin("")
+	gitBin := resolveGitBin()
 	if err := os.MkdirAll(originDir, 0o700); err != nil {
 		return "", "", fmt.Errorf("create bare origin dir: %w", err)
 	}
@@ -107,7 +107,7 @@ func CommitToOrigin(
 	if err != nil {
 		return "", err
 	}
-	gitBin := resolveGitBin("")
+	gitBin := resolveGitBin()
 
 	tmpDir, err := os.MkdirTemp("", "rzm-origin-push-")
 	if err != nil {
@@ -203,10 +203,7 @@ func cleanGitEnv(homeDir string) []string {
 	}
 }
 
-func resolveGitBin(configured string) string {
-	if configured != "" {
-		return configured
-	}
+func resolveGitBin() string {
 	if resolved, err := exec.LookPath("git"); err == nil {
 		return resolved
 	}

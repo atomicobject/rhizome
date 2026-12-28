@@ -238,6 +238,21 @@ func TestSSEHeartbeatRecheckAndSessionRevocation(t *testing.T) {
 	}
 }
 
+func waitForSSESlot(t *testing.T, srv *Server, failure string) *sseClient {
+	t.Helper()
+	deadline := time.Now().Add(2 * time.Second)
+	for time.Now().Before(deadline) {
+		sub := openSSE(t, srv, "tok", nil)
+		if sub.resp.StatusCode == http.StatusOK {
+			return sub
+		}
+		sub.close()
+		time.Sleep(25 * time.Millisecond)
+	}
+	t.Fatal(failure)
+	return nil
+}
+
 func TestSSESubscriberCapDisconnectReleaseAndShutdownDoesNotHang(t *testing.T) {
 	backend := newFakeBackend()
 	srv := newTestServer(t, backend, map[string]string{"tok": "alice"}, nil, Config{
@@ -262,20 +277,7 @@ func TestSSESubscriberCapDisconnectReleaseAndShutdownDoesNotHang(t *testing.T) {
 	}
 
 	sub1.close()
-	var sub2 *sseClient
-	deadline := time.Now().Add(2 * time.Second)
-	for time.Now().Before(deadline) {
-		cand := openSSE(t, srv, "tok", nil)
-		if cand.resp.StatusCode == http.StatusOK {
-			sub2 = cand
-			break
-		}
-		cand.close()
-		time.Sleep(25 * time.Millisecond)
-	}
-	if sub2 == nil {
-		t.Fatal("subscriber slot was not released after disconnect")
-	}
+	sub2 := waitForSSESlot(t, srv, "subscriber slot was not released after disconnect")
 	defer sub2.close()
 	if _, ok := sub2.readEvent(t, false); !ok {
 		t.Fatal("sub2 missing initial event")
@@ -315,19 +317,6 @@ func TestSSEBackendPanicIsolatesSubscriberAndReleasesSlot(t *testing.T) {
 	backend.panicStatus = false
 	backend.mu.Unlock()
 
-	var sub2 *sseClient
-	deadline := time.Now().Add(2 * time.Second)
-	for time.Now().Before(deadline) {
-		cand := openSSE(t, srv, "tok", nil)
-		if cand.resp.StatusCode == http.StatusOK {
-			sub2 = cand
-			break
-		}
-		cand.close()
-		time.Sleep(25 * time.Millisecond)
-	}
-	if sub2 == nil {
-		t.Fatal("subscriber slot leaked after backend panic")
-	}
+	sub2 := waitForSSESlot(t, srv, "subscriber slot leaked after backend panic")
 	sub2.close()
 }

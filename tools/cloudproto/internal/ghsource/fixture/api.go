@@ -224,7 +224,7 @@ func (f *Fixture) routeAPILocked(
 			if authKind != "app_jwt" {
 				return f.jsonRespLocked(http.StatusForbidden, map[string]any{"message": "App JWT required"}, nil)
 			}
-			if rest != strconv.FormatInt(f.binding.InstallationID, 10) || f.installationDeleted {
+			if rest != strconv.FormatInt(f.binding.InstallationID, 10) {
 				return f.jsonRespLocked(http.StatusNotFound, map[string]any{"message": "Not Found"}, nil)
 			}
 			return f.jsonRespLocked(http.StatusOK, f.installationPayloadLocked(nil), nil)

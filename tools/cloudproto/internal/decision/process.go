@@ -83,7 +83,6 @@ func startCommandProcess(name string, args []string, hostWorkDir, containerName 
 	cmd := exec.Command(name, args...)
 	cmd.Dir = hostWorkDir
 	cmd.Env = env
-	cmd.ExtraFiles = nil
 
 	stdin, err := cmd.StdinPipe()
 	if err != nil {
@@ -135,9 +134,7 @@ func (p *helperProcess) reap() error {
 
 func newContainerName() (string, error) {
 	var buf [8]byte
-	if _, err := rand.Read(buf[:]); err != nil {
-		return "", fmt.Errorf("generate container name: %w", err)
-	}
+	rand.Read(buf[:])
 	return "rzm-cloudproto-auth-" + hex.EncodeToString(buf[:]), nil
 }
 

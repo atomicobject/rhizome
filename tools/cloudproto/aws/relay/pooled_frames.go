@@ -11,7 +11,6 @@ import (
 	"net"
 	"strconv"
 	"strings"
-	"sync/atomic"
 	"time"
 )
 
@@ -20,31 +19,9 @@ func dialPooledGuest(ctx context.Context, socketPath string, vsockPort uint32) (
 		return nil, errors.New("socket path is required")
 	}
 
-	var dialer net.Dialer
-	backoff := 20 * time.Millisecond
-	var conn net.Conn
-	for {
-		c, err := dialer.DialContext(ctx, "unix", socketPath)
-		if err == nil {
-			conn = c
-			break
-		}
-		if ctx.Err() != nil {
-			return nil, fmt.Errorf("connect unix socket failed: %w", ctx.Err())
-		}
-		timer := time.NewTimer(backoff)
-		select {
-		case <-ctx.Done():
-			timer.Stop()
-			return nil, fmt.Errorf("connect unix socket failed: %w", ctx.Err())
-		case <-timer.C:
-		}
-		if backoff < 250*time.Millisecond {
-			backoff *= 2
-			if backoff > 250*time.Millisecond {
-				backoff = 250 * time.Millisecond
-			}
-		}
+	conn, err := dialUnixRetry(ctx, socketPath)
+	if err != nil {
+		return nil, err
 	}
 
 	if vsockPort == 0 {
@@ -64,28 +41,11 @@ func performFirecrackerConnect(ctx context.Context, conn net.Conn, port uint32) 
 	}
 	defer func() { _ = conn.SetDeadline(time.Time{}) }()
 
-	var active atomic.Bool
-	active.Store(true)
-	done := make(chan struct{})
-	watchDone := make(chan struct{})
-	go func() {
-		defer close(watchDone)
-		select {
-		case <-ctx.Done():
-			if active.Swap(false) {
-				_ = conn.SetDeadline(time.Now())
-			}
-		case <-done:
-		}
-	}()
-	defer func() {
-		active.Store(false)
-		close(done)
-		<-watchDone
-	}()
+	stop := watchCancel(ctx, func() { _ = conn.SetDeadline(time.Now()) })
+	defer stop()
 
 	cmd := fmt.Sprintf("CONNECT %d\n", port)
-	if err := writeAll(conn, []byte(cmd)); err != nil {
+	if _, err := conn.Write([]byte(cmd)); err != nil {
 		return errors.New("firecracker vsock CONNECT write failed")
 	}
 
@@ -120,20 +80,6 @@ func performFirecrackerConnect(ctx context.Context, conn net.Conn, port uint32) 
 	}
 	if _, err := strconv.ParseUint(hostPortStr, 10, 32); err != nil {
 		return errors.New("firecracker vsock CONNECT malformed OK port")
-	}
-	return nil
-}
-
-func writeAll(w io.Writer, data []byte) error {
-	for len(data) > 0 {
-		n, err := w.Write(data)
-		if err != nil {
-			return err
-		}
-		if n <= 0 {
-			return io.ErrShortWrite
-		}
-		data = data[n:]
 	}
 	return nil
 }
@@ -185,9 +131,6 @@ func streamVerifiedRawFrame(
 	if expectedSize == 0 || expectedSize > maxPooledSnapshotBytes {
 		return errors.New("referenced object size out of bounds")
 	}
-	if len(buf) == 0 {
-		buf = make([]byte, streamBufBytes)
-	}
 
 	hasher := sha256.New()
 	limited := io.LimitReader(src, int64(expectedSize)+1)
@@ -195,7 +138,6 @@ func streamVerifiedRawFrame(
 	var (
 		total         int64
 		heldByte      byte
-		hasHeld       bool
 		headerWritten bool
 		hdr           [4]byte
 	)
@@ -218,19 +160,18 @@ func streamVerifiedRawFrame(
 			if nextTotal == int64(expectedSize) {
 				toWrite = chunk[:n-1]
 				heldByte = chunk[n-1]
-				hasHeld = true
 			} else {
 				toWrite = chunk
 			}
 
 			if len(toWrite) > 0 {
 				if !headerWritten {
-					if err := writeAll(w, hdr[:]); err != nil {
+					if _, err := w.Write(hdr[:]); err != nil {
 						return errors.New("write frame header to guest failed")
 					}
 					headerWritten = true
 				}
-				if err := writeAll(w, toWrite); err != nil {
+				if _, err := w.Write(toWrite); err != nil {
 					return errors.New("write object bytes to guest failed")
 				}
 			}
@@ -244,7 +185,7 @@ func streamVerifiedRawFrame(
 		}
 	}
 
-	if total != int64(expectedSize) || !hasHeld {
+	if total != int64(expectedSize) {
 		return errors.New("referenced object shorter than declared size")
 	}
 	actualDigest := hasher.Sum(nil)
@@ -253,11 +194,11 @@ func streamVerifiedRawFrame(
 	}
 
 	if !headerWritten {
-		if err := writeAll(w, hdr[:]); err != nil {
+		if _, err := w.Write(hdr[:]); err != nil {
 			return errors.New("write frame header to guest failed")
 		}
 	}
-	if err := writeAll(w, []byte{heldByte}); err != nil {
+	if _, err := w.Write([]byte{heldByte}); err != nil {
 		return errors.New("write final verified object byte to guest failed")
 	}
 	return nil
@@ -272,7 +213,7 @@ func streamBoundedFrame(
 ) error {
 	var hdr [4]byte
 	binary.BigEndian.PutUint32(hdr[:], length)
-	if err := writeAll(dst, hdr[:]); err != nil {
+	if _, err := dst.Write(hdr[:]); err != nil {
 		return err
 	}
 	remaining := int64(length)
@@ -283,10 +224,8 @@ func streamBoundedFrame(
 		}
 		n, err := src.Read(buf[:chunkSize])
 		if n > 0 {
-			if touch != nil {
-				touch()
-			}
-			if werr := writeAll(dst, buf[:n]); werr != nil {
+			touch()
+			if _, werr := dst.Write(buf[:n]); werr != nil {
 				return werr
 			}
 			remaining -= int64(n)

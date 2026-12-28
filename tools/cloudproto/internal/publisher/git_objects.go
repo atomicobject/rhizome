@@ -24,9 +24,6 @@ func (p *Publisher) resolveOriginBranchTip(ctx context.Context) (string, error) 
 }
 
 func (p *Publisher) resolveTreeHead(ctx context.Context, treeDir string) (string, error) {
-	if treeDir == "" {
-		treeDir = p.tree
-	}
 	res, err := p.runGit(ctx, gitRunOpts{repoDir: treeDir, readOnly: true}, "rev-parse", "--verify", "--quiet", "HEAD^{commit}")
 	if err != nil {
 		return "", err
@@ -76,9 +73,6 @@ func (p *Publisher) readBlobs(ctx context.Context, oidSizes map[string]int64, gi
 	sort.Strings(allOIDs)
 
 	flush := func(batch []string) error {
-		if len(batch) == 0 {
-			return nil
-		}
 		var in bytes.Buffer
 		for _, oid := range batch {
 			in.WriteString(oid)

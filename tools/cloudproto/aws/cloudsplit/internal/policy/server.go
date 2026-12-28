@@ -163,16 +163,6 @@ func New(cfg Config) (*Server, error) {
 	}, nil
 }
 
-// PolicyPublicKey returns the Ed25519 public key used by cloudrouter and Nitro guests.
-func (s *Server) PolicyPublicKey() ed25519.PublicKey {
-	return s.cfg.PolicyPriv.Public().(ed25519.PublicKey)
-}
-
-// DeliveryGatePublicKey returns the uncompressed P-256 public key pinned into Nitro EIFs.
-func (s *Server) DeliveryGatePublicKey() *ecdh.PublicKey {
-	return s.cfg.GatePriv.PublicKey()
-}
-
 // ManifestPublicKeyRaw returns the 65-byte uncompressed P-256 public key embedded in web/cloud.
 func (s *Server) ManifestPublicKeyRaw() ([]byte, error) {
 	pub, err := s.cfg.ManifestPriv.PublicKey.ECDH()

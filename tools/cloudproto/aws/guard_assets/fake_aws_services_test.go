@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"io"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -189,7 +190,6 @@ func (f *fakeAWS) DeleteInstanceProfile(_ context.Context, in *iam.DeleteInstanc
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	f.recordLocked("iam", "delete_instance_profile", aws.ToString(in.InstanceProfileName))
-	delete(f.iamProfiles, aws.ToString(in.InstanceProfileName))
 	return &iam.DeleteInstanceProfileOutput{}, nil
 }
 
@@ -835,25 +835,16 @@ func matchesEC2Filters(tags map[string]string, vpcID, subnetID string, filters [
 				return false
 			}
 		} else if name == "vpc-id" {
-			if !containsString(flt.Values, vpcID) {
+			if !slices.Contains(flt.Values, vpcID) {
 				return false
 			}
 		} else if name == "subnet-id" {
-			if !containsString(flt.Values, subnetID) {
+			if !slices.Contains(flt.Values, subnetID) {
 				return false
 			}
 		}
 	}
 	return true
-}
-
-func containsString(vals []string, target string) bool {
-	for _, v := range vals {
-		if v == target {
-			return true
-		}
-	}
-	return false
 }
 
 func (f *fakeAWS) DescribeAvailabilityZones(_ context.Context, _ *ec2.DescribeAvailabilityZonesInput, _ ...func(*ec2.Options)) (*ec2.DescribeAvailabilityZonesOutput, error) {
@@ -873,7 +864,7 @@ func (f *fakeAWS) DescribeVpcs(_ context.Context, in *ec2.DescribeVpcsInput, _ .
 	f.recordLocked("ec2", "describe_vpcs", "")
 	var out []ec2types.Vpc
 	for id, v := range f.vpcs {
-		if len(in.VpcIds) > 0 && !containsString(in.VpcIds, id) {
+		if len(in.VpcIds) > 0 && !slices.Contains(in.VpcIds, id) {
 			continue
 		}
 		if matchesEC2Filters(tagsFromEC2(v.Tags), id, "", in.Filters) {
@@ -889,7 +880,7 @@ func (f *fakeAWS) DescribeSubnets(_ context.Context, in *ec2.DescribeSubnetsInpu
 	f.recordLocked("ec2", "describe_subnets", "")
 	var out []ec2types.Subnet
 	for id, s := range f.subnets {
-		if len(in.SubnetIds) > 0 && !containsString(in.SubnetIds, id) {
+		if len(in.SubnetIds) > 0 && !slices.Contains(in.SubnetIds, id) {
 			continue
 		}
 		if matchesEC2Filters(tagsFromEC2(s.Tags), aws.ToString(s.VpcId), id, in.Filters) {
@@ -907,7 +898,7 @@ func (f *fakeAWS) DescribeSecurityGroups(_ context.Context, in *ec2.DescribeSecu
 	f.recordLocked("ec2", "describe_security_groups", "")
 	var out []ec2types.SecurityGroup
 	for id, sg := range f.securityGroups {
-		if len(in.GroupIds) > 0 && !containsString(in.GroupIds, id) {
+		if len(in.GroupIds) > 0 && !slices.Contains(in.GroupIds, id) {
 			continue
 		}
 		if matchesEC2Filters(tagsFromEC2(sg.Tags), aws.ToString(sg.VpcId), "", in.Filters) {
@@ -975,7 +966,7 @@ func (f *fakeAWS) DescribeNatGateways(_ context.Context, in *ec2.DescribeNatGate
 	f.recordLocked("ec2", "describe_nat_gateways", "")
 	var out []ec2types.NatGateway
 	for id, n := range f.natGateways {
-		if len(in.NatGatewayIds) > 0 && !containsString(in.NatGatewayIds, id) {
+		if len(in.NatGatewayIds) > 0 && !slices.Contains(in.NatGatewayIds, id) {
 			continue
 		}
 		if matchesEC2Filters(tagsFromEC2(n.Tags), aws.ToString(n.VpcId), aws.ToString(n.SubnetId), in.Filter) {
@@ -1052,7 +1043,7 @@ func (f *fakeAWS) DescribeVpcEndpoints(_ context.Context, in *ec2.DescribeVpcEnd
 	f.recordLocked("ec2", "describe_vpc_endpoints", "")
 	var out []ec2types.VpcEndpoint
 	for id, ep := range f.vpcEndpoints {
-		if len(in.VpcEndpointIds) > 0 && !containsString(in.VpcEndpointIds, id) {
+		if len(in.VpcEndpointIds) > 0 && !slices.Contains(in.VpcEndpointIds, id) {
 			continue
 		}
 		if matchesEC2Filters(tagsFromEC2(ep.Tags), aws.ToString(ep.VpcId), "", in.Filters) {
@@ -1276,8 +1267,8 @@ func (f *fakeAWS) DescribeTags(_ context.Context, in *ec2.DescribeTagsInput, _ .
 	defer f.mu.Unlock()
 	f.recordLocked("ec2", "describe_tags", "")
 	if len(in.Filters) != 3 ||
-		aws.ToString(in.Filters[0].Name) != "resource-type" || !containsString(in.Filters[0].Values, "fleet") ||
-		aws.ToString(in.Filters[1].Name) != "key" || !containsString(in.Filters[1].Values, RunTagKey) ||
+		aws.ToString(in.Filters[0].Name) != "resource-type" || !slices.Contains(in.Filters[0].Values, "fleet") ||
+		aws.ToString(in.Filters[1].Name) != "key" || !slices.Contains(in.Filters[1].Values, RunTagKey) ||
 		aws.ToString(in.Filters[2].Name) != "value" {
 		return nil, apiErr("InvalidFilter", "unexpected DescribeTags filters", "DescribeTags")
 	}
@@ -1426,12 +1417,8 @@ func (f *fakeAWS) UpdateService(_ context.Context, in *ecs.UpdateServiceInput, _
 	cname := aws.ToString(in.Cluster)
 	svc := aws.ToString(in.Service)
 	f.recordLocked("ecs", "update_service", svc)
-	s := f.ecsServices[cname][svc]
-	if s == nil {
+	if f.ecsServices[cname][svc] == nil {
 		return nil, apiErr("ServiceNotFoundException", svc, "UpdateService")
-	}
-	if in.DesiredCount != nil {
-		s.DesiredCount = *in.DesiredCount
 	}
 	return &ecs.UpdateServiceOutput{}, nil
 }

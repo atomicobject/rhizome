@@ -44,8 +44,6 @@ func (b *subjectBinding) redactedSummary() string {
 	)
 }
 
-func (b *subjectBinding) String() string             { return b.redactedSummary() }
-func (b *subjectBinding) GoString() string           { return b.redactedSummary() }
 func (b *subjectBinding) Format(s fmt.State, _ rune) { _, _ = s.Write([]byte(b.redactedSummary())) }
 
 type authSnapshot struct {
@@ -69,8 +67,6 @@ func (a authSnapshot) redactedSummary() string {
 	)
 }
 
-func (a authSnapshot) String() string             { return a.redactedSummary() }
-func (a authSnapshot) GoString() string           { return a.redactedSummary() }
 func (a authSnapshot) Format(s fmt.State, _ rune) { _, _ = s.Write([]byte(a.redactedSummary())) }
 
 type ZipBuilderFunc func(ctx context.Context, alwaysAllow bool, architecture string) ([]byte, error)

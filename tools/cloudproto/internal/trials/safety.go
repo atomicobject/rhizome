@@ -193,26 +193,6 @@ func (l *Limits) RemainingBytes() (int64, bool) {
 	return l.maxBytes - l.transferred, true
 }
 
-// WithCleanup guarantees limits.BeginCleanup runs before cleanup executes even
-// when fn exhausts the workload budget.
-func WithCleanup(limits *Limits, fn func() error, cleanup func() error) error {
-	var runErr, cleanupErr error
-	func() {
-		defer func() {
-			if limits != nil {
-				limits.BeginCleanup()
-			}
-			if cleanup != nil {
-				cleanupErr = cleanup()
-			}
-		}()
-		if fn != nil {
-			runErr = fn()
-		}
-	}()
-	return errors.Join(runErr, cleanupErr)
-}
-
 type CallerIdentity struct {
 	Account string
 	ARN     string

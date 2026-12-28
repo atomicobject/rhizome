@@ -1611,7 +1611,7 @@ func TestLaunchAndTerminateRacesWithConcurrentReconcile(t *testing.T) {
 	cfg := DefaultConfig()
 	cfg.Boot = tracker.Boot
 	cfg.Provider = &wrappedLaunchProvider{
-		base: provider,
+		fakeHostProvider: provider,
 		launchFn: func(ctx context.Context, token string) (HostInfo, error) {
 			info, err := provider.LaunchHost(ctx, token)
 			if err != nil {
@@ -1667,7 +1667,7 @@ func TestLaunchAndTerminateRacesWithConcurrentReconcile(t *testing.T) {
 	cfg2 := DefaultConfig()
 	cfg2.Boot = tracker.Boot
 	cfg2.Provider = &wrappedTermProvider{
-		base: provider2,
+		fakeHostProvider: provider2,
 		termFn: func(ctx context.Context, hostID string) error {
 			close(termPaused)
 			select {
@@ -1723,33 +1723,21 @@ func TestLaunchAndTerminateRacesWithConcurrentReconcile(t *testing.T) {
 }
 
 type wrappedLaunchProvider struct {
-	base     *fakeHostProvider
+	*fakeHostProvider
 	launchFn func(ctx context.Context, token string) (HostInfo, error)
 }
 
 func (w *wrappedLaunchProvider) LaunchHost(ctx context.Context, token string) (HostInfo, error) {
 	return w.launchFn(ctx, token)
 }
-func (w *wrappedLaunchProvider) TerminateHost(ctx context.Context, hostID string) error {
-	return w.base.TerminateHost(ctx, hostID)
-}
-func (w *wrappedLaunchProvider) ListHosts(ctx context.Context) ([]HostInfo, error) {
-	return w.base.ListHosts(ctx)
-}
 
 type wrappedTermProvider struct {
-	base   *fakeHostProvider
+	*fakeHostProvider
 	termFn func(ctx context.Context, hostID string) error
 }
 
-func (w *wrappedTermProvider) LaunchHost(ctx context.Context, token string) (HostInfo, error) {
-	return w.base.LaunchHost(ctx, token)
-}
 func (w *wrappedTermProvider) TerminateHost(ctx context.Context, hostID string) error {
 	return w.termFn(ctx, hostID)
-}
-func (w *wrappedTermProvider) ListHosts(ctx context.Context) ([]HostInfo, error) {
-	return w.base.ListHosts(ctx)
 }
 
 func TestRelocationWaitsForHeadroomAndExcludeHostsScalesOut(t *testing.T) {

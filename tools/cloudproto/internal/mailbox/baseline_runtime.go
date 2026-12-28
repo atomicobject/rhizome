@@ -133,10 +133,7 @@ func (b *Baseline) startGuestAndRelay() error {
 
 	guestDone := make(chan struct{})
 	go func() {
-		err := guestCmd.Wait()
-		b.mu.Lock()
-		b.guestErr = err
-		b.mu.Unlock()
+		_ = guestCmd.Wait()
 		close(guestDone)
 	}()
 
@@ -212,10 +209,7 @@ func (b *Baseline) startGuestAndRelay() error {
 
 	relayDone := make(chan struct{})
 	go func() {
-		err := relayCmd.Wait()
-		b.mu.Lock()
-		b.relayErr = err
-		b.mu.Unlock()
+		_ = relayCmd.Wait()
 		close(relayDone)
 	}()
 

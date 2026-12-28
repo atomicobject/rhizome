@@ -23,18 +23,7 @@ func (r *Runner) Warm(ctx context.Context, vault string, clients, samples int) e
 		return fmt.Errorf("%w: unknown vault %q", ErrInvalidInput, vault)
 	}
 
-	var indices []int
-	if len(probes) <= 12 {
-		indices = make([]int, len(probes))
-		for i := range probes {
-			indices[i] = i
-		}
-	} else {
-		indices = make([]int, 12)
-		for n := range 12 {
-			indices[n] = n * (len(probes) - 1) / 11
-		}
-	}
+	indices := sampleProbeIndices(len(probes))
 
 	type queryExpect struct {
 		query    string

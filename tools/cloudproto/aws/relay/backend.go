@@ -98,13 +98,7 @@ func (b *childBackend) Exited() <-chan struct{} {
 	return b.exitedCh
 }
 
-func (b *childBackend) Exchange(ctx context.Context, writeReq func(io.Writer) error) ([]byte, error) {
-	b.mu.Lock()
-	defer b.mu.Unlock()
-	if b.closed {
-		return nil, errors.New("guest backend is closed")
-	}
-
+func watchCancel(ctx context.Context, onCancel func()) func() {
 	var active atomic.Bool
 	active.Store(true)
 	done := make(chan struct{})
@@ -114,16 +108,27 @@ func (b *childBackend) Exchange(ctx context.Context, writeReq func(io.Writer) er
 		select {
 		case <-ctx.Done():
 			if active.Swap(false) {
-				b.forceKill()
+				onCancel()
 			}
 		case <-done:
 		}
 	}()
-	defer func() {
+	return func() {
 		active.Store(false)
 		close(done)
 		<-watchDone
-	}()
+	}
+}
+
+func (b *childBackend) Exchange(ctx context.Context, writeReq func(io.Writer) error) ([]byte, error) {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	if b.closed {
+		return nil, errors.New("guest backend is closed")
+	}
+
+	stop := watchCancel(ctx, b.forceKill)
+	defer stop()
 
 	bw := bufio.NewWriterSize(b.stdin, streamBufBytes)
 	if err := writeReq(bw); err != nil {
@@ -196,15 +201,23 @@ func dialSocketBackend(ctx context.Context, path string) (*socketBackend, error)
 		return nil, errors.New("socket path is required")
 	}
 
+	conn, err := dialUnixRetry(ctx, path)
+	if err != nil {
+		return nil, err
+	}
+	return &socketBackend{
+		conn:   conn,
+		reader: bufio.NewReaderSize(conn, streamBufBytes),
+	}, nil
+}
+
+func dialUnixRetry(ctx context.Context, path string) (net.Conn, error) {
 	var dialer net.Dialer
 	backoff := 20 * time.Millisecond
 	for {
 		conn, err := dialer.DialContext(ctx, "unix", path)
 		if err == nil {
-			return &socketBackend{
-				conn:   conn,
-				reader: bufio.NewReaderSize(conn, streamBufBytes),
-			}, nil
+			return conn, nil
 		}
 		if ctx.Err() != nil {
 			return nil, fmt.Errorf("connect unix socket failed: %w", ctx.Err())
@@ -237,24 +250,9 @@ func (s *socketBackend) Exchange(ctx context.Context, writeReq func(io.Writer) e
 	} else {
 		_ = s.conn.SetDeadline(time.Time{})
 	}
-	var active atomic.Bool
-	active.Store(true)
-	done := make(chan struct{})
-	watchDone := make(chan struct{})
-	go func() {
-		defer close(watchDone)
-		select {
-		case <-ctx.Done():
-			if active.Swap(false) {
-				_ = s.conn.SetDeadline(time.Now())
-			}
-		case <-done:
-		}
-	}()
+	stop := watchCancel(ctx, func() { _ = s.conn.SetDeadline(time.Now()) })
 	defer func() {
-		active.Store(false)
-		close(done)
-		<-watchDone
+		stop()
 		if !s.closed {
 			_ = s.conn.SetDeadline(time.Time{})
 		}

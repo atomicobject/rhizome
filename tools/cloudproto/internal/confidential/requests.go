@@ -58,9 +58,7 @@ func (g *Guest) handleNonce(raw []byte) ([]byte, error) {
 	copy(clientNonce[:], clientNonceSlice)
 
 	var nextChallenge [32]byte
-	if _, err := rand.Read(nextChallenge[:]); err != nil {
-		return marshalError(readerwire.OpNonce, readerwire.CodeInternal)
-	}
+	rand.Read(nextChallenge[:])
 	respPlain, err := json.Marshal(nonceRespPlaintext{
 		NextChallenge: base64.StdEncoding.EncodeToString(nextChallenge[:]),
 	})
@@ -69,9 +67,7 @@ func (g *Guest) handleNonce(raw []byte) ([]byte, error) {
 	}
 
 	var respNonce [12]byte
-	if _, err := rand.Read(respNonce[:]); err != nil {
-		return marshalError(readerwire.OpNonce, readerwire.CodeInternal)
-	}
+	rand.Read(respNonce[:])
 	respAAD := readerwire.NonceRespAAD(g.binding, req.CtrlSeq, clientNonce)
 	sealed, err := readerwire.SealAESGCM(g.keys.G2CKey, respNonce, respPlain, respAAD)
 	if err != nil {
@@ -219,10 +215,7 @@ func (g *Guest) handleRequest(ctx context.Context, raw []byte) ([]byte, error) {
 	}
 
 	var nextChallenge [32]byte
-	if _, err := rand.Read(nextChallenge[:]); err != nil {
-		g.mu.Unlock()
-		return marshalError(readerwire.OpRequest, readerwire.CodeInternal)
-	}
+	rand.Read(nextChallenge[:])
 
 	g.lastSeq = grant.Seq
 	g.activeChallenge = nextChallenge
@@ -300,9 +293,7 @@ func (g *Guest) handleRequest(ctx context.Context, raw []byte) ([]byte, error) {
 	defer readerwire.ZeroBytes(replyPlain)
 
 	var respNonce [12]byte
-	if _, err := rand.Read(respNonce[:]); err != nil {
-		return marshalError(readerwire.OpRequest, readerwire.CodeInternal)
-	}
+	rand.Read(respNonce[:])
 	respAAD := readerwire.ResponseAAD(binding, grant.Seq, wantDigest, reqNonce)
 	sealed, err := readerwire.SealAESGCM(g2cKey, respNonce, replyPlain, respAAD)
 	if err != nil {

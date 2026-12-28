@@ -12,14 +12,7 @@ import (
 	"time"
 )
 
-type relayState int
-
-const (
-	stateBooting relayState = iota
-	stateBinding
-	stateServing
-	stateStopped
-)
+const maxBootRebinds = 16
 
 type relayConfig struct {
 	vault           vaultID
@@ -28,7 +21,6 @@ type relayConfig struct {
 	exchangeTimeout time.Duration
 	maxLifetime     time.Duration
 	maxFrames       uint64
-	maxBootRebinds  int
 	pollInitial     time.Duration
 	pollMax         time.Duration
 	bindPollMax     time.Duration
@@ -36,12 +28,6 @@ type relayConfig struct {
 }
 
 func (c relayConfig) withDefaults() relayConfig {
-	if c.bindTimeout <= 0 {
-		c.bindTimeout = 2 * time.Minute
-	}
-	if c.idleTimeout <= 0 {
-		c.idleTimeout = 15 * time.Minute
-	}
 	if c.exchangeTimeout <= 0 {
 		c.exchangeTimeout = 2 * time.Minute
 	}
@@ -50,24 +36,6 @@ func (c relayConfig) withDefaults() relayConfig {
 	}
 	if c.maxFrames == 0 {
 		c.maxFrames = 10000
-	}
-	if c.maxBootRebinds <= 0 {
-		c.maxBootRebinds = 16
-	}
-	if c.pollInitial <= 0 {
-		c.pollInitial = 25 * time.Millisecond
-	}
-	if c.pollMax <= 0 {
-		c.pollMax = 250 * time.Millisecond
-	}
-	if c.bindPollMax <= 0 {
-		c.bindPollMax = 500 * time.Millisecond
-	}
-	if c.pollInitial > c.pollMax {
-		c.pollInitial = c.pollMax
-	}
-	if c.pollInitial > c.bindPollMax {
-		c.bindPollMax = c.pollInitial
 	}
 	if c.logf == nil {
 		c.logf = func(string, ...any) {}
@@ -79,7 +47,6 @@ type relayRunner struct {
 	cfg     relayConfig
 	store   mailboxStore
 	backend frameBackend
-	state   relayState
 }
 
 func newRelayRunner(cfg relayConfig, store mailboxStore, backend frameBackend) *relayRunner {
@@ -87,16 +54,12 @@ func newRelayRunner(cfg relayConfig, store mailboxStore, backend frameBackend) *
 		cfg:     cfg.withDefaults(),
 		store:   store,
 		backend: backend,
-		state:   stateBooting,
 	}
 }
 
 func (r *relayRunner) Run(ctx context.Context) error {
 	lifeCtx, cancelLife := context.WithTimeout(ctx, r.cfg.maxLifetime)
 	defer cancelLife()
-	defer func() {
-		r.state = stateStopped
-	}()
 
 	challenge, relayNonce, firstRaw, firstPolls, err := r.bindAndReceiveFirst(lifeCtx)
 	if err != nil {
@@ -107,7 +70,6 @@ func (r *relayRunner) Run(ctx context.Context) error {
 		return err
 	}
 
-	r.state = stateServing
 	r.cfg.logf("bound vault=%s requests=%d", r.cfg.vault, r.store.RequestCount())
 
 	rawPayload := firstRaw
@@ -145,13 +107,11 @@ func (r *relayRunner) bindAndReceiveFirst(ctx context.Context) (hexNonce, hexNon
 	bindCtx, cancelBind := context.WithTimeout(ctx, r.cfg.bindTimeout)
 	defer cancelBind()
 
-	r.state = stateBooting
 	challenge, err := r.pollInitialBoot(bindCtx)
 	if err != nil {
 		return "", "", nil, 0, err
 	}
 
-	r.state = stateBinding
 	relayNonce, err := r.announceHello(bindCtx, challenge)
 	if err != nil {
 		return "", "", nil, 0, err
@@ -178,7 +138,7 @@ func (r *relayRunner) bindAndReceiveFirst(ctx context.Context) (hexNonce, hexNon
 			}
 			if nextChallenge != challenge {
 				rebinds++
-				if rebinds > r.cfg.maxBootRebinds {
+				if rebinds > maxBootRebinds {
 					return "", "", nil, polls, errors.New("boot rebind limit exceeded")
 				}
 				challenge = nextChallenge
@@ -218,10 +178,7 @@ func (r *relayRunner) pollInitialBoot(ctx context.Context) (hexNonce, error) {
 }
 
 func (r *relayRunner) announceHello(ctx context.Context, challenge hexNonce) (hexNonce, error) {
-	relayNonce, err := newRandomNonce()
-	if err != nil {
-		return "", err
-	}
+	relayNonce := newRandomNonce()
 	doc := helloDoc{
 		V:          protocolVersion,
 		Vault:      string(r.cfg.vault),

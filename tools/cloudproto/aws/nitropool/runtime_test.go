@@ -158,15 +158,6 @@ func (s *commands) GetCommandInvocation(context.Context, *ssm.GetCommandInvocati
 	return &ssm.GetCommandInvocationOutput{Status: "Success", StandardOutputContent: aws.String(fmt.Sprintf(`{"ok":true,"handle":%q}`, s.handle))}, nil
 }
 
-func offlineDirect(t *testing.T, c Config, s *commands) *direct.Direct {
-	t.Helper()
-	d, err := direct.New(aws.Config{Region: region}, run, c.Account, c.Bucket, c.Network, "", direct.WithStateDir(c.StateDir), direct.WithClients(nil, nil, inventory{}, s, nil))
-	if err != nil {
-		t.Fatal(err)
-	}
-	return d
-}
-
 func write(t *testing.T, dir, name string, data []byte) string {
 	t.Helper()
 	path := filepath.Join(dir, name)
@@ -253,7 +244,7 @@ func TestPreparedPool(t *testing.T) {
 				}
 			}()
 			s := &commands{}
-			d := offlineDirect(t, c, s)
+			d := offlineDirectWith(t, c, inventory{}, s)
 			clients := attestation.AWSClients{Region: region, STS: identity{}, KMS: &encryptOnly{}}
 			ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
 			defer cancel()
@@ -304,7 +295,7 @@ func TestFixedInventoryRefusesImplicitOrUnknownHost(t *testing.T) {
 	t.Parallel()
 	c, _ := fixture(t)
 	s := &commands{}
-	d := offlineDirect(t, c, s)
+	d := offlineDirectWith(t, c, inventory{}, s)
 	if _, err := d.AttachPreparedHosts([]string{host}); err != nil {
 		t.Fatal(err)
 	}
@@ -322,14 +313,14 @@ func TestUnconfirmedStartBlocksReuseAfterRestart(t *testing.T) {
 	t.Parallel()
 	c, _ := fixture(t)
 	s := &commands{invocationError: errors.New("lost SSM result")}
-	d := offlineDirect(t, c, s)
+	d := offlineDirectWith(t, c, inventory{}, s)
 	if _, err := d.AttachPreparedHosts([]string{host}); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := d.StartPooled(t.Context(), host); !errors.Is(err, s.invocationError) {
 		t.Fatalf("expected failed start, got %v", err)
 	}
-	reopened := offlineDirect(t, c, s)
+	reopened := offlineDirectWith(t, c, inventory{}, s)
 	if _, err := reopened.AttachPreparedHosts([]string{host}); err == nil {
 		t.Fatal("reused uncertain capacity")
 	}

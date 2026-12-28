@@ -72,10 +72,6 @@ func selectEnvOverride(primary, fallback string) (string, string) {
 	return EnvVar, ""
 }
 
-func resolve(envVal string, findRoot func() (string, error), build func(repoRoot, outPath string) error) (string, string, error) {
-	return resolveWithEnvName(EnvVar, envVal, findRoot, build)
-}
-
 func resolveWithEnvName(envName, envVal string, findRoot func() (string, error), build func(repoRoot, outPath string) error) (string, string, error) {
 	if envPath := strings.TrimSpace(envVal); envPath != "" {
 		abs, err := filepath.Abs(envPath)

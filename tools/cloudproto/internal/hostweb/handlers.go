@@ -50,7 +50,7 @@ func (s *Server) executeSearch(ctx context.Context, subject string, payload map[
 	if reqErr := checkAllowedKeys(payload, spec.InputFields); reqErr != nil {
 		return searchResponse{}, reqErr
 	}
-	if reqErr := checkRequiredKeys(payload, spec.RequiredFields); reqErr != nil {
+	if reqErr := checkRequiredKeys(payload, spec.InputFields); reqErr != nil {
 		return searchResponse{}, reqErr
 	}
 	generation, reqErr := parseGeneration(payload["generation"])
@@ -71,10 +71,7 @@ func (s *Server) executeSearch(ctx context.Context, subject string, payload map[
 		if !NoteHandlePattern.MatchString(h) {
 			return searchResponse{}, mapBackendError(fmt.Errorf("invalid backend handle"))
 		}
-		stable, err := StableHandleFor(h)
-		if err != nil {
-			return searchResponse{}, mapBackendError(err)
-		}
+		stable, _ := StableHandleFor(h)
 		validated = append(validated, h)
 		results = append(results, searchResult{
 			Handle:       h,
@@ -95,7 +92,7 @@ func (s *Server) executeRead(ctx context.Context, subject string, payload map[st
 	if reqErr := checkAllowedKeys(payload, spec.InputFields); reqErr != nil {
 		return readResponse{}, reqErr
 	}
-	if reqErr := checkRequiredKeys(payload, spec.RequiredFields); reqErr != nil {
+	if reqErr := checkRequiredKeys(payload, spec.InputFields); reqErr != nil {
 		return readResponse{}, reqErr
 	}
 	generation, reqErr := parseGeneration(payload["generation"])
@@ -211,9 +208,6 @@ func (s *Server) handleAssistantCall(w http.ResponseWriter, r *http.Request, sub
 		result, reqErr = s.executeSearch(r.Context(), subject, args)
 	case "read":
 		result, reqErr = s.executeRead(r.Context(), subject, args)
-	default:
-		reqErr = reject(http.StatusForbidden, "forbidden_operation", "FORBIDDEN_OPERATION",
-			fmt.Sprintf("tool '%s' is not permitted in hosted read-only mode.", tool))
 	}
 	if reqErr != nil {
 		s.writeError(w, reqErr)

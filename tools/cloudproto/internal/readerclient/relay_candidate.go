@@ -13,7 +13,10 @@ import (
 
 func (w *ObjectWriter) emitSingleShotCandidateLocked(payload []byte, frameLen uint32, candidates map[string]struct{}) error {
 	sum := sha256.Sum256(payload)
-	digest := hex.EncodeToString(sum[:])
+	return w.emitCandidateLocked(payload, frameLen, candidates, hex.EncodeToString(sum[:]))
+}
+
+func (w *ObjectWriter) emitCandidateLocked(payload []byte, frameLen uint32, candidates map[string]struct{}, digest string) error {
 	if _, ok := candidates[digest]; ok {
 		ref, err := EncodeObjectRef(digest, frameLen)
 		if err != nil {
@@ -44,25 +47,8 @@ func (w *ObjectWriter) feedCandidateChunkLocked(chunk []byte) error {
 		w.candReceived += uint32(len(chunk))
 		if w.candReceived == w.candLen {
 			digest := hex.EncodeToString(w.candHasher.Sum(nil))
-			if _, ok := w.candDigests[digest]; ok {
-				ref, err := EncodeObjectRef(digest, w.candLen)
-				if err != nil {
-					w.poisoned = true
-					return err
-				}
-				if err := w.emitLocked(ref); err != nil {
-					return err
-				}
-				w.stats.SubstitutedFrames++
-				w.stats.SubstitutedBytes += int64(w.candLen)
-			} else {
-				if err := w.emitLocked(w.hdrBuf[:]); err != nil {
-					return err
-				}
-				if err := w.emitLocked(w.candBuf); err != nil {
-					return err
-				}
-				w.stats.PassthroughFrames++
+			if err := w.emitCandidateLocked(w.candBuf, w.candLen, w.candDigests, digest); err != nil {
+				return err
 			}
 			w.resetCandidateLocked()
 		}

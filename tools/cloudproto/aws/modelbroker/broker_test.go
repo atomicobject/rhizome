@@ -137,7 +137,7 @@ func cloneAttrs(in attributes) attributes {
 func (db *ledgerFixture) checkClean(item attributes) {
 	for k, v := range item {
 		if s, ok := v.(*types.AttributeValueMemberS); ok {
-			for _, forbidden := range []string{"Which?", "private evidence", "sk-", "ao-subject", "session-id", "test-vault"} {
+			for _, forbidden := range []string{"Which?", "private evidence", "sk-", "ao-subject", "session-id", "particle-a", "particle-b", "test-vault"} {
 				if strings.Contains(s.Value, forbidden) || strings.Contains(k, forbidden) {
 					db.leaked = true
 				}

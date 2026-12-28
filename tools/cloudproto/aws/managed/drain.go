@@ -8,7 +8,7 @@ import (
 	ecstypes "github.com/aws/aws-sdk-go-v2/service/ecs/types"
 )
 
-func (m *Managed) listActiveReservationTasks(ctx context.Context) ([]string, error) {
+func (m *Managed) Reservations(ctx context.Context) ([]string, error) {
 	seen := make(map[string]struct{})
 	var nextToken *string
 	for {

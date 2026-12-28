@@ -549,7 +549,7 @@ func TestRefusalAfterProviderCreatedHostAdoptsHost(t *testing.T) {
 	cfg := DefaultConfig()
 	cfg.Boot = tracker.Boot
 	cfg.Provider = &wrappedLaunchProvider{
-		base: provider,
+		fakeHostProvider: provider,
 		launchFn: func(ctx context.Context, token string) (HostInfo, error) {
 			_, _ = provider.LaunchHost(ctx, token)
 			return HostInfo{}, fmt.Errorf("%w: spurious refusal after create", ErrHostLaunchRefused)
@@ -675,16 +675,10 @@ func TestRealLocalSubprocessGuestCallbacks(t *testing.T) {
 }
 
 type staleListProvider struct {
-	base   *fakeHostProvider
+	*fakeHostProvider
 	listFn func(ctx context.Context) ([]HostInfo, error)
 }
 
-func (s *staleListProvider) LaunchHost(ctx context.Context, token string) (HostInfo, error) {
-	return s.base.LaunchHost(ctx, token)
-}
-func (s *staleListProvider) TerminateHost(ctx context.Context, hostID string) error {
-	return s.base.TerminateHost(ctx, hostID)
-}
 func (s *staleListProvider) ListHosts(ctx context.Context) ([]HostInfo, error) {
 	return s.listFn(ctx)
 }
@@ -701,7 +695,7 @@ func TestStaleListHostsDoesNotEvictNewlyLaunchedHost(t *testing.T) {
 	cfg := DefaultConfig()
 	cfg.Boot = tracker.Boot
 	cfg.Provider = &staleListProvider{
-		base: provider,
+		fakeHostProvider: provider,
 		listFn: func(ctx context.Context) ([]HostInfo, error) {
 			snapshot, err := provider.ListHosts(ctx)
 			if err != nil {

@@ -136,14 +136,8 @@ func TestVaultBindingCanonicalAndDomainSeparated(t *testing.T) {
 		t.Fatal("length-prefixed vault binding must not collide across split boundaries")
 	}
 
-	pcr1, err := computeExtendedPCR16(b1)
-	if err != nil {
-		t.Fatalf("computeExtendedPCR16(b1): %v", err)
-	}
-	pcr2, err := computeExtendedPCR16(b2)
-	if err != nil {
-		t.Fatalf("computeExtendedPCR16(b2): %v", err)
-	}
+	pcr1 := computeExtendedPCR16(b1)
+	pcr2 := computeExtendedPCR16(b2)
 	if pcr1 == zeroPCRDigest || pcr1 == pcr2 {
 		t.Fatal("expected distinct non-zero SHA-384 PCR16 digests")
 	}
@@ -370,10 +364,7 @@ func TestPooledFullLifecycleSameKeyAndRejectBeforeLock(t *testing.T) {
 	if err != nil {
 		t.Fatalf("encodeVaultBinding: %v", err)
 	}
-	wantPCR16, err := computeExtendedPCR16(binding)
-	if err != nil {
-		t.Fatalf("computeExtendedPCR16: %v", err)
-	}
+	wantPCR16 := computeExtendedPCR16(binding)
 	if nsm.pcr16 != wantPCR16 {
 		t.Fatalf("PCR16 digest mismatch: got %x want %x", nsm.pcr16, wantPCR16)
 	}
@@ -746,6 +737,7 @@ func TestBinaryPooledCLIArgs(t *testing.T) {
 }
 
 type execPooledNSM struct {
+	nsmRoundTrip
 	scriptPath string
 }
 
@@ -761,54 +753,6 @@ func (a *execPooledNSM) roundTrip(reqCBOR []byte) ([]byte, error) {
 	return stdout.Bytes(), nil
 }
 
-func (a *execPooledNSM) Attest(nonce, publicKey []byte) ([]byte, error) {
-	reqCBOR, err := encodeAttestationRequest(nonce, publicKey)
-	if err != nil {
-		return nil, err
-	}
-	raw, err := a.roundTrip(reqCBOR)
-	if err != nil {
-		return nil, err
-	}
-	return decodeAttestationResponse(raw)
-}
-
-func (a *execPooledNSM) DescribePCR(index uint16) (bool, []byte, error) {
-	reqCBOR, err := encodeDescribePCRRequest(index)
-	if err != nil {
-		return false, nil, err
-	}
-	raw, err := a.roundTrip(reqCBOR)
-	if err != nil {
-		return false, nil, err
-	}
-	return decodeDescribePCRResponse(raw)
-}
-
-func (a *execPooledNSM) ExtendPCR(index uint16, data []byte) ([]byte, error) {
-	reqCBOR, err := encodeExtendPCRRequest(index, data)
-	if err != nil {
-		return nil, err
-	}
-	raw, err := a.roundTrip(reqCBOR)
-	if err != nil {
-		return nil, err
-	}
-	return decodeExtendPCRResponse(raw)
-}
-
-func (a *execPooledNSM) LockPCR(index uint16) error {
-	reqCBOR, err := encodeLockPCRRequest(index)
-	if err != nil {
-		return err
-	}
-	raw, err := a.roundTrip(reqCBOR)
-	if err != nil {
-		return err
-	}
-	return decodeLockPCRResponse(raw)
-}
-
 func (a *execPooledNSM) Close() error { return nil }
 
 func TestInteropPooledServePipe(t *testing.T) {
@@ -816,7 +760,9 @@ func TestInteropPooledServePipe(t *testing.T) {
 	if script == "" {
 		t.Skip("RECIPIENT_INTEROP_POOLED_NSM not set")
 	}
-	svc, err := newPooledRecipientService(&execPooledNSM{scriptPath: script}, defaultRSAKeyGenerator)
+	nsm := &execPooledNSM{scriptPath: script}
+	nsm.nsmRoundTrip = nsm.roundTrip
+	svc, err := newPooledRecipientService(nsm, defaultRSAKeyGenerator)
 	if err != nil {
 		t.Fatalf("newPooledRecipientService: %v", err)
 	}

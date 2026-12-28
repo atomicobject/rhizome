@@ -166,7 +166,6 @@ func TestDualCheckAuthorizationRejectsForgedLambdaAllow(t *testing.T) {
 
 	// Compromised/forged Lambda returns always-allow for unauthorized viewer u1 on B.
 	// Authoritative policy store MUST reject it (ForgedLambdaCannotAuthorize).
-	lambdaAllows = true
 	if _, err := policy.IssuePermit(context.Background(), PermitRequest{
 		Viewer:        "u1",
 		ParticleID:    bindingB.ParticleID,

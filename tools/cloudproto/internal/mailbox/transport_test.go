@@ -49,31 +49,17 @@ func TestMain(m *testing.M) {
 	os.Exit(code)
 }
 
-func findRepoRoot(t *testing.T) string {
-	t.Helper()
-	dir, err := os.Getwd()
-	if err != nil {
-		t.Fatalf("getwd: %v", err)
-	}
-	for {
-		if _, err := os.Stat(filepath.Join(dir, "go.mod")); err == nil {
-			return dir
-		}
-		parent := filepath.Dir(dir)
-		if parent == dir {
-			t.Fatal("go.mod not found")
-		}
-		dir = parent
-	}
-}
-
 func buildTestRelayAndFakeGuest(t *testing.T) (string, string) {
 	if runtime.GOOS == "windows" {
 		t.Skip("requires Unix relay executable and socket fixtures")
 	}
 	t.Helper()
 	relayBinOnce.Do(func() {
-		root := findRepoRoot(t)
+		root, err := testcli.FindRepoRoot()
+		if err != nil {
+			relayBuildErr = err
+			return
+		}
 		dir, err := os.MkdirTemp("", "rzm-mailbox-relay-bin-*")
 		if err != nil {
 			relayBuildErr = err
@@ -207,7 +193,7 @@ type runningRelay struct {
 	exitErr error
 }
 
-func startTestRelay(t *testing.T, relayBin string, mock *StrictMockS3, guestBin, tmpDir, sockPath string, mmapCap int) *runningRelay {
+func startTestRelay(t *testing.T, relayBin string, mock *StrictMockS3, guestBin, tmpDir, sockPath string) *runningRelay {
 	t.Helper()
 	args := []string{
 		"--vault", testVault,
@@ -224,7 +210,6 @@ func startTestRelay(t *testing.T, relayBin string, mock *StrictMockS3, guestBin,
 		args = append(args, "--socket", sockPath)
 	} else {
 		args = append(args, "--guest-bin", guestBin, "--tmp-dir", tmpDir, "--mmap-cap", "8388608")
-		_ = mmapCap
 	}
 	cmd := exec.Command(relayBin, args...)
 	cmd.Env = []string{
@@ -385,7 +370,7 @@ func TestMailboxEndToEndChildModeSnapshotSubstitutionIsolationAndMetrics(t *test
 	if err := os.Mkdir(scratchDir, 0o700); err != nil {
 		t.Fatal(err)
 	}
-	relay := startTestRelay(t, relayBin, mock, guestBin, scratchDir, "", 8388608)
+	relay := startTestRelay(t, relayBin, mock, guestBin, scratchDir, "")
 
 	mb := newTestMailbox(t, mock, nil)
 	snap := bytes.Repeat([]byte("RCSP\x01sealed-snapshot-body-"), 100000)
@@ -527,7 +512,7 @@ func TestMailboxEndToEndDirectUnixSocketMode(t *testing.T) {
 		}
 	}()
 
-	relay := startTestRelay(t, relayBin, mock, "", "", sockPath, 0)
+	relay := startTestRelay(t, relayBin, mock, "", "", sockPath)
 	mb := newTestMailbox(t, mock, nil)
 	snap := bytes.Repeat([]byte("direct-mode-snapshot-"), 5000)
 	snapB64 := base64.StdEncoding.EncodeToString(snap)
@@ -577,7 +562,7 @@ func TestMailboxRestartAntiReplayAndConcurrentSerialExchange(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	p1 := startTestRelay(t, relayBin, mock, guestBin, s1, "", 0)
+	p1 := startTestRelay(t, relayBin, mock, guestBin, s1, "")
 	r1, err := mb.ExchangeMap(context.Background(), map[string]any{"op": "launch1-req1"})
 	if err != nil || r1["op"] != "launch1-req1" {
 		t.Fatalf("launch1 exchange: %v %v", r1, err)
@@ -585,7 +570,7 @@ func TestMailboxRestartAntiReplayAndConcurrentSerialExchange(t *testing.T) {
 	rn1 := mb.RelayNonce()
 	_, _ = p1.stopAndWait(t)
 
-	p2 := startTestRelay(t, relayBin, mock, guestBin, s2, "", 0)
+	p2 := startTestRelay(t, relayBin, mock, guestBin, s2, "")
 	deadline := time.Now().Add(5 * time.Second)
 	for time.Now().Before(deadline) {
 		if raw, ok := mock.GetDirect("mail/" + testVault + "/out/" + c1 + "/hello"); ok {
@@ -785,7 +770,7 @@ func TestMailboxFailClosedHostileEnvelopesBudgetsAuthAndCorruption(t *testing.T)
 
 	corruptDir := filepath.Join(t.TempDir(), "corrupt")
 	_ = os.Mkdir(corruptDir, 0o700)
-	relay := startTestRelay(t, relayBin, mock, guestBin, corruptDir, "", 0)
+	relay := startTestRelay(t, relayBin, mock, guestBin, corruptDir, "")
 	mbCorrupt := newTestMailbox(t, mock, func(c *MailboxConfig) {
 		c.Timeout = time.Second
 		c.BindTimeout = 5 * time.Second

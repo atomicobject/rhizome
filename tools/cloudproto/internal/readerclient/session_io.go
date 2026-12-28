@@ -4,7 +4,6 @@ import (
 	"context"
 	"crypto/ed25519"
 	"errors"
-	"math"
 	"time"
 
 	"github.com/atomicobject/rhizome/tools/cloudproto/internal/hosted"
@@ -161,14 +160,8 @@ func (c *Client) handleReplyFrame(resp jsonObject) error {
 	if err != nil || rev != binding.Revision {
 		return failAndFence(staleReplyErr("reply revision does not match session revision"))
 	}
-	qms, hasQMS, err := inner.optNonNegFloat("query_ms")
-	if err != nil {
+	if _, _, err := inner.optNonNegFloat("query_ms"); err != nil {
 		return failAndFence(err)
-	}
-	if hasQMS {
-		c.mu.Lock()
-		c.lastQuery = time.Duration(math.Round(qms * float64(time.Millisecond)))
-		c.mu.Unlock()
 	}
 
 	switch pending.operation {
@@ -208,7 +201,6 @@ func (c *Client) fence(err error) {
 	alreadyDone := c.state == stateFailed || c.state == stateClosed
 	if !alreadyDone {
 		c.state = stateFailed
-		c.fenceErr = err
 		c.zeroSecretsLocked()
 		c.failPendingLocked(disconnectedErr(err))
 		c.closeClosedChLocked()

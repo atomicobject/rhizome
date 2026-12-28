@@ -70,16 +70,9 @@ type BackendForwarder interface {
 	Forward(ctx context.Context, assignment Assignment, req EncryptedEnvelope) (EncryptedReply, error)
 }
 
-// ObservedPayload records the exact opaque ciphertext and metadata observed by
-// Router, demonstrating that Router never sees plaintext queries, replies,
-// DEKs, or secrets.
+// ObservedPayload records the opaque ciphertext and its digest for router tests.
 type ObservedPayload struct {
 	Direction        string
-	ParticleID       ParticleID
-	AssignmentID     AssignmentID
-	Generation       uint64
-	PermitID         string
-	CiphertextBytes  int
 	CiphertextSHA256 string
 	Ciphertext       []byte
 }
@@ -270,21 +263,7 @@ func (r *Router) admitTraffic(permit AccessPermit, payloadBytes int, now time.Ti
 		r.traffic[permit.ParticleID] = pt
 	}
 
-	// Prune samples older than the rate window.
-	cutoff := now.Add(-r.limits.RateWindow)
-	keep := pt.samples[:0]
-	var bytesInWindow int64
-	reqCount := 0
-	for _, s := range pt.samples {
-		if s.at.After(cutoff) {
-			keep = append(keep, s)
-			bytesInWindow += s.bytes
-			if s.isRequest {
-				reqCount++
-			}
-		}
-	}
-	pt.samples = keep
+	bytesInWindow, reqCount := pt.pruneAndCount(now, r.limits.RateWindow)
 
 	if pt.inFlight >= r.limits.MaxConcurrentPerParticle {
 		return ErrConcurrencyLimitExceeded
@@ -299,8 +278,25 @@ func (r *Router) admitTraffic(permit AccessPermit, payloadBytes int, now time.Ti
 
 	pt.inFlight++
 	pt.samples = append(pt.samples, windowSample{at: now, bytes: int64(payloadBytes), isRequest: true})
-	r.recordObservedLocked("request", permit.ParticleID, permit.AssignmentID, permit.Generation, permit.PermitID, ciphertext)
+	r.recordObservedLocked("request", ciphertext)
 	return nil
+}
+
+func (pt *particleTraffic) pruneAndCount(now time.Time, window time.Duration) (bytesInWindow int64, reqCount int) {
+	cutoff := now.Add(-window)
+	keep := pt.samples[:0]
+	for _, s := range pt.samples {
+		if !s.at.After(cutoff) {
+			continue
+		}
+		keep = append(keep, s)
+		bytesInWindow += s.bytes
+		if s.isRequest {
+			reqCount++
+		}
+	}
+	pt.samples = keep
+	return bytesInWindow, reqCount
 }
 
 func (r *Router) maxBytesInWindow() int64 {
@@ -316,56 +312,29 @@ func (r *Router) chargeReplyBytes(permit AccessPermit, replyBytes int, now time.
 	defer r.mu.Unlock()
 
 	pt := r.traffic[permit.ParticleID]
-	if pt == nil {
-		pt = &particleTraffic{}
-		r.traffic[permit.ParticleID] = pt
-	}
-	cutoff := now.Add(-r.limits.RateWindow)
-	keep := pt.samples[:0]
-	var bytesInWindow int64
-	for _, s := range pt.samples {
-		if s.at.After(cutoff) {
-			keep = append(keep, s)
-			bytesInWindow += s.bytes
-		}
-	}
-	pt.samples = keep
+	bytesInWindow, _ := pt.pruneAndCount(now, r.limits.RateWindow)
 
 	if bytesInWindow+int64(replyBytes) > r.maxBytesInWindow() {
 		return ErrRateLimitExceeded
 	}
 	pt.samples = append(pt.samples, windowSample{at: now, bytes: int64(replyBytes), isRequest: false})
-	r.recordObservedLocked("reply", permit.ParticleID, permit.AssignmentID, permit.Generation, permit.PermitID, ciphertext)
+	r.recordObservedLocked("reply", ciphertext)
 	return nil
 }
 
 func (r *Router) releaseInFlight(particle ParticleID) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
-	if pt := r.traffic[particle]; pt != nil && pt.inFlight > 0 {
-		pt.inFlight--
-	}
+	r.traffic[particle].inFlight--
 }
 
-func (r *Router) recordObservedLocked(
-	direction string,
-	particle ParticleID,
-	assignmentID AssignmentID,
-	generation uint64,
-	permitID string,
-	ciphertext []byte,
-) {
+func (r *Router) recordObservedLocked(direction string, ciphertext []byte) {
 	if !r.observePayloads {
 		return
 	}
 	sum := sha256.Sum256(ciphertext)
 	r.observed = append(r.observed, ObservedPayload{
 		Direction:        direction,
-		ParticleID:       particle,
-		AssignmentID:     assignmentID,
-		Generation:       generation,
-		PermitID:         permitID,
-		CiphertextBytes:  len(ciphertext),
 		CiphertextSHA256: hex.EncodeToString(sum[:]),
 		Ciphertext:       slices.Clone(ciphertext),
 	})

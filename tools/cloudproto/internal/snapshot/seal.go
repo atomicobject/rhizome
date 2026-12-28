@@ -70,9 +70,6 @@ func ParseManifest(raw []byte) ([]ManifestEntry, error) {
 	if err := dec.Decode(&trailing); !errors.Is(err, io.EOF) {
 		return nil, fmt.Errorf("%w: unexpected trailing manifest content", ErrInvalidInput)
 	}
-	if entries == nil {
-		return nil, fmt.Errorf("%w: manifest must be a JSON array", ErrInvalidInput)
-	}
 	if _, err := validateManifestEntries(entries); err != nil {
 		return nil, err
 	}

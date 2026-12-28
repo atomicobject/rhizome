@@ -14,14 +14,6 @@ import (
 	"golang.org/x/sys/unix"
 )
 
-type statMeta struct {
-	mode    uint32
-	size    int64
-	mtimeNS int64
-	ctimeNS int64
-	ino     uint64
-}
-
 func exeName(base string) string {
 	return base
 }
@@ -86,9 +78,6 @@ func lockOSFile(ctx context.Context, path string, blocking bool) (*os.File, erro
 }
 
 func unlockOSFile(f *os.File) error {
-	if f == nil {
-		return nil
-	}
 	_ = unix.Flock(int(f.Fd()), unix.LOCK_UN)
 	return f.Close()
 }

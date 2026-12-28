@@ -23,10 +23,6 @@ func (s *Server) registeredMethods(path string) []string {
 		return []string{http.MethodGet}
 	case "/assistant/call":
 		return []string{http.MethodPost}
-	case "/webhook":
-		if s.webhook != nil {
-			return []string{http.MethodPost}
-		}
 	}
 	return nil
 }
@@ -46,15 +42,6 @@ func extractRawPath(r *http.Request) (string, *requestError) {
 		return "", reject(http.StatusBadRequest, "invalid_request", "QUERY_NOT_ALLOWED", "Query parameters and credential URLs are not permitted.")
 	}
 	return r.URL.EscapedPath(), nil
-}
-
-func containsMethod(allowed []string, method string) bool {
-	for _, m := range allowed {
-		if m == method {
-			return true
-		}
-	}
-	return false
 }
 
 func (s *Server) checkPeerAndHost(r *http.Request) *requestError {

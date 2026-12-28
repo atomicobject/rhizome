@@ -23,40 +23,27 @@ import (
 
 	"github.com/atomicobject/rhizome/tools/cloudproto/internal/readerwire"
 	"github.com/atomicobject/rhizome/tools/cloudproto/internal/snapshot"
+	"github.com/atomicobject/rhizome/tools/cloudproto/internal/testcli"
 )
 
 type fakePooledRecipient struct {
+	*fakeRecipient
 	mu           sync.Mutex
-	key          *rsa.PrivateKey
-	pubDER       []byte
 	swapAttestPK bool
 	prepared     bool
 	bound        bool
 	boundRun     string
 	boundVault   string
 	pcr16        [48]byte
-	prepareHits  atomic.Int32
 	bindHits     atomic.Int32
-	attestHits   atomic.Int32
-	unwrapHits   atomic.Int32
-	closed       atomic.Bool
 }
 
 func newFakePooledRecipient(t *testing.T) *fakePooledRecipient {
 	t.Helper()
-	key, err := rsa.GenerateKey(rand.Reader, 2048)
-	if err != nil {
-		t.Fatalf("generate rsa key: %v", err)
-	}
-	pubDER, err := x509.MarshalPKIXPublicKey(&key.PublicKey)
-	if err != nil {
-		t.Fatalf("marshal spki: %v", err)
-	}
-	return &fakePooledRecipient{key: key, pubDER: pubDER}
+	return &fakePooledRecipient{fakeRecipient: newFakeRecipient(t)}
 }
 
 func (f *fakePooledRecipient) Prepare(_ context.Context) ([]byte, error) {
-	f.prepareHits.Add(1)
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	if f.prepared || f.bound {
@@ -117,31 +104,6 @@ func (f *fakePooledRecipient) Attest(_ context.Context, nonce [32]byte) ([]byte,
 		"pcr16_locked": true,
 	})
 	return doc, bytes.Clone(pubDER), nil
-}
-
-func (f *fakePooledRecipient) Unwrap(_ context.Context, envelope []byte) ([32]byte, error) {
-	f.unwrapHits.Add(1)
-	var out [32]byte
-	plain, err := rsa.DecryptOAEP(sha256.New(), rand.Reader, f.key, envelope, []byte(testEnvelopeLabel))
-	if err != nil || len(plain) != 32 {
-		return out, ErrRecipientProtocol
-	}
-	copy(out[:], plain)
-	return out, nil
-}
-
-func (f *fakePooledRecipient) Close() error {
-	f.closed.Store(true)
-	return nil
-}
-
-func (f *fakePooledRecipient) wrap(t *testing.T, secret [32]byte) []byte {
-	t.Helper()
-	ct, err := rsa.EncryptOAEP(sha256.New(), rand.Reader, &f.key.PublicKey, secret[:], []byte(testEnvelopeLabel))
-	if err != nil {
-		t.Fatalf("encrypt oaep: %v", err)
-	}
-	return ct
 }
 
 type pooledTestHarness struct {
@@ -303,6 +265,49 @@ func (h *pooledTestHarness) readAttestationNonce(transcript []byte) [32]byte {
 	return readerwire.ModelAttestNonceV2(transcript, key)
 }
 
+func (h *pooledTestHarness) sendAssign(binding readerwire.SessionBinding, nonce [32]byte, signer ed25519.PrivateKey) []byte {
+	h.t.Helper()
+	assignTranscript := readerwire.AssignTranscriptV2(readerwire.AssignParamsV2{
+		SessionBinding:      binding,
+		RecipientKeyHash:    h.fingerprint,
+		AssignmentChallenge: h.assignChallenge,
+		AttestNonce:         nonce,
+	})
+	h.writeJSON(pooledAssignRequest{
+		Version:     readerwire.PooledProtocolVersion,
+		Op:          readerwire.OpAssign,
+		Run:         binding.Run,
+		Vault:       binding.Vault,
+		Revision:    binding.Revision,
+		Lease:       binding.Lease,
+		Generation:  binding.Generation,
+		SessionID:   binding.SessionID,
+		Fingerprint: h.fingerprintHex,
+		Challenge:   h.assignChalHex,
+		AttestNonce: base64.StdEncoding.EncodeToString(nonce[:]),
+		Signature:   base64.StdEncoding.EncodeToString(ed25519.Sign(signer, assignTranscript)),
+	})
+	return assignTranscript
+}
+
+func (h *pooledTestHarness) challengeRequest(nonce [32]byte, chalEnv []byte, signer ed25519.PrivateKey) (pooledChallengeRequest, [32]byte) {
+	chalTranscript := readerwire.ChallengeTranscriptV2(readerwire.ChallengeParamsV2{
+		SessionBinding:        h.binding,
+		RecipientKeyHash:      h.fingerprint,
+		AssignmentChallenge:   h.assignChallenge,
+		AttestNonce:           nonce,
+		ChallengeEnvelopeHash: h.chalEnvHash,
+	})
+	return pooledChallengeRequest{
+		Version:   readerwire.PooledProtocolVersion,
+		Op:        readerwire.OpChallenge,
+		Lease:     h.binding.Lease,
+		SessionID: h.binding.SessionID,
+		Envelope:  base64.StdEncoding.EncodeToString(chalEnv),
+		Signature: base64.StdEncoding.EncodeToString(ed25519.Sign(signer, chalTranscript)),
+	}, sha256.Sum256(chalTranscript)
+}
+
 func (h *pooledTestHarness) handshake(run, vault, rev string, gen uint64, vaultKey snapshot.Key, ciphertext []byte) {
 	h.t.Helper()
 	var leaseRaw [16]byte
@@ -319,54 +324,21 @@ func (h *pooledTestHarness) handshake(run, vault, rev string, gen uint64, vaultK
 		SessionID:  hex.EncodeToString(sessRaw[:]),
 	}
 
-	assignTranscript := readerwire.AssignTranscriptV2(readerwire.AssignParamsV2{
-		SessionBinding:      h.binding,
-		RecipientKeyHash:    h.fingerprint,
-		AssignmentChallenge: h.assignChallenge,
-		AttestNonce:         h.attestNonce,
-	})
-	h.writeJSON(pooledAssignRequest{
-		Version:     readerwire.PooledProtocolVersion,
-		Op:          readerwire.OpAssign,
-		Run:         h.binding.Run,
-		Vault:       h.binding.Vault,
-		Revision:    h.binding.Revision,
-		Lease:       h.binding.Lease,
-		Generation:  h.binding.Generation,
-		SessionID:   h.binding.SessionID,
-		Fingerprint: h.fingerprintHex,
-		Challenge:   h.assignChalHex,
-		AttestNonce: base64.StdEncoding.EncodeToString(h.attestNonce[:]),
-		Signature:   base64.StdEncoding.EncodeToString(ed25519.Sign(h.priv, assignTranscript)),
-	})
+	assignTranscript := h.sendAssign(h.binding, h.attestNonce, h.priv)
 	h.attestNonce = h.readAttestationNonce(assignTranscript)
 
 	var secret [32]byte
 	_, _ = rand.Read(secret[:])
 	chalEnv := h.rec.wrap(h.t, secret)
 	h.chalEnvHash = sha256.Sum256(chalEnv)
-	chalTranscript := readerwire.ChallengeTranscriptV2(readerwire.ChallengeParamsV2{
-		SessionBinding:        h.binding,
-		RecipientKeyHash:      h.fingerprint,
-		AssignmentChallenge:   h.assignChallenge,
-		AttestNonce:           h.attestNonce,
-		ChallengeEnvelopeHash: h.chalEnvHash,
-	})
-	chalTransHash := sha256.Sum256(chalTranscript)
+	challenge, chalTransHash := h.challengeRequest(h.attestNonce, chalEnv, h.priv)
 	keys, err := readerwire.DerivePooledSessionKeys(secret, chalTransHash)
 	if err != nil {
 		h.t.Fatalf("derive keys: %v", err)
 	}
 	h.keys = keys
 
-	h.writeJSON(pooledChallengeRequest{
-		Version:   readerwire.PooledProtocolVersion,
-		Op:        readerwire.OpChallenge,
-		Lease:     h.binding.Lease,
-		SessionID: h.binding.SessionID,
-		Envelope:  base64.StdEncoding.EncodeToString(chalEnv),
-		Signature: base64.StdEncoding.EncodeToString(ed25519.Sign(h.priv, chalTranscript)),
-	})
+	h.writeJSON(challenge)
 	var chalResp pooledChallengeResponse
 	if err := json.Unmarshal(h.readFrame(), &chalResp); err != nil || !chalResp.OK {
 		h.t.Fatalf("challenge failed: resp=%+v err=%v", chalResp, err)
@@ -564,7 +536,7 @@ func TestReplayWindowOutOfOrderAndBounds(t *testing.T) {
 
 func TestPooledGuestConcurrentOutOfOrderCancelAndIsolation(t *testing.T) {
 	t.Parallel()
-	cli := resolveTestCLI(t)
+	cli := testcli.Resolve(t)
 	tmp := t.TempDir()
 
 	keyA1, ctA1, err := snapshot.Build(context.Background(), cli, "alpha", "r1", 16)
@@ -737,7 +709,7 @@ func TestPooledGuestConcurrentOutOfOrderCancelAndIsolation(t *testing.T) {
 
 func TestPooledGuestSecurityRejectionsFailClosed(t *testing.T) {
 	t.Parallel()
-	cli := resolveTestCLI(t)
+	cli := testcli.Resolve(t)
 	tmp := t.TempDir()
 
 	keyA1, ctA1, err := snapshot.Build(context.Background(), cli, "alpha", "r1", 8)
@@ -753,16 +725,7 @@ func TestPooledGuestSecurityRejectionsFailClosed(t *testing.T) {
 		var an [32]byte
 		_, _ = rand.Read(an[:])
 		b := readerwire.SessionBinding{Run: "run-1", Vault: "alpha", Revision: "r1", Lease: "lease-1", Generation: 1, SessionID: "sess-1"}
-		tr := readerwire.AssignTranscriptV2(readerwire.AssignParamsV2{
-			SessionBinding: b, RecipientKeyHash: h.fingerprint, AssignmentChallenge: h.assignChallenge, AttestNonce: an,
-		})
-		h.writeJSON(pooledAssignRequest{
-			Version: readerwire.PooledProtocolVersion, Op: readerwire.OpAssign,
-			Run: b.Run, Vault: b.Vault, Revision: b.Revision, Lease: b.Lease, Generation: b.Generation, SessionID: b.SessionID,
-			Fingerprint: h.fingerprintHex, Challenge: h.assignChalHex,
-			AttestNonce: base64.StdEncoding.EncodeToString(an[:]),
-			Signature:   base64.StdEncoding.EncodeToString(ed25519.Sign(wrongPriv, tr)),
-		})
+		h.sendAssign(b, an, wrongPriv)
 		var resp pooledErrorResponse
 		_ = json.Unmarshal(h.readFrame(), &resp)
 		if resp.OK || resp.Code != readerwire.CodeUnauthorized {
@@ -783,16 +746,7 @@ func TestPooledGuestSecurityRejectionsFailClosed(t *testing.T) {
 		var an [32]byte
 		_, _ = rand.Read(an[:])
 		b := readerwire.SessionBinding{Run: "run-1", Vault: "alpha", Revision: "r1", Lease: "lease-1", Generation: 1, SessionID: "sess-1"}
-		tr := readerwire.AssignTranscriptV2(readerwire.AssignParamsV2{
-			SessionBinding: b, RecipientKeyHash: h.fingerprint, AssignmentChallenge: h.assignChallenge, AttestNonce: an,
-		})
-		h.writeJSON(pooledAssignRequest{
-			Version: readerwire.PooledProtocolVersion, Op: readerwire.OpAssign,
-			Run: b.Run, Vault: b.Vault, Revision: b.Revision, Lease: b.Lease, Generation: b.Generation, SessionID: b.SessionID,
-			Fingerprint: h.fingerprintHex, Challenge: h.assignChalHex,
-			AttestNonce: base64.StdEncoding.EncodeToString(an[:]),
-			Signature:   base64.StdEncoding.EncodeToString(ed25519.Sign(priv, tr)),
-		})
+		h.sendAssign(b, an, priv)
 		var resp pooledErrorResponse
 		_ = json.Unmarshal(h.readFrame(), &resp)
 		if resp.OK || resp.Code != readerwire.CodeRecipientError {
@@ -809,31 +763,15 @@ func TestPooledGuestSecurityRejectionsFailClosed(t *testing.T) {
 		var an [32]byte
 		_, _ = rand.Read(an[:])
 		h.binding = readerwire.SessionBinding{Run: "run-1", Vault: "alpha", Revision: "r1", Lease: "lease-1", Generation: 1, SessionID: "sess-1"}
-		tr := readerwire.AssignTranscriptV2(readerwire.AssignParamsV2{
-			SessionBinding: h.binding, RecipientKeyHash: h.fingerprint, AssignmentChallenge: h.assignChallenge, AttestNonce: an,
-		})
-		h.writeJSON(pooledAssignRequest{
-			Version: readerwire.PooledProtocolVersion, Op: readerwire.OpAssign,
-			Run: h.binding.Run, Vault: h.binding.Vault, Revision: h.binding.Revision, Lease: h.binding.Lease,
-			Generation: h.binding.Generation, SessionID: h.binding.SessionID,
-			Fingerprint: h.fingerprintHex, Challenge: h.assignChalHex,
-			AttestNonce: base64.StdEncoding.EncodeToString(an[:]),
-			Signature:   base64.StdEncoding.EncodeToString(ed25519.Sign(priv, tr)),
-		})
+		tr := h.sendAssign(h.binding, an, priv)
 		an = h.readAttestationNonce(tr)
 
 		var secret [32]byte
 		_, _ = rand.Read(secret[:])
 		chalEnv := rec.wrap(t, secret)
 		h.chalEnvHash = sha256.Sum256(chalEnv)
-		ctr := readerwire.ChallengeTranscriptV2(readerwire.ChallengeParamsV2{
-			SessionBinding: h.binding, RecipientKeyHash: h.fingerprint, AssignmentChallenge: h.assignChallenge,
-			AttestNonce: an, ChallengeEnvelopeHash: h.chalEnvHash,
-		})
-		h.writeJSON(pooledChallengeRequest{
-			Version: readerwire.PooledProtocolVersion, Op: readerwire.OpChallenge, Lease: h.binding.Lease, SessionID: h.binding.SessionID,
-			Envelope: base64.StdEncoding.EncodeToString(chalEnv), Signature: base64.StdEncoding.EncodeToString(ed25519.Sign(priv, ctr)),
-		})
+		challenge, _ := h.challengeRequest(an, chalEnv, priv)
+		h.writeJSON(challenge)
 		var chalResp pooledChallengeResponse
 		_ = json.Unmarshal(h.readFrame(), &chalResp)
 		hs, _ := base64.StdEncoding.DecodeString(chalResp.GuestChallenge)

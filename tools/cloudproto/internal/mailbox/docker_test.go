@@ -42,7 +42,10 @@ func prepareDockerTestEnv(t *testing.T) dockerTestEnv {
 		t.Fatalf("docker daemon unavailable: %v", err)
 	}
 
-	root := findRepoRoot(t)
+	root, err := testcli.FindRepoRoot()
+	if err != nil {
+		t.Fatal(err)
+	}
 	workDir := t.TempDir()
 	artifactsDir := filepath.Join(workDir, "artifacts")
 	if err := os.Mkdir(artifactsDir, 0o700); err != nil {
@@ -333,7 +336,7 @@ func (g *dockerPipeGuest) exchange(captured *[][]byte) ExchangeFunc {
 		if captured != nil {
 			*captured = append(*captured, line)
 		}
-		if err := writeAllBytes(g.stdin, line); err != nil {
+		if _, err := g.stdin.Write(line); err != nil {
 			return nil, err
 		}
 		reply, eof, err := readBoundedLineWithNL(g.reader, readerwire.MaxLineBytes)

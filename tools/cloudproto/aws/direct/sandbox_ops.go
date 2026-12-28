@@ -3,6 +3,7 @@ package direct
 import (
 	"context"
 	"errors"
+	"slices"
 
 	"github.com/aws/aws-sdk-go-v2/aws"
 )
@@ -129,14 +130,7 @@ func (d *Direct) StartPooled(ctx context.Context, hostID string) (string, error)
 
 	var targetHost string
 	if hostID != "" {
-		found := false
-		for _, iid := range reconciled.ActiveInstances {
-			if iid == hostID {
-				found = true
-				break
-			}
-		}
-		if !found {
+		if !slices.Contains(reconciled.ActiveInstances, hostID) {
 			return "", newErr(ErrCapacity, ErrHostUnavailable, "host %q is not an active owned host", hostID)
 		}
 		if d.fixedHosts != nil {
@@ -210,14 +204,7 @@ func (d *Direct) Stop(ctx context.Context, handle string) error {
 	} else if sb.State == string(SandboxStateLost) {
 		return d.drainIdleHostsToFloor(ctx)
 	}
-	hostRunning := false
-	for _, iid := range reconciled.RunningInstances {
-		if iid == sb.HostID {
-			hostRunning = true
-			break
-		}
-	}
-	if !hostRunning {
+	if !slices.Contains(reconciled.RunningInstances, sb.HostID) {
 		return newErr(ErrDirect, nil, "unconfirmed sandbox stop")
 	}
 	command := buildStopCommand(handle)
@@ -259,14 +246,7 @@ func (d *Direct) Healthy(ctx context.Context, handle string) (bool, error) {
 	if err != nil {
 		return false, err
 	}
-	running := false
-	for _, iid := range reconciled.RunningInstances {
-		if iid == sb.HostID {
-			running = true
-			break
-		}
-	}
-	if !running {
+	if !slices.Contains(reconciled.RunningInstances, sb.HostID) {
 		sb.State = string(SandboxStateLost)
 		_ = d.ledgerStore.Save(d.ledger)
 		return false, nil

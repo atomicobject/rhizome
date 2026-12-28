@@ -5,12 +5,12 @@ import (
 	"crypto/rand"
 	"encoding/base64"
 	"encoding/json"
+	"slices"
 
 	"github.com/atomicobject/rhizome/tools/cloudproto/internal/readerwire"
 )
 
 type e2eSession struct {
-	id     string
 	keys   readerwire.E2ESessionKeys
 	replay replayWindow
 }
@@ -126,10 +126,7 @@ func (g *PooledGuest) handleE2EHandshake(raw []byte, writer *pooledFrameWriter) 
 		return writeE2EHandshakeError(writer, binding, req.E2ESessionID, readerwire.CodeInternal)
 	}
 	var vmNonce [readerwire.E2ENonceSize]byte
-	if _, err := rand.Read(vmNonce[:]); err != nil {
-		g.mu.Unlock()
-		return writeE2EHandshakeError(writer, binding, req.E2ESessionID, readerwire.CodeInternal)
-	}
+	rand.Read(vmNonce[:])
 	shared, err := vmECDH.ECDH(browserECDHPub)
 	if err != nil {
 		g.mu.Unlock()
@@ -168,19 +165,14 @@ func (g *PooledGuest) handleE2EHandshake(raw []byte, writer *pooledFrameWriter) 
 
 	for len(g.e2eSessions) >= readerwire.MaxE2ESessions && len(g.e2eSessionOrder) > 0 {
 		oldID := g.e2eSessionOrder[0]
-		copy(g.e2eSessionOrder, g.e2eSessionOrder[1:])
-		g.e2eSessionOrder[len(g.e2eSessionOrder)-1] = ""
-		g.e2eSessionOrder = g.e2eSessionOrder[:len(g.e2eSessionOrder)-1]
+		g.e2eSessionOrder = slices.Delete(g.e2eSessionOrder, 0, 1)
 		if oldSess, ok := g.e2eSessions[oldID]; ok {
 			oldSess.keys.Zero()
 			delete(g.e2eSessions, oldID)
 		}
 	}
 
-	g.e2eSessions[req.E2ESessionID] = &e2eSession{
-		id:   req.E2ESessionID,
-		keys: keys,
-	}
+	g.e2eSessions[req.E2ESessionID] = &e2eSession{keys: keys}
 	g.e2eSessionOrder = append(g.e2eSessionOrder, req.E2ESessionID)
 	g.mu.Unlock()
 

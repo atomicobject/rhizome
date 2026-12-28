@@ -278,9 +278,6 @@ func (idx *Index) ensureIntelTables(ctx context.Context) error {
 }
 
 func isSchemaError(err error) bool {
-	if err == nil {
-		return false
-	}
 	msg := strings.ToLower(err.Error())
 	switch {
 	case strings.Contains(msg, "no such column"),

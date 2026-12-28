@@ -625,7 +625,6 @@ func TestSeparateAuthorityOperatorRestoreAndObjectLock(t *testing.T) {
 	unauthorizedCases := []struct {
 		name string
 		auth RecoveryAuthority
-		opID string
 	}{
 		{
 			name: "unsigned_writer_or_router",
@@ -662,10 +661,7 @@ func TestSeparateAuthorityOperatorRestoreAndObjectLock(t *testing.T) {
 	}
 	for _, tc := range unauthorizedCases {
 		t.Run(tc.name, func(t *testing.T) {
-			opID := tc.opID
-			if opID == "" {
-				opID = "op-unauth-" + tc.name
-			}
+			opID := "op-unauth-" + tc.name
 			if _, err := h.manifest.OperatorRestore(ctx, RestoreRequest{
 				ParticleID:   h.particleID,
 				TargetSeq:    1,

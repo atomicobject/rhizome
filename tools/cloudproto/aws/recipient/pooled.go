@@ -46,17 +46,11 @@ type pooledRecipientService struct {
 	priv       *rsa.PrivateKey
 	pubSPKI    []byte
 	pubSPKIB64 string
-	boundRun   string
-	boundVault string
-	boundPCR16 [pcrSHA384Bytes]byte
 }
 
 func newPooledRecipientService(nsm nsmClient, keygen rsaKeyGenerator) (*pooledRecipientService, error) {
 	if nsm == nil {
 		return nil, errors.New("missing nsm client")
-	}
-	if keygen == nil {
-		keygen = defaultRSAKeyGenerator
 	}
 	return &pooledRecipientService{
 		nsm:    nsm,
@@ -143,40 +137,13 @@ func (s *pooledRecipientService) handleLine(line []byte) (responseMessage, error
 		if s.state != pooledStateBound {
 			return responseMessage{Error: "recipient must be bound and locked before attestation"}, nil
 		}
-		nonce, err := decodeStrictBase64(*req.Nonce)
-		if err != nil {
-			return responseMessage{Error: "invalid nonce base64"}, nil
-		}
-		if len(nonce) == 0 || len(nonce) > maxNSMNonceBytes {
-			return responseMessage{Error: fmt.Sprintf("nonce must be 1..%d bytes", maxNSMNonceBytes)}, nil
-		}
-		doc, err := s.nsm.Attest(nonce, s.pubSPKI)
-		if err != nil {
-			return responseMessage{Error: fmt.Sprintf("attestation failed: %v", err)}, nil
-		}
-		return responseMessage{
-			Document:  base64.StdEncoding.EncodeToString(doc),
-			PublicKey: s.pubSPKIB64,
-		}, nil
+		return attestResponse(*req.Nonce, s.nsm, s.pubSPKI, s.pubSPKIB64), nil
 	}
 
 	if s.state != pooledStateBound {
 		return responseMessage{Error: "recipient must be bound and locked before unwrap"}, nil
 	}
-	envelope, err := decodeStrictBase64(*req.Envelope)
-	if err != nil {
-		return responseMessage{Error: "invalid envelope base64"}, nil
-	}
-	if len(envelope) == 0 || len(envelope) > maxCMSEnvelopeBytes {
-		return responseMessage{Error: fmt.Sprintf("envelope must be 1..%d bytes", maxCMSEnvelopeBytes)}, nil
-	}
-	secret, err := decryptCMSEnvelope(s.priv, envelope)
-	if err != nil {
-		return responseMessage{Error: fmt.Sprintf("decrypt failed: %v", err)}, nil
-	}
-	encodedSecret := base64.StdEncoding.EncodeToString(secret)
-	clear(secret)
-	return responseMessage{Secret: encodedSecret}, nil
+	return unwrapResponse(*req.Envelope, s.priv), nil
 }
 
 func (s *pooledRecipientService) handlePrepare() (responseMessage, error) {
@@ -218,10 +185,7 @@ func (s *pooledRecipientService) handleBind(run, vault string) (responseMessage,
 	if err != nil {
 		return responseMessage{Error: err.Error()}, nil
 	}
-	expected, err := computeExtendedPCR16(binding)
-	if err != nil {
-		return s.failFatal(err.Error())
-	}
+	expected := computeExtendedPCR16(binding)
 
 	// Step 1: Assert PCR16 is all-zero and unlocked before mutating hardware state.
 	lockedBefore, current, err := s.nsm.DescribePCR(pooledPCRIndex)
@@ -261,9 +225,6 @@ func (s *pooledRecipientService) handleBind(run, vault string) (responseMessage,
 		return s.failFatal("locked pcr16 digest mismatch")
 	}
 
-	s.boundRun = run
-	s.boundVault = vault
-	s.boundPCR16 = expected
 	s.state = pooledStateBound
 	return responseMessage{Ok: true}, nil
 }

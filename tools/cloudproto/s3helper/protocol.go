@@ -43,7 +43,6 @@ const (
 	errCodeTimeout      errorCode = "timeout"
 	errCodeOversized    errorCode = "oversized"
 	errCodeS3           errorCode = "s3_error"
-	errCodeInternal     errorCode = "internal"
 )
 
 type requestMeta struct {

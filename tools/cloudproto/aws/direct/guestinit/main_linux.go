@@ -197,7 +197,7 @@ func poweroff() {
 	os.Exit(1)
 }
 
-func startZombieReaper(protectedPID func() int) {
+func startZombieReaper() {
 	ch := make(chan os.Signal, 16)
 	signal.Notify(ch, syscall.SIGCHLD)
 	go func() {
@@ -208,7 +208,6 @@ func startZombieReaper(protectedPID func() int) {
 				if pid <= 0 || err != nil {
 					break
 				}
-				_ = protectedPID()
 			}
 		}
 	}()
@@ -245,7 +244,7 @@ func run() error {
 	defer func() { _ = session.Close() }()
 
 	if os.Getpid() == 1 {
-		startZombieReaper(session.PID)
+		startZombieReaper()
 	}
 
 	dataLn, err := listenVsock(cfg.VsockPort)
@@ -296,7 +295,6 @@ func run() error {
 		return session.ServePooled(ctx, dataLn)
 	}
 
-	var connMu sync.Mutex
 	var activeCancel context.CancelFunc
 
 	for {
@@ -307,13 +305,11 @@ func run() error {
 			}
 			return err
 		}
-		connMu.Lock()
 		if activeCancel != nil {
 			activeCancel()
 		}
 		connCtx, cCancel := context.WithCancel(ctx)
 		activeCancel = cCancel
-		connMu.Unlock()
 
 		go func(c io.ReadWriteCloser, cc context.Context, stop context.CancelFunc) {
 			defer stop()

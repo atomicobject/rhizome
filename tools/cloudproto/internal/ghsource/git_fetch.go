@@ -289,7 +289,7 @@ func (c *Client) runLocalGit(ctx context.Context, mirrorPath string, gitArgs ...
 }
 
 func (c *Client) execGit(ctx context.Context, env []string, args ...string) (string, string, error) {
-	cmdCtx, cancel := withBoundedTimeout(ctx, c.fetchTimeout)
+	cmdCtx, cancel := context.WithTimeout(ctx, c.fetchTimeout)
 	defer cancel()
 
 	cmd := exec.CommandContext(cmdCtx, c.gitBin, args...)
@@ -344,12 +344,8 @@ func assertMirrorHasNoSecret(mirrorPath, secret string) error {
 }
 
 func resolveMirrorPath(p string) (string, error) {
-	abs, err := filepath.Abs(p)
-	if err != nil {
-		return "", fmt.Errorf("%w: resolve mirror path failed: %v", ErrUnavailable, err)
-	}
-	if resolved, err := filepath.EvalSymlinks(abs); err == nil {
+	if resolved, err := filepath.EvalSymlinks(p); err == nil {
 		return resolved, nil
 	}
-	return abs, nil
+	return p, nil
 }

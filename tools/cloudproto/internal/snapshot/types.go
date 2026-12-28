@@ -7,6 +7,8 @@ import (
 	"strings"
 	"time"
 	"unicode/utf8"
+
+	"github.com/atomicobject/rhizome/tools/cloudproto/internal/readerwire"
 )
 
 const (
@@ -73,19 +75,8 @@ type sourceNote struct {
 }
 
 func validateLabel(value string) error {
-	if len(value) == 0 || len(value) > maxLabelBytes {
+	if readerwire.ValidateLabel(value) != nil {
 		return ErrInvalidInput
-	}
-	if value == "." || value == ".." {
-		return ErrInvalidInput
-	}
-	for i := 0; i < len(value); i++ {
-		c := value[i]
-		isAlpha := (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z')
-		isDigit := c >= '0' && c <= '9'
-		if !isAlpha && !isDigit && c != '-' && c != '_' && c != '.' {
-			return ErrInvalidInput
-		}
 	}
 	return nil
 }

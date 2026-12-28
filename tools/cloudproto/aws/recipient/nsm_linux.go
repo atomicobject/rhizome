@@ -30,6 +30,7 @@ type nsmRaw struct {
 var _ [32]byte = [unsafe.Sizeof(nsmRaw{})]byte{}
 
 type linuxNSMAttester struct {
+	nsmRoundTrip
 	file *os.File
 }
 
@@ -38,7 +39,9 @@ func openNSM() (nsmClient, error) {
 	if err != nil {
 		return nil, err
 	}
-	return &linuxNSMAttester{file: f}, nil
+	n := &linuxNSMAttester{file: f}
+	n.nsmRoundTrip = n.roundTrip
+	return n, nil
 }
 
 func (n *linuxNSMAttester) Close() error {
@@ -96,52 +99,4 @@ func (n *linuxNSMAttester) roundTrip(reqBuf []byte) ([]byte, error) {
 	out := make([]byte, msg.Response.Len)
 	copy(out, respBuf[:msg.Response.Len])
 	return out, nil
-}
-
-func (n *linuxNSMAttester) Attest(nonce, publicKey []byte) ([]byte, error) {
-	reqBuf, err := encodeAttestationRequest(nonce, publicKey)
-	if err != nil {
-		return nil, err
-	}
-	raw, err := n.roundTrip(reqBuf)
-	if err != nil {
-		return nil, err
-	}
-	return decodeAttestationResponse(raw)
-}
-
-func (n *linuxNSMAttester) DescribePCR(index uint16) (bool, []byte, error) {
-	reqBuf, err := encodeDescribePCRRequest(index)
-	if err != nil {
-		return false, nil, err
-	}
-	raw, err := n.roundTrip(reqBuf)
-	if err != nil {
-		return false, nil, err
-	}
-	return decodeDescribePCRResponse(raw)
-}
-
-func (n *linuxNSMAttester) ExtendPCR(index uint16, data []byte) ([]byte, error) {
-	reqBuf, err := encodeExtendPCRRequest(index, data)
-	if err != nil {
-		return nil, err
-	}
-	raw, err := n.roundTrip(reqBuf)
-	if err != nil {
-		return nil, err
-	}
-	return decodeExtendPCRResponse(raw)
-}
-
-func (n *linuxNSMAttester) LockPCR(index uint16) error {
-	reqBuf, err := encodeLockPCRRequest(index)
-	if err != nil {
-		return err
-	}
-	raw, err := n.roundTrip(reqBuf)
-	if err != nil {
-		return err
-	}
-	return decodeLockPCRResponse(raw)
 }

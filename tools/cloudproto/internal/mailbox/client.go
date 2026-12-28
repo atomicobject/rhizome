@@ -2,6 +2,7 @@ package mailbox
 
 import (
 	"bytes"
+	"cmp"
 	"context"
 	"crypto/ed25519"
 	"crypto/sha256"
@@ -42,7 +43,6 @@ const (
 type Client struct {
 	mailbox         *Mailbox
 	signer          ed25519.PrivateKey
-	issuerHex       string
 	grantTTL        time.Duration
 	chunkSize       int
 	clock           func() time.Time
@@ -61,15 +61,14 @@ func NewClient(cfg ClientConfig) (*Client, error) {
 	if cfg.Mailbox == nil {
 		return nil, fmt.Errorf("%w: mailbox is required", ErrInvalidInput)
 	}
-	issuerHex, err := IssuerPublicKeyHex(cfg.Signer)
-	if err != nil {
+	if _, err := IssuerPublicKeyHex(cfg.Signer); err != nil {
 		return nil, err
 	}
-	chunkSize := defaultInt(cfg.ChunkSize, DefaultChunkBytes)
+	chunkSize := cmp.Or(cfg.ChunkSize, DefaultChunkBytes)
 	if chunkSize <= 0 || chunkSize > MaxChunkBytes {
 		return nil, fmt.Errorf("%w: chunk size out of bounds", ErrInvalidInput)
 	}
-	grantTTL := defaultDuration(cfg.GrantTTL, readerwire.DefaultGrantTTL)
+	grantTTL := cmp.Or(cfg.GrantTTL, readerwire.DefaultGrantTTL)
 	if grantTTL <= 0 || grantTTL > readerwire.MaxGrantTTL {
 		return nil, fmt.Errorf("%w: grant TTL out of bounds", ErrInvalidInput)
 	}
@@ -84,7 +83,6 @@ func NewClient(cfg ClientConfig) (*Client, error) {
 	return &Client{
 		mailbox:         cfg.Mailbox,
 		signer:          signerCopy,
-		issuerHex:       issuerHex,
 		grantTTL:        grantTTL,
 		chunkSize:       chunkSize,
 		clock:           cfg.Clock,
@@ -97,15 +95,7 @@ func NewClient(cfg ClientConfig) (*Client, error) {
 	}, nil
 }
 
-func (c *Client) Mailbox() *Mailbox              { return c.mailbox }
-func (c *Client) IssuerPublicKeyHex() string     { return c.issuerHex }
 func (c *Client) MailboxMetrics() MailboxMetrics { return c.mailbox.Metrics() }
-
-func (c *Client) Session() *Session {
-	c.mu.Lock()
-	defer c.mu.Unlock()
-	return c.session
-}
 
 func (c *Client) Recipient() (fingerprint, challenge string) {
 	c.mu.Lock()
@@ -131,9 +121,7 @@ func (c *Client) Alive() bool {
 }
 
 func (c *Client) Open(ctx context.Context, assign hosted.Assignment, check hosted.Authorize) error {
-	if ctx == nil {
-		ctx = context.Background()
-	}
+	ctx = cmp.Or(ctx, context.Background())
 	if check == nil || assign.Attest == nil || assign.Wrap == nil {
 		return fmt.Errorf("%w: authorize, Attest, and Wrap callbacks are required", ErrInvalidInput)
 	}
@@ -299,9 +287,7 @@ func (c *Client) verifyTransferDelta(before, after MailboxMetrics, ciphertextLen
 }
 
 func (c *Client) Request(ctx context.Context, subject, operation, value string, check hosted.Authorize) (hosted.Reply, error) {
-	if ctx == nil {
-		ctx = context.Background()
-	}
+	ctx = cmp.Or(ctx, context.Background())
 	if check == nil {
 		return hosted.Reply{}, fmt.Errorf("%w: authorize callback is required", ErrInvalidInput)
 	}

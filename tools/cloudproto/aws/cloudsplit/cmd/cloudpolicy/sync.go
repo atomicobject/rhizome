@@ -140,7 +140,3 @@ func (g *stateSyncGuard) Wrap(next http.Handler) http.Handler {
 		next.ServeHTTP(w, r)
 	})
 }
-
-func newSyncingHandler(next http.Handler, stateSync *store.PolicyStateStore, stateDir string, onFatal func(error)) http.Handler {
-	return newStateSyncGuard(stateSync, stateDir, onFatal).Wrap(next)
-}
