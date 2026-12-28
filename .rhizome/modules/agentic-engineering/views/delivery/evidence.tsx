@@ -2,17 +2,12 @@
 // the spec read the spec page and Settle share, and the effort reports a story is weighed against.
 import { useGraphQL } from "@rhizome/kit";
 import { bareId, deliveredWith, effortReports, pullRequestUrl } from "./lib/model.mjs";
+import { SPEC_TYPES } from "./lib/spec-views.ts";
 import type { Context, Effort } from "./data.tsx";
 import { refArg, type DecisionItem } from "./record-parts.tsx";
 import { noteRef } from "./parts.tsx";
 
-export const SPEC_TYPES = [
-  "ProcessSpec",
-  "ProductSpec",
-  "TechnicalSpec",
-  "ExperienceSpec",
-  "OperationsSpec",
-];
+export { SPEC_TYPES };
 export const STORY_TYPES = SPEC_TYPES.filter((t) => t !== "ProcessSpec");
 
 export type Criterion = { summary: string; content?: string | null; verification?: string | null };

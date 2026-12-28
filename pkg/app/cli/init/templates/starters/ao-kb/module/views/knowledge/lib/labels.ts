@@ -23,10 +23,7 @@ export function words(v: string | null | undefined): string {
 /** Prose with its first letter raised, and nothing else changed. */
 export const capital = (s: string) => s.charAt(0).toUpperCase() + s.slice(1);
 /** `words`, capitalized: "Web UI", "To-be". */
-export const sentence = (v: string | null | undefined) => {
-  const w = words(v);
-  return w ? w.charAt(0).toUpperCase() + w.slice(1) : "";
-};
+export const sentence = (v: string | null | undefined) => capital(words(v));
 
 /** "a, b and c". */
 export const listed = (xs: string[]) =>

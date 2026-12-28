@@ -118,8 +118,6 @@ test('check ranks areas and says when a refresh is needed', async () => {
   assert.match(r.context, /Billing \(areas\/area-billing\.md\) score [\d.]+: rot 0, missing 1/);
   assert.match(r.context, /2 of 7 claims are in no area/);
   assert.deepEqual(await check(fixture([]).gql), { needed: false, summary: 'no Area notes yet' });
-  const quiet = await check(fixture([{ ...AREAS[0], content: SYSTEM_BODY }]).gql);
-  assert.equal(typeof quiet.needed, 'boolean');
 });
 
 test('packets go leaves first, stay bounded, and leave restricted claims out of client areas', async () => {
@@ -608,6 +606,7 @@ test('check starts no run for areas that only overlap, and still ranks and repor
   assert.match(calm.context, /score 1\.88: .*overlap 1\n/);
   assert.match(calm.context, /shares 100% of its members with a sibling/);
   const churned = await check(fixture(twins, CLAIMS, { ...shared, since0: counts([{ ...ga(SYS, 5), distinct: 1 }]) }).gql);
+  assert.equal(churned.needed, true);
   assert.match(churned.summary, /^1 summarized area to refresh/);
 });
 

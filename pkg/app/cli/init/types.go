@@ -79,18 +79,12 @@ const (
 	sectionRhizome        = "rhizome"
 	sectionNotes          = "notes"
 	sectionCode           = "code"
-	sectionFileContext    = "fileContext"
 	sectionNoteEmbeddings = "noteEmbeddings"
 	sectionCodeEmbeddings = "codeEmbeddings"
-	sectionGraph          = "graph"
 	sectionAgents         = "agents"
-	sectionIndexPath      = "indexPath"
-	sectionCompression    = "compression"
 	sectionWorkflowTmpls  = "workflowTemplates"
 	sectionWorkflowAddons = "workflowTemplateAddons"
 	sectionWorkflowMgmt   = "workflowTemplateManagement"
-	sectionRefresh        = "refresh"
-	sectionTemplateDocs   = "templateDocs"
 )
 
 type changeSet map[string]bool

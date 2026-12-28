@@ -418,8 +418,6 @@ export async function runHygiene({ gql, caller, scope = {}, pairCache = new Map(
   };
 }
 
-/** Vault note folders `--out` may not write into: the report is read-only. */
-
 function loadJson(file) {
   try { return JSON.parse(readFileSync(file, 'utf8')); } catch { return {}; }
 }

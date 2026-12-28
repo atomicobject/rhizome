@@ -78,7 +78,7 @@ func TestRun_CopiedEffortFormsAndHistoricalNoteRemainQueryable(t *testing.T) {
 		if source == "plan.html.template" {
 			require.Contains(t, filled, "<title>"+html.EscapeString(title)+": implementation plan</title>")
 		}
-		writeQueryRecipeExperienceNote(t, root, target, filled)
+		writeTestFile(t, root, target, filled)
 	}
 	body, err := os.ReadFile(filepath.Join(root, "docs/efforts/templates/effort.md.template"))
 	require.NoError(t, err)
@@ -97,12 +97,12 @@ func TestRun_CopiedEffortFormsAndHistoricalNoteRemainQueryable(t *testing.T) {
 	var frontmatter map[string]any
 	require.NoError(t, yaml.Unmarshal([]byte(strings.SplitN(newNote, "---", 3)[1]), &frontmatter))
 	require.Equal(t, []any{"EFF-2026-09-13-10-01"}, frontmatter["aliases"])
-	writeQueryRecipeExperienceNote(t, root, newNotePath, newNote)
-	writeQueryRecipeExperienceNote(t, root, specPath+".md", "---\ntype: TechnicalSpec\nid: SPEC-0001\nsummary: Governing spec\nspec-status: active\n---\n\n# Governing spec\n")
-	writeQueryRecipeExperienceNote(t, root, folder+"/materials/report.md", "# Report\n\nSelected integration evidence.\n")
+	writeTestFile(t, root, newNotePath, newNote)
+	writeTestFile(t, root, specPath+".md", "---\ntype: TechnicalSpec\nid: SPEC-0001\nsummary: Governing spec\nspec-status: active\n---\n\n# Governing spec\n")
+	writeTestFile(t, root, folder+"/materials/report.md", "# Report\n\nSelected integration evidence.\n")
 	historical := agenticEngineeringEffortNote("EFF-2026-09-12-10-00", "Historical effort", "", "historical")
 	historical = strings.Replace(historical, "status: planned", "status: complete", 1)
-	writeQueryRecipeExperienceNote(t, root, historicalPath, historical)
+	writeTestFile(t, root, historicalPath, historical)
 	require.NoError(t, Run(opts))
 	preserved, err := os.ReadFile(filepath.Join(root, historicalPath))
 	require.NoError(t, err)
@@ -182,7 +182,7 @@ func TestRun_DogfoodPilotUsesSharedEffortContract(t *testing.T) {
 	for _, path := range []string{entry, folder + "/plan.html", folder + "/work-log.md"} {
 		body, err := os.ReadFile(filepath.Join("../../../..", path))
 		require.NoError(t, err)
-		writeQueryRecipeExperienceNote(t, root, path, string(body))
+		writeTestFile(t, root, path, string(body))
 	}
 	_, schema, execSchema, store := indexAgenticEngineeringRecipeVault(t, root)
 	vaultDef := obsidian.VaultDefinition{Root: root, Path: root, Includes: []string{"**/*.md", "**/*.html"}}

@@ -16,8 +16,8 @@ import (
 func TestModuleIncludesPreserveExistingRulesAndUnrelatedConfiguration(t *testing.T) {
 	t.Parallel()
 	root := t.TempDir()
-	writeFixtureFile(t, root, ".rhizome/config.yml", "notes:\n  includes: [docs/**/*.md]\ncustom: keep-me\n")
-	writeFixtureFile(t, root, ".kb/curation/_conflicts.md", "# Conflicts")
+	writeTestFile(t, root, ".rhizome/config.yml", "notes:\n  includes: [docs/**/*.md]\ncustom: keep-me\n")
+	writeTestFile(t, root, ".kb/curation/_conflicts.md", "# Conflicts")
 	require.NoError(t, ensureModuleIncludes(t, context.Background(), root, []string{".kb/curation/_conflicts.md"}))
 	cfg, err := repoconfig.LoadLocalConfig(root)
 	require.NoError(t, err)
@@ -35,17 +35,17 @@ func TestModuleIncludesPreserveExistingRulesAndUnrelatedConfiguration(t *testing
 func TestModuleIncludesRefreshUntouchedGuidanceAndPreserveUserProse(t *testing.T) {
 	t.Parallel()
 	root := t.TempDir()
-	writeFixtureFile(t, root, ".rhizome/config.yml", "notes:\n  includes: [docs/**/*.md]\n")
+	writeTestFile(t, root, ".rhizome/config.yml", "notes:\n  includes: [docs/**/*.md]\n")
 	cfg, err := repoconfig.LoadLocalConfig(root)
 	require.NoError(t, err)
 	section, err := renderRhizomeMd(*cfg)
 	require.NoError(t, err)
 	existing := "# Team preferences\nKeep my prose.\n\n" + buildManagedRhizomeBlock(section) + "\n\n" + buildManagedTemplateBlock("local", "Keep my starter.") + "\n"
-	writeFixtureFile(t, root, "AGENTS.md", existing)
+	writeTestFile(t, root, "AGENTS.md", existing)
 	record, _ := loadGeneratedFiles(root)
 	record.recordWritten("AGENTS.md#rhizome", contentFingerprint([]byte(section)))
 	require.NoError(t, record.save(root))
-	writeFixtureFile(t, root, ".kb/curation/_conflicts.md", "# Conflicts")
+	writeTestFile(t, root, ".kb/curation/_conflicts.md", "# Conflicts")
 	require.NoError(t, ensureModuleIncludes(t, context.Background(), root, []string{".kb/curation/_conflicts.md"}))
 	data, err := os.ReadFile(filepath.Join(root, "AGENTS.md"))
 	require.NoError(t, err)
@@ -60,7 +60,7 @@ func TestModuleIncludesRefreshUntouchedGuidanceAndPreserveUserProse(t *testing.T
 func TestModuleIncludesAdmitDeclaredSourcesBeforeTheyExist(t *testing.T) {
 	t.Parallel()
 	root := t.TempDir()
-	writeFixtureFile(t, root, ".rhizome/config.yml", "{}\n")
+	writeTestFile(t, root, ".rhizome/config.yml", "{}\n")
 	const source = "artifacts/_assets/_model/api.yaml"
 	require.NoError(t, ensureModuleIncludes(t, t.Context(), root, []string{"artifacts/_assets/walkthrough.html", source}))
 	cfg, err := repoconfig.LoadLocalConfig(root)
@@ -72,7 +72,7 @@ func TestModuleIncludesAdmitDeclaredSourcesBeforeTheyExist(t *testing.T) {
 func TestMissingModuleSourcesCannotEscapeThroughExistingSymlink(t *testing.T) {
 	t.Parallel()
 	root := t.TempDir()
-	writeFixtureFile(t, root, ".rhizome/config.yml", "{}\n")
+	writeTestFile(t, root, ".rhizome/config.yml", "{}\n")
 	if err := os.Symlink(t.TempDir(), filepath.Join(root, "outside")); err != nil {
 		t.Skipf("symlink unavailable: %v", err)
 	}
@@ -92,7 +92,7 @@ func ensureModuleIncludes(t *testing.T, ctx context.Context, root string, source
 func TestModuleIncludesRespectProviderOwnership(t *testing.T) {
 	t.Parallel()
 	root := t.TempDir()
-	writeFixtureFile(t, root, ".rhizome/config.yml", "notes:\n  includes: [\"**/*\"]\n")
+	writeTestFile(t, root, ".rhizome/config.yml", "notes:\n  includes: [\"**/*\"]\n")
 	require.NoError(t, ensureModuleIncludes(t, t.Context(), root, []string{"notes/README.MD", "model/config.yaml"}))
 	cfg, err := repoconfig.LoadLocalConfig(root)
 	require.NoError(t, err)
@@ -103,7 +103,7 @@ func TestModuleIncludesPreserveBraceAdmission(t *testing.T) {
 	t.Parallel()
 	root := t.TempDir()
 	const config = "notes:\n  includes:\n    - \"artifacts/_assets/_model/*.{yaml,yml}\"\n"
-	writeFixtureFile(t, root, ".rhizome/config.yml", config)
+	writeTestFile(t, root, ".rhizome/config.yml", config)
 	require.NoError(t, ensureModuleIncludes(t, t.Context(), root, []string{"artifacts/_assets/_model/items.yaml"}))
 	data, err := os.ReadFile(filepath.Join(root, ".rhizome/config.yml"))
 	require.NoError(t, err)
@@ -113,13 +113,13 @@ func TestModuleIncludesPreserveBraceAdmission(t *testing.T) {
 func TestModuleIncludesPreflightAllGuidanceBeforeWriting(t *testing.T) {
 	t.Parallel()
 	root := t.TempDir()
-	writeFixtureFile(t, root, ".rhizome/config.yml", "notes:\n  includes: [docs/**/*.md]\n")
+	writeTestFile(t, root, ".rhizome/config.yml", "notes:\n  includes: [docs/**/*.md]\n")
 	cfg, err := repoconfig.LoadLocalConfig(root)
 	require.NoError(t, err)
 	section, err := renderRhizomeMd(*cfg)
 	require.NoError(t, err)
-	writeFixtureFile(t, root, "AGENTS.md", buildManagedRhizomeBlock(section)+"\n")
-	writeFixtureFile(t, root, "CLAUDE.md", managedRhizomeBlockStart+"\nbroken fence\n")
+	writeTestFile(t, root, "AGENTS.md", buildManagedRhizomeBlock(section)+"\n")
+	writeTestFile(t, root, "CLAUDE.md", managedRhizomeBlockStart+"\nbroken fence\n")
 	record, _ := loadGeneratedFiles(root)
 	record.recordWritten("AGENTS.md#rhizome", contentFingerprint([]byte(section)))
 	require.NoError(t, record.save(root))
@@ -134,7 +134,7 @@ func TestModuleIncludesPreflightAllGuidanceBeforeWriting(t *testing.T) {
 		require.NoError(t, err)
 		require.Equal(t, content, after, name+" must not change after a failed preflight")
 	}
-	writeFixtureFile(t, root, "CLAUDE.md", buildManagedRhizomeBlock(section)+"\n")
+	writeTestFile(t, root, "CLAUDE.md", buildManagedRhizomeBlock(section)+"\n")
 	require.NoError(t, ensureModuleIncludes(t, t.Context(), root, []string{".kb/curation/report.md"}))
 	record, _ = loadGeneratedFiles(root)
 	for _, name := range []string{"AGENTS.md", "CLAUDE.md"} {
@@ -152,7 +152,7 @@ func TestModuleIncludesPreflightAllGuidanceBeforeWriting(t *testing.T) {
 func TestAddNoteIncludesKeepsTheEffectiveListAndConverges(t *testing.T) {
 	t.Parallel()
 	root := t.TempDir()
-	writeFixtureFile(t, root, ".rhizome/config.yml", "notes:\n  <<: {includes: [\"public/**/*.md\"]}\n  links: wikilinks\n")
+	writeTestFile(t, root, ".rhizome/config.yml", "notes:\n  <<: {includes: [\"public/**/*.md\"]}\n  links: wikilinks\n")
 	file := filepath.Join(root, ".rhizome/config.yml")
 	require.NoError(t, os.Chmod(file, 0o600))
 	added, err := AddNoteIncludes(t.Context(), root, []string{".kb/curation/*.md", "public/**/*.md", ".kb/curation/*.md"})
@@ -180,7 +180,7 @@ func TestAddNoteIncludesKeepsTheEffectiveListAndConverges(t *testing.T) {
 func TestAddNoteIncludesStartsAnAbsentListWithTheDiscoveryDefault(t *testing.T) {
 	t.Parallel()
 	root := t.TempDir()
-	writeFixtureFile(t, root, ".rhizome/config.yml", "code:\n  enabled: true\n")
+	writeTestFile(t, root, ".rhizome/config.yml", "code:\n  enabled: true\n")
 	added, err := AddNoteIncludes(t.Context(), root, nil)
 	require.NoError(t, err)
 	require.Empty(t, added)
@@ -204,7 +204,7 @@ func TestAddNoteIncludesStartsAnAbsentListWithTheDiscoveryDefault(t *testing.T) 
 func TestAddNoteIncludesWaitsForAConcurrentSaveAndKeepsIt(t *testing.T) {
 	t.Parallel()
 	root := t.TempDir()
-	writeFixtureFile(t, root, ".rhizome/config.yml", "notes:\n  includes:\n    - '**/*.md'\n")
+	writeTestFile(t, root, ".rhizome/config.yml", "notes:\n  includes:\n    - '**/*.md'\n")
 	read, resume, saved := make(chan struct{}), make(chan struct{}), make(chan error, 1)
 	go func() {
 		saved <- repoconfig.UpdateLocalConfig(context.Background(), root, func(cfg *repoconfig.LocalConfig) error {

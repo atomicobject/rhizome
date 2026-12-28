@@ -479,6 +479,22 @@ export function ListedStory({
 
 // ---- An effort ----
 
+function governingSpecLinks(ctx: Context, effort: Effort) {
+  const specs = effort.governingSpecs
+    .map((id) => ctx.specsById.get(id))
+    .filter((s) => s !== undefined);
+  if (!specs.length) return false;
+  return (
+    <ul>
+      {specs.map((s) => (
+        <LeafItem key={s.id} note={s.id}>
+          <RecordLink path={s.path}>{s.title}</RecordLink>
+        </LeafItem>
+      ))}
+    </ul>
+  );
+}
+
 /** An effort in a list: its answer, its stages, what is on you, and what it delivered. */
 export function EffortLeaf({
   ctx,
@@ -507,9 +523,6 @@ export function EffortLeaf({
   const at = effortLocator(effort, entry?.ref.name);
   const ask = changeAction(ctx, effort, position, at);
   const moving = ["in-review", "on-branch", "landed-open"].includes(position.key);
-  const specs = effort.governingSpecs
-    .map((id) => ctx.specsById.get(id))
-    .filter((s) => s !== undefined);
   const items = reportItems(delivered);
   const left = reportItems(deviations);
   const pr = entry?.ref.pr;
@@ -567,18 +580,7 @@ export function EffortLeaf({
           ),
         },
         { label: "Branch", value: entry && <code>{entry.ref.name}</code> },
-        {
-          label: "Governed by",
-          value: specs.length > 0 && (
-            <ul>
-              {specs.map((s) => (
-                <LeafItem key={s.id} note={s.id}>
-                  <RecordLink path={s.path}>{s.title}</RecordLink>
-                </LeafItem>
-              ))}
-            </ul>
-          ),
-        },
+        { label: "Governed by", value: governingSpecLinks(ctx, effort) },
       ]}
       actions={
         <>
@@ -858,9 +860,6 @@ export function CheckLeaf({
   const title = cap(lead.length > 24 ? lead : row.text);
   const { pullRequests } = deliveredWith(effort, ctx);
   const url = deliveryPrUrl(effort, ctx);
-  const specs = effort.governingSpecs
-    .map((id) => ctx.specsById.get(id))
-    .filter((s) => s !== undefined);
   const settle = (
     <Ask
       label={humanOnly(row.kind) ? "Get steps" : "Settle it"}
@@ -921,18 +920,7 @@ export function CheckLeaf({
             row.inferred &&
             `${checkKind(row.kind)}, read from its wording; the note does not label it.`,
         },
-        {
-          label: "Governed by",
-          value: !onEffort && specs.length > 0 && (
-            <ul>
-              {specs.map((s) => (
-                <LeafItem key={s.id} note={s.id}>
-                  <RecordLink path={s.path}>{s.title}</RecordLink>
-                </LeafItem>
-              ))}
-            </ul>
-          ),
-        },
+        { label: "Governed by", value: !onEffort && governingSpecLinks(ctx, effort) },
       ]}
       actions={
         <>

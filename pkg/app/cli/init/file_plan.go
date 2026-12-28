@@ -205,7 +205,7 @@ func prepareGeneratedFiles(projectRoot string, in generatedInputs) (*preparedFil
 	if err != nil {
 		return nil, err
 	}
-	prepared.removeRhizome = agentSurfacesEnabled(in.harnesses) && hasLegacyRhizomeFile(projectRoot)
+	prepared.removeRhizome = anyAgentSurfaceEnabled(in.harnesses) && hasLegacyRhizomeFile(projectRoot)
 	return prepared, nil
 }
 

@@ -119,21 +119,8 @@ func applyAgentMode(flagName, prefMode, flagMode string, detected bool) (string,
 		}
 	}
 
-	// Only override the stored preference if the flag is explicitly "on" or "off".
-	// "auto" (or empty) means "use stored preference or detection".
-	if isExplicitAgentMode(flagMode) {
-		var err error
-		current, err = resolveAgentMode(flagName, flagMode, current)
-		if err != nil {
-			return flagMode, detected, err
-		}
-		mode = flagMode
+	if flagMode != "" {
+		return flagMode, flagMode == agentModeOn, nil
 	}
-
 	return mode, current, nil
-}
-
-func isExplicitAgentMode(mode string) bool {
-	mode = strings.ToLower(strings.TrimSpace(mode))
-	return mode != "" && mode != agentModeAuto
 }

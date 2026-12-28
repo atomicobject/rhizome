@@ -123,9 +123,7 @@ func renderSkillTemplate(skillName string, skill Skill, fragments []resolvedSkil
 		if err != nil {
 			return Skill{}, err
 		}
-		if report != nil {
-			report.Entries = append(report.Entries, entries...)
-		}
+		report.Entries = append(report.Entries, entries...)
 		skill.Files[i].Content = []byte(rendered)
 	}
 	return skill, nil
@@ -243,11 +241,6 @@ func renderSkillOverlaySlot(skillName, filePath string, slot skillOverlaySlot, f
 		return skillOverlaySlotRender{Entries: entries}, nil
 	}
 	if slot.Mode == skillOverlaySlotModeExtension {
-		for _, fragment := range fragments {
-			if fragment.Op != Prepend && fragment.Op != Append {
-				return skillOverlaySlotRender{}, skillOverlayErr(skillOverlayIssuef("invalid_operation", skillName, filePath, slot.ID, fragment.OverlayID, "%s requires a replaceable slot", fragment.Op))
-			}
-		}
 		body = ""
 	}
 	parts := make([]string, 0, len(prepend)+1+len(appendItems))
@@ -294,9 +287,6 @@ func normalizeSkillOverlayReportTemplates(templates []string, overlays []LoadedO
 }
 
 func appendSkillOverlayReportError(report *Report, err error) {
-	if report == nil || err == nil {
-		return
-	}
 	var overlayErr Error
 	if errors.As(err, &overlayErr) {
 		report.Issues = append(report.Issues, overlayErr.Issues...)

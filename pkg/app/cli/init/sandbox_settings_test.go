@@ -41,7 +41,7 @@ func TestClaudeSandboxMayReachTheLocalRuntime(t *testing.T) {
 
 func TestClaudeSandboxSettingIsAPersonsToTurnOff(t *testing.T) {
 	root := hookRepo(t, "")
-	writeFixtureFile(t, root, ".claude/settings.json", `{"sandbox":{"network":{"allowLocalBinding":false}}}`)
+	writeTestFile(t, root, ".claude/settings.json", `{"sandbox":{"network":{"allowLocalBinding":false}}}`)
 	_, err := runInit(t, RunOptions{Dir: root})
 	require.NoError(t, err)
 	require.Equal(t, "false", localBinding(t, root), "an edited value is kept without a terminal")
@@ -50,7 +50,7 @@ func TestClaudeSandboxSettingIsAPersonsToTurnOff(t *testing.T) {
 func TestClaudeSandboxSettingRhizomeDidNotWriteStays(t *testing.T) {
 	t.Parallel()
 	root := machineRunRepo(t)
-	writeFixtureFile(t, root, ".claude/settings.json", `{"sandbox":{"network":{"allowLocalBinding":true}}}`)
+	writeTestFile(t, root, ".claude/settings.json", `{"sandbox":{"network":{"allowLocalBinding":true}}}`)
 	_, err := Apply(RunOptions{Dir: root, Workflow: "none", Agents: "claude", Search: "off"})
 	require.NoError(t, err)
 	_, err = runInit(t, RunOptions{Dir: root, Check: true})
@@ -95,7 +95,7 @@ func TestCodexProfileJoinsAPersonsFeaturesTable(t *testing.T) {
 	t.Parallel()
 	root := machineRunRepo(t)
 	mine := "[features]\nhooks = true\n\n[tui]\nscreen_reader_detection_done = true\n"
-	writeFixtureFile(t, root, ".codex/config.toml", mine)
+	writeTestFile(t, root, ".codex/config.toml", mine)
 	result, err := Apply(RunOptions{Dir: root, Workflow: "none", Agents: "codex", Search: "off"})
 	require.NoError(t, err)
 	require.Empty(t, result.Warnings)
@@ -134,7 +134,7 @@ func TestCodexProfileSkipsTablesInsideMultilineStrings(t *testing.T) {
 func TestCodexGetsALoopbackOnlyProfileAboveAPersonsSettings(t *testing.T) {
 	t.Parallel()
 	root := machineRunRepo(t)
-	writeFixtureFile(t, root, ".codex/config.toml", "[projects.\"/x\"]\ntrust_level = \"trusted\"\n")
+	writeTestFile(t, root, ".codex/config.toml", "[projects.\"/x\"]\ntrust_level = \"trusted\"\n")
 	_, err := Apply(RunOptions{Dir: root, Workflow: "none", Agents: "codex", Search: "off"})
 	require.NoError(t, err)
 	data, err := os.ReadFile(filepath.Join(root, ".codex/config.toml"))
@@ -156,7 +156,7 @@ func TestCodexProfileIsNotAddedOverAPersonsOwnPermissions(t *testing.T) {
 	t.Parallel()
 	root := machineRunRepo(t)
 	mine := "[features]\nnetwork_proxy = false\n"
-	writeFixtureFile(t, root, ".codex/config.toml", mine)
+	writeTestFile(t, root, ".codex/config.toml", mine)
 	result, err := Apply(RunOptions{Dir: root, Workflow: "none", Agents: "codex", Search: "off"})
 	require.NoError(t, err)
 	data, err := os.ReadFile(filepath.Join(root, ".codex/config.toml"))
@@ -168,7 +168,7 @@ func TestCodexProfileIsNotAddedOverAPersonsOwnPermissions(t *testing.T) {
 func TestClaudeSandboxSettingSkipsANonObjectSandbox(t *testing.T) {
 	t.Parallel()
 	root := machineRunRepo(t)
-	writeFixtureFile(t, root, ".claude/settings.json", `{"sandbox":true}`)
+	writeTestFile(t, root, ".claude/settings.json", `{"sandbox":true}`)
 	result, err := Apply(RunOptions{Dir: root, Workflow: "none", Agents: "claude", Search: "off"})
 	require.NoError(t, err, "a settings file Rhizome cannot extend must not stop init")
 	data, err := os.ReadFile(filepath.Join(root, ".claude/settings.json"))
@@ -180,7 +180,7 @@ func TestClaudeSandboxSettingSkipsANonObjectSandbox(t *testing.T) {
 func TestRerunSaysWhyTheCodexProfileIsMissing(t *testing.T) {
 	t.Parallel()
 	root := machineRunRepo(t)
-	writeFixtureFile(t, root, ".codex/config.toml", "[features]\nnetwork_proxy = false\n")
+	writeTestFile(t, root, ".codex/config.toml", "[features]\nnetwork_proxy = false\n")
 	_, err := Apply(RunOptions{Dir: root, Workflow: "none", Agents: "codex", Search: "off"})
 	require.NoError(t, err)
 	for _, check := range []bool{false, true} {

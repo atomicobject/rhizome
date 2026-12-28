@@ -16,7 +16,7 @@ import (
 func TestSettingsApplyRejectsAConcurrentConfigurationChange(t *testing.T) {
 	t.Parallel()
 	root := t.TempDir()
-	writeFixtureFile(t, root, ".rhizome/config.yml", "rhizome:\n  binaryManager: external\nnotes:\n  includes: [\"**/*.md\"]\nagents:\n  codex: off\n  claude: off\n  cursor: off\n")
+	writeTestFile(t, root, ".rhizome/config.yml", "rhizome:\n  binaryManager: external\nnotes:\n  includes: [\"**/*.md\"]\nagents:\n  codex: off\n  claude: off\n  cursor: off\n")
 	opts := RunOptions{Env: testkit.Env(t), Dir: root, Agents: "codex", Stdout: io.Discard, Stderr: io.Discard}
 	r, s, _, err := startMachineRun(opts)
 	require.NoError(t, err)
@@ -64,13 +64,13 @@ func TestPreparedGuidancePreservesLaterEdits(t *testing.T) {
 	require.NoError(t, err)
 	const originalProse = "# Preferences\nOriginal prose.\n\n"
 	for _, name := range []string{"AGENTS.md", "CLAUDE.md"} {
-		writeFixtureFile(t, root, name, originalProse+buildManagedRhizomeBlock(section))
+		writeTestFile(t, root, name, originalProse+buildManagedRhizomeBlock(section))
 	}
 	cfg.Notes.Includes = append(cfg.Notes.Includes, "model/schema.yaml")
 	prepared, err := prepareModuleGuidance(root, cfg)
 	require.NoError(t, err)
 	const editedProse = "# Preferences\nAn edit made after preparation.\n\n"
-	writeFixtureFile(t, root, "CLAUDE.md", editedProse+buildManagedRhizomeBlock(section))
+	writeTestFile(t, root, "CLAUDE.md", editedProse+buildManagedRhizomeBlock(section))
 	_, err = prepared.apply(nil)
 	require.ErrorContains(t, err, "CLAUDE.md changed")
 	for name, expected := range map[string]string{

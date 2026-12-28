@@ -59,9 +59,6 @@ func (g *generatedFiles) recoverLegacyStarterFiles(root string, templates []stri
 		matches := map[string]string{}
 		for key, hash := range old.Management.SourceFingerprints {
 			_, family, name, ok := parseStarterFingerprintKey(key)
-			if family == "queryRecipes" {
-				family = "query-recipes"
-			}
 			if ok && hash != "" && candidates[family+":"+name] == hash {
 				matches[key] = hash
 			}

@@ -102,7 +102,7 @@ func fenceOpener(trimmed string) string {
 }
 
 func preservedTemplateBlockIDs(templates []string) []string {
-	preserved := normalizeMetadataIDsWithCanonicalIDs(templates)
+	preserved := normalizeMetadataIDs(templates)
 	for _, template := range preserved {
 		if template == templateAgenticEngineering {
 			return append(preserved, legacyTemplateSpecDriven)

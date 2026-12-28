@@ -7,6 +7,7 @@ import { tmpdir } from "node:os";
 import { isAbsolute, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { test } from "node:test";
+import { proposal as makeProposal } from "./fakes.mjs";
 
 const scripts = new URL("../../templates/starters/compounding/module/scripts/", import.meta.url);
 const { PUBLISH_STATEMENT, workspace } = await import(new URL("workspace.mjs", scripts));
@@ -27,33 +28,8 @@ const git = (root, ...args) =>
   });
 const secret = ["ghp", "a1B2".repeat(9)].join("_");
 
-const proposal = (cluster, over = {}) => ({
-  cluster,
-  tier: "A",
-  families: 2,
-  kind: "fact",
-  statement: `Busy timeout ${cluster}: a value of 0 means the 30-second default.`,
-  why: "Callers expecting no wait block for 30 seconds.",
-  appliesTo: ["pkg/store/**/*.go"],
-  commands: [],
-  response: "remember",
-  responseReason: "A deliberate default.",
-  verification: [
-    { path: "pkg/store/db.go", checked: "The default is applied when the value is 0." },
-  ],
-  evidence: [
-    {
-      episode: "claude:s1:4",
-      harness: "claude",
-      session: "s1",
-      ts: "2026-10-01T10:00:00Z",
-      lens: "discovery",
-      origin: "agent",
-      toolCalls: 7,
-    },
-  ],
-  ...over,
-});
+const proposal = (cluster, over = {}) =>
+  makeProposal(cluster, { kind: "fact", responseReason: "A deliberate default.", ...over });
 
 // A finding a teammate approved and committed: this checkout has its note
 // but none of its private evidence.

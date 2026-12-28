@@ -3,7 +3,6 @@ package init
 import (
 	"fmt"
 	"github.com/atomicobject/rhizome/pkg/vault/repoconfig"
-	"io"
 	"reflect"
 	"sort"
 	"strings"
@@ -126,9 +125,6 @@ func applyStarterEjectionPlan(cfg *repoconfig.LocalConfig, plan StarterEjectionP
 }
 
 func restoreStarterManagement(cfg *repoconfig.LocalConfig, starter string) (bool, error) {
-	if cfg == nil {
-		return false, nil
-	}
 	registry, err := loadStarterTemplateMetadataRegistry()
 	if err != nil {
 		return false, err
@@ -146,11 +142,8 @@ func restoreStarterManagement(cfg *repoconfig.LocalConfig, starter string) (bool
 	return !reflect.DeepEqual(before, cfg.WorkflowTemplateManagement.Ejected), nil
 }
 
-func applyStarterManagementOptions(cfg *repoconfig.LocalConfig, opts RunOptions, out io.Writer) (changeSet, error) {
+func applyStarterManagementOptions(cfg *repoconfig.LocalConfig, opts RunOptions) (changeSet, error) {
 	changes := changeSet{}
-	if cfg == nil {
-		return changes, nil
-	}
 	if strings.TrimSpace(opts.Eject) != "" && strings.TrimSpace(opts.Restore) != "" {
 		return changes, fmt.Errorf("--eject and --restore cannot be combined")
 	}
@@ -190,9 +183,6 @@ func applyStarterManagementOptions(cfg *repoconfig.LocalConfig, opts RunOptions,
 				}
 				if applyStarterEjectionPlan(cfg, plan) {
 					changes.mark(sectionWorkflowMgmt)
-					if out != nil {
-						fmt.Fprintf(out, "Ejected: %s (files stay; Rhizome stops updating them)\n", strings.Join(plan.Ejected, ", "))
-					}
 				}
 			}
 			if len(retry) == len(pending) {
@@ -223,9 +213,6 @@ func applyStarterManagementOptions(cfg *repoconfig.LocalConfig, opts RunOptions,
 		}
 		if changed {
 			changes.mark(sectionWorkflowMgmt)
-			if out != nil {
-				fmt.Fprintf(out, "Restored: %s (Rhizome updates it again)\n", strings.TrimSpace(opts.Restore))
-			}
 		}
 	}
 	return changes, nil

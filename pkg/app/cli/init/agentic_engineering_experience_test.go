@@ -264,7 +264,7 @@ func TestAgenticEngineeringInstalledDocsValidateReferenceFieldsAndEffortLinks(t 
 
 	var referencePaths []string
 	for _, file := range docFiles {
-		writeTemplateNote(t, root, file.Path, string(file.Content))
+		writeTestFile(t, root, file.Path, string(file.Content))
 		if strings.HasPrefix(file.Path, "docs/reference/") {
 			referencePaths = append(referencePaths, file.Path)
 		}
@@ -330,7 +330,7 @@ func setupAgenticEngineeringRecipeVault(t *testing.T, notes map[string]string) (
 		require.NoError(t, os.WriteFile(filepath.Join(recipeRoot, file.Path), file.Content, 0o644))
 	}
 	for notePath, body := range notes {
-		writeQueryRecipeExperienceNote(t, root, notePath, body)
+		writeTestFile(t, root, notePath, body)
 	}
 
 	return indexAgenticEngineeringRecipeVault(t, root)
@@ -343,8 +343,8 @@ func TestAgenticEngineeringFeatureAreasNestUnderOneParentArea(t *testing.T) {
 
 	root := t.TempDir()
 	require.NoError(t, Run(RunOptions{Env: env, Dir: root, Workflow: templateAgenticEngineering, Stdout: io.Discard, Stderr: io.Discard}))
-	writeQueryRecipeExperienceNote(t, root, "docs/feature-areas/platform.md", "---\ntype: FeatureArea\nid: FA-0001\nsummary: Platform\n---\n\n# Platform\n\nIncludes [[views]].\n")
-	writeQueryRecipeExperienceNote(t, root, "docs/feature-areas/views.md", "---\ntype: FeatureArea\nid: FA-0002\nsummary: Views\nparent: \"[[platform]]\"\n---\n\n# Views\n")
+	writeTestFile(t, root, "docs/feature-areas/platform.md", "---\ntype: FeatureArea\nid: FA-0001\nsummary: Platform\n---\n\n# Platform\n\nIncludes [[views]].\n")
+	writeTestFile(t, root, "docs/feature-areas/views.md", "---\ntype: FeatureArea\nid: FA-0002\nsummary: Views\nparent: \"[[platform]]\"\n---\n\n# Views\n")
 
 	_, schema, execSchema, store := indexAgenticEngineeringRecipeVault(t, root)
 	parent := ontoschema.ParentField(schema.Types["FeatureArea"].Fields)
@@ -466,13 +466,6 @@ func agenticEngineeringEffortNote(id, name, approval, marker string) string {
 		"- None for the " + marker + " fixture.\n\n" +
 		"## Status\n\n" +
 		"Planned for recipe execution testing.\n"
-}
-
-func writeQueryRecipeExperienceNote(t *testing.T, root, notePath, body string) {
-	t.Helper()
-	target := filepath.Join(root, filepath.FromSlash(notePath))
-	require.NoError(t, os.MkdirAll(filepath.Dir(target), 0o755))
-	require.NoError(t, os.WriteFile(target, []byte(body), 0o644))
 }
 
 func narrativeContent(t *testing.T, effort map[string]any, field string) string {

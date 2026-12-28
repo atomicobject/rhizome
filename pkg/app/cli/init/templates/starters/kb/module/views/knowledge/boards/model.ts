@@ -152,15 +152,6 @@ export function resolveBoard(outline: VaultOutline, path: string): Board {
           : null;
       }
 
-      if (t === "b" && from.kind === "cards" && !from.area && !from.group) {
-        if (rest === "ledger")
-          return { view: { kind: "ledger" }, label: "What\u2019s decided, what\u2019s still open" };
-
-        if (rest === "sources") return { view: { kind: "sources" }, label: "Where it came from" };
-
-        return null;
-      }
-
       return null;
     }
 

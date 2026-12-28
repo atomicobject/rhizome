@@ -178,14 +178,7 @@ func readSkillTemplate(name, skillRoot string) (skilloverlay.Skill, error) {
 		if d.IsDir() {
 			return nil
 		}
-		prefix := skillRoot + "/"
-		if !strings.HasPrefix(p, prefix) {
-			return fmt.Errorf("skill template path %q is not under %q", p, skillRoot)
-		}
-		rel := strings.TrimPrefix(p, prefix)
-		if rel == "" {
-			return nil
-		}
+		rel := strings.TrimPrefix(p, skillRoot+"/")
 		content, err := fs.ReadFile(agentHelperTemplates, p)
 		if err != nil {
 			return err
@@ -242,14 +235,10 @@ func loadStarterTemplates(template string) ([]starterTemplateFile, error) {
 		if d.IsDir() {
 			return nil
 		}
-		prefix := root + "/"
-		if !strings.HasPrefix(p, prefix) {
+		if p == root {
 			return fmt.Errorf("template file %q is not under %q", p, root)
 		}
-		rel := strings.TrimPrefix(p, prefix)
-		if rel == "" {
-			return nil
-		}
+		rel := strings.TrimPrefix(p, root+"/")
 		content, err := fs.ReadFile(agentHelperTemplates, p)
 		if err != nil {
 			return err

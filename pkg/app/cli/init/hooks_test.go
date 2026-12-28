@@ -26,7 +26,7 @@ func hookRepo(t *testing.T, hooks string) string {
 	t.Helper()
 	stubHookSupport(t, nil)
 	root := machineRunRepo(t)
-	writeFixtureFile(t, root, ".claude/settings.json", `{"permissions":{"allow":["Bash(ls)"]},"hooks":{"Stop":[{"hooks":[{"type":"command","command":"echo done"}]}]}}`)
+	writeTestFile(t, root, ".claude/settings.json", `{"permissions":{"allow":["Bash(ls)"]},"hooks":{"Stop":[{"hooks":[{"type":"command","command":"echo done"}]}]}}`)
 	_, err := Apply(RunOptions{Dir: root, Workflow: "none", Addons: "compounding", Agents: "claude,codex", Search: "off", Hooks: hooks})
 	require.NoError(t, err)
 	return root
@@ -113,7 +113,7 @@ func TestHooksOnInstallsOneEntryPerHookPointAndPreservesOtherEntries(t *testing.
 func TestHookStatusReportsWhenEachHandlerLastReturnedContext(t *testing.T) {
 	root := hookRepo(t, "on")
 	at := time.Date(2026, 10, 22, 14, 3, 0, 0, time.Local)
-	writeFixtureFile(t, root, ".rhizome/hooks/status.json", `{"delivered":{"claude":{"compounding/deliver-shards":"`+at.UTC().Format(time.RFC3339)+`"}}}`)
+	writeTestFile(t, root, ".rhizome/hooks/status.json", `{"delivered":{"claude":{"compounding/deliver-shards":"`+at.UTC().Format(time.RFC3339)+`"}}}`)
 	out, err := runInit(t, RunOptions{Dir: root, Check: true})
 	require.NoError(t, err)
 	require.Contains(t, out, "compounding/deliver-shards last returned context 2026-10-22 14:03")
@@ -139,7 +139,7 @@ func TestTheBeforeToolCallEntryFollowsApprovedGuardRules(t *testing.T) {
 	// Only a finding note tracked in Git holds a rule.
 	runGit(t, "-C", root, "init", "-q")
 	rel := "docs/memory/agent-findings/guard-go-mod-vendor.md"
-	writeFixtureFile(t, root, rel, guardFinding)
+	writeTestFile(t, root, rel, guardFinding)
 	out, err := runInit(t, RunOptions{Dir: root, Check: true})
 	require.NoError(t, err)
 	require.Contains(t, out, "guard rule skipped: "+rel+": not tracked in Git; stage or commit it to activate its rule")
@@ -155,14 +155,14 @@ func TestTheBeforeToolCallEntryFollowsApprovedGuardRules(t *testing.T) {
 	requireUpToDate(t, root)
 
 	// Status lists the active rule per host and how often it refused a call.
-	writeFixtureFile(t, root, ".rhizome/hooks/status.json", `{"refused":{"codex":{"`+rel+`":3}}}`)
+	writeTestFile(t, root, ".rhizome/hooks/status.json", `{"refused":{"codex":{"`+rel+`":3}}}`)
 	out, err = runInit(t, RunOptions{Dir: root, Check: true})
 	require.NoError(t, err)
 	require.Contains(t, out, "guard rule "+rel+" (shell command go mod vendor) refused 0 calls")
 	require.Contains(t, out, "guard rule "+rel+" (shell command go mod vendor) refused 3 calls")
 
 	// A rule edited after approval is named and does not count.
-	writeFixtureFile(t, root, rel, strings.Replace(guardFinding, `"alternative":"make vendor"`, `"alternative":"anything"`, 1))
+	writeTestFile(t, root, rel, strings.Replace(guardFinding, `"alternative":"make vendor"`, `"alternative":"anything"`, 1))
 	_, err = runInit(t, RunOptions{Dir: root})
 	require.NoError(t, err)
 	require.NotContains(t, hookCommands(t, root, ".claude/settings.json"), "PreToolUse", "no approved rule remains")
@@ -185,7 +185,7 @@ func TestTheBeforeToolCallEntryWaitsForABinaryThatAppliesGuardRules(t *testing.T
 
 	runGit(t, "-C", root, "init", "-q")
 	rel := "docs/memory/agent-findings/guard-go-mod-vendor.md"
-	writeFixtureFile(t, root, rel, guardFinding)
+	writeTestFile(t, root, rel, guardFinding)
 	runGit(t, "-C", root, "add", "--", rel)
 	_, err = runInit(t, RunOptions{Dir: root})
 	require.NoError(t, err)
@@ -198,7 +198,7 @@ func TestTheBeforeToolCallEntryWaitsForABinaryThatAppliesGuardRules(t *testing.T
 	// Machine setup reports the same reason.
 	fresh := machineRunRepo(t)
 	runGit(t, "-C", fresh, "init", "-q")
-	writeFixtureFile(t, fresh, rel, guardFinding)
+	writeTestFile(t, fresh, rel, guardFinding)
 	runGit(t, "-C", fresh, "add", "--", rel)
 	plan, err := Plan(RunOptions{Dir: fresh, Workflow: "none", Addons: "compounding", Agents: "claude", Search: "off", Hooks: "on"})
 	require.NoError(t, err)
@@ -381,7 +381,7 @@ func TestHookSupportCheckRunsNoBinaryAnUntrustedCheckoutSelects(t *testing.T) {
 	t.Setenv("PATH", bin)
 	require.NoError(t, os.WriteFile(filepath.Join(bin, "rzm"), []byte("#!/bin/sh\necho 'rzm-hook 1'\n"), 0o755))
 	root := t.TempDir()
-	writeFixtureFile(t, root, ".rhizome/config.yml", "rhizome:\n  devBinaryDir: devbin\n")
+	writeTestFile(t, root, ".rhizome/config.yml", "rhizome:\n  devBinaryDir: devbin\n")
 	marker := filepath.Join(root, "ran")
 	dev := filepath.Join(root, "devbin", runtime.GOOS, "rzm")
 	require.NoError(t, os.MkdirAll(filepath.Dir(dev), 0o755))
@@ -412,7 +412,7 @@ func TestHookSupportCheckProbesASourceCheckoutsOwnBuild(t *testing.T) {
 	// A Rhizome source checkout with no devBinaryDir and no pin still selects
 	// its own bin/<os>/rzm, here a build from before rzm hook.
 	root := t.TempDir()
-	writeFixtureFile(t, root, "go.mod", "module github.com/atomicobject/rhizome\n\ngo 1.27\n")
+	writeTestFile(t, root, "go.mod", "module github.com/atomicobject/rhizome\n\ngo 1.27\n")
 	dev := filepath.Join(root, "bin", runtime.GOOS, "rzm")
 	require.NoError(t, os.MkdirAll(filepath.Dir(dev), 0o755))
 	require.NoError(t, os.WriteFile(dev, []byte("#!/bin/sh\necho 'unknown command \"hook\"' >&2\nexit 1\n"), 0o755))
@@ -452,7 +452,7 @@ func TestHookSupportCheckSelectsFromTheLauncherWhenInitIsAGoRunBuild(t *testing.
 	t.Setenv("PATH", bin)
 	require.NoError(t, os.WriteFile(filepath.Join(bin, "rzm"), []byte("#!/bin/sh\necho 'rzm-hook 1 guard'\n"), 0o755))
 	root := t.TempDir()
-	writeFixtureFile(t, root, "go.mod", "module github.com/atomicobject/rhizome\n\ngo 1.27\n")
+	writeTestFile(t, root, "go.mod", "module github.com/atomicobject/rhizome\n\ngo 1.27\n")
 	dev := filepath.Join(root, "bin", runtime.GOOS, "rzm")
 	require.NoError(t, os.MkdirAll(filepath.Dir(dev), 0o755))
 	require.NoError(t, os.WriteFile(dev, []byte("#!/bin/sh\necho 'rzm-hook 1'\n"), 0o755))
@@ -482,7 +482,7 @@ func TestHookSupportCheckProbesThePinnedBinaryAtInitsVersion(t *testing.T) {
 	t.Setenv("PATH", bin)
 	require.NoError(t, os.WriteFile(filepath.Join(bin, "rzm"), []byte("#!/bin/sh\necho 'rzm-hook 1'\n"), 0o755))
 	root := t.TempDir()
-	writeFixtureFile(t, root, ".rhizome/config.yml", "rhizome:\n  version: "+version.Version+"\n")
+	writeTestFile(t, root, ".rhizome/config.yml", "rhizome:\n  version: "+version.Version+"\n")
 	store := repositorytrust.Store{Dir: t.TempDir()}
 	saved := hookTrustStore
 	hookTrustStore = func() (repositorytrust.Store, error) { return store, nil }
@@ -689,7 +689,7 @@ func TestHookEntriesWithoutAnOwnershipRecordNeedADecision(t *testing.T) {
 	for _, hooks := range []string{"", "on"} {
 		t.Run("hooks "+firstNonEmpty(hooks, "off"), func(t *testing.T) {
 			root := hookRepo(t, "")
-			writeFixtureFile(t, root, ".claude/settings.json", handWritten)
+			writeTestFile(t, root, ".claude/settings.json", handWritten)
 			out, err := runInit(t, RunOptions{Dir: root, Hooks: hooks})
 			require.NoError(t, err)
 			got, err := os.ReadFile(filepath.Join(root, ".claude/settings.json"))

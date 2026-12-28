@@ -18,6 +18,7 @@ import {
 import { ArrowUpRight } from "lucide-react";
 import { retiredSpec } from "./lib/model.mjs";
 import { recordDecision, request, settleDecision } from "./lib/requests.mjs";
+import { SPEC_TYPES } from "./lib/spec-views.ts";
 import { useDelivery, type Context } from "./data.tsx";
 import type { DecisionItem } from "./record-parts.tsx";
 import {
@@ -51,13 +52,6 @@ type SpecQuestions = {
   openQuestions?: { content?: string | null } | null;
 };
 
-const SPEC_TYPES = [
-  "ProcessSpec",
-  "ProductSpec",
-  "TechnicalSpec",
-  "ExperienceSpec",
-  "OperationsSpec",
-];
 const EXTRA = `query AgenticEngineeringDecisionSources {
   referenceDoc(first: 2000) { title summary lastVerified ref { notePath } }
   specLike(first: 5000) { id specStatus ... on Node { title ref { notePath } } ${SPEC_TYPES.map((t) => `... on ${t} { openQuestions { content } }`).join(" ")} }

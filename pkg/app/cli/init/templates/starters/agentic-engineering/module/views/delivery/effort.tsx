@@ -38,7 +38,7 @@ import { changeAction, effortLocator, effortState } from "./inflight.tsx";
 import { RoundLine } from "./rounds.tsx";
 import { useCurrentUser, useDelivery, type Context, type Effort, type Spec } from "./data.tsx";
 import { DecisionLeaf, DecisionMark } from "./decisions.tsx";
-import { deliveryPr, deliveryPrUrl } from "./evidence.tsx";
+import { deliveryPr, deliveryPrUrl, type Body } from "./evidence.tsx";
 import {
   CheckLeaf,
   DeviationMark,
@@ -82,14 +82,12 @@ import {
   noticeOf,
 } from "./parts.tsx";
 
-type Body = { content?: string | null } | null;
 type Material = {
   title?: string | null;
   ref: { notePath: string };
   actualDelivered?: Body;
   deviations?: Body;
   closureChecklist?: Body;
-  executionNotes?: Body;
 };
 type EffortRead = {
   title: string;

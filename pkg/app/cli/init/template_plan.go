@@ -70,7 +70,6 @@ func removeInferredTemplateDependencies(detected []string, registry map[string]s
 	if len(detected) < 2 {
 		return detected
 	}
-	detectedSet := stringSet(detected)
 	requiredByDetected := map[string]bool{}
 	var markRequires func(id string)
 	markRequires = func(id string) {
@@ -91,7 +90,7 @@ func removeInferredTemplateDependencies(detected []string, registry map[string]s
 	}
 	out := make([]string, 0, len(detected))
 	for _, id := range detected {
-		if detectedSet[id] && !requiredByDetected[id] {
+		if !requiredByDetected[id] {
 			out = append(out, id)
 		}
 	}
@@ -277,7 +276,7 @@ func planRemovedStarterFiles(templates, unlinked []string, record *generatedFile
 	if err != nil {
 		return err
 	}
-	keep := stringSet(normalizeMetadataIDsWithCanonicalIDs(append(append([]string{}, templates...), frozenStarters(unlinked, nil)...)))
+	keep := stringSet(normalizeMetadataIDs(append(append([]string{}, templates...), frozenStarters(unlinked, nil)...)))
 	planned := map[string]bool{}
 	for _, file := range plan.files {
 		planned[file.rel] = true
@@ -345,7 +344,7 @@ func ontologyWithInstalledIdentifiers(projectRoot string, upstream []byte, rels 
 // the managed ones. Their files stay exactly as they are, so ejecting never
 // removes files an ejected starter relies on.
 func frozenStarters(ejected, managed []string) []string {
-	ids := normalizeMetadataIDsWithCanonicalIDs(ejected)
+	ids := normalizeMetadataIDs(ejected)
 	if registry, err := loadStarterTemplateMetadataRegistry(); err == nil {
 		if closure, err := resolveTemplateSet(ids, repoconfig.WorkflowTemplateAddons{}, registry); err == nil {
 			ids = closure.Effective

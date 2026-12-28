@@ -130,12 +130,8 @@ func removeEmptySkillDir(dir string) error {
 		if d.IsDir() {
 			return nil
 		}
-		if filepath.Dir(path) == dir {
-			for _, legacy := range legacyManagedSkillFiles {
-				if d.Name() == legacy {
-					return nil
-				}
-			}
+		if filepath.Dir(path) == dir && contains(legacyManagedSkillFiles, d.Name()) {
+			return nil
 		}
 		empty = false
 		return filepath.SkipAll

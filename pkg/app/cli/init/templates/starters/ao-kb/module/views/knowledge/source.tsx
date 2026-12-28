@@ -44,7 +44,6 @@ import {
   useSite,
 } from "./site/data.tsx";
 
-type Own = Source;
 const OWN_FIELDS =
   "... on Source { content aoId name headline kind frontmatter sourcePaths locatorScheme speakerRole ingestedAt extractedAssertionIds workspace { capabilities { readOnlyReason } } }";
 
@@ -122,7 +121,7 @@ function CameFrom({ claim, target }: { claim: string; target: ReturnType<typeof 
   );
 }
 
-function NoteText({ own, site, claim }: { own: Own; site?: Site; claim: string }) {
+function NoteText({ own, site, claim }: { own: Source; site?: Site; claim: string }) {
   const target = useTarget(own.path, claim);
   const at = target.row?.state === "linked" ? target.row.at : undefined;
   // This page's own mark: another tab's retained source page holds one too.
@@ -204,7 +203,7 @@ const OUTSIDE: { title: string; is: (c: Citer) => boolean; why: (c: Citer) => st
 ];
 
 /** The raw text and every claim's place in it. Nothing here is read until the row is opened. */
-function OriginalText({ own }: { own: Own }) {
+function OriginalText({ own }: { own: Source }) {
   const { orientation, document: doc } = useSourceDocument(own, true);
   const paths = sourceText(own).paths;
   const facts: LeafFact[] = [
@@ -290,7 +289,7 @@ function OriginalText({ own }: { own: Own }) {
 
 // ---- The page
 
-function Page({ own, path, claim }: { own: Own; path: string; claim: string }) {
+function Page({ own, path, claim }: { own: Source; path: string; claim: string }) {
   const { query, site } = useSite();
   const read = useGraphQL<{ node: { linkingAssertions: (Link & CitationRead)[] } | null }>(
     sourceScopeQuery(path),
@@ -444,7 +443,7 @@ export default function SourcePage() {
   const params = useViewParams();
   const path = context.kind === "node" ? context.ref.notePath : "";
   const claim = typeof params.assertion === "string" ? params.assertion : "";
-  const own = useOwnRecord<Own>(noteRef(path), OWN_FIELDS);
+  const own = useOwnRecord<Source>(noteRef(path), OWN_FIELDS);
   return (
     <NoteView own={own} path={path} what="source">
       {(node) => <Page key={path} own={node} path={path} claim={claim} />}

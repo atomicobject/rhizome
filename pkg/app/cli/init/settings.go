@@ -31,7 +31,7 @@ func (r *initRun) editSettings(s *setup) error {
 		var err error
 		switch promptChoice(r.reader, out, "Choose a number, or press Enter when done: ", "") {
 		case "1":
-			err = r.editIndexing(s)
+			r.editIndexing(s)
 		case "2":
 			err = r.editSearch(s)
 		case "3":
@@ -50,7 +50,7 @@ func (r *initRun) editSettings(s *setup) error {
 }
 
 // editIndexing changes which docs and code Rhizome indexes.
-func (r *initRun) editIndexing(s *setup) error {
+func (r *initRun) editIndexing(s *setup) {
 	out := r.opts.Stdout
 	fmt.Fprintln(out)
 	fmt.Fprintln(out, styleHeading(out, "What gets indexed"))
@@ -83,7 +83,6 @@ func (r *initRun) editIndexing(s *setup) error {
 			s.cfg.Code = removeCodeFolderLimits(s.cfg.Code)
 		}
 	}
-	return nil
 }
 
 // skipped lists the suggested skips already in .rhizome/ignore plus the
@@ -178,7 +177,7 @@ func (r *initRun) includeIgnoredFolder(s *setup) {
 	if input == "" {
 		return
 	}
-	rel, err := includeIgnoredInput(r.layout.ProjectRoot, input)
+	rel, err := validateProjectSubpath(r.layout.ProjectRoot, input)
 	if err != nil {
 		fmt.Fprintf(out, "%s: %v\n", styleWarn(out, "Not changed"), err)
 		return

@@ -22,7 +22,7 @@ import {
   useViewParams,
 } from "@rhizome/kit";
 import { Ban, Check, CornerUpLeft, Target } from "lucide-react";
-import { driftGrid, ledgerRows, storyState } from "./lib/model.mjs";
+import { driftGrid, ledgerRows, retiredSpec, storyState } from "./lib/model.mjs";
 import { cap, groupsOf, itemCount, specAnswer, storyBands } from "./lib/answers.mjs";
 import { openEffort, recordDecision, request } from "./lib/requests.mjs";
 import { useDelivery, type Effort } from "./data.tsx";
@@ -68,7 +68,6 @@ import {
 } from "./parts.tsx";
 
 const text = (value: unknown) => (typeof value === "string" ? value : undefined);
-const RETIRED = ["archived", "superseded"];
 
 export default function SpecPage() {
   const context = useViewContext();
@@ -391,7 +390,7 @@ export default function SpecPage() {
                 <BandLink view={VIEW.upkeep} params={{ tab: "settle", spec: id }}>
                   Review all
                 </BandLink>
-              ) : b.key === "ready" && !RETIRED.includes(status) ? (
+              ) : b.key === "ready" && !retiredSpec({ status }) ? (
                 <BandRequest
                   text={openEffort(
                     ready.map((s) => ({ id: s.id, title: s.title, path })),

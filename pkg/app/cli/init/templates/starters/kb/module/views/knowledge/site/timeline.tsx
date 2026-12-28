@@ -42,14 +42,12 @@ function Mark({
   cx,
   cy,
   ring,
-  scale = 1,
 }: {
   site: Site;
   path: string;
   cx: number;
   cy: number;
   ring?: boolean;
-  scale?: number;
 }) {
   const m = sourceMark(site, path),
     color = kindColor(m.group),
@@ -64,7 +62,7 @@ function Mark({
         r={m.r}
         style={hollow ? { stroke: color } : { fill: color }}
       />
-      {ring && <circle className="ak-ring" cx={cx} cy={cy} r={m.r + 3.5} strokeWidth={2 * scale} />}
+      {ring && <circle className="ak-ring" cx={cx} cy={cy} r={m.r + 3.5} strokeWidth={2} />}
       <circle className="ak-focus-ring" cx={cx} cy={cy} r={m.r + 3.5} strokeWidth={2} />
     </>
   );

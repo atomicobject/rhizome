@@ -141,8 +141,8 @@ func TestRerunNeedsNothingForCodeAddedAfterSetup(t *testing.T) {
 	_, err := runInit(t, RunOptions{Env: env, Dir: root})
 	require.NoError(t, err)
 	require.Equal(t, repoconfig.LocalCodeConfig{Enabled: true}, loadConfigForTest(t, root).Code, "a docs-only first run still turns code on")
-	writeFixtureFile(t, root, "go.mod", "module demo\n")
-	writeFixtureFile(t, root, "cmd/app/main.go", "package main\nfunc main() {}\n")
+	writeTestFile(t, root, "go.mod", "module demo\n")
+	writeTestFile(t, root, "cmd/app/main.go", "package main\nfunc main() {}\n")
 
 	out, err := runInit(t, RunOptions{Env: env, Dir: root})
 
@@ -157,7 +157,7 @@ func TestRerunSuggestsTurningOnCodeForAnOlderDocsOnlySetup(t *testing.T) {
 	env.LookupEnv = os.LookupEnv
 
 	root := t.TempDir()
-	writeFixtureFile(t, root, "docs/a.md", "# A\n")
+	writeTestFile(t, root, "docs/a.md", "# A\n")
 	writeProjectConfig(t, root, "notes:\n  includes: [\"docs/**/*.md\"]\n", repoconfig.LocalWorkflowConfig{})
 
 	out, err := runInit(t, RunOptions{Env: env, Dir: root})
@@ -177,8 +177,8 @@ func TestRerunSuggestsRemovingCodeFolderLimitsWhenCodeIsOutsideThem(t *testing.T
 	env.LookupEnv = os.LookupEnv
 
 	root := t.TempDir()
-	writeFixtureFile(t, root, "cmd/app/main.go", "package main\n")
-	writeFixtureFile(t, root, "tools/gen/main.go", "package main\n")
+	writeTestFile(t, root, "cmd/app/main.go", "package main\n")
+	writeTestFile(t, root, "tools/gen/main.go", "package main\n")
 	writeProjectConfig(t, root, "code:\n  enabled: true\n  go:\n    roots: [cmd]\n", repoconfig.LocalWorkflowConfig{})
 
 	out, err := runInit(t, RunOptions{Env: env, Dir: root})
@@ -202,13 +202,13 @@ func TestFirstRunIndexesAllMarkdown(t *testing.T) {
 	env.LookupEnv = os.LookupEnv
 
 	root := firstRunRepo(t)
-	writeFixtureFile(t, root, "README.md", "# Demo\n")
+	writeTestFile(t, root, "README.md", "# Demo\n")
 
 	_, err := runInit(t, RunOptions{Env: env, Dir: root})
 	require.NoError(t, err)
 	require.False(t, notesLimited(loadConfigForTest(t, root).Notes), "first runs write no notes folder limits")
 
-	writeFixtureFile(t, root, "guides/new.md", "# New\n")
+	writeTestFile(t, root, "guides/new.md", "# New\n")
 	out, err := runInit(t, RunOptions{Env: env, Dir: root})
 	require.NoError(t, err)
 	require.Contains(t, out, "Everything is up to date.", "Markdown added later needs no change")
@@ -221,10 +221,10 @@ func TestRerunSuggestsRemovingNotesFolderLimits(t *testing.T) {
 	env.LookupEnv = os.LookupEnv
 
 	root := t.TempDir()
-	writeFixtureFile(t, root, "docs/a.md", "# A\n")
-	writeFixtureFile(t, root, "guides/b.md", "# B\n")
-	writeFixtureFile(t, root, "README.md", "# Demo\n")
-	writeFixtureFile(t, root, "third_party/lib/README.md", "# Lib\n")
+	writeTestFile(t, root, "docs/a.md", "# A\n")
+	writeTestFile(t, root, "guides/b.md", "# B\n")
+	writeTestFile(t, root, "README.md", "# Demo\n")
+	writeTestFile(t, root, "third_party/lib/README.md", "# Lib\n")
 	writeProjectConfig(t, root, "notes:\n  includes: [\"docs/**/*.md\", \"docs/efforts/**/*.html\"]\n", repoconfig.LocalWorkflowConfig{})
 
 	out, err := runInit(t, RunOptions{Env: env, Dir: root})
@@ -384,8 +384,8 @@ func TestSettingsRemovesFolderLimits(t *testing.T) {
 	env.LookupEnv = os.LookupEnv
 
 	root := t.TempDir()
-	writeFixtureFile(t, root, "docs/a.md", "# A\n")
-	writeFixtureFile(t, root, "cmd/app/main.go", "package main\n")
+	writeTestFile(t, root, "docs/a.md", "# A\n")
+	writeTestFile(t, root, "cmd/app/main.go", "package main\n")
 	writeProjectConfig(t, root, "notes:\n  includes: [\"docs/**/*.md\"]\ncode:\n  enabled: true\n  go:\n    roots: [cmd]\n", repoconfig.LocalWorkflowConfig{})
 
 	// s opens settings, 1 what gets indexed, 4 removes the limits; Enter
@@ -406,11 +406,11 @@ func TestRerunSkillCollisionWritesNothingUntilAgentFilesAreOff(t *testing.T) {
 
 	root := t.TempDir()
 	require.NoError(t, os.MkdirAll(filepath.Join(root, ".git"), 0o755))
-	writeFixtureFile(t, root, ".gitignore", "app/\n")
-	writeFixtureFile(t, root, "app/go.mod", "module example.com/app\n")
+	writeTestFile(t, root, ".gitignore", "app/\n")
+	writeTestFile(t, root, "app/go.mod", "module example.com/app\n")
 	writeProjectConfig(t, root, "notes:\n  includes: [\"**/*.md\"]\n", repoconfig.LocalWorkflowConfig{})
 	userSkill := filepath.Join(root, ".agents", "skills", coreRhizomeSkillName, "SKILL.md")
-	writeFixtureFile(t, root, ".agents/skills/"+coreRhizomeSkillName+"/SKILL.md", "# User Rhizome skill\n")
+	writeTestFile(t, root, ".agents/skills/"+coreRhizomeSkillName+"/SKILL.md", "# User Rhizome skill\n")
 
 	_, err := runInit(t, RunOptions{Env: env, Dir: root, IncludeIgnored: []string{"app"}})
 	require.ErrorContains(t, err, "Rhizome skill collision")
@@ -431,8 +431,8 @@ func TestAcceptSuggestionsAppliesThemWithoutATerminal(t *testing.T) {
 	env.LookupEnv = os.LookupEnv
 
 	root := t.TempDir()
-	writeFixtureFile(t, root, "cmd/app/main.go", "package main\n")
-	writeFixtureFile(t, root, "tools/gen/main.go", "package main\n")
+	writeTestFile(t, root, "cmd/app/main.go", "package main\n")
+	writeTestFile(t, root, "tools/gen/main.go", "package main\n")
 	writeProjectConfig(t, root, "code:\n  enabled: true\n  go:\n    roots: [cmd]\n", repoconfig.LocalWorkflowConfig{})
 	_, err := runInit(t, RunOptions{Env: env, Dir: root})
 	require.NoError(t, err)

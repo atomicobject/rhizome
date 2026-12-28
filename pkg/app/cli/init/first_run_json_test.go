@@ -23,7 +23,7 @@ import (
 func machineRunRepo(t *testing.T) string {
 	t.Helper()
 	root := firstRunRepo(t)
-	writeFixtureFile(t, root, "testdata/case.go", "package testdata\n")
+	writeTestFile(t, root, "testdata/case.go", "package testdata\n")
 	return root
 }
 

@@ -11,36 +11,21 @@ export type Column = {
   orphan: number;
 };
 export function columns(trace: Trace, up: number, down: number, expanded: Set<string>) {
-  const definitions: Column[] = [];
-  for (let hop = up; hop >= 1; hop--)
-    definitions.push({
-      key: `u${hop}`,
-      title: `Upstream, hop ${hop}`,
-      hop,
-      all: [],
-      shown: [],
-      hidden: [],
-      orphan: 0,
-    });
-  definitions.push({
-    key: "f",
-    title: "Focus and related",
-    hop: 0,
+  const emptyColumn = (key: string, title: string, hop: number): Column => ({
+    key,
+    title,
+    hop,
     all: [],
     shown: [],
     hidden: [],
     orphan: 0,
   });
+  const definitions: Column[] = [];
+  for (let hop = up; hop >= 1; hop--)
+    definitions.push(emptyColumn(`u${hop}`, `Upstream, hop ${hop}`, hop));
+  definitions.push(emptyColumn("f", "Focus and related", 0));
   for (let hop = 1; hop <= down; hop++)
-    definitions.push({
-      key: `d${hop}`,
-      title: `Downstream, hop ${hop}`,
-      hop,
-      all: [],
-      shown: [],
-      hidden: [],
-      orphan: 0,
-    });
+    definitions.push(emptyColumn(`d${hop}`, `Downstream, hop ${hop}`, hop));
   const shown = new Set([trace.focus.path]);
   const rank = new Map([[trace.focus.path, 0]]);
   for (const column of [...definitions].sort((a, b) => a.hop - b.hop)) {

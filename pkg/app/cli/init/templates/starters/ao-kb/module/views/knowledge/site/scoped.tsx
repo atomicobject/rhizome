@@ -2,9 +2,8 @@
 // overview's map and time axis, each half with its own "not enough to draw yet" state.
 import { Section } from "@rhizome/kit";
 import type { SectionStatus } from "@rhizome/kit";
-import { scopedPair } from "../lib/site.ts";
+import { MIN_CONCEPTS, MIN_DATED, scopedPair } from "../lib/site.ts";
 import type { Scope, Site } from "../lib/site.ts";
-import { MIN_CONCEPTS, MIN_DATED } from "../lib/site.ts";
 import { cmp } from "../lib/kinds.ts";
 import { TopicMap } from "./map.tsx";
 import { MarkLegend, Strip } from "./timeline.tsx";

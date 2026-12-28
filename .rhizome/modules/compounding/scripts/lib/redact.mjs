@@ -109,16 +109,13 @@ export function redact(text) {
       return `${head}${quote}[REDACTED:assignment]${close}`;
     });
   }
-  out = out.replace(QUOTED_ASSIGNMENT, (match, head, open, value, close) => {
-    if (value.length < 4 || value.startsWith("[REDACTED")) return match;
-    count++;
-    return `${head}${open}[REDACTED:assignment]${close}`;
-  });
-  out = out.replace(QUOTED_ASSIGNMENT_IN_PROSE, (match, head, open, value, close) => {
-    if (value.length < 4 || value.startsWith("[REDACTED")) return match;
-    count++;
-    return `${head}${open}[REDACTED:assignment]${close}`;
-  });
+  for (const re of [QUOTED_ASSIGNMENT, QUOTED_ASSIGNMENT_IN_PROSE]) {
+    out = out.replace(re, (match, head, open, value, close) => {
+      if (value.length < 4 || value.startsWith("[REDACTED")) return match;
+      count++;
+      return `${head}${open}[REDACTED:assignment]${close}`;
+    });
+  }
   out = out.replace(SINGLE_QUOTED_ASSIGNMENT, (match, head, value) => {
     if (value.length < 4 || value.startsWith("[REDACTED")) return match;
     count++;

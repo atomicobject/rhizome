@@ -24,11 +24,11 @@ func firstRunRepo(t *testing.T) string {
 	t.Helper()
 	// TestMain clears search keys and disables Ollama for the whole package.
 	root := t.TempDir()
-	writeFixtureFile(t, root, "go.mod", "module demo\n")
-	writeFixtureFile(t, root, "cmd/app/main.go", "package main\nfunc main() {}\n")
-	writeFixtureFile(t, root, "docs/a.md", "# A\n")
-	writeFixtureFile(t, root, "docs/b.md", "# B\n")
-	writeFixtureFile(t, root, "docs/c.md", "# C\n")
+	writeTestFile(t, root, "go.mod", "module demo\n")
+	writeTestFile(t, root, "cmd/app/main.go", "package main\nfunc main() {}\n")
+	writeTestFile(t, root, "docs/a.md", "# A\n")
+	writeTestFile(t, root, "docs/b.md", "# B\n")
+	writeTestFile(t, root, "docs/c.md", "# C\n")
 	return root
 }
 
@@ -318,10 +318,10 @@ func TestFirstRunCountsAnIncludedIgnoredFolderAfterShowingFindings(t *testing.T)
 
 	root := t.TempDir()
 	require.NoError(t, os.MkdirAll(filepath.Join(root, ".git"), 0o755))
-	writeFixtureFile(t, root, ".gitignore", "app/\n")
-	writeFixtureFile(t, root, "app/go.mod", "module example.com/app\n")
-	writeFixtureFile(t, root, "app/main.go", "package main\n")
-	writeFixtureFile(t, root, "app/docs/design.md", "# Design\n")
+	writeTestFile(t, root, ".gitignore", "app/\n")
+	writeTestFile(t, root, "app/go.mod", "module example.com/app\n")
+	writeTestFile(t, root, "app/main.go", "package main\n")
+	writeTestFile(t, root, "app/docs/design.md", "# Design\n")
 
 	// Include app/, then accept the defaults.
 	out, err := runInit(t, RunOptions{Env: env, Dir: root, Interactive: true, Stdin: bytes.NewBufferString("y\n\n\n\n")})

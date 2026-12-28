@@ -17,16 +17,17 @@ export const sha = (v) => createHash("sha256").update(typeof v === "string" ? v 
 const tmpName = (file) => `${file}.${process.pid}.${randomBytes(4).toString("hex")}.tmp`;
 
 export function writeJson(file, value) {
-  mkdirSync(dirname(file), { recursive: true, mode: 0o700 });
-  const tmp = tmpName(file);
-  writeFileSync(tmp, JSON.stringify(value), { mode: 0o600 });
-  renameSync(tmp, file);
+  writeAtomic(file, () => JSON.stringify(value));
 }
 
 export function writeText(file, text) {
+  writeAtomic(file, () => text);
+}
+
+function writeAtomic(file, contents) {
   mkdirSync(dirname(file), { recursive: true, mode: 0o700 });
   const tmp = tmpName(file);
-  writeFileSync(tmp, text, { mode: 0o600 });
+  writeFileSync(tmp, contents(), { mode: 0o600 });
   renameSync(tmp, file);
 }
 

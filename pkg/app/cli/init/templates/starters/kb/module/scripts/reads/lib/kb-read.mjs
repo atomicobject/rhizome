@@ -245,12 +245,7 @@ function collectTrimmableArrays(root) {
 }
 
 function syncJudgePacketTruncation(root, trimmedArrays, packetContentModified = false) {
-  const pkt =
-    root?.judgePacket && typeof root.judgePacket === 'object'
-      ? root.judgePacket
-      : root?.meta?.bounds && root?.epistemicContract
-        ? root
-        : null;
+  const pkt = getJudgePacket(root);
   if (!pkt || !pkt.meta || typeof pkt.meta !== 'object') return;
   const prefix = pkt === root ? '' : 'judgePacket.';
   const bounds = pkt.meta.bounds && typeof pkt.meta.bounds === 'object' ? pkt.meta.bounds : null;

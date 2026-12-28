@@ -478,38 +478,34 @@ func TestApplyAgentSurfaces_KeepsOpenAgentAndClaudeSkillsInSync(t *testing.T) {
 
 func TestApplyAgentSurfaces_CommandCountMatchesTemplates(t *testing.T) {
 	t.Parallel()
-	// Load command templates to get expected count. It is valid for a bundle to
-	// expose skills directly without slash-command wrappers.
-	templates, err := loadCommandTemplates()
-	require.NoError(t, err)
-	expectedCount := len(templates)
-
 	root := t.TempDir()
 	harnesses := AgentHarnesses{HasClaude: true, HasCursor: true, HasCodex: true, HasAgentSkills: true}
-
-	_, err = applyAgentSurfacesForTest(root, harnesses, "test", nil, AgentSurfaceOptions{})
+	_, err := applyAgentSurfacesForTest(root, harnesses, "test", nil, AgentSurfaceOptions{})
 	require.NoError(t, err)
+	requireCommandArtifacts(t, root, true)
+}
 
-	// Check each agent surface has the expected number of commands
-	surfaces := []struct {
-		name string
-		dir  string
-	}{
-		{"claude commands", filepath.Join(root, ".claude", "commands")},
-		{"claude prompts", filepath.Join(root, ".claude", "prompts")},
-		{"cursor commands", filepath.Join(root, ".cursor", "commands")},
-		{"codex commands", filepath.Join(root, ".codex", "commands")},
-		{"codex prompts", filepath.Join(root, ".codex", "prompts")},
+func requireCommandArtifacts(t *testing.T, root string, enabled bool) {
+	t.Helper()
+	templates, err := loadCommandTemplates()
+	require.NoError(t, err)
+	if !enabled {
+		templates = nil
 	}
-
-	for _, surface := range surfaces {
-		entries, err := os.ReadDir(surface.dir)
-		if os.IsNotExist(err) {
-			assert.Zero(t, expectedCount, "%s should exist when commands ship", surface.name)
+	for _, rel := range []string{".cursor/commands", ".claude/commands", ".claude/prompts", ".codex/commands", ".codex/prompts"} {
+		dir := filepath.Join(root, rel)
+		entries, err := os.ReadDir(dir)
+		if os.IsNotExist(err) && len(templates) == 0 {
 			continue
 		}
-		require.NoError(t, err, "failed to read %s", surface.name)
-		assert.Equal(t, expectedCount, len(entries), "%s should have %d commands (one per template)", surface.name, expectedCount)
+		require.NoError(t, err)
+		require.Len(t, entries, len(templates), rel)
+		for _, tmpl := range templates {
+			path := filepath.Join(dir, tmpl.Name)
+			content, err := os.ReadFile(path)
+			require.NoError(t, err)
+			require.NotEmpty(t, content, path)
+		}
 	}
 }
 

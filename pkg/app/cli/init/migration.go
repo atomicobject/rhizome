@@ -106,63 +106,14 @@ func hasLegacyAgenticEngineeringState(cfg repoconfig.LocalConfig) bool {
 // normalizeLegacyAgenticEngineeringState performs only in-memory state work.
 // Its caller owns filesystem actions and commits workflows.yml after those
 // actions complete, so a failure remains safely replayable from legacy state.
-func normalizeLegacyAgenticEngineeringState(cfg *repoconfig.LocalConfig) (bool, error) {
+func normalizeLegacyAgenticEngineeringState(cfg *repoconfig.LocalConfig) {
 	if cfg == nil {
-		return false, nil
+		return
 	}
-	changed := false
-	normalizeWithoutMigration := func(values []string) []string {
-		seen := make(map[string]struct{}, len(values))
-		var normalized []string
-		for _, raw := range values {
-			id := strings.ToLower(strings.TrimSpace(raw))
-			if id == "" {
-				continue
-			}
-			if _, exists := seen[id]; exists {
-				continue
-			}
-			seen[id] = struct{}{}
-			normalized = append(normalized, id)
-		}
-		sort.Strings(normalized)
-		return normalized
-	}
-	normalize := func(values []string) []string {
-		before := normalizeWithoutMigration(values)
-		after := normalizeMetadataIDsWithCanonicalIDs(values)
-		if strings.Join(before, "\x00") != strings.Join(after, "\x00") {
-			changed = true
-		}
-		return after
-	}
-	cfg.WorkflowTemplates = normalize(cfg.WorkflowTemplates)
-	cfg.WorkflowTemplateAddons.Enabled = normalize(cfg.WorkflowTemplateAddons.Enabled)
-	cfg.WorkflowTemplateAddons.Disabled = normalize(cfg.WorkflowTemplateAddons.Disabled)
-	cfg.WorkflowTemplateManagement.Ejected = normalize(cfg.WorkflowTemplateManagement.Ejected)
-
-	return changed, nil
-}
-
-func normalizeMetadataIDsWithCanonicalIDs(ids []string) []string {
-	if len(ids) == 0 {
-		return nil
-	}
-	seen := make(map[string]struct{}, len(ids))
-	var out []string
-	for _, raw := range ids {
-		id := canonicalTemplateID(raw)
-		if id == "" {
-			continue
-		}
-		if _, ok := seen[id]; ok {
-			continue
-		}
-		seen[id] = struct{}{}
-		out = append(out, id)
-	}
-	sort.Strings(out)
-	return out
+	cfg.WorkflowTemplates = normalizeMetadataIDs(cfg.WorkflowTemplates)
+	cfg.WorkflowTemplateAddons.Enabled = normalizeMetadataIDs(cfg.WorkflowTemplateAddons.Enabled)
+	cfg.WorkflowTemplateAddons.Disabled = normalizeMetadataIDs(cfg.WorkflowTemplateAddons.Disabled)
+	cfg.WorkflowTemplateManagement.Ejected = normalizeMetadataIDs(cfg.WorkflowTemplateManagement.Ejected)
 }
 
 func parseStarterFingerprintKey(key string) (starter, family, assetPath string, ok bool) {
@@ -170,7 +121,11 @@ func parseStarterFingerprintKey(key string) (starter, family, assetPath string, 
 	if len(parts) != 3 || strings.TrimSpace(parts[0]) == "" || strings.TrimSpace(parts[1]) == "" || strings.TrimSpace(parts[2]) == "" {
 		return "", "", "", false
 	}
-	return parts[0], parts[1], filepath.ToSlash(parts[2]), true
+	family = parts[1]
+	if family == "queryRecipes" {
+		family = "query-recipes"
+	}
+	return parts[0], family, filepath.ToSlash(parts[2]), true
 }
 
 type legacyProcessDocClassification string

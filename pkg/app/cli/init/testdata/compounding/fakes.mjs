@@ -10,6 +10,22 @@ const lib = new URL("../../templates/starters/compounding/module/scripts/lib/", 
 const P = await import(new URL("prompts.mjs", lib));
 const { completeThrough } = await import(new URL("episodes.mjs", lib));
 
+export const proposal = (cluster, over = {}) => ({
+  cluster,
+  tier: "A",
+  families: 2,
+  kind: "rule",
+  statement: `Busy timeout ${cluster}: a value of 0 means the 30-second default.`,
+  why: "Callers expecting no wait block for 30 seconds.",
+  appliesTo: ["pkg/store/**/*.go"],
+  commands: [],
+  response: "remember",
+  responseReason: "A lasting rule.",
+  verification: [{ path: "pkg/store/db.go", checked: "The default is applied when the value is 0." }],
+  evidence: [{ episode: "claude:s1:4", harness: "claude", session: "s1", ts: "2026-10-01T10:00:00Z", lens: "discovery", origin: "agent", toolCalls: 7 }],
+  ...over,
+});
+
 export const statuses = (over = {}) => [
   { kind: "claude", installed: true, loggedIn: true, version: "2.1.300", models: [{ id: "haiku" }, { id: "sonnet" }, { id: "opus" }], ...over },
   { kind: "codex", installed: false, loggedIn: false, models: [] },

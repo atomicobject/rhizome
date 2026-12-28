@@ -22,13 +22,14 @@ import {
   workspaceViewHref,
 } from "@rhizome/kit";
 import type { ViewContext, ViewNodeRef, ViewParamValue } from "@rhizome/kit";
+import { refKey } from "./lib/knowledge.ts";
 import {
   drawable,
   folderCounts,
   folderLabel,
   kbTitle,
   layout,
-  sourceCandidates,
+  sourceFollowUp,
 } from "./lib/site.ts";
 import type { ArtifactRead, CitationRead, Link, Root, Scope, Site } from "./lib/site.ts";
 import {
@@ -144,9 +145,7 @@ function Locator({ site, context }: { site: Site; context: ViewContext }) {
     { enabled: isSource },
   );
   const linking = source.data?.node?.linkingAssertions;
-  const extra = linking
-    ? sourceCandidates(site, path, linking).filter((p) => !linking.some((l) => l.path === p))
-    : [];
+  const extra = linking ? sourceFollowUp(site, path, linking) : [];
   const provenance = useQuery({
     queryKey: ["ao-kb", "source-provenance", path, extra],
     enabled: active && !!linking,
@@ -316,16 +315,14 @@ function ListRow({
 }
 
 const isModel = (type: string) => type.startsWith("AOKBModel_");
-const refKeyOf = (ref: { notePath: string; fragment?: string | null }) =>
-  ref.fragment ? `${ref.notePath}#${ref.fragment}` : ref.notePath;
 /** `AOKBModel_follow_2d_up_single` → `Follow-up`, until the type's own label loads. */
 const fallbackLabel = (type: string) => (isModel(type) ? kindLabel(kindOf(type)) : type);
 
 /** A model record by the row headline the System view shows: its text when the title is an ID. */
 function ModelName({ entry }: { entry: Extract<RecentEntry, { kind: "node" }> }) {
   const model = useModel();
-  const key = refKeyOf(entry.ref);
-  const row = model.data?.rows.find((r) => refKeyOf(r.ref) === key);
+  const key = refKey(entry.ref);
+  const row = model.data?.rows.find((r) => refKey(r.ref) === key);
   if (row) return <>{row.headline || row.title}</>;
   return <>{model.isPending ? "Reading title…" : entry.ref.notePath.split("/").pop()}</>;
 }
@@ -349,7 +346,7 @@ function RecentList({ site, list }: { site: Site; list: RecentEntry[] }) {
   // Records the site index does not hold and that are not model records: their indexed title.
   const others = list.flatMap((e) =>
     e.kind === "node" && !site.byPath.has(e.ref.notePath) && !isModel(e.type)
-      ? [refKeyOf(e.ref)]
+      ? [refKey(e.ref)]
       : [],
   );
   const titles = useGraphQL<Record<string, { title: string } | null>>(
@@ -378,7 +375,7 @@ function RecentList({ site, list }: { site: Site; list: RecentEntry[] }) {
             ) : isModel(e.type) ? (
               <ModelName entry={e} />
             ) : (
-              (titleOf(refKeyOf(e.ref)) ?? file)
+              (titleOf(refKey(e.ref)) ?? file)
             )}
           </PanelRow>
         );

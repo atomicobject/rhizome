@@ -33,18 +33,18 @@ func TestNormalizeLegacyAgenticEngineeringStateMigratesCoupledState(t *testing.T
 		},
 	}
 
-	changed, err := normalizeLegacyAgenticEngineeringState(&cfg)
-	require.NoError(t, err)
-	require.True(t, changed)
+	normalizeLegacyAgenticEngineeringState(&cfg)
 	require.Equal(t, []string{templateAgenticEngineering}, cfg.WorkflowTemplates)
 	require.Equal(t, []string{templateAgenticEngineering}, cfg.WorkflowTemplateAddons.Enabled)
 	require.Equal(t, []string{templateAgenticEngineering}, cfg.WorkflowTemplateManagement.Ejected)
 	require.True(t, clearRetiredWorkflowManagement(&cfg), "retired fields are cleared after file planning")
 	require.Nil(t, cfg.WorkflowTemplateManagement.SourceFingerprints)
 
-	changed, err = normalizeLegacyAgenticEngineeringState(&cfg)
-	require.NoError(t, err)
-	require.False(t, changed)
+	normalizeLegacyAgenticEngineeringState(&cfg)
+	require.Equal(t, []string{templateAgenticEngineering}, cfg.WorkflowTemplates)
+	require.Equal(t, []string{templateAgenticEngineering}, cfg.WorkflowTemplateAddons.Enabled)
+	require.Nil(t, cfg.WorkflowTemplateAddons.Disabled)
+	require.Equal(t, []string{templateAgenticEngineering}, cfg.WorkflowTemplateManagement.Ejected)
 }
 
 func TestHasLegacyAgenticEngineeringStateIncludesDisabledAddons(t *testing.T) {

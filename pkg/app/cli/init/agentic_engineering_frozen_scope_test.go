@@ -27,7 +27,7 @@ func TestAgenticEngineeringFrozenScopePublicRecipes(t *testing.T) {
 	require.NoError(t, Run(opts))
 	const folder = "docs/efforts/selection/"
 	const spec = "docs/specs/technical/selected.md"
-	writeQueryRecipeExperienceNote(t, root, spec, `---
+	writeTestFile(t, root, spec, `---
 type: TechnicalSpec
 id: SPEC-0001
 summary: Scope fixture
@@ -62,13 +62,13 @@ status:: ready
 - Criterion C
 `)
 	scope := "# Selected scope\n\n## Spec Set (Frozen)\n\n[[" + spec + "]]\n\n## Stories In Scope (Frozen)\n\n[[" + spec + "#^story-a]]\n"
-	writeQueryRecipeExperienceNote(t, root, folder+"materials/scope.md", scope)
-	writeQueryRecipeExperienceNote(t, root, folder+"materials/criterion.md", strings.ReplaceAll(scope, "#^story-a", "#^criterion-a"))
-	writeQueryRecipeExperienceNote(t, root, folder+"materials/duplicate.md", scope+"\n## Stories In Scope (Frozen)\n\n[["+spec+"#^story-b]]\n")
-	writeQueryRecipeExperienceNote(t, root, folder+"materials/missing.md", "# Missing frozen sections\n")
-	writeQueryRecipeExperienceNote(t, root, folder+"materials/unsupported.html", "<html><head><title>HTML scope</title></head><body><h2>Stories In Scope (Frozen)</h2></body></html>")
-	writeQueryRecipeExperienceNote(t, root, folder+"work-log.md", strings.ReplaceAll(scope, "#^story-a", "#^story-c"))
-	writeQueryRecipeExperienceNote(t, root, folder+"plan.html", "<html><head><title>Plan</title></head><body>Plan</body></html>")
+	writeTestFile(t, root, folder+"materials/scope.md", scope)
+	writeTestFile(t, root, folder+"materials/criterion.md", strings.ReplaceAll(scope, "#^story-a", "#^criterion-a"))
+	writeTestFile(t, root, folder+"materials/duplicate.md", scope+"\n## Stories In Scope (Frozen)\n\n[["+spec+"#^story-b]]\n")
+	writeTestFile(t, root, folder+"materials/missing.md", "# Missing frozen sections\n")
+	writeTestFile(t, root, folder+"materials/unsupported.html", "<html><head><title>HTML scope</title></head><body><h2>Stories In Scope (Frozen)</h2></body></html>")
+	writeTestFile(t, root, folder+"work-log.md", strings.ReplaceAll(scope, "#^story-a", "#^story-c"))
+	writeTestFile(t, root, folder+"plan.html", "<html><head><title>Plan</title></head><body>Plan</body></html>")
 	cases := []struct {
 		name, selector, selected string
 		sections                 int
@@ -92,10 +92,10 @@ status:: ready
 		require.NoError(t, err)
 		path := folder + tc.name + "-effort.html"
 		source := `<html><head><title>` + tc.name + `</title><script id="rhizome-metadata" type="application/json">` + string(body) + `</script></head><body><a href="` + spec + `#^story-b">Entry mention B</a></body></html>`
-		writeQueryRecipeExperienceNote(t, root, path, source)
+		writeTestFile(t, root, path, source)
 		originals[path] = []byte(source)
 	}
-	writeQueryRecipeExperienceNote(t, root, folder+"materials/neighbor.md", scope+"\n[["+folder+"absent-effort.html]]\n")
+	writeTestFile(t, root, folder+"materials/neighbor.md", scope+"\n[["+folder+"absent-effort.html]]\n")
 	require.NoError(t, Run(opts))
 	for path, before := range originals {
 		after, err := os.ReadFile(filepath.Join(root, path))

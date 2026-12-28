@@ -220,7 +220,6 @@ const AGENT_OR_MCP_SURFACES = new Set([
   "mcp_tool",
 ]);
 export const PK_KEY_ROLES = new Set(["pk", "primary", "primary_key", "composite_pk"]);
-const OWNED_ROOT_DIRS = new Set(["assertions", "sources", "concepts", "artifacts", "model"]);
 
 // ---------------------------------------------------------------------------
 // Internal helpers
@@ -515,10 +514,6 @@ function compareFlags(a, b) {
   return String(a.message ?? "").localeCompare(String(b.message ?? ""));
 }
 
-function sortFlags(flags) {
-  return [...flags].sort(compareFlags);
-}
-
 function dedupeAndSortFlags(flags) {
   const seen = new Set();
   const out = [];
@@ -528,7 +523,7 @@ function dedupeAndSortFlags(flags) {
     seen.add(key);
     out.push(flag);
   }
-  return sortFlags(out);
+  return out.sort(compareFlags);
 }
 
 function indexById(records) {
@@ -604,7 +599,7 @@ export function resolveRecordProductScope(record, registeredProducts = []) {
     // 2. Multi-flat / owned folder: <dir>/<slug>/... when <slug> is a registered product.
     if (parts.length >= 3 && registered.size > 0) {
       const [root, folder, child, ...rest] = parts;
-      if (registered.has(folder) && (OWNED_ROOT_DIRS.has(root) || parts.length >= 3)) {
+      if (registered.has(folder)) {
         return { kind: "product", products: [folder], source: "path" };
       }
       // artifacts/<group>/<slug>/<file> (matches scope.mjs knowledgeProductTags)
@@ -2605,19 +2600,8 @@ function extractTruncatedRoots(snapshot, opts = {}) {
     }
   }
   if (typeof opts.pageLimit === "number" && opts.pageLimit > 0) {
-    const collections = [
-      "items",
-      "claims",
-      "rules",
-      "attributes",
-      "transitions",
-      "checks",
-      "concepts",
-      "assertions",
-      "sources",
-      "artifacts",
-    ];
-    for (const key of collections) {
+    for (const key of SNAPSHOT_COLLECTIONS) {
+      if (key === "conflicts") continue;
       if (Array.isArray(snapshot?.[key]) && snapshot[key].length >= opts.pageLimit) {
         roots.add(key);
       }
@@ -3190,7 +3174,8 @@ export function buildThinIceReport(snapshot = {}, opts = {}) {
   };
 }
 
-const SNAPSHOT_COLLECTIONS = Object.freeze([
+// Collection and field order determine the iteration order of the client filter's ID sets.
+const COMMON_SNAPSHOT_COLLECTIONS = Object.freeze([
   "items",
   "claims",
   "rules",
@@ -3199,29 +3184,23 @@ const SNAPSHOT_COLLECTIONS = Object.freeze([
   "checks",
   "concepts",
   "assertions",
+]);
+
+const SNAPSHOT_COLLECTIONS = Object.freeze([
+  ...COMMON_SNAPSHOT_COLLECTIONS,
   "conflicts",
   "sources",
   "artifacts",
 ]);
 
 const NON_SOURCE_SNAPSHOT_COLLECTIONS = Object.freeze([
-  "items",
-  "claims",
-  "rules",
-  "attributes",
-  "transitions",
-  "checks",
-  "concepts",
-  "assertions",
+  ...COMMON_SNAPSHOT_COLLECTIONS,
   "artifacts",
   "conflicts",
 ]);
 
-const POLYMORPHIC_ENDPOINT_FIELDS = Object.freeze([
-  "subjectIds",
-  "subjects",
-  "objectIds",
-  "objects",
+const SUBJECT_OBJECT_FIELDS = Object.freeze(["subjectIds", "subjects", "objectIds", "objects"]);
+const LINK_ENDPOINT_FIELDS = Object.freeze([
   "appliesToIds",
   "appliesTo",
   "relatedIds",
@@ -3234,6 +3213,11 @@ const POLYMORPHIC_ENDPOINT_FIELDS = Object.freeze([
   "references",
   "mentionsIds",
   "mentions",
+]);
+
+const POLYMORPHIC_ENDPOINT_FIELDS = Object.freeze([
+  ...SUBJECT_OBJECT_FIELDS,
+  ...LINK_ENDPOINT_FIELDS,
 ]);
 
 const SOURCE_PATH_RE = /^(?:products\/[^/]+\/)?sources\//i;
@@ -3256,24 +3240,10 @@ const RECORD_REFERENCE_FIELDS = Object.freeze([
   "automates",
   "carriesIds",
   "carries",
-  "subjectIds",
-  "subjects",
-  "objectIds",
-  "objects",
+  ...SUBJECT_OBJECT_FIELDS,
   "evidenceIds",
   "evidence",
-  "appliesToIds",
-  "appliesTo",
-  "relatedIds",
-  "related",
-  "linkedIds",
-  "links",
-  "targetIds",
-  "targets",
-  "referencesIds",
-  "references",
-  "mentionsIds",
-  "mentions",
+  ...LINK_ENDPOINT_FIELDS,
   "sourceSystemIds",
   "sourceSystems",
   "targetSystemIds",
@@ -3329,10 +3299,6 @@ function addRecordIdentifiers(targetSet, rec, excludeSet = null) {
     const stem = extractLegacyTargetStem(p);
     if (stem) add(stem);
   }
-}
-
-function addRestrictedIdentifiers(restrictedIds, rec) {
-  addRecordIdentifiers(restrictedIds, rec);
 }
 
 function isKnownNonSourceId(rawId, knownNonSourceIds) {
@@ -3557,7 +3523,7 @@ function collectHydratedRestrictedIds(record, restrictedIds) {
   if (!record || typeof record !== "object") return;
   const inspect = (entry) => {
     if (entry && typeof entry === "object" && isRecordRestricted(entry)) {
-      addRestrictedIdentifiers(restrictedIds, entry);
+      addRecordIdentifiers(restrictedIds, entry);
     }
   };
   for (const field of RECORD_REFERENCE_FIELDS) {
@@ -3757,7 +3723,7 @@ export function filterSnapshotForClient(snapshot = {}, opts = {}) {
     const rawArr = Array.isArray(snapshot[key]) ? snapshot[key] : [];
     for (const rec of rawArr) {
       if (isRecordRestricted(rec)) {
-        addRestrictedIdentifiers(restrictedIds, rec);
+        addRecordIdentifiers(restrictedIds, rec);
       } else {
         collectHydratedRestrictedIds(rec, restrictedIds);
       }

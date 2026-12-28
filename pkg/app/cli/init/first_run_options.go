@@ -11,7 +11,6 @@ import (
 	"github.com/atomicobject/rhizome/pkg/vault/repoconfig"
 	"os"
 	"path/filepath"
-	"sort"
 	"strings"
 )
 
@@ -141,7 +140,5 @@ func addonIDs(registry map[string]starterTemplateMetadata) []string {
 			set[meta.ID] = true
 		}
 	}
-	ids := sortedStringSet(set)
-	sort.Strings(ids)
-	return ids
+	return sortedStringSet(set)
 }

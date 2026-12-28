@@ -80,13 +80,13 @@ func TestStarterOntologySchemasValidateAuthoredShapes(t *testing.T) {
 			name:      "core",
 			templates: []string{"core"},
 			writeNotes: func(t *testing.T, root string) {
-				writeTemplateNote(t, root, "people/alice.md", `---
+				writeTestFile(t, root, "people/alice.md", `---
 display-name: Alice Example
 aliases:
   - Alice
 ---
 `)
-				writeTemplateNote(t, root, "people/bob.md", `---
+				writeTestFile(t, root, "people/bob.md", `---
 aliases:
   - Bob
 ---
@@ -102,17 +102,17 @@ aliases:
 			name:      "action-items",
 			templates: []string{"core", "action-items"},
 			writeNotes: func(t *testing.T, root string) {
-				writeTemplateNote(t, root, "people/alice.md", `---
+				writeTestFile(t, root, "people/alice.md", `---
 display-name: Alice Example
 aliases:
   - Alice
 ---
 `)
-				writeTemplateNote(t, root, "notes/good.md", `# Good
+				writeTestFile(t, root, "notes/good.md", `# Good
 
 - [ ] Follow up #action-item assignee:: [[people/alice]] due:: 2026-06-02
 `)
-				writeTemplateNote(t, root, "notes/bad.md", `# Bad
+				writeTestFile(t, root, "notes/bad.md", `# Bad
 
 - [ ] Follow up #action-item assignee:: [[people/alice]] due:: someday
 `)
@@ -127,7 +127,7 @@ aliases:
 			name:      "spec-driven",
 			templates: []string{templateAgenticEngineering},
 			writeNotes: func(t *testing.T, root string) {
-				writeTemplateNote(t, root, "docs/specs/product/good.md", `---
+				writeTestFile(t, root, "docs/specs/product/good.md", `---
 type: ProductSpec
 summary: Product spec summary
 id: SPEC-1000
@@ -162,7 +162,7 @@ Non-goals body.
 
 Requirements body.
 `)
-				writeTemplateNote(t, root, "docs/specs/product/bad.md", `---
+				writeTestFile(t, root, "docs/specs/product/bad.md", `---
 type: ProductSpec
 summary: Product spec summary
 id: SPEC-1001
@@ -206,7 +206,7 @@ Requirements body.
 			name:      "complex-domain",
 			templates: []string{templateAgenticEngineering, "complex-domain"},
 			writeNotes: func(t *testing.T, root string) {
-				writeTemplateNote(t, root, "docs/reference/requirements/requirements/good.md", `---
+				writeTestFile(t, root, "docs/reference/requirements/requirements/good.md", `---
 id: REQ-0001
 summary: Good requirement
 status: accepted
@@ -214,7 +214,7 @@ kind: capability
 confidence: source_backed
 ---
 `)
-				writeTemplateNote(t, root, "docs/reference/requirements/requirements/bad.md", `---
+				writeTestFile(t, root, "docs/reference/requirements/requirements/bad.md", `---
 id: REQ-0002
 summary: Bad requirement
 status: superseded
@@ -279,13 +279,6 @@ func installStarterOntologySchemas(t *testing.T, root string, templates ...strin
 			require.NoError(t, os.WriteFile(filepath.Join(dir, file.Path), file.Content, 0o644))
 		}
 	}
-}
-
-func writeTemplateNote(t *testing.T, root, rel, body string) {
-	t.Helper()
-	full := filepath.Join(root, rel)
-	require.NoError(t, os.MkdirAll(filepath.Dir(full), 0o755))
-	require.NoError(t, os.WriteFile(full, []byte(body), 0o644))
 }
 
 func requireStarterNode(t *testing.T, nodes []readmodel.NodeRow, typeName, title string) readmodel.NodeRow {
