@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/atomicobject/rhizome/internal/testkit"
+	anchors "github.com/atomicobject/rhizome/pkg/anchors"
 	"github.com/atomicobject/rhizome/pkg/repositorytrust"
 	"github.com/atomicobject/rhizome/pkg/sqliteutil"
 	semdb "github.com/atomicobject/rhizome/pkg/store"
@@ -62,8 +63,8 @@ func TestStatusReportsEachPartWithoutWriting(t *testing.T) {
 	require.Contains(t, out, "changed since the last index: 3; run `rzm index`")
 }
 
-// An index run also redoes unchanged files when the schema or the code settings
-// differ from the ones it last used.
+// An index run also redoes unchanged files when the schema, the code settings or
+// the indexer differ from the ones it last used.
 func TestStatusNoticesSettingsTheIndexWasNotMadeWith(t *testing.T) {
 	t.Setenv(repoSkipDelegateEnv, "1")
 	const (
@@ -72,16 +73,22 @@ func TestStatusNoticesSettingsTheIndexWasNotMadeWith(t *testing.T) {
 		schemaFile = ".rhizome/ontology/schema.graphql"
 		schema     = "type Task @node(paths: [\"notes/*.md\"]) {\n  owner: String @field(source: \"owner\", sourceKind: FRONTMATTER)\n}\n"
 		// Without code.enabled, which the first run writes: that is not a change.
-		config = "code:\n  python:\n    roots: [src]\nnoteEmbeddings:\n  enabled: false\n"
+		config = "code:\n  python:\n    roots: [src]\n  csharp:\n    ignore: [gen/**]\nnoteEmbeddings:\n  enabled: false\n"
 		owner  = `SELECT value_text FROM ontology_node_field_values WHERE field_name = 'owner'`
 		symbol = `SELECT fqn FROM symbols WHERE file = 'src/pkg/util.py' AND kind = 'func'`
 	)
+	// Without a file, body is SQL that ages the rows of an otherwise current index.
+	// Those cases have no schema, whose own proof would also notice a changed note row.
 	for _, tc := range []struct{ name, file, body, status, query, before, after string }{
 		{"field binding", schemaFile, strings.Replace(schema, `source: "owner"`, `source: "lead"`, 1), waiting, owner, "ann", "bo"},
 		{"python roots", ".rhizome/config.yml", strings.Replace(config, "[src]", "[src/pkg]", 1), waiting, symbol, "pkg.util.answer", "util.answer"},
 		// A run records a broken schema and keeps the last good rows, so a second run has nothing to add.
 		{"broken schema", schemaFile, "type Task {", waiting, owner, "ann", "ann"},
 		{"schema comment", schemaFile, "# Tasks\n" + schema, clean, owner, "ann", "ann"},
+		{"scope only", ".rhizome/config.yml", strings.Replace(config, "[gen/**]", "[out/**]", 1), waiting, owner, "ann", "ann"},
+		{"older note row", "", `UPDATE notes SET indexer_version = 'old'`, waiting, `SELECT indexer_version FROM notes`, "old", anchors.NoteIndexerVersion},
+		{"older code row", "", `UPDATE files SET indexer_version = 'old'`, waiting, `SELECT indexer_version FROM files`, "old", anchors.IndexerVersion},
+		{"stale call edges", "", `UPDATE files SET call_edges_stale = 1`, waiting, `SELECT call_edges_stale FROM files`, "1", "0"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			env := testkit.Env(t)
@@ -100,13 +107,23 @@ func TestStatusNoticesSettingsTheIndexWasNotMadeWith(t *testing.T) {
 				return value
 			}
 			writeCmdFixture(t, root, ".rhizome/config.yml", config)
-			writeCmdFixture(t, root, schemaFile, schema)
+			if tc.file != "" {
+				writeCmdFixture(t, root, schemaFile, schema)
+			}
 			writeCmdFixture(t, root, "notes/a.md", "---\nowner: ann\nlead: bo\n---\n# A\n")
 			writeCmdFixture(t, root, "src/pkg/util.py", "def answer():\n    return 42\n")
 			run("index", "--in-process")
 			require.Contains(t, run("status"), clean)
 
-			writeCmdFixture(t, root, tc.file, tc.body)
+			if tc.file != "" {
+				writeCmdFixture(t, root, tc.file, tc.body)
+			} else {
+				store, err := semdb.Open(repoconfig.UnifiedIndexPath(root, ""))
+				require.NoError(t, err)
+				_, err = store.DB().Exec(tc.body)
+				require.NoError(t, err)
+				require.NoError(t, store.Close())
+			}
 			out := run("status")
 			require.Contains(t, out, tc.status)
 			require.Len(t, strings.Split(out, "\n"), 5)

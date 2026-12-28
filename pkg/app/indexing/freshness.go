@@ -17,7 +17,7 @@ import (
 type Freshness struct {
 	Notes, Code, Changed int
 	// Unfinished says a run stopped early or left work for the next one, or that
-	// the schema or settings changed, so the next one redoes unchanged files.
+	// the schema, settings or indexer changed, so the next one redoes unchanged files.
 	Unfinished bool
 	// EmbeddingsPending says some text still waits for an embedding provider.
 	EmbeddingsPending bool
@@ -27,7 +27,7 @@ type Freshness struct {
 // reads every file, as an index run does: the index stores times in whole
 // seconds, so an edit in the second it was written would look unchanged.
 func CheckFreshness(ctx context.Context, def obsidian.VaultDefinition, resolved repoconfig.Resolved, metadata notemeta.Indexer, store *semdb.Store) (Freshness, error) {
-	request := indexcore.Request{VaultDefinition: def, CodeConfig: resolved.Code, ParserConfigHash: resolved.Code.ParserConfigHash(), NoteMetadata: metadata}
+	request := indexcore.Request{VaultDefinition: def, CodeConfig: resolved.Code, ParserConfigHash: resolved.Code.ParserConfigHash(), ScopeConfigHash: resolved.Local.ScopeConfigHash(), NoteMetadata: metadata}
 	discovered, err := indexcore.Discover(ctx, request, store)
 	if err != nil {
 		return Freshness{}, err

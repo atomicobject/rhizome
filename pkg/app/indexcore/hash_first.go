@@ -123,20 +123,34 @@ func checkOntologyCurrent(
 }
 
 // Outdated reports whether a complete Publish would redo unchanged files,
-// because the schema, the code settings or the indexer differ from what the
-// index was made with. It asks what Publish asks, and only reads. The receiver
-// comes from a full Discover with the same request and store.
+// because the schema, the settings or the indexer differ from what the index
+// was made with. It asks what Publish asks, and only reads. The receiver comes
+// from a full Discover with the same request and store.
 //
-// The scope hash is not compared. The snapshot already shows files that entered
-// or left the scope, and a first `rzm index` can write code.enabled to the
-// configuration after it stamps that hash.
+// A code file that did not parse is left out: every run reads it again, so it
+// is not work that another run would finish.
 func (d Discovery) Outdated(ctx context.Context, request Request, store *sqlite.Store) (bool, error) {
 	stamps, err := inspectFullDiscoveryStamps(ctx, request, store, d.hasPersistedCode)
 	if err != nil {
 		return false, err
 	}
-	if stamps.parserConfigChanged || stamps.codeVersionUpgrade || !d.baseline.Eligible() || d.baseline.State().LoadedAt <= 0 {
+	if stamps.parserConfigChanged || stamps.scopeConfigChanged || stamps.codeVersionUpgrade || !d.baseline.Eligible() || d.baseline.State().LoadedAt <= 0 {
 		return true, nil
+	}
+	// An eligible baseline already proves every other note stamp current.
+	for _, c := range d.Snapshot.PresentNoteCandidates() {
+		if row, ok := d.baseline.Row(c.Path.String()); ok && row.IndexerVersion != anchors.NoteIndexerVersion {
+			return true, nil
+		}
+	}
+	codeStates, err := store.FileStates(ctx)
+	if err != nil {
+		return false, err
+	}
+	for _, c := range d.Snapshot.CodeCandidates() {
+		if state, ok := codeStates[c.Path.String()]; ok && (state.IndexerVersion != anchors.IndexerVersion || state.CallEdgesStale) {
+			return true, nil
+		}
 	}
 	runtime, err := request.NoteMetadata.FormatRuntime()
 	if err != nil {
