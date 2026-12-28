@@ -284,6 +284,8 @@ func (e *executor) resolveWorkspaceSourceLink(item workspaceSourceLink, set ast.
 	e.eachSelectionField(set, func(field *ast.Field) {
 		key := responseKey(field)
 		switch field.Name {
+		case "__typename":
+			out[key] = field.ObjectDefinition.Name
 		case "target":
 			out[key] = item.Target
 		case "authoredTarget":

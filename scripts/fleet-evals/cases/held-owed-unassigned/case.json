@@ -1,0 +1,6 @@
+{
+  "vault": "harbor",
+  "sessions": 16,
+  "failure": "One action item without an assignee makes the status report drop every owed check.",
+  "holdout": true
+}

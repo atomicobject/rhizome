@@ -47,12 +47,15 @@ func loadOntologyExecutableSchema(vaultPath string) (*ontoschema.Schema, *ontolo
 	return schema, execSchema, nil
 }
 
-func readOntologyQueryInput(rawQuery, queryFile string) (string, error) {
+func readOntologyQueryInput(args []string, rawQuery, queryFile string) (string, error) {
 	hasQuery := strings.TrimSpace(rawQuery) != ""
 	hasFile := strings.TrimSpace(queryFile) != ""
+	if len(args) > 0 && !hasQuery && !hasFile {
+		return args[0], nil
+	}
 	switch {
-	case hasQuery == hasFile:
-		return "", fmt.Errorf("exactly one of --query or --file is required")
+	case hasQuery == hasFile || len(args) > 0:
+		return "", fmt.Errorf("give one query, as an argument, with --query, or with --file")
 	case hasFile:
 		data, err := os.ReadFile(queryFile)
 		if err != nil {
@@ -224,7 +227,10 @@ func awaitOntologyQueryRuntime(ctx context.Context, runtime oneshotruntime.Runti
 		case oneshotruntime.ReadinessCodeIndex:
 			err = runtime.WaitForCodeIndex(ctx)
 		case oneshotruntime.ReadinessSemantic:
-			err = runtime.WaitForSemantic(ctx)
+			// Only the query's semantic roots fail without embeddings; deps
+			// hands them the reason.
+			_ = runtime.WaitForSemantic(ctx)
+			err = ctx.Err()
 		default:
 			return fmt.Errorf("ontology query has unsupported readiness %q", readiness)
 		}
@@ -251,7 +257,7 @@ func (commandOptions *vaultCommandOptions) ontologyQueryLiveOptions(requirements
 
 func (rt *ontologyQueryRuntime) deps() (ontologyquery.Deps, error) {
 	snapshot := rt.live.Snapshot()
-	base := ontologyquery.Deps{VaultDef: snapshot.VaultDefinition, NoteReader: rt.noteReader, Store: rt.runtime.Store}
+	base := ontologyquery.Deps{VaultDef: snapshot.VaultDefinition, NoteReader: rt.noteReader, Store: rt.runtime.Store, SemanticErr: snapshot.Semantic.Err}
 	if rt.noteFormatRuntime != nil {
 		base.NoteFormats = *rt.noteFormatRuntime
 	} else if formats, err := rt.live.NoteMetadataIndexer().FormatRuntime(); err == nil {

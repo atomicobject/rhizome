@@ -54,17 +54,17 @@ func SemanticQueryTool(config Config) func(context.Context, mcp.CallToolRequest)
 		if provider == nil {
 			provider = codeProvider
 		}
+		var startErr error
 		if provider == nil && config.Runtime != nil && !indexedStoreUnavailable {
 			snapshot := config.Runtime.Snapshot()
 			if !snapshot.Semantic.Done {
 				// Semantic query is provider-backed, so waiting here is worth it
 				// when initialization is already in flight. Context-only tools avoid
 				// this wait and can still operate from cache/metadata.
-				if err := config.Runtime.WaitForSemantic(ctx); err != nil {
-					if errors.Is(err, context.Canceled) || errors.Is(err, context.DeadlineExceeded) {
-						return nil, err
-					}
-					return mcp.NewToolResultError(fmt.Sprintf("semantic search initialization failed: %v", err)), nil
+				// Any other failure leaves no provider, and the text search below says why.
+				startErr = config.Runtime.WaitForSemantic(ctx)
+				if errors.Is(startErr, context.Canceled) || errors.Is(startErr, context.DeadlineExceeded) {
+					return nil, startErr
 				}
 				_, _, noteProvider, _ = config.NoteEmbeddings()
 				_, _, codeProvider = config.CodeEmbeddingsState()
@@ -74,14 +74,22 @@ func SemanticQueryTool(config Config) func(context.Context, mcp.CallToolRequest)
 				}
 			}
 		}
+		// Without a provider the index still has text to match, as `rzm search` does.
+		textOnly := ""
 		if provider == nil && !indexedStoreUnavailable {
+			textOnly = "embedding provider is not configured; run `rzm index`"
 			if config.Runtime != nil {
 				snapshot := config.Runtime.Snapshot()
 				if snapshot.Semantic.Done && snapshot.Semantic.Err != nil {
-					return mcp.NewToolResultError(fmt.Sprintf("semantic search unavailable: initialization failed: %v", snapshot.Semantic.Err)), nil
+					startErr = snapshot.Semantic.Err
 				}
 			}
-			return mcp.NewToolResultError("semantic search unavailable: embedding provider is not configured; run `rzm index`"), nil
+			if startErr != nil {
+				textOnly = startErr.Error()
+			}
+			if config.GetIntelStore() == nil {
+				return mcp.NewToolResultError("semantic search unavailable: " + textOnly), nil
+			}
 		}
 		if rawIntent, ok := args["intent"]; ok {
 			if intentText, ok := rawIntent.(string); ok && strings.TrimSpace(intentText) != "" {
@@ -158,6 +166,9 @@ func SemanticQueryTool(config Config) func(context.Context, mcp.CallToolRequest)
 		})
 		if err != nil {
 			return mcp.NewToolResultError(fmt.Sprintf("search failed: %v", err)), nil
+		}
+		if textOnly != "" {
+			resp.Warnings = append([]search.Warning{{Code: "semantic_unavailable", Kind: "index_state", Source: "semantic_query", Message: "searched by text only: " + textOnly}}, resp.Warnings...)
 		}
 
 		finishHandler(nil)

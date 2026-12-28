@@ -2,7 +2,8 @@
 // "since this summary" delta, failing findings and maintenance score, from the same
 // areas-core module the views and areas.mjs use. Reads only the index: Area notes, grouped
 // counts and the cited assertions. Pass an area path for its full facts; omit it for a
-// compact ranked list. Change area text with areas.mjs apply and structure with areas.mjs evolve.
+// compact ranked list. A client area's text is withheld while it cites, or may cite, a claim
+// its readers cannot see. Change area text with areas.mjs apply and structure with areas.mjs evolve.
 // rzm agent code execute --input '{"area": "areas/area-system.md"}' < .rhizome/modules/kb/scripts/reads/areas.js
 const args = input?.input ?? input ?? {};
 const { pathToFileURL } = await import('node:url');
@@ -23,7 +24,11 @@ if (!outline) return { areas: [], next: ['No Area notes yet: ingest creates them
 if (args.area) {
   const area = outline.areas.find((a) => a.path === args.area);
   if (!area) throw new Error(`No Area note at ${args.area}; omit "area" to list them.`);
-  return { area: { ...area, badge: core.badge(area) }, score: ranked.find((r) => r.path === area.path), truncated: outline.truncated };
+  const hidden = area.audience === 'client' && core.textWithheld(area) ? {
+    summary: null, withheld: 'it cites, or may cite, claims this audience cannot see; refresh the area',
+    findings: area.findings.map((f) => ({ ...f, text: null, citations: f.citations.map((c) => ({ ...c, headline: null })) })),
+  } : {};
+  return { area: { ...area, ...hidden, badge: core.badge(area) }, score: ranked.find((r) => r.path === area.path), truncated: outline.truncated };
 }
 
 return {

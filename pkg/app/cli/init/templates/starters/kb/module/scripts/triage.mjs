@@ -22,6 +22,7 @@ import { pathToFileURL } from 'node:url';
 import { parseArgs } from 'node:util';
 import { claimExcerpt, rzmQuery } from './areas.mjs';
 import { isSuperseded, isWithdrawn } from './lib/areas-core.mjs';
+import { askedForHelp } from './lib/help.mjs';
 import * as core from './lib/triage-core.mjs';
 
 export const PROMPT_VERSION = 'kb-triage-v1';
@@ -461,6 +462,7 @@ export function assertSafeOutPath(root, outPath) {
 }
 
 async function main() {
+  if (askedForHelp(import.meta.url)) return;
   const { positionals, values } = parseArgs({
     allowPositionals: true,
     options: { limit: { type: 'string' }, budget: { type: 'string' }, out: { type: 'string' }, json: { type: 'boolean' }, concept: { type: 'string' }, since: { type: 'string' }, 'by-concept': { type: 'boolean' } },

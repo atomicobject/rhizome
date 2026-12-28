@@ -94,16 +94,47 @@ func TestAgentValidateProductCarriesInheritedVaultIntoRequestAndApplyCommand(t *
 	require.Equal(t, "rzm agent validate fix broken-links --apply --vault 'non default' --scope-note Notes/A.md", spy.requests[0].ApplyCommand)
 }
 
-func TestValidateProductCommandAcceptsAtMostOneSelector(t *testing.T) {
-	commandOptions := newRuntimeOptionsForTest(t)
+func TestValidateProductCommandReadsPathsAfterAnOptionalSelector(t *testing.T) {
+	for name, test := range map[string]struct {
+		args, selectors, paths []string
+		command                string
+	}{
+		"path alone":            {args: []string{"Notes/A B.md"}, paths: []string{"Notes/A B.md"}, command: "rzm validate fix 'Notes/A B.md' --apply"},
+		"selector then paths":   {args: []string{"broken-links", "a.md", "docs"}, selectors: []string{"broken-links"}, paths: []string{"a.md", "docs"}, command: "rzm validate fix broken-links a.md docs --apply"},
+		"folder named as check": {args: []string{"./tasks"}, paths: []string{"./tasks"}, command: "rzm validate fix ./tasks --apply"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			commandOptions := newRuntimeOptionsForTest(t)
+			spy := &validationProductRunnerSpy{}
+			cmd := commandOptions.newValidateProductCmdWithRunner(spy)
+			cmd.SetOut(&bytes.Buffer{})
+			cmd.SetArgs(test.args)
+			require.NoError(t, cmd.Execute())
+			require.Len(t, spy.requests, 1)
+			require.ElementsMatch(t, test.selectors, spy.requests[0].Selectors)
+			require.Equal(t, test.paths, spy.requests[0].Paths)
+			require.Equal(t, test.command, spy.requests[0].ApplyCommand)
+		})
+	}
+}
 
-	spy := &validationProductRunnerSpy{}
-	cmd := commandOptions.newValidateProductCmdWithRunner(spy)
-	cmd.SetArgs([]string{"default", "ontology"})
-	err := cmd.Execute()
-
-	require.Error(t, err)
-	require.Empty(t, spy.requests)
+func TestValidateJSONFlagMatchesAgentValidate(t *testing.T) {
+	for _, args := range [][]string{{"broken-links", "a.md"}, {"fix", "broken-links"}, {"list"}} {
+		commandOptions := newRuntimeOptionsForTest(t)
+		human, agent := &validationProductRunnerSpy{}, &validationProductRunnerSpy{}
+		var humanOut, agentOut bytes.Buffer
+		cmd := commandOptions.newValidateProductCmdWithRunner(human)
+		cmd.SetOut(&humanOut)
+		cmd.SetArgs(append(args, "--json"))
+		require.NoError(t, cmd.Execute())
+		cmd = commandOptions.newAgentValidateProductCmdWithRunner(agent)
+		cmd.SetOut(&agentOut)
+		cmd.SetArgs(append(args, "--json"))
+		require.NoError(t, cmd.Execute())
+		require.True(t, json.Valid(humanOut.Bytes()))
+		require.Equal(t, agentOut.String(), humanOut.String())
+		require.Equal(t, agent.requests, human.requests)
+	}
 }
 
 func TestValidateProductListNeverCallsRunner(t *testing.T) {

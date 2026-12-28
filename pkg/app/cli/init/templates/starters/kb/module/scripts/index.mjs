@@ -1,11 +1,14 @@
 #!/usr/bin/env node
 /**
  * Standalone KB index action: runs `rzm index` in the repository root.
+ *
+ *   index.mjs     prints {ok, indexed, root}. $RZM picks the binary (default `rzm`)
  */
 import { execFileSync } from 'node:child_process';
 import { realpathSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
+import { askedForHelp } from './lib/help.mjs';
 
 export function runIndex(root = process.cwd()) {
   const absRoot = resolve(root);
@@ -31,7 +34,7 @@ function isDirectMain() {
   }
 }
 
-if (isDirectMain()) {
+if (isDirectMain() && !askedForHelp(import.meta.url)) {
   try {
     const result = runIndex(process.cwd());
     process.stdout.write(`${JSON.stringify(result)}\n`);

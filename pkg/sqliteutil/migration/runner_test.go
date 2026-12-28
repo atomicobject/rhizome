@@ -102,6 +102,8 @@ func TestEnsureDomain_FutureSchema(t *testing.T) {
 	require.Equal(t, Domain("future"), future.Domain)
 	require.Equal(t, 9, future.Current)
 	require.Equal(t, 3, future.Supported)
+	require.Contains(t, err.Error(), "rzm update")
+	require.NotContains(t, err.Error(), "rebuild", "an old rzm must not replace a newer index")
 }
 
 func TestEnsureDomain_WritesAppliedLog(t *testing.T) {

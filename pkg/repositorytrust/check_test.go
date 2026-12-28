@@ -18,4 +18,9 @@ func TestDenialReasonReportsLookupFailure(t *testing.T) {
 	require.NoError(t, err)
 	require.NoError(t, os.Mkdir(store.recordPath(canonical), 0700))
 	require.Contains(t, DenialReason(dir, "actions", store.Trusted), "repository trust could not be read:")
+
+	untrusted := DenialReason(dir, "actions", func(string) (bool, error) { return false, nil })
+	require.Contains(t, untrusted, "run `rzm trust` in ")
+	require.Contains(t, untrusted, AskPerson)
+	require.NotContains(t, untrusted, "\n")
 }

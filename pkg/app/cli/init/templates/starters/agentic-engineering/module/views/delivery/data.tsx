@@ -56,7 +56,7 @@ export function usePortfolio() {
   const owedItems = owed.data?.actionItem;
   const owedCoverage = owed.data && typedRootCoverage(owed.data)?.actionItem;
   const owedReason = owed.error
-    ? `owed checks not read (${owed.error.message}); the action-items add-on may be off`
+    ? `owed checks not read (${owed.error.message})${/cannot query field/i.test(owed.error.message) ? "; the action-items add-on may be off" : ""}`
     : owedCoverage && owedCoverage.status !== "complete"
       ? "owed checks not all read"
       : null;

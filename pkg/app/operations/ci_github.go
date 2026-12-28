@@ -16,6 +16,12 @@ func renderCIGitHub(writer io.Writer, result ValidationResult) error {
 				return err
 			}
 		}
+		if check.Truncated {
+			message := fmt.Sprintf("showing %d of %s; run `rzm validate %s --max-issues 0` to list all", len(check.Issues), pluralCount(check.IssueCount, "issue"), check.Name)
+			if err := writeGitHubCommand(writer, "notice", []githubProperty{{name: "title", value: check.Name}}, message); err != nil {
+				return err
+			}
+		}
 		if strings.TrimSpace(check.Error) != "" {
 			if err := writeGitHubCommand(writer, "error", []githubProperty{{name: "title", value: check.Name}}, check.Error); err != nil {
 				return err

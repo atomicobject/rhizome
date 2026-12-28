@@ -12,6 +12,7 @@ import {
   summaryBadge,
 } from "./model.ts";
 import { claimCite } from "../lib/cite.ts";
+import { isRestrictedSensitivityValue } from "../lib/modeling.ts";
 
 /** Opens a card's board; the card element is where the zoom starts. */
 export type Open = (step: string, card: HTMLElement) => void;
@@ -162,8 +163,6 @@ export function GroupCard({
   );
 }
 
-const RESTRICTED = new Set(["team-only", "leadership"]);
-
 export function ClaimCard({ row }: { row: ClaimRow }) {
   return (
     <article className="kbb-card kbb-claim" {...claimCite(row)}>
@@ -174,7 +173,7 @@ export function ClaimCard({ row }: { row: ClaimRow }) {
       <NoteLink path={row.path} className="link-title kbb-title">
         {row.title}
       </NoteLink>
-      {row.sensitivity && RESTRICTED.has(row.sensitivity) && (
+      {isRestrictedSensitivityValue(row.sensitivity) && (
         <span className="kbb-flag" title={`Sensitivity: ${row.sensitivity}`}>
           Restricted
         </span>

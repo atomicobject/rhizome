@@ -1,0 +1,5 @@
+{
+  "vault": "harbor",
+  "sessions": 16,
+  "failure": "Closing an effort leaves its finished stories marked ready, and nobody is told."
+}

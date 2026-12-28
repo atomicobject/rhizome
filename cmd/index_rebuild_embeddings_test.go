@@ -68,6 +68,7 @@ func countingEmbeddingServer(t *testing.T) (endpoint string, takeTexts func() []
 func embeddedRebuildVault(t *testing.T, endpoint string) string {
 	t.Helper()
 	t.Setenv("RHIZOME_OPENAI_API_KEY", "fake-test-api-key")
+	t.Setenv("OPENAI_API_KEY", "")
 	t.Setenv("HOME", t.TempDir())
 	vault := t.TempDir()
 	settings := "\n  enabled: true\n  provider: openai\n  model: text-embedding-3-small\n  endpoint: " + endpoint + "\n  dimensions: 8\n"
@@ -318,9 +319,9 @@ func TestRebuildAndRecoveryReuseVectorsFromBeforeTheVectorCache(t *testing.T) {
 	}
 }
 
-// Rhizome tells people to rebuild an index it cannot use, so following that
-// advice must not cost them their embeddings.
-func TestRebuildAdvisedByAnErrorSendsNoUnchangedText(t *testing.T) {
+// An index from a newer rzm asks for an update, not a rebuild. Someone who
+// rebuilds it anyway must not pay for their embeddings again.
+func TestRebuildOfANewerIndexSendsNoUnchangedText(t *testing.T) {
 	endpoint, takeTexts := countingEmbeddingServer(t)
 	vault := embeddedRebuildVault(t, endpoint)
 	rebuildTestIndex(t, vault)
@@ -329,8 +330,8 @@ func TestRebuildAdvisedByAnErrorSendsNoUnchangedText(t *testing.T) {
 	execRebuildTestIndex(t, vault, `UPDATE rzm_migration_state SET version = 999 WHERE domain = 'intel'`)
 
 	_, _, err := runCLIWithVault(t, []string{"index", "--in-process", "--vault", vault}, "", vault)
-	require.ErrorContains(t, err, "rerun with --rebuild")
-	require.ErrorContains(t, err, "embeddings that can still be read are kept")
+	require.ErrorContains(t, err, "rzm update")
+	require.NotContains(t, err.Error(), "--rebuild")
 	require.Empty(t, takeTexts())
 
 	rebuildTestIndex(t, vault, "--rebuild")
@@ -380,4 +381,40 @@ func TestRebuildReportsTheEmbeddingsItKept(t *testing.T) {
 
 	require.NoError(t, os.WriteFile(repoconfig.UnifiedIndexPath(vault, ""), []byte("not a database"), 0o600))
 	require.Regexp(t, `no embeddings could be kept: .*file is not a database\n`, rebuildTestIndex(t, vault, "--rebuild"))
+}
+
+// Turning search on, or changing its model, after an index run leaves nothing waiting for a provider,
+// so status has to look at what the index stores.
+func TestStatusSaysWhenTheIndexHasNoUsableEmbeddings(t *testing.T) {
+	endpoint, _ := countingEmbeddingServer(t)
+	vault := embeddedRebuildVault(t, endpoint)
+	config := filepath.Join(vault, ".rhizome", "config.yml")
+	on, err := os.ReadFile(config)
+	require.NoError(t, err)
+	status := func() string {
+		out, _, err := runCLIWithVault(t, []string{"status", "--vault", vault}, "", vault)
+		require.NoError(t, err)
+		return out
+	}
+	require.NoError(t, os.WriteFile(config, bytes.ReplaceAll(on, []byte("enabled: true\n  provider"), []byte("enabled: false\n  provider")), 0o600))
+	rebuildTestIndex(t, vault)
+	require.Contains(t, status(), "Search   text only: semantic search is off")
+
+	require.NoError(t, os.WriteFile(config, on, 0o600))
+	require.Contains(t, status(), "Search   semantic (openai text-embedding-3-small); the index has no embeddings yet, so run `rzm index --rebuild`")
+	rebuildTestIndex(t, vault, "--rebuild")
+	require.Contains(t, status(), "Search   semantic (openai text-embedding-3-small)\n")
+
+	require.NoError(t, os.WriteFile(config, bytes.ReplaceAll(on, []byte("3-small"), []byte("3-large")), 0o600))
+	// An edit indexed with the new model waiting for its key must not hide that.
+	t.Setenv("RHIZOME_OPENAI_API_KEY", "")
+	require.NoError(t, os.WriteFile(filepath.Join(vault, "notes", "guide.md"), []byte("# Guide\n\nEdited.\n"), 0o600))
+	rebuildTestIndex(t, vault)
+	t.Setenv("RHIZOME_OPENAI_API_KEY", "fake-test-api-key")
+	mismatch := "the index has other embeddings (model mismatch: have text-embedding-3-small, expected text-embedding-3-large), so run `rzm index --rebuild`"
+	require.Contains(t, status(), mismatch)
+	execRebuildTestIndex(t, vault, `DELETE FROM code_index_meta`)
+	require.Contains(t, status(), mismatch, "code without embeddings must not hide it")
+	rebuildTestIndex(t, vault, "--rebuild")
+	require.Contains(t, status(), "Search   semantic (openai text-embedding-3-large)\n")
 }

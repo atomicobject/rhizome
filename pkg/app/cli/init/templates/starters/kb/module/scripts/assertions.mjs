@@ -4,6 +4,11 @@
  *
  *   assertions.mjs apply --input <file.jsonl|file.json> [--apply] [--json]
  *   assertions.mjs apply --from-triage <unfiled-report.json> [--min-score <0..1>] [--apply] [--json]
+ *
+ * Prints what it would change. --apply writes it. Each operation is a JSON object:
+ *   { "assertion": PATH, "addConcepts": [PATH], "removeConcepts": [PATH], "status": STATUS,
+ *     "addConnections": [{ "predicate": PREDICATE, "target": PATH }] }
+ * `kb-graph.mjs schema` lists the statuses and connection predicates.
  */
 import { randomBytes } from 'node:crypto';
 import { chmodSync, existsSync, lstatSync, readdirSync, readFileSync, realpathSync, renameSync, unlinkSync, writeFileSync } from 'node:fs';
@@ -11,6 +16,7 @@ import { isAbsolute, join, posix, relative, resolve, sep } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { isDeepStrictEqual, parseArgs } from 'node:util';
 import { safeLocalPath } from './lib/locators-core.mjs';
+import { askedForHelp } from './lib/help.mjs';
 import { findFlowMappingColon, findUnquotedColon, parseModelYaml, splitFlowItems, stripInlineComment } from './lib/model-yaml.mjs';
 import { resolveRecordProductScope } from './lib/modeling-core.mjs';
 import { assertWritableBySourceOwnership } from './lib/source-ownership.mjs';
@@ -897,6 +903,7 @@ export function formatSummary(result, { triage = null } = {}) {
 }
 
 function main() {
+  if (askedForHelp(import.meta.url)) return;
   const { positionals, values } = parseArgs({
     allowPositionals: true,
     options: { input: { type: 'string' }, 'from-triage': { type: 'string' }, 'min-score': { type: 'string' }, apply: { type: 'boolean' }, json: { type: 'boolean' } },

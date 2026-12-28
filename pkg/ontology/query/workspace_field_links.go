@@ -225,6 +225,8 @@ func (e *executor) resolveWorkspaceFieldLinks(item ontology.NodeFieldState, link
 		e.eachSelectionField(set, func(field *ast.Field) {
 			key := responseKey(field)
 			switch field.Name {
+			case "__typename":
+				link[key] = field.ObjectDefinition.Name
 			case "value":
 				link[key] = value
 			case "resolved":

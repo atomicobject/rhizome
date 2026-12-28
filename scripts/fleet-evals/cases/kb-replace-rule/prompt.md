@@ -1,0 +1,1 @@
+We changed our minds: crates are now washed oldest docket date first, not in the order they arrive. Mara decided it on 14 April 2026. Replace the old decision in our knowledge base and keep the history.

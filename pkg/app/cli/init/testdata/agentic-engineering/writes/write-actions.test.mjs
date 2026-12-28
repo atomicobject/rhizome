@@ -519,3 +519,39 @@ test('write actions read a CRLF note and write it back as CRLF', () => {
   assert.match(after, /\r\n## Decisions\r\n\r\n- Board by row\r\n {2}status:: proposed\r\n/);
   assert.match(after, /^status: complete\r$/m);
 });
+
+test('id lists accept commas, and a comma in a link label is part of the label', { skip: process.platform === 'win32' && 'the fake rzm is a shell script' }, () => {
+  const root = repo();
+  const input = { title: 'Two stories', summary: 'Both.' };
+  const { edits, refused } = ok(action(root, 'effort-new', { ...input, stories: ['SPEC-9001-US1,SPEC-9001-US3'] }));
+  assert.equal(refused, undefined);
+  assert.match(edits[0].after, /#\^SPEC-9001-US1\|[\s\S]*#\^SPEC-9001-US3\|/);
+  const labelled = '[[docs/specs/experience/harbor-booking.md#^SPEC-9001-US1|Find, then book]],[[docs/specs/experience/harbor-booking.md#^SPEC-9001-US3|Pay, or leave]]';
+  assert.equal(ok(action(root, 'effort-new', { ...input, stories: labelled })).edits[0].after, edits[0].after);
+
+  const path = 'docs/specs/experience/search, ranking.md';
+  writeFileSync(join(root, path), read(root, SPEC).replaceAll('SPEC-9001', 'SPEC-9002'));
+  const byId = ok(action(root, 'effort-new', { ...input, specs: ['SPEC-9001,SPEC-9002'] }));
+  assert.match(byId.edits[0].after, /search, ranking\|SPEC-9002/);
+  const byPath = ok(action(root, 'effort-new', { ...input, specs: [SPEC, path] }));
+  assert.deepEqual(byPath.edits, byId.edits);
+});
+
+test('effort-close names each frozen story it leaves unsettled, in the preview and after applying', () => {
+  const root = repo();
+  const input = { effort: 'EFF-2026-11-09-10-01', 'carry-forward': 'Moved to an owed check by the lead' };
+  const note = /^1 frozen story stays unsettled: SPEC-9001-US1 \(ready\)\. .*--satisfy SPEC-9001-US1;/;
+  const preview = ok(action(root, 'effort-close', input));
+  assert.match(preview.notes.join('\n'), note);
+  const applied = ok(action(root, 'effort-close', { ...input, 'dry-run': false, plan: preview.plan }));
+  assert.match(applied.notes.join('\n'), note);
+  assert.deepEqual(applied.frozenNotSatisfied, ['SPEC-9001-US1']);
+  assert.match(read(root, SPEC), /### US1[\s\S]*?- status:: ready/, 'nothing is settled unasked');
+  assert.equal(ok(action(root, 'effort-close', { ...input, satisfy: 'SPEC-9001-US1' })).notes, undefined);
+
+  const effort = applied.effort.path;
+  writeFileSync(join(root, effort), read(root, effort).replace(/(## Stories In Scope \(Frozen\)\n)/, '$1\n- SPEC-9001-US99\n'));
+  const missing = ok(action(root, 'effort-close', input));
+  assert.deepEqual(missing.frozenNotSatisfied, ['SPEC-9001-US1', 'SPEC-9001-US99']);
+  assert.match(missing.notes.join('\n'), /1 frozen story is in no spec here: SPEC-9001-US99\./);
+});

@@ -70,6 +70,11 @@ func (idx *schemaMapIndex) keyLookup(entry SchemaMapType) string {
 
 func (idx *schemaMapIndex) buildRootExample(rootName string, def *ast.Definition, entry SchemaMapType) string {
 	rootCall := idx.boundedRootCall(rootName)
+	// A filter shows its shape here, where a caller reads it before writing one.
+	filterable := slices.IndexFunc(entry.Fields, func(f SchemaMapField) bool { return slices.Contains(f.IndexedFilterOps, "exists") })
+	if call, bounded := strings.CutSuffix(rootCall, ")"); bounded && entry.Root.SupportsFilters && filterable >= 0 {
+		rootCall = fmt.Sprintf("%s, filters: [{field: %q, op: exists}])", call, entry.Fields[filterable].Name)
+	}
 	leaves := idx.pickLeafSelections(def, entry.KeyField, entry.Fields, 3)
 	if len(leaves) == 0 {
 		return ""

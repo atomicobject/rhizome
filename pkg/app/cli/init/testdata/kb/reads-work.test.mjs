@@ -6,7 +6,7 @@ import { cpSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync } fr
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import test from 'node:test';
-import { isSemanticUnavailable } from '../../templates/starters/kb/module/scripts/reads/lib/kb-read.mjs';
+import { WORDS_ONLY, isSemanticUnavailable } from '../../templates/starters/kb/module/scripts/reads/lib/kb-read.mjs';
 
 const module = new URL('../../templates/starters/kb/module/', import.meta.url);
 const AsyncFunction = (async () => {}).constructor;
@@ -104,7 +104,7 @@ test('inquire asks a vault with no embedding provider for semantic recall once, 
   assert.equal(off.calls.queries.length, 1 + 1 + INQUIRE_ROOTS.length, 'type discovery, one semantic probe, one lexical read per root');
 
   assert.equal(out.recallMode, 'lexical');
-  assert.equal(out.semanticFallbackReason, 'semantic search is unavailable');
+  assert.equal(out.semanticFallbackReason, WORDS_ONLY);
   for (const name of INQUIRE_ROOTS) {
     assert.equal(out.coverage[name].recallMode, 'lexical', name);
     assert.equal(out.coverage[name].error, undefined, name);
@@ -123,7 +123,8 @@ test('disabled runtime embeddings return a code-mode failure on stderr before Gr
   assert.equal(engine.calls.semantic.length, 1);
   assert.equal(engine.calls.text.length, INQUIRE_ROOTS.length);
   assert.equal(out.recallMode, 'lexical');
-  assert.match(out.semanticFallbackReason, /embeddings not enabled/);
+  assert.equal(out.semanticFallbackReason, WORDS_ONLY);
+  assert.doesNotMatch(JSON.stringify(out), /embeddings not enabled/, 'a setting is not reported as a refused read');
 });
 
 test('inquire labels semantic-only terms lexical-fallback when the vault has no embedding provider', async (t) => {
@@ -132,7 +133,7 @@ test('inquire labels semantic-only terms lexical-fallback when the vault has no 
   assert.deepEqual(off.calls.semantic, ['source']);
   assert.equal(off.calls.text.length, INQUIRE_ROOTS.length);
   assert.equal(out.recallMode, 'lexical-fallback');
-  assert.equal(out.semanticFallbackReason, 'no note embedding provider available');
+  assert.equal(out.semanticFallbackReason, WORDS_ONLY);
   assert.equal(out.coverage.kbClaim.recallMode, 'lexical-fallback');
 });
 
@@ -487,4 +488,103 @@ test('record focus counts duplicate incoming links without fetching unrelated fi
   assert.deepEqual(result.decision, ['yes']);
   assert.equal(result.out[0].links[0].value, 'unresolved');
   assert.equal(result.coverage[name], 'complete');
+});
+
+test('follow-ups sorts open commitments by the day they are owed, and keeps to the chosen product', async (t) => {
+  const claim = (kbId, fields) => ({ kbId, headline: kbId, status: 'open', products: ['core'], ref: { notePath: 'model/f.yaml' }, owner: [{ name: 'Sam', organization: { name: 'Acme' } }], ...fields });
+  const rows = [
+    claim('late', { due: '2026-12-01' }), claim('next', { due: '2026-12-20' }), claim('soon', { validFrom: '2026-12-08', when: 'this-week' }),
+    claim('someday', { when: 'unspecified' }), claim('other', { due: '2026-12-01', products: ['side'] }), claim('shared', { due: '2026-12-02', products: ['*'], owner: [{ name: 'Lee', organization: { name: 'Secret Org', products: ['side'] } }] }),
+  ];
+  const queries = [], warnings = [];
+  const rzm = { async ontologyQuery({ query }) { queries.push(query); return { ok: true, payload: { data: { kbClaim: rows }, extensions: { warnings, typedRoots: { kbClaim: { status: 'complete' } } } } }; } };
+  const ids = (out) => [out.overdue, out.upcoming, out.undated].map((list) => list.map((row) => row.id));
+  const root = vault(t);
+
+  await assert.rejects(run(root, 'follow-ups.js', { audience: 'client' }, rzm), /unredacted team records/);
+  const all = await run(root, 'follow-ups.js', { today: '2026-12-09', owner: 'act-sam' }, rzm);
+  assert.deepEqual(ids(all), [['late', 'other', 'shared'], ['soon', 'next'], ['someday']]);
+  assert.deepEqual([all.upcoming[0].owedBy, all.upcoming[0].inferred, all.upcoming[0].owner, all.gap], ['2026-12-11', true, ['Sam, Acme'], undefined]);
+  assert.match(queries[0], /field: "ownerIds", op: eq, value: "act-sam"/);
+  // As in every other read, a product folder wins over tags, and a record without products is shared.
+  mkdirSync(join(root, 'products/side'), { recursive: true });
+  rows.push(claim('filed', { due: '2026-12-03', ref: { notePath: 'model/side/f.yaml' } }), claim('untagged', { due: '2026-12-04', products: null }));
+  warnings.push({ message: 'side/secret.md is stale' });
+  for (const scope of [{ product: 'core' }, { products: ['core'] }, { kbProducts: ['core'] }]) {
+    const out = await run(root, 'follow-ups.js', { today: '2026-12-09', ...scope }, rzm);
+    assert.deepEqual(ids(out)[0], ['late', 'shared', 'untagged']);
+    assert.deepEqual(out.overdue[1].owner, ["Lee, (another product's record)"]);
+    assert.match(out.warnings.join(), /^1 index warnings withheld/);
+  }
+  for (const scope of [{ kbProducts: ['*'] }, { product: '' }]) {
+    assert.equal(ids(await run(root, 'follow-ups.js', { today: '2026-12-09', ...scope }, rzm))[0].length, 5);
+  }
+});
+
+test('follow-ups reaches every commitment one bounded page at a time, and never calls an unproven page the end', async (t) => {
+  const claim = (kbId, owner, products, due) => ({ kbId, headline: kbId, status: 'open', due, ownerIds: [owner], products, ref: { notePath: 'model/f.yaml' }, owner: [{ name: owner, products }] });
+  const rows = [
+    ...Array.from({ length: 52 }, (_, i) => claim(`sam-${i + 1}`, 'act-sam', ['core'], '2026-12-20')), claim('sam-53', 'act-sam', ['core'], '2026-11-02'),
+    ...Array.from({ length: 50 }, (_, i) => claim(`side-${i + 1}`, 'act-ana', ['side'], '2026-12-01')), claim('ana-core', 'act-ana', ['core'], '2026-12-02'),
+  ];
+  let queries = [], report = (page) => page;
+  const rzm = { async ontologyQuery({ query }) {
+    queries.push(query);
+    const [first, offset] = ['first', 'offset'].map((name) => Number(new RegExp(`\\b${name}: (\\d+)`).exec(query)?.[1] ?? 0));
+    const owner = /field: "ownerIds", op: eq, value: "([^"]+)"/.exec(query)?.[1];
+    const matches = rows.filter((row) => !owner || row.ownerIds.includes(owner)), page = matches.slice(offset, offset + first);
+    const hasMore = matches.length > offset + first;
+    const kbClaim = report({ requestedFirst: first, returnedCount: page.length, offset, hasMore, nextOffset: hasMore ? offset + page.length : null, status: hasMore ? 'capped' : 'complete' });
+    return { ok: true, payload: { data: { kbClaim: page }, extensions: { warnings: [{ message: 'side/secret.md is stale' }], typedRoots: { kbClaim } } } };
+  } };
+  const root = vault(t);
+  const read = (input) => run(root, 'follow-ups.js', { today: '2026-12-09', ...input }, rzm);
+  const ids = (out) => [...out.overdue, ...out.upcoming, ...out.undated].map((row) => row.id);
+
+  const one = await read({ owner: 'act-sam' });
+  assert.deepEqual([ids(one).length, one.nextOffset, one.overdue], [50, 50, []]);
+  assert.match(one.gap, /"offset": 50/);
+  const two = await read({ owner: 'act-sam', offset: one.nextOffset });
+  assert.deepEqual([two.overdue.map((row) => row.id), 'nextOffset' in JSON.parse(JSON.stringify(two)), two.gap], [['sam-53'], false, undefined]);
+  assert.equal(new Set([...ids(one), ...ids(two)]).size, 53);
+  assert.equal(queries.length, 2, 'one read per call');
+
+  const none = await read({ owner: 'act-ana', kbProducts: ['core'] });
+  assert.deepEqual([ids(none), none.nextOffset], [[], 50]);
+  assert.match(none.gap, /even if this page is empty/);
+  assert.match(none.warnings.join(), /^1 index warnings withheld/);
+  assert.doesNotMatch(JSON.stringify(none), /side|act-ana/);
+  assert.deepEqual(ids(await read({ owner: 'act-ana', kbProducts: ['core'], offset: 50 })), ['ana-core']);
+
+  for (const page of [undefined, { status: 'unknown_candidate_bound', nextOffset: null }, { status: 'capped', nextOffset: 50 }]) {
+    report = () => page;
+    const stuck = await read({ owner: 'act-sam', offset: 50 });
+    assert.equal(stuck.nextOffset, undefined);
+    assert.match(stuck.gap, /incomplete/);
+  }
+
+  queries = [];
+  for (const offset of [null, -1, 1.5, '50', '0) { kbId } x: kbClaim(first: 5000', NaN]) await assert.rejects(read({ offset }), /offset must be a whole number/);
+  assert.equal(queries.length, 0);
+});
+
+test('areas.js shows no text of a client Area whose cited claim became restricted', async (t) => {
+  const area = { path: 'areas/a.md', title: 'A', kbId: 'a', parent: null, concepts: [{ path: 'concepts/c.md' }], domains: [], products: [], summarizedAt: '2026-11-15T00:00:00Z', content: '## Summary\n\nThe secret cap is nine.\n\n## Findings\n\n- The secret cap ([[assertions/a-1]]).\n', findingsSection: { citedAssertions: [{ path: 'assertions/a-1.md' }] } };
+  const read = async (audience, sensitivity) => {
+    const claim = { path: 'assertions/a-1.md', kbId: 'a-1', headline: 'The secret cap is nine', kind: 'fact', sensitivity, tags: [], memberConcepts: [{ path: 'concepts/c.md' }], supersededBy: [] };
+    const ontologyQuery = async ({ query }) => {
+      const data = {};
+      if (query.startsWith('{ area(')) data.area = [{ ...area, audience }];
+      else if (query.includes('resolve(ref:')) for (const [, alias] of query.matchAll(/(r\d+): resolve\(/g)) data[alias] = { found: true, path: claim.path, resolvedType: 'Assertion' };
+      else if (query.startsWith('{ r: assertion(')) data.r = [claim];
+      else for (const [, alias] of query.matchAll(/(\w+): groupCounts/g)) data[alias] = { total: 1, truncated: false, groups: alias === 'live' ? [{ values: [['areas/a.md'], ['live'], [], []], count: 1 }] : [] };
+      return { ok: true, payload: { data } };
+    };
+    return JSON.stringify(await run(vault(t), 'areas.js', { area: area.path }, { ontologyQuery }));
+  };
+  assert.match(await read('client', null), /secret cap/);
+  assert.match(await read('team', 'leadership'), /secret cap/);
+  const hidden = await read('client', 'leadership');
+  assert.doesNotMatch(hidden, /secret cap/);
+  assert.match(hidden, /claims this audience cannot see/);
 });

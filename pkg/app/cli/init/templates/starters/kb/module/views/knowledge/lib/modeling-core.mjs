@@ -60,6 +60,9 @@ export const CLAIM_KINDS = Object.freeze([
   "specimen",
   "falsifier",
   "relation",
+  "follow-up",
+  "question",
+  "risk",
 ]);
 
 export const RULE_KINDS = Object.freeze([
@@ -156,7 +159,7 @@ const CHALLENGING_PREDICATES = new Set([
   "blocks",
 ]);
 const SUPPORTING_PREDICATES = new Set(["supports", "refines", "verifies"]);
-const CLOSED_STATUSES = new Set([
+export const CLOSED_STATUSES = new Set([
   "resolved",
   "closed",
   "settled",
@@ -184,7 +187,7 @@ const CLOSED_STATUS_PREFIXES = [
   "withdrawn-",
   "retracted-",
 ];
-const RESTRICTED_SENSITIVITIES = new Set([
+export const RESTRICTED_SENSITIVITIES = new Set([
   "internal",
   "team-only",
   "team_only",
@@ -207,8 +210,8 @@ const CHALLENGING_LEGACY_RELATIONS = new Set([
   "contradicted-by",
   "contradicted_by",
 ]);
-const PASSING_EVAL_STATUSES = new Set(["passing", "pass", "passed", "verified", "ok", "green"]);
-const FAILING_EVAL_STATUSES = new Set(["failing", "fail", "failed", "error", "red"]);
+export const PASSING_EVAL_STATUSES = new Set(["passing", "pass", "passed", "verified", "ok", "green"]);
+export const FAILING_EVAL_STATUSES = new Set(["failing", "fail", "failed", "error", "red"]);
 const AGENT_OR_MCP_SURFACES = new Set([
   "agent",
   "autonomous_agent",
@@ -216,7 +219,7 @@ const AGENT_OR_MCP_SURFACES = new Set([
   "mcp_server",
   "mcp_tool",
 ]);
-const PK_KEY_ROLES = new Set(["pk", "primary", "primary_key", "composite_pk"]);
+export const PK_KEY_ROLES = new Set(["pk", "primary", "primary_key", "composite_pk"]);
 const OWNED_ROOT_DIRS = new Set(["assertions", "sources", "concepts", "artifacts", "model"]);
 
 // ---------------------------------------------------------------------------
@@ -381,7 +384,7 @@ function isClaimGrounded(claim) {
   return false;
 }
 
-const INACTIVE_DECISION_STATUSES = new Set([
+export const INACTIVE_DECISION_STATUSES = new Set([
   "draft",
   "proposed",
   "candidate",

@@ -3,9 +3,12 @@ package agentcode
 import (
 	"context"
 	"encoding/json"
+	"fmt"
 	"maps"
 	"slices"
+	"strings"
 	"sync"
+	"time"
 
 	moduleactions "github.com/atomicobject/rhizome/pkg/app/actions"
 	"github.com/atomicobject/rhizome/pkg/app/validationrun"
@@ -62,11 +65,23 @@ type executionOutcomeRecorder struct {
 	inFlight map[string]string
 	buf      outcomeEvidenceBuffer
 	denial   string
+	// started, running and finished tell a deadline error where the time went.
+	started  int
+	running  map[string]runningCall
+	finished map[string]int
+}
+
+type runningCall struct {
+	op    string
+	order int
+	since time.Time
 }
 
 func newExecutionOutcomeRecorder() *executionOutcomeRecorder {
 	return &executionOutcomeRecorder{
 		inFlight: map[string]string{},
+		running:  map[string]runningCall{},
+		finished: map[string]int{},
 		buf:      outcomeEvidenceBuffer{limit: maxBufferedOutcomeEvents},
 	}
 }
@@ -148,6 +163,44 @@ func actionPayloadStatus(payload any) string {
 		}
 	}
 	return ""
+}
+
+func (r *executionOutcomeRecorder) beginCall(id, op string) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	r.started++
+	r.running[id] = runningCall{op: camelCase(op), order: r.started, since: time.Now()}
+}
+
+func (r *executionOutcomeRecorder) endCall(id string) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	r.finished[r.running[id].op]++
+	delete(r.running, id)
+}
+
+// deadlineMessage names what finished and what was still waiting, so the
+// caller can tell a slow operation from a slow script or too much work.
+func (r *executionOutcomeRecorder) deadlineMessage(timeout time.Duration) string {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	message := fmt.Sprintf("execution exceeded its %s deadline; --timeout sets a longer one.", timeout)
+	var parts []string
+	for _, op := range slices.Sorted(maps.Keys(r.finished)) {
+		parts = append(parts, fmt.Sprintf("%s ×%d", op, r.finished[op]))
+	}
+	if len(parts) > 0 {
+		message += " Finished: " + strings.Join(parts, ", ") + "."
+	}
+	waiting := slices.SortedFunc(maps.Values(r.running), func(a, b runningCall) int { return a.order - b.order })
+	if len(waiting) == 0 {
+		return message + " No Rhizome operation was waiting; the script itself was still running."
+	}
+	parts = nil
+	for _, call := range waiting {
+		parts = append(parts, fmt.Sprintf("%s (call %d, %s)", call.op, call.order, time.Since(call.since).Round(100*time.Millisecond)))
+	}
+	return message + " Still waiting: " + strings.Join(parts, ", ") + "."
 }
 
 func (r *executionOutcomeRecorder) beginWrite(id, op string) {

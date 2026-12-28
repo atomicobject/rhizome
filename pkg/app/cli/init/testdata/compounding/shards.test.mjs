@@ -1,16 +1,17 @@
 // Review, lookup, and maintenance of context shards, against a scratch Git
 // repository. Every proposal and person below is synthetic.
 import assert from "node:assert/strict";
-import { execFileSync } from "node:child_process";
+import { execFileSync, spawnSync } from "node:child_process";
 import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { test } from "node:test";
+import { fileURLToPath } from "node:url";
 import { scratchRepo } from "./fakes.mjs";
 
 const scripts = new URL("../../templates/starters/compounding/module/scripts/", import.meta.url);
 const { globRegExp, loadShards, parseShard, approvedHash, titleOf } = await import(new URL("lib/shards.mjs", scripts));
 const { run } = await import(new URL("shards.mjs", scripts));
-const { lookup } = await import(new URL("lookup.mjs", scripts));
+const { lookup, rankByWords } = await import(new URL("lookup.mjs", scripts));
 
 const user = { found: true, typeName: "Person", path: "docs/people/pat-example.md", title: "Pat Example" };
 const git = (root, ...args) => execFileSync("git", args, { cwd: root, encoding: "utf8" });
@@ -56,7 +57,7 @@ test("a title that is cut at a word says so", () => {
 test("task lookup skips search until there is a shard to rank", () => {
   const root = scratchRepo();
   const search = () => assert.fail("nothing to rank");
-  const empty = { shards: [], omitted: 0, withheld: [] };
+  const empty = { shards: [], omitted: 0, withheld: [], stored: 0 };
   assert.deepEqual(lookup({ root, task: "busy timeout", search }), empty);
 
   const dir = join(root, "docs/memory/context-shards");
@@ -66,39 +67,42 @@ test("task lookup skips search until there is a shard to rank", () => {
   assert.deepEqual(lookup({ root, task: "busy timeout", search }), empty);
 });
 
+// One more than lookup returns at once: with fewer, a task lists them all without a search.
+const SEARCHED = Array.from({ length: 6 }, (_, k) => proposal(`k-${k + 1}`));
+
 test("task lookup omits a shard retired while search runs", () => {
-  const { root, sm } = repo([proposal("k-1")]);
-  const { approved } = sm("approve", "k-1", "--confirm-publish");
-  const [shard] = loadShards(root);
+  const { root, sm } = repo(SEARCHED);
+  const [approved] = SEARCHED.map((p) => sm("approve", p.cluster, "--confirm-publish").approved);
+  const shard = loadShards(root).find((s) => s.path === approved);
   const search = () => {
     sm("retire", approved, "--expect", shard.contentHash, "--reason", "no longer applies");
     return [approved];
   };
-  assert.deepEqual(lookup({ root, task: "busy timeout", search }), { shards: [], omitted: 0, withheld: [] });
+  assert.deepEqual(lookup({ root, task: "busy timeout", search }), { shards: [], omitted: 0, withheld: [], stored: 5 });
   assert.equal(existsSync(join(root, approved)), false);
 });
 
 test("task lookup searches once and checks ranked shards for staleness", () => {
-  const { root, sm } = repo([proposal("k-1")]);
-  const { approved } = sm("approve", "k-1", "--confirm-publish");
+  const { root, sm } = repo(SEARCHED);
+  const [approved] = SEARCHED.map((p) => sm("approve", p.cluster, "--confirm-publish").approved);
   const calls = [];
   const search = (dir, task) => {
     calls.push([dir, task]);
     return task === "busy timeout" ? [approved] : [];
   };
   const files = ["pkg/store/db.go"];
-  const hit = lookup({ root, files, search });
+  const hit = lookup({ root, files, search }).shards.find((s) => s.path === approved);
   assert.deepEqual(calls, []);
-  assert.equal(hit.shards[0].path, approved);
-  assert.deepEqual(lookup({ root, task: "unrelated", search }), { shards: [], omitted: 0, withheld: [] });
+  assert.ok(hit);
+  assert.deepEqual(lookup({ root, task: "unrelated", search }), { shards: [], omitted: 0, withheld: [], stored: 6 });
   assert.deepEqual(lookup({ root, task: "busy timeout", search }), {
-    shards: [{ ...hit.shards[0], reasons: ["matches the task"] }], omitted: 0, withheld: [],
+    shards: [{ ...hit, reasons: ["matches the task"] }], omitted: 0, withheld: [], stored: 6,
   });
 
   writeFileSync(join(root, files[0]), "package store\n\nconst Default = 30\n");
   git(root, "add", files[0]);
   assert.deepEqual(lookup({ root, task: "busy timeout", search }), {
-    shards: [], omitted: 0, withheld: [{ path: approved, reason: "files it depends on changed since verification" }],
+    shards: [], omitted: 0, withheld: [{ path: approved, reason: "files it depends on changed since verification" }], stored: 6,
   });
   assert.deepEqual(calls, [[root, "unrelated"], [root, "busy timeout"], [root, "busy timeout"]]);
 });
@@ -280,4 +284,56 @@ test("lookup returns rules first, at most five, and shards with no patterns ever
   assert.deepEqual(lookup({ root, files: ["docs/store.md"] }).shards.map((s) => s.statement), ["Every package logs through the store logger."]);
   const viaCommand = lookup({ root, command: "cd pkg && sed -n 1,5p store/db.go" });
   assert.equal(viaCommand.shards.length, 5);
+});
+
+test("a task lookup lists a small store whole, ranks by shared words when search fails, and says when there are no shards", { skip: process.platform === "win32" && "the fake rzm is a shell script" }, () => {
+  const { root, sm } = repo(Array.from({ length: 7 }, (_, k) => proposal(`k-${k}`, k ? {} : { statement: "The card reader takes whole 50 cents only.", appliesTo: ["pkg/store/db.go"] })));
+  const rzm = join(root, "fake-rzm");
+  writeFileSync(rzm, "#!/bin/sh\necho 'Error: index mismatch: unable to open database file' >&2\necho 'Usage:' >&2\necho '  rzm search [query] [flags]' >&2\nexit 1\n", { mode: 0o755 });
+  const cli = (...argv) => {
+    const r = spawnSync(process.execPath, [fileURLToPath(new URL("lookup.mjs", scripts)), ...argv], { cwd: root, encoding: "utf8", env: { ...process.env, RZM: rzm } });
+    assert.equal(r.status, 0, r.stderr);
+    assert.equal(r.stderr, "");
+    return r.stdout;
+  };
+  const save = (...clusters) => {
+    for (const c of clusters) sm("approve", c, "--confirm-publish");
+    git(root, "add", "-A");
+    git(root, "commit", "-qm", "approve");
+  };
+  assert.match(cli("--files", "pkg/store/db.go"), /^This repository has no context shards yet/);
+
+  save("k-0", "k-1");
+  assert.match(cli("--files", "docs/store.md"), /^No current context shards match\. The repository has 2; --task "TEXT" finds/);
+  const small = cli("--task", "Give members ten percent off");
+  assert.match(small, /card reader takes whole 50 cents/);
+  assert.match(small, /every current context shard in this repository/);
+  assert.doesNotMatch(small, /search failed/, "a small store needs no search");
+
+  save("k-2", "k-3", "k-4", "k-5", "k-6");
+  const ranked = cli("--task", "Round prices for the card readers");
+  assert.match(ranked, /^\(search failed: index mismatch: unable to open database file; /);
+  assert.deepEqual(ranked.match(/^- .*/gm).length, 1);
+  assert.match(ranked, /card reader takes whole 50 cents/);
+  assert.doesNotMatch(ranked, /Usage|No current context shards match/);
+  assert.deepEqual(rankByWords([["a", "The prices are set by the dock."], ["b", "The dock opens at noon."]].map(([path, statement]) => ({ path, statement, why: "", target: null, appliesTo: [], commands: [] })), "Round the price"), ["a"], "endings and common words do not count");
+  assert.deepEqual(rankByWords(["a", "b"].map((path) => ({ path, statement: "The store keeps notes.", why: "", target: null, appliesTo: [], commands: [] })), "Update the store"), ["a", "b"], "a word every shard uses still matches");
+  const none = cli("--task", "Translate the glossary");
+  assert.match(none, /None of the 7 context shards shares a telling word with the task; read docs\/memory\/context-shards\//);
+  assert.doesNotMatch(none, /No current context shards match/);
+  assert.deepEqual(lookup({ root, task: "anything", search: () => [] }).shards, [], "a search that ran and found nothing is a real miss");
+});
+
+test("word fallback keeps weakly matched rules first and pages through every match", () => {
+  const facts = Array.from({ length: 11 }, (_, n) => proposal(`dock-${n}`, {
+    kind: "fact", statement: `Dock ${n} uses a card reader.`,
+  }));
+  const rule = proposal("limit", { statement: "Keep dock gates shut." });
+  const { root, sm } = repo([...facts, rule]);
+  const paths = [...facts, rule].map((p) => sm("approve", p.cluster, "--confirm-publish").approved);
+  const search = () => { throw new Error("index unavailable"); };
+  const pages = [0, 5, 10].map((skip) => lookup({ root, task: "dock card reader", skip, search }));
+  assert.equal(pages[0].shards[0].kind, "rule");
+  assert.deepEqual(pages.map((p) => p.omitted), [7, 2, 0]);
+  assert.deepEqual(pages.flatMap((p) => p.shards.map((s) => s.path)).sort(), paths.sort());
 });

@@ -156,7 +156,8 @@ func (commandOptions *indexInvocationOptions) runResolvedIndexCommand(
 	if err := resolved.ValidateEmbeddingsProvider(); err != nil {
 		return err
 	}
-	if err := ensureEmbeddingCredentials(cmd.Context(), resolved.Local, os.Stdin, cmd.ErrOrStderr()); err != nil {
+	// Without a key the run still indexes everything but the embeddings, and says so.
+	if err := ensureEmbeddingCredentials(cmd.Context(), resolved.Local, os.Stdin, cmd.ErrOrStderr()); err != nil && !errors.Is(err, ErrEmbeddingCredentialsMissing) {
 		return err
 	}
 	run := func() error {

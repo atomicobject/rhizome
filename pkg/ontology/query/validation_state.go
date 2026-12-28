@@ -134,6 +134,8 @@ func (e *executor) resolveValidationCheckSelectionSet(ctx context.Context, gener
 		}
 		key := responseKey(field)
 		switch field.Name {
+		case "__typename":
+			out[key] = field.ObjectDefinition.Name
 		case "name":
 			out[key] = check.Name
 		case "ok":
@@ -230,6 +232,8 @@ func (e *executor) resolveValidationIssueSelectionSet(issue validationIssue, set
 		}
 		key := responseKey(field)
 		switch field.Name {
+		case "__typename":
+			out[key] = field.ObjectDefinition.Name
 		case "issueKey":
 			out[key] = issue.IssueKey
 		case "check":

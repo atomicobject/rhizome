@@ -74,7 +74,7 @@ func (e *ErrFutureSchema) Error() string {
 		return fmt.Sprintf("personal-state database newer than this rhizome build (have %d, support %d); upgrade rhizome", e.Current, e.Supported)
 	}
 	return fmt.Sprintf(
-		"database newer than this rhizome build for domain %q (have %d, support %d); upgrade rhizome or run `rzm index --rebuild`",
+		"this rzm is older than the index, which a newer rzm wrote (%s schema %d; this build reads up to %d). Run `rzm update`, or use the rzm that wrote it. Until then, read the note files themselves and leave the index as it is",
 		e.Domain, e.Current, e.Supported,
 	)
 }

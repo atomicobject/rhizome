@@ -489,6 +489,7 @@ type Deps struct {
 	ExactNoteTags           func(context.Context, []string) ([]semdb.NoteTagRow, error)
 	PathOwner               func(string) PathOwner
 	SemanticSearcher        SemanticSearcher
+	SemanticErr             error // why semantic search cannot answer; only semantic roots fail with it
 	NoteSearcher            NoteSearcher
 	OntologyRuntime         OntologyRuntimeProvider
 	CodeRuntime             CodeRuntimeProvider

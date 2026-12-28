@@ -43,8 +43,7 @@ func ensureEmbeddingCredentials(ctx context.Context, cfg *repoconfig.LocalConfig
 // ensureEmbeddingCredentialsWithSession applies the per-need policy: satisfied
 // needs pass, skipped needs hint without prompting, and unresolved needs
 // prompt once when the session is interactive. Any need still missing after
-// the pass fails with ErrEmbeddingCredentialsMissing so the caller does not
-// proceed into a half-configured index run.
+// the pass fails with ErrEmbeddingCredentialsMissing.
 func ensureEmbeddingCredentialsWithSession(session *credentials.Session, needs []credentials.Need, out io.Writer) error {
 	var missing []string
 	missingTeamCovered := false

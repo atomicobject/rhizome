@@ -400,6 +400,8 @@ func (e *executor) resolveLeanWorkspaceSelectionSet(projection *ontology.NodePro
 	e.eachSelectionField(set, func(field *ast.Field) {
 		key := responseKey(field)
 		switch field.Name {
+		case "__typename":
+			out[key] = field.ObjectDefinition.Name
 		case "source":
 			out[key] = projection.SourceContent()
 		case "fields":

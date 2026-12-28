@@ -45,6 +45,15 @@ func BuildValidationResult(
 	if err != nil {
 		return ValidationResult{}, err
 	}
+	for i := range outcomes {
+		// An identifier repair reaches every note that uses it, so it takes no path.
+		if outcomes[i].RemediationCommand == "" || outcomes[i].Check == "identifiers" {
+			continue
+		}
+		for _, scopePath := range suite.ScopePaths {
+			outcomes[i].RemediationCommand += " " + validate.QuoteScopePath(scopePath)
+		}
+	}
 	suite.SelectedChecks = slices.Clone(effective)
 	suite.Checks = checks
 	if blocked {

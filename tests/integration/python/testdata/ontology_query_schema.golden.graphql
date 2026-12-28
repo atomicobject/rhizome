@@ -659,6 +659,7 @@ interface Note implements Node {
   updatedAt: DateTime
   """Published validation issues on the record's note, or on its node for an embedded record; 0 before validation publishes. Interfaces declare it only when every implementor does."""
   issueCount: Int!
+  notePath: String!
 }
 
 interface NoteNode implements Node & Note {
@@ -688,6 +689,7 @@ interface NoteNode implements Node & Note {
   updatedAt: DateTime
   """Published validation issues on the record's note, or on its node for an embedded record; 0 before validation publishes. Interfaces declare it only when every implementor does."""
   issueCount: Int!
+  notePath: String!
 }
 
 """
@@ -720,6 +722,7 @@ type UntypedNote implements Node & Note & NoteNode {
   updatedAt: DateTime
   """Published validation issues on the record's note, or on its node for an embedded record; 0 before validation publishes. Interfaces declare it only when every implementor does."""
   issueCount: Int!
+  notePath: String!
 }
 
 """
@@ -874,6 +877,7 @@ type Conversation implements NoteNode & Node & Note {
   updatedAt: DateTime
   """Published validation issues on the record's note, or on its node for an embedded record; 0 before validation publishes. Interfaces declare it only when every implementor does."""
   issueCount: Int!
+  notePath: String!
 }
 
 type Decision implements NoteNode & Node & Note {
@@ -904,6 +908,7 @@ type Decision implements NoteNode & Node & Note {
   updatedAt: DateTime
   """Published validation issues on the record's note, or on its node for an embedded record; 0 before validation publishes. Interfaces declare it only when every implementor does."""
   issueCount: Int!
+  notePath: String!
 }
 
 type DetailsSection implements Section & Node {
@@ -978,6 +983,7 @@ type Meeting implements NoteNode & Node & Note {
   updatedAt: DateTime
   """Published validation issues on the record's note, or on its node for an embedded record; 0 before validation publishes. Interfaces declare it only when every implementor does."""
   issueCount: Int!
+  notePath: String!
 }
 
 type Person implements NoteNode & Node & Note {
@@ -1011,6 +1017,7 @@ type Person implements NoteNode & Node & Note {
   updatedAt: DateTime
   """Published validation issues on the record's note, or on its node for an embedded record; 0 before validation publishes. Interfaces declare it only when every implementor does."""
   issueCount: Int!
+  notePath: String!
 }
 
 type Project implements NoteNode & Node & Note {
@@ -1048,6 +1055,7 @@ type Project implements NoteNode & Node & Note {
   updatedAt: DateTime
   """Published validation issues on the record's note, or on its node for an embedded record; 0 before validation publishes. Interfaces declare it only when every implementor does."""
   issueCount: Int!
+  notePath: String!
 }
 
 type RequirementsSection implements Section & Node {
@@ -1104,6 +1112,7 @@ type Spec implements NoteNode & Node & Note {
   updatedAt: DateTime
   """Published validation issues on the record's note, or on its node for an embedded record; 0 before validation publishes. Interfaces declare it only when every implementor does."""
   issueCount: Int!
+  notePath: String!
 }
 
 type StoriesSection implements Section & Node {
@@ -1154,6 +1163,7 @@ type Team implements NoteNode & Node & Note {
   updatedAt: DateTime
   """Published validation issues on the record's note, or on its node for an embedded record; 0 before validation publishes. Interfaces declare it only when every implementor does."""
   issueCount: Int!
+  notePath: String!
 }
 
 type UserStory implements Section & Node {

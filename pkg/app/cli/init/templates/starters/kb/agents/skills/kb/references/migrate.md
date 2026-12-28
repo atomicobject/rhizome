@@ -37,7 +37,7 @@ If none of these exist, no migration is needed—normal `rzm init --add-addon kb
 3. **Verify the migrated Knowledge Base:**
    ```bash
    rzm validate ontology
-   rzm kb check
+   node .rhizome/modules/kb/scripts/check.mjs   # `rzm kb check` runs the same script once the repository is trusted
    node .rhizome/modules/kb/scripts/verify-quotes.mjs --strict
    ```
    Also run `rzm agent ontology-query --query '{ kbItem(first: 1) { kbId } assertion(first: 1) { kbId headline } }'` to confirm both the Markdown spine and YAML `RECORD` graph query cleanly via `kbId`. Note that the underlying YAML and frontmatter key stays `id`—no authored files need key renames.

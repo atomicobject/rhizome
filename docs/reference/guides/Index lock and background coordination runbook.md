@@ -91,7 +91,7 @@ Heartbeats and release verify the full ownership token. Metadata creation, stale
 
 ## Recovery runbook
 
-1. `rzm index --status` first: it names the runtime, its current job, and the lock holder.
+1. `rzm index --status` first (`rzm status` is the short version): it names the runtime, its current job, and the lock holder.
 2. Runtime present and healthy but a job seems stuck: `rzm stop` (headless: forced after 10 s), then rerun `rzm index`.
 3. Waiting on a one-shot holder (`cli/validate`, `cli/edit`, `cli/index`): let it finish or stop that process; the waiter continues automatically.
 4. `ErrForeignRuntime` on a lock: confirm no Rhizome process is running for the vault on any host that shares the directory, then delete the named lock file. This is the only case that needs manual lock surgery.

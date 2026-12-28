@@ -35,6 +35,8 @@ type Locations struct {
 	// ResultFile is a prompt run's $RZM_TASK_RESULT_FILE (SPEC-0127 US14);
 	// checks have none.
 	ResultFile string `json:"-"`
+	// Previous says how the task's latest run ended; tests have none.
+	Previous string `json:"-"`
 }
 
 func (l Locations) env() []string {

@@ -285,6 +285,8 @@ func (e *executor) resolveLocalGraphSelectionSet(ctx context.Context, source ont
 		}
 		key := responseKey(current)
 		switch current.Name {
+		case "__typename":
+			out[key] = current.ObjectDefinition.Name
 		case "nodes":
 			nodes := make([]any, 0, len(result.Nodes))
 			for _, node := range result.Nodes {
@@ -317,6 +319,8 @@ func (e *executor) emptyLocalGraphSelectionSet(set ast.SelectionSet, path []stri
 		}
 		key := responseKey(field)
 		switch field.Name {
+		case "__typename":
+			out[key] = field.ObjectDefinition.Name
 		case "nodes", "edges":
 			out[key] = []any{}
 		case "truncated":
@@ -339,6 +343,8 @@ func (e *executor) resolveLocalGraphNodeSelectionSet(node noderead.GraphEndpoint
 		}
 		key := responseKey(field)
 		switch field.Name {
+		case "__typename":
+			out[key] = field.ObjectDefinition.Name
 		case "id":
 			out[key] = node.ID
 		case "ref":
@@ -379,6 +385,8 @@ func (e *executor) resolveLocalGraphEdgeSelectionSet(edge noderead.GraphReadEdge
 		}
 		key := responseKey(field)
 		switch field.Name {
+		case "__typename":
+			out[key] = field.ObjectDefinition.Name
 		case "source":
 			out[key] = edge.Source
 		case "target":

@@ -38,14 +38,15 @@ func shouldRetryIndexWithFreshRebuild(err error) bool {
 	if err == nil {
 		return false
 	}
+	// A newer rzm wrote this index: updating reads it, a rebuild discards it.
+	var future *migration.ErrFutureSchema
+	if errors.As(err, &future) {
+		return false
+	}
 	if sqliteutil.IsCorruptError(err) || semdb.IsSchemaIncompatibleError(err) {
 		return true
 	}
 
-	var future *migration.ErrFutureSchema
-	if errors.As(err, &future) {
-		return true
-	}
 	var missing *migration.ErrMissingStep
 	if errors.As(err, &missing) {
 		return true

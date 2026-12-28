@@ -216,6 +216,9 @@ func BackgroundPrompt(def Definition, loc Locations, check CheckResult, ref, bra
 
 func writeLocations(b *strings.Builder, loc Locations, check CheckResult) {
 	fmt.Fprintf(b, "Locations:\n- Main checkout: %s\n- This task's private data folder: %s\n\n", loc.MainCheckout, loc.DataDir)
+	if loc.Previous != "" {
+		b.WriteString(loc.Previous + "\n\n")
+	}
 	if check.Summary != "" || check.Context != "" {
 		b.WriteString("The pre-flight check found:\n")
 		if check.Summary != "" {

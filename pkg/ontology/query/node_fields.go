@@ -165,6 +165,8 @@ func (e *executor) resolveNoteAuthoredField(ctx context.Context, node *noteRecor
 			return e.recordUpdatedAt(node.Path), true
 		case recordFieldIssueCount:
 			return e.recordIssueCount(ontology.NodeRef{NotePath: node.Path, Kind: ontology.NodeKindNote}), true
+		case recordFieldNotePath:
+			return node.Path, true
 		}
 		typeName := strings.TrimSpace(node.TypeName)
 		if typeName == "" {

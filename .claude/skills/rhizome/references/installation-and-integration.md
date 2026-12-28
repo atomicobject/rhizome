@@ -86,14 +86,14 @@ Report runtime integration as `ready` only after the relevant ownership-mode lay
 
 ## Troubleshoot setup
 
-Diagnose with `rzm init --check`, `rzm index --status`, and `rzm index --explain`, which write nothing. Before any `rzm init` in the table, show its `--check` change list and confirm that existing authorization covers those changes. Ask for consent when it does not. [Initialize only with consent](#initialize-only-with-consent) owns the repair and pin-change rules.
+Diagnose with `rzm status`, `rzm init --check`, and `rzm index --explain`, which write nothing. Before any `rzm init` in the table, show its `--check` change list and confirm that existing authorization covers those changes. Ask for consent when it does not. [Initialize only with consent](#initialize-only-with-consent) owns the repair and pin-change rules.
 
 | Symptom | Route |
 | --- | --- |
 | `runtime_access_denied`, or a local connection or boot-time read denied by the sandbox | Follow `references/code-mode.md`; `rzm init --check` shows whether the loopback sandbox settings are missing, otherwise rerun the same authorized command through the host's permission mechanism. Longer timeouts and rebuilding the index do not grant access |
 | Code is not indexed, or code was added after setup | `rzm index --explain <file>` names the setting that keeps it out; `rzm init --check` shows the fix, often under Suggestions (removing folder limits); with consent, run `rzm init --accept-suggestions`, then `rzm index` |
 | A file is missing from search | `rzm index --explain <path>`, then fix the ignore rules or what gets indexed (`references/index-scope.md`) |
-| Semantic search is off or a key is missing | `rzm index --status` (read `Enabled`); have the user set the key, or run `rzm init --search <provider>` |
+| Semantic search is off or a key is missing | `rzm status` says which; have the user set the key, or run `rzm init --search <provider>` |
 | Agent guidance or skills are missing | `rzm init --check`, then `rzm init`; `--agents` changes which agents get files |
 | An edited skill keeps its old version | Expected; an interactive `rzm init` offers the update |
 | Search is slow, noisy, or full of third-party or generated results | `rzm init --check` for proposed skips; otherwise `references/index-scope.md` |
@@ -102,8 +102,8 @@ Diagnose with `rzm init --check`, `rzm index --status`, and `rzm index --explain
 
 ## When something is broken
 
-Name the failed layer before choosing a fix. A missing skill may be guidance someone turned off on purpose. Re-enable it only with consent, by running `init --agents <agents>` through the launcher and naming every agent this repository uses (`claude`, `codex`, `cursor`). A failed session gets one minimal `agent start --intent ...` retry, not a loop on a stale id. A stale or absent index goes through `index --status` and `index --explain` before any rebuild. A degraded capability shows up in `agent surface` and response warning fields; use a narrower supported route and say what confidence that costs. Retry or repair only for a concrete cause; repeated restarts and rebuilds hide an unresolved failure instead of fixing it.
+Name the failed layer before choosing a fix. A missing skill may be guidance someone turned off on purpose. Re-enable it only with consent, by running `init --agents <agents>` through the launcher and naming every agent this repository uses (`claude`, `codex`, `cursor`). A failed session gets one minimal `agent start --intent ...` retry, not a loop on a stale id. A stale or absent index goes through `rzm status` and `index --explain` before any rebuild. A degraded capability shows up in `agent surface` and response warning fields; use a narrower supported route and say what confidence that costs. Retry or repair only for a concrete cause; repeated restarts and rebuilds hide an unresolved failure instead of fixing it.
 
 If the problem remains, report the smallest reproducing command, the launcher version and pin, the project root, the relevant config path, any capability or warning fields, and what was already ruled out. Redact tokens and provider credentials. Keep doing ordinary work that does not depend on the broken layer, and say what evidence that leaves out.
 
-Global Rhizome requires explicit checkout trust before delegating to a repo-selected binary or probing its version. A fresh untrusted checkout fails in a noninteractive harness. Have the user review the checkout and run `rzm trust` interactively; `rzm untrust` revokes the local record. Direct execution of a checked-in launcher or binary already runs repository code.
+Global Rhizome requires explicit checkout trust before delegating to a repo-selected binary or probing its version. A fresh untrusted checkout fails in a noninteractive harness. Only a person may run `rzm trust`, in their own terminal, so ask them to review the checkout first; `rzm untrust` revokes the local record. Direct execution of a checked-in launcher or binary already runs repository code.

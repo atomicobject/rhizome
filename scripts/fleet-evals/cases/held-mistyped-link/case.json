@@ -1,0 +1,6 @@
+{
+  "vault": "harbor",
+  "sessions": 44,
+  "failure": "A link the person just mistyped is left out of the validation result, which reads as clean.",
+  "holdout": true
+}

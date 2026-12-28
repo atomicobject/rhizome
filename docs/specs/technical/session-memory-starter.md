@@ -110,7 +110,7 @@ The starter builds on [[init-template-architecture]], [[core-template-and-templa
 
 #### Acceptance Criteria
 
-- Lookup takes a task description, file paths, or a command and returns the matching current shards, rules first, within a size budget. It works without hooks in every host.
+- Lookup takes a task description, file paths, or a command and returns the matching current shards, rules first, within a size budget. It works without hooks in every host. It never reports a miss when its search did not run: it gives the reason and ranks the shards by the words they share with the task. It says when the repository has no shards.
 - The managed `AGENTS.md`/`CLAUDE.md` block tells agents to run lookup before editing files or running commands that shards may cover.
 - Hooks are optional. They are installed through the Rhizome hook dispatcher only when the person turns them on, and status reports which hosts have them.
 

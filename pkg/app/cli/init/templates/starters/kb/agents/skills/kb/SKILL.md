@@ -17,17 +17,18 @@ Even a short answer must keep any condition, prohibition, exception or open deci
 - **Known item** (what happened at a step, is it fixed, what replaced a decision): `trace.js` below. Read “Current decisions and open questions” in `references/inquire.md` when history, open questions or impact matter.
 - **Anything more open** (a briefing, pattern, what-if, plan, critique, comparison or estimate): read `references/investigate.md` before searching. As you read, note what each decision requires, forbids or leaves open. Check the final recommendation against those notes, even in a short handoff.
 
-Separate what was agreed from what people actually do. A conflicting practice alone cannot revoke a decision.
+Lead with the answer the evidence supports, then say whether anyone formally decided it. Separate what was agreed from what people actually do. A conflicting practice alone cannot revoke a decision.
 
 Set the audience, product and time period first. For clients use only audience-filtered reads with `"audience":"client"` and the selected product. Withhold uncertain IDs, excerpts and diagnostics. For client, multi-product or unfamiliar scopes use `references/inquire.md`. For one known citation use the resolver below.
 
-Three team-only commands cover most reads. Run each as `rzm agent code execute --inline --input '<json>' < .rhizome/modules/kb/scripts/reads/<name>`:
+Four team-only commands cover most reads. Run each as `rzm agent code execute --inline --input '<json>' < .rhizome/modules/kb/scripts/reads/<name>`:
 
 | Command | Input | Returns |
 | --- | --- | --- |
 | `survey.js` | `{"angles":{"late":["alert arrived late","found out the next day"]}}` | Claims and assertions found by meaning, one line each under their original file, and the sources no hit cites |
 | `trace.js` | `{"id":"F06"}` | One record with claims about it, what answered or replaced them, rules, dependents, checks and original passages |
 | `passages.js` | `{"ids":["clm-a","a-b"]}` | The original words behind the records you choose |
+| `follow-ups.js` | `{}` or `{"owner":"act-sam-lee"}` | Read up to 50 open follow-ups per page, grouped by due date. If `nextOffset` is present, repeat with `"offset"` set to it. |
 
 Add `"kbProducts":["<slug>"]` in a KB with several products. Leave out `--inline` when a result may exceed what your harness shows at once, and read the file it names. Unsure of the ID? Survey first. For counts, joins, chains or any other shape, write inline code mode. It can import the same functions (`references/inquire.md` §1).
 
@@ -52,6 +53,8 @@ Cite each raw path and line. A YAML path and record ID are sufficient. Stop when
 
 ## Before writing
 
+- **Fields.** `node .rhizome/modules/kb/scripts/kb-graph.mjs schema` prints every field, allowed value and an example, for the YAML records and for `Source`, `Concept` and `Assertion` notes. The scripts and ontology files hold nothing more.
+- **Something a person tells you.** Their message is the evidence. Save their words under `sources/_raw/` with a `Source` note, then cite them with `attestation: "human-stated"` and the date they give. For a changed decision add the new claim, then run `kb-graph.mjs supersede`. Record an open question as an `Assertion` with `kind: question`. A person they name to answer it owns a follow-up only once that person has accepted. Until then keep the name and date in the question and say so.
 - **Concept authority.** Change a Concept note only when the user explicitly requests that edit or approves a specific proposal. A general ingest or curation request, ambiguous permission or agreement in a source leaves Concept files unchanged. Continue filing evidence under confirmed existing meanings. Return proposed edits separately (`references/concepts.md`).
 - **Evidence for each field.** Read each proposed owner, status, date, relationship and check method in isolation. Could you support that exact value from the cited evidence? A qualifier in prose cannot weaken a definite field. Omit unsupported optional values. If a required value is unknown, preserve the supported fact as an Assertion and the gap as an open question instead of guessing.
 

@@ -27,10 +27,14 @@ func validateNoteExisting(ctx context.Context, db *sql.DB, expected embeddings.I
 		return validateLegacyMetadataVectors(ctx, db, expected)
 	}
 	if err != nil {
-		return embeddings.MetadataError{Err: err}
+		return embeddings.MetadataError{Err: notEmbeddedWithoutTable(err)}
 	}
 	if provider == "" && model == "" && dimensions == 0 {
 		return validateLegacyMetadataVectors(ctx, db, expected)
+	}
+	if provider != "" && model != "" && dimensions == 0 {
+		// A first run names its model before it stores a vector, so it stopped before one.
+		return embeddings.MetadataError{Err: embeddings.ErrNotEmbedded}
 	}
 	if provider == "" || model == "" || dimensions <= 0 {
 		return embeddings.MetadataError{Err: errors.New("note embedding metadata is partially populated")}

@@ -1,0 +1,5 @@
+{
+  "vault": "yard",
+  "sessions": 7,
+  "failure": "Output sent to a file holds a summary that points at a second file, not the result."
+}

@@ -90,7 +90,7 @@ Code sample remains literal: [[notes/heading-rename/target#Old Heading]]
 	)
 	require.NoError(t, err, stdout+stderr)
 	require.Empty(t, stderr)
-	require.Contains(t, stdout, "no fragile external heading drift")
+	require.Contains(t, stdout, "no issues in the selected paths")
 }
 
 func skipReasons(diags []cli.HeadingRenameDiagnostic) []string {

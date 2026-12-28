@@ -65,9 +65,8 @@ type UnifiedOptions struct {
 	// invalidates code-mode connections opened moments earlier (SPEC-0104).
 	SkipConfigPersistence bool
 	// AutomaticBootCatchUp marks the vault runtime's automatic startup catch-up
-	// run: skips SQLite maintenance on proven no-ops, respects derived retry
-	// backoff deadlines, and treats unavailable embedding providers as non-fatal
-	// while leaving derived embedding tickets pending.
+	// run: skips SQLite maintenance on proven no-ops and respects derived retry
+	// backoff deadlines.
 	AutomaticBootCatchUp bool
 	TxLockMode           string
 	APIKey               string
@@ -180,10 +179,10 @@ func RunUnifiedCore(ctx context.Context, lease *indexlock.Lease, opts UnifiedOpt
 		WriteAccess:     true,
 	})
 	semanticResources, err := prepareUnifiedSemanticResources(ctx, unifiedSemanticSetupOptions{
-		VaultPath:                opts.VaultPath,
-		APIKey:                   opts.APIKey,
-		TxLockMode:               txLockMode,
-		AllowUnavailableProvider: opts.AutomaticBootCatchUp,
+		VaultPath:            opts.VaultPath,
+		APIKey:               opts.APIKey,
+		TxLockMode:           txLockMode,
+		AllowUnknownProvider: opts.AutomaticBootCatchUp,
 	}, progress, sharedWriteMu, intelStore, codeCfg, embCfg, codeEmbCfg)
 	if err != nil {
 		return err

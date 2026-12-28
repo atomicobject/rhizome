@@ -26,6 +26,7 @@ type fakeReadRuntime struct {
 	syncPending     bool
 	readiness       semdb.OntologyReadinessState
 	readinessSource func(context.Context) (semdb.OntologyReadinessState, error)
+	deps            ontologyquery.Deps
 	depsCalled      bool
 	refreshRequests int
 }
@@ -39,7 +40,7 @@ func (f *fakeReadRuntime) SyncSources(context.Context) (bool, error) {
 func (f *fakeReadRuntime) QueryDeps(schema *ontoschema.Schema, exec *ontologyquery.ExecutableSchema) (ontologyquery.Deps, error) {
 	// Current-user lookups prepare their own query against the executable schema.
 	f.depsCalled = schema != nil && exec != nil
-	return ontologyquery.Deps{}, nil
+	return f.deps, nil
 }
 func (f *fakeReadRuntime) ProjectionReadiness(ctx context.Context) (semdb.OntologyReadinessState, error) {
 	if f.readinessSource != nil {
@@ -131,7 +132,8 @@ func TestCodeModeRuntimeReadsRejectsOnlyTheInvalidatedProof(t *testing.T) {
 	require.NoError(t, os.MkdirAll(filepath.Join(root, "notes"), 0o755))
 	require.NoError(t, os.WriteFile(filepath.Join(root, "notes", "task.md"), []byte("---\nstatus: open\n---\n# Task\n"), 0o644))
 	metadata := testkit.NoteMetadataIndexer(t)
-	runtime, cleanup, err := ontologytest.Open(ctx, metadata, obsidian.VaultDefinition{Root: root, Includes: []string{"notes/*.md"}}, &obsidian.Note{})
+	vault := obsidian.VaultDefinition{Root: root, Includes: []string{"notes/*.md"}}
+	runtime, cleanup, err := ontologytest.Open(ctx, metadata, vault, &obsidian.Note{})
 	require.NoError(t, err)
 	defer cleanup()
 	require.True(t, runtime.Ready)
@@ -139,6 +141,8 @@ func TestCodeModeRuntimeReadsRejectsOnlyTheInvalidatedProof(t *testing.T) {
 	require.NoError(t, err)
 	providerHash := ontology.OntologyProviderHash(formats)
 	owner := &fakeReadRuntime{vault: root,
+		deps:        ontologyquery.Deps{VaultDef: vault, NoteReader: &obsidian.Note{}, Store: runtime.Store},
+		semanticErr: errors.New("embeddings not enabled"),
 		readinessSource: func(ctx context.Context) (semdb.OntologyReadinessState, error) {
 			return runtime.Store.GetOntologyReadiness(ctx, providerHash)
 		}}
@@ -147,6 +151,15 @@ func TestCodeModeRuntimeReadsRejectsOnlyTheInvalidatedProof(t *testing.T) {
 	require.NoError(t, err)
 	require.True(t, current)
 	require.Zero(t, owner.refreshRequests)
+
+	// Missing embeddings cost the root that ranks, not the one beside it.
+	outcome := reads.Call(ctx, "ontology_query", map[string]any{"query": `{ task { path } ranked: task(semantic: ["a task"]) { path } }`})
+	require.False(t, outcome.OK)
+	require.Contains(t, outcome.Stderr, "semantic search is unavailable: embeddings not enabled")
+	partial := outcome.Payload.(ontologyquery.Result)
+	require.Len(t, partial.Data["task"], 1)
+	require.Len(t, partial.Errors, 1)
+
 	before, err := runtime.Store.GetOntologyReadiness(ctx, providerHash)
 	require.NoError(t, err)
 	_, err = runtime.Store.DB().ExecContext(ctx, `DELETE FROM ontology_readiness`)
@@ -172,18 +185,14 @@ func TestCodeModeRuntimeReadsPreserveTerminalReadinessErrors(t *testing.T) {
 	schema, err := ontoschema.LoadSchema(vault)
 	require.NoError(t, err)
 	terminal := errors.New("persistent readiness failure")
-	for _, stage := range []string{"index", "semantic", "sync", "proof"} {
+	for _, stage := range []string{"index", "sync", "proof"} {
 		t.Run(stage, func(t *testing.T) {
 			runtime := &fakeReadRuntime{vault: vault, readiness: semdb.OntologyReadinessState{
 				Ready: true, SchemaState: semdb.OntologySchemaState{Ready: true, SchemaHash: schema.Hash, MaterializationVersion: ontology.OntologyMaterializationVersion},
 			}}
-			query := `{ task(first: 1) { path } }`
 			switch stage {
 			case "index":
 				runtime.indexErr = terminal
-			case "semantic":
-				runtime.semanticErr = terminal
-				query = `{ task(semantic: ["a task"], first: 1) { path } }`
 			case "sync":
 				runtime.syncErr = terminal
 			case "proof":
@@ -191,7 +200,7 @@ func TestCodeModeRuntimeReadsPreserveTerminalReadinessErrors(t *testing.T) {
 					return semdb.OntologyReadinessState{}, terminal
 				}
 			}
-			outcome := (&CodeModeRuntimeReads{Runtime: runtime}).Call(context.Background(), "ontology_query", map[string]any{"query": query})
+			outcome := (&CodeModeRuntimeReads{Runtime: runtime}).Call(context.Background(), "ontology_query", map[string]any{"query": `{ task(first: 1) { path } }`})
 			require.False(t, outcome.OK)
 			require.False(t, IsCodeModeRuntimeReadPending(outcome.Diagnostic), "permanent failure must not enter the host retry loop")
 			require.Contains(t, outcome.Stderr, terminal.Error())

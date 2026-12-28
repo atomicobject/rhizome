@@ -232,6 +232,8 @@ func (e *executor) resolveWorkspaceBodyNode(item workspaceBodyNode, links fieldL
 	e.eachSelectionField(set, func(field *ast.Field) {
 		key := responseKey(field)
 		switch field.Name {
+		case "__typename":
+			out[key] = field.ObjectDefinition.Name
 		case "ref":
 			out[key] = e.nodeRefGraphQLValue(item.Projection.Ref, field.SelectionSet)
 		case "title":
@@ -324,6 +326,8 @@ func (e *executor) resolveWorkspaceBodyBinding(item *workspaceBodyBinding, set a
 	e.eachSelectionField(set, func(field *ast.Field) {
 		key := responseKey(field)
 		switch field.Name {
+		case "__typename":
+			out[key] = field.ObjectDefinition.Name
 		case "typeName":
 			out[key] = emptyNil(item.TypeName)
 		case "fieldName":
@@ -354,6 +358,8 @@ func (e *executor) resolveWorkspaceBodyBlock(item ontology.NodeBodyBlock, set as
 	e.eachSelectionField(set, func(field *ast.Field) {
 		key := responseKey(field)
 		switch field.Name {
+		case "__typename":
+			out[key] = field.ObjectDefinition.Name
 		case "kind":
 			out[key] = string(item.Kind)
 		case "range":

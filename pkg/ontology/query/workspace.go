@@ -121,6 +121,8 @@ func (e *executor) resolveWorkspaceSelectionSet(ctx context.Context, ref ontolog
 	e.eachSelectionField(set, func(field *ast.Field) {
 		key := responseKey(field)
 		switch field.Name {
+		case "__typename":
+			out[key] = field.ObjectDefinition.Name
 		case "source":
 			out[key] = projection.SourceContent()
 		case "parentRef":
@@ -199,6 +201,8 @@ func (e *executor) resolveWorkspaceSelectionSet(ctx context.Context, ref ontolog
 				childKey := responseKey(child)
 				if loadedValue, ok := loaded[child.Name]; ok {
 					value[childKey] = loadedValue
+				} else if child.Name == "__typename" {
+					value[childKey] = child.ObjectDefinition.Name
 				} else {
 					e.addError(append(path, key, childKey), "field does not exist on NodeLoadedDomains")
 				}
@@ -375,6 +379,8 @@ func (e *executor) resolveWorkspaceStructure(item workspaceStructureNode, set as
 	e.eachSelectionField(set, func(field *ast.Field) {
 		key := responseKey(field)
 		switch field.Name {
+		case "__typename":
+			out[key] = field.ObjectDefinition.Name
 		case "ref":
 			out[key] = e.nodeRefGraphQLValue(item.Ref, field.SelectionSet)
 		case "parentRef":

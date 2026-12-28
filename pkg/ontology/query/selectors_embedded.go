@@ -37,8 +37,8 @@ func (e *executor) textEmbeddedNodes(ctx context.Context, text, typeFilter strin
 // semanticEmbeddedNodes runs a type-scoped semantic survey over ontology_node
 // chunks for the requested embedded type or homogeneous RECORD interface.
 func (e *executor) semanticEmbeddedNodes(ctx context.Context, queryTerms []string, typeFilter string, first int) ([]*sectionRecord, error) {
-	if e.deps.SemanticSearcher == nil {
-		return nil, fmt.Errorf("semantic search is unavailable")
+	if err := e.semanticUnavailable(); err != nil {
+		return nil, err
 	}
 	results, err := e.deps.SemanticSearcher.SurveyNodesByType(ctx, semantic.SurveyNodesByTypeRequest{
 		QueryTerms: queryTerms,

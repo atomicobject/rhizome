@@ -40,11 +40,12 @@ func writeRuntimeStatus(ctx context.Context, b *strings.Builder, vaultPath strin
 	fmt.Fprintf(b, "  PID:     %d\n", health.PID)
 	fmt.Fprintf(b, "  Build:   %s (%s)\n", health.BuildID, health.Version)
 	fmt.Fprintf(b, "  Ready:   %v\n", health.Ready)
-	fmt.Fprintf(b, "  Lane:    %s\n", laneSummary(health.Lane))
+	fmt.Fprintf(b, "  Lane:    %s\n", LaneSummary(health.Lane))
 	fmt.Fprintf(b, "  Idle:    %s\n", time.Duration(health.IdleSeconds*float64(time.Second)).Round(time.Second))
 }
 
-func laneSummary(state appruntime.LaneState) string {
+// LaneSummary says in one phrase what the runtime is doing.
+func LaneSummary(state appruntime.LaneState) string {
 	var b strings.Builder
 	if state.Busy {
 		fmt.Fprintf(&b, "busy job %s (%s)", state.JobID, state.JobKind)

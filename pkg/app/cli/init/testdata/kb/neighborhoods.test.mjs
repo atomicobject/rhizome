@@ -5,7 +5,7 @@ import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSyn
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { REJECTIONS, apply, attach, check, packets, proposeSplit, setFrontmatter, verify } from '../../templates/starters/kb/module/scripts/neighborhoods.mjs';
+import { REJECTIONS, apply, attach, check, packets, proposeSplit, rank, setFrontmatter, verify, verifyFailures } from '../../templates/starters/kb/module/scripts/neighborhoods.mjs';
 import { BudgetExceeded, makeModelCaller, parseBudget, strictSchema } from '../../templates/starters/kb/module/scripts/lib/model-calls.mjs';
 import * as core from '../../templates/starters/kb/module/scripts/lib/neighborhoods-core.mjs';
 
@@ -150,7 +150,7 @@ function fixture(root, claims, { vectors = {}, groupScore = null, concepts = [CL
     if (q.includes('resolve(ref:')) {
       const out = {};
       for (const [, alias, ref] of q.matchAll(/(r\d+): resolve\(ref: "([^"]+)"\)/g)) {
-        const path = resolveRef(ref);
+        const path = ref === '[[policy/an-alias]]' ? 'assertions/a-3.md' : resolveRef(ref);
         out[alias] = path ? { found: true, path, resolvedType: 'Assertion' } : { found: false, path: '', resolvedType: '' };
       }
       return out;
@@ -217,6 +217,7 @@ test('verify reports stale members as warnings and duplicates, orphans and ambig
     const bad = await verify(fixture(root, cityClaims()).gql);
     assert.equal(bad.ok, false);
     assert.deepEqual(bad.errors.map((e) => e.reason).sort(), ['concept-unresolved', 'duplicate-member']);
+    assert.deepEqual(verifyFailures({ ...bad, neighborhoods: edited.neighborhoods }).map((line) => line.split(' ')[0]), [...bad.errors.map((e) => `${e.reason}:`), `${INTAKE}:`]);
     await assert.rejects(verify(fixture(root, cityClaims()).gql, { neighborhood: 'neighborhoods/nope.md' }), /no Neighborhood note/);
   } finally {
     rmSync(root, { recursive: true, force: true });
@@ -287,6 +288,8 @@ test('apply writes verified text and stamps; refuses non-member and restricted c
     assert.deepEqual(refused.findings[0].problems.map((p) => p.reason), ['not-member']);
     const secret = await apply(root, gql, { neighborhood: INTAKE, summary: 'Intake.', findings: ['Secret ([[assertions/a-3]]).'], now });
     assert.deepEqual(secret.findings[0].problems.map((p) => p.reason), ['restricted']);
+    const summary = await apply(root, gql, { neighborhood: INTAKE, summary: 'Rests on [[assertions/a-3]].', findings: ['Email ([[assertions/a-1]]).'], now });
+    assert.deepEqual(summary.findings[0].problems.map((p) => p.reason), ['restricted'], 'the summary is checked too');
     const before = readFileSync(join(root, INTAKE), 'utf8');
     const patch = await apply(root, gql, { neighborhood: INTAKE, summary: 'Orders arrive by email and get reviewed.', findings: ['Email ([[assertions/a-1]]).', 'Review ([[a-2]]).'], now });
     assert.deepEqual(patch, { ok: true, neighborhood: INTAKE, summarizedAt: now, mode: 'patch', findings: 2 });
@@ -303,6 +306,67 @@ test('apply writes verified text and stamps; refuses non-member and restricted c
     assert.equal((await verify(fixture(root, cityClaims()).gql)).ok, true, 'applied text verifies');
   } finally {
     rmSync(root, { recursive: true, force: true });
+  }
+});
+
+test('a client read withholds a saved summary that links to a restricted claim, and refreshes it', async () => {
+  const files = cityFiles();
+  const caret = claim('limit^2', { sensitivity: 'leadership' });
+  for (const link of ['[[assertions/a-3]]', '[a claim](../../assertions/a-3.md)', '[[assertions/limit^2]]', '[[assertions/a-3%2Emd]]', '[[a [[assertions/a-3]]', '[[policy/an-alias]]']) {
+    const root = vault({ ...files, [INTAKE]: files[INTAKE].replace(/## Summary\n\n/, `## Summary\n\nRests on ${link}. `) });
+    try {
+      const { gql } = fixture(root, [...cityClaims(), caret]);
+      const { cities } = await core.readAllCities(gql);
+      const intake = cities.flatMap((c) => c.neighborhoods).find((n) => n.path === INTAKE);
+      assert.equal(intake.summary, core.WITHHELD);
+      assert.equal(rank(cities)[0].path, INTAKE);
+      assert.equal(rank(cities)[0].hard, true);
+      assert.equal(intake.fresh, false, 'a reader drills into the claims instead');
+      assert.equal((await verify(gql)).ok, false);
+      const refused = await apply(root, gql, { neighborhood: INTAKE, summary: `Rests on ${link}.`, findings: ['Intake is open ([[assertions/a-1]]).'] });
+      assert.equal(refused.ok, false, link);
+    } finally {
+      rmSync(root, { recursive: true, force: true });
+    }
+  }
+});
+
+test('a concept with more neighborhoods than code mode queues calls is read in a few queries', async () => {
+  const files = Object.fromEntries(Array.from({ length: 60 }, (_, i) => [INTAKE.replace(/\.md$/, `-${i}.md`), noteFile({ id: `nb-${i}`, title: `N ${i}`, members: ['a-1'], summarizedAt: T0, patches: 1, summary: `See [[assertions/a-${i}]].`, findings: ['Email ([[assertions/a-1]]).'] })]));
+  const root = vault(files);
+  try {
+    const { gql, calls } = fixture(root, cityClaims());
+    const { cities } = await core.readAllCities(gql);
+    const read = cities.flatMap((c) => c.neighborhoods);
+    assert.deepEqual([read.length, read.filter((n) => n.summary === core.WITHHELD).map((n) => n.title)], [60, ['N 3']]);
+    assert.ok(calls.length < 16, `${calls.length} queries`);
+  } finally {
+    rmSync(root, { recursive: true, force: true });
+  }
+});
+
+test('a client finding that spells a restricted link its own way shows no text', async () => {
+  const files = cityFiles();
+  for (const [link, indexed] of [['[[../../assertions/a-3]]', true], ['[[assertions/a-3|`cap`]]', false], ['[[a spelling only the index knows]]', true], ['[[assertions/a-3%20]]', false]]) {
+    const root = vault({ ...files, [INTAKE]: files[INTAKE].replace(/## Findings\n\n/, `## Findings\n\n- The secret cap is nine (${link}).\n`) });
+    try {
+      const { gql: read } = fixture(root, cityClaims());
+      const gql = async (...args) => {
+        const data = await read(...args);
+        for (const n of [data.n ?? [], data.neighborhood ?? []].flat()) {
+          if (n.path === INTAKE) n.findingsSection = { citedAssertions: ['a-1', ...(indexed ? ['a-3'] : [])].map((id) => ({ path: `assertions/${id}.md` })) };
+        }
+        return data;
+      };
+      const { cities } = await core.readAllCities(gql);
+      const intake = cities.flatMap((c) => c.neighborhoods).find((n) => n.path === INTAKE);
+      assert.equal(intake.summary, core.WITHHELD, link);
+      assert.ok(!JSON.stringify(cities.map((c) => c.neighborhoods)).includes('secret cap'), link);
+      assert.ok(!JSON.stringify((await packets(gql, { neighborhood: INTAKE })).packets[0]).includes('secret cap'), link);
+      assert.equal((await verify(gql)).ok, false, link);
+    } finally {
+      rmSync(root, { recursive: true, force: true });
+    }
   }
 });
 

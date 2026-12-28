@@ -203,10 +203,19 @@ func (c *LocalConfig) ScopeConfigHash() string {
 		return ""
 	}
 
+	// A language block turns code indexing on without code.enabled, and the first
+	// `rzm index` then writes that flag. Both forms index the same files and hash
+	// the same, unless the flag also adds the default scan patterns.
+	codeEnabled := c.Code.Enabled
+	if !codeEnabled && c.Code.IndexesCode() {
+		includes, _ := NormalizeCodeRefPatterns(*c)
+		codeEnabled = len(includes) > 0
+	}
+
 	sc := ScopeConfig{
 		NotesIncludes: c.Notes.Includes,
 		NotesExcludes: c.Notes.Excludes,
-		CodeEnabled:   c.Code.Enabled,
+		CodeEnabled:   codeEnabled,
 		CodeScan:      c.Code.Scan,
 		CodeIgnore:    c.Code.Ignore,
 	}

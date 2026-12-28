@@ -14,6 +14,8 @@
  * stays a few groups per area however many concept and tag combinations the records carry.
  */
 
+import { isRestrictedSensitivity } from './modeling-core.mjs';
+
 /** @typedef {{ values: string[][], count: number, distinct?: number | null }} Group */
 /** @typedef {{ total: number, truncated: boolean, groups: Group[] }} GroupCounts */
 /** @typedef {{ text: string, targets: string[] }} Finding */
@@ -22,7 +24,7 @@
 
 export const TOO_BIG_MEMBERS = 1500;
 export const TOO_BIG_CONCEPTS = 12;
-export const RESTRICTED = ['team-only', 'leadership'];
+export const isRestricted = (row) => isRestrictedSensitivity(row?.sensitivity);
 /** Claims a concept or domain tag needs before leaving it in no area is worth a paid run. */
 export const MIN_PLACE_CLAIMS = 3;
 /** Statuses that close a risk or a question; anything else (or none) is open. Views, code
@@ -147,7 +149,7 @@ const base = (p) => stem(p).split('/').pop();
 const tagName = (t) => String(t).replace(/^#/, '');
 
 /** The distinct wikilink targets in a text. */
-export const linkTargets = (text) => [...new Set([...text.matchAll(/\[\[([^\]|#^]+)/g)].map((m) => m[1].trim()))];
+export const linkTargets = (text) => [...new Set([...text.matchAll(/\[\[([^\[\]|#]+)/g)].map((m) => m[1].trim()))];
 
 /** Whether a line is a heading by the `===` or `---` under it. */
 export const isUnderlined = (lines, i) => /^[^\s>#*+-]/.test(lines[i]) && /^(?:=+|-+)\s*$/.test(lines[i + 1] ?? '');
@@ -275,37 +277,50 @@ const NOT_WEB = String.raw`\s*<?(?![\s<]|https?:|mailto:|#|$)`;
 const INLINE_LINK = new RegExp(String.raw`\]\(${NOT_WEB}`, 'i');
 const TAG_OR_AUTOLINK = /<(?!https?:|mailto:)[a-z/!?]/i;
 const ESCAPED_WIKILINK = /\[\[[^\]|]*(?:\\|&#?\w+;)/;
+const PLAIN_WIKILINK = /\[\[[\p{L}\p{N} _./'’&,()+^-]+(?:#[^[\]|]*)?(?:\|[^[\]]*)?\]\]/gu;
 const LABEL = String.raw`\[((?:\\.|[^\[\]\\])+)\]`;
 const labels = (text, after = '') => [...text.matchAll(new RegExp(LABEL + after, 'gi'))].map((m) => m[1].replace(/[\s>]+/g, ' ').trim().toLowerCase().toUpperCase());
 /** Whether an area's summary or findings may link to a note other than by wikilink. The index leaves
- * those links out, so a claim behind one can't be checked. This allows only what is safe (prose, plain
- * wikilinks, web links) and counts anything else Markdown could read as a link: `](`, a tag, or
+ * those links out, so a claim behind one can't be checked. This allows only what is safe (prose,
+ * wikilinks to an ordinary file name, web links) and counts anything else Markdown could read as a link: `](`, a tag, or
  * brackets while `note` defines a link anywhere. */
 export function linksUnchecked(area, note) {
   const text = ownText(area);
   if ([INLINE_LINK, TAG_OR_AUTOLINK, ESCAPED_WIKILINK].some((link) => link.test(text))) return true;
+  if (text.replace(PLAIN_WIKILINK, ' ').includes('[[')) return true;
   const defined = new Set(labels(note, `:${NOT_WEB}`));
   if (!defined.size) return false;
   return text.replace(/\[\[[^[\]]+\]\](?!\[(?!\[))|\[[^[\]]*\]\([^)]*\)/g, ' ').includes('[') || labels(text).some((label) => defined.has(label));
 }
-/** The ways Rhizome reads a wikilink target: as written, from the note's folder, by file name. */
+/** The ways Rhizome reads a wikilink target: as a link, which follows aliases, then as a path, from the note's folder, by file name. */
 const readings = (area, target) => {
   const parts = [];
   for (const p of `${area.path}/../${target}`.split('/')) if (p === '..') parts.pop(); else if (p !== '.') parts.push(p);
-  return [target, parts.join('/'), base(target)];
+  return [`[[${target}]]`, target, parts.join('/'), base(target)];
 };
 
 /** The claims an area's summary and findings link to, from targets `resolveText` resolved. */
 const textLinks = (area) => [...new Set(linkTargets(ownText(area)).map((t) => readings(area, t).map((r) => area.resolved?.[r]).find(Boolean)).filter(Boolean))];
 
-/** `area` with every claim link in its summary and findings resolved. */
-export async function resolveText(gql, area) {
-  const targets = linkTargets(ownText(area)).flatMap((t) => readings(area, t));
-  return { ...area, resolved: { ...area.resolved, ...(await resolveTargets(gql, [{ findings: [{ targets }] }])) } };
+/** `areas` with every claim link in their summaries and findings resolved, in as few queries as they
+ * fit: code mode queues only 32 calls, fewer than a knowledge base has notes. */
+export async function resolveText(gql, areas) {
+  const targets = areas.flatMap((a) => linkTargets(ownText(a)).flatMap((t) => readings(a, t)));
+  const resolved = await resolveTargets(gql, [{ findings: [{ targets }] }]);
+  // One merged map for all areas that came with the same one: a copy each would grow with areas times links.
+  const merged = new Map([...new Set(areas.map((a) => a.resolved))].map((r) => [r, { ...r, ...resolved }]));
+  return areas.map((a) => ({ ...a, resolved: merged.get(a.resolved) }));
 }
 
+/** `areas`, with `change` applied to those that `need` it, in one call. */
+const some = async (areas, need, change) => {
+  const chosen = areas.filter(need);
+  const changed = new Map((chosen.length ? await change(chosen) : []).map((a, i) => [chosen[i], a]));
+  return areas.map((a) => changed.get(a) ?? a);
+};
+
 /** `areas`, with the text of each that links to a claim its audience may not see resolved. */
-export const resolveRestricted = (gql, areas, rows) => Promise.all(areas.map((a) => (restrictedLinks(a, rows).outside.length ? resolveText(gql, a) : a)));
+export const resolveRestricted = (gql, areas, rows) => some(areas, (a) => restrictedLinks(a, rows).outside.length, (chosen) => resolveText(gql, chosen));
 
 /** The claims a client area links to that its audience may not see: `ours` in the summary and findings,
  * which a refresh rewrites, and `outside` them, which only a person can fix. From the index, so it
@@ -313,14 +328,22 @@ export const resolveRestricted = (gql, areas, rows) => Promise.all(areas.map((a)
 export const restrictedLinks = (area, rows) => {
   if (area.audience !== 'client') return { ours: [], outside: [] };
   const links = new Set([...area.cited, ...(area.links ?? [])]);
-  const paths = rows.filter((r) => links.has(r.path) && RESTRICTED.includes(r.sensitivity ?? '')).map((r) => r.path);
+  const paths = rows.filter((r) => links.has(r.path) && isRestricted(r)).map((r) => r.path);
   const inText = new Set(textLinks(area));
   return { ours: paths.filter((p) => inText.has(p)), outside: paths.filter((p) => !inText.has(p)) };
 };
 
+/** For each note, the claims a client reader may not see that its `text` links to. */
+export async function restrictedInText(gql, notes) {
+  const texts = await resolveText(gql, notes.map(({ path, text }) => ({ path, summary: text, findings: [] })));
+  const links = [...new Set(Object.values(texts[0]?.resolved ?? {}).filter(Boolean))];
+  const order = new Map((await readCitedRows(gql, links)).filter(isRestricted).map((r, i) => [r.path, i]));
+  return texts.map((t) => textLinks(t).filter((p) => order.has(p)).sort((a, b) => order.get(a) - order.get(b)));
+}
+
 /** Checks each finding's citations (US4). A problem is one of: `uncited`, `unresolved`,
  * `not-member`, `withdrawn`, `superseded`, `edited` (updated after summarizedAt), or
- * `restricted` (team-only or leadership in a client area). When `area.resolved` carries each
+ * `restricted` (a label clients never see, in a client area). When `area.resolved` carries each
  * target's resolution from GraphQL `resolve(ref:)`, verification uses it directly; otherwise an
  * explicit path never falls back to basename and ambiguous basenames fail as unresolved.
  * Restricted citations in a client area keep their problem reason with a redacted headline.
@@ -357,7 +380,7 @@ export function verifyFindings(area, tree, citedRows, member, { isMember } = {})
       if (isWithdrawn(row)) problems.push({ ...at, reason: 'withdrawn' });
       if (isSuperseded(row)) problems.push({ ...at, reason: 'superseded' });
       if (after(row.updatedAt, area.summarizedAt)) problems.push({ ...at, reason: 'edited' });
-      if (area.audience === 'client' && RESTRICTED.includes(row.sensitivity ?? '')) {
+      if (area.audience === 'client' && isRestricted(row)) {
         problems.push({ ...at, reason: 'restricted' });
         restrictedTargets.add(target);
       }
@@ -408,7 +431,7 @@ export function computeOutline(areas, counts, cited = [], { product = '' } = {})
     const row = (s.kindConfidence[k] ??= {});
     row[c] = (row[c] ?? 0) + g.count;
   });
-  each(counts.sensitivity, (g, s) => { if (s && RESTRICTED.includes(value(g))) s.restricted += g.count; });
+  each(counts.sensitivity, (g, s) => { if (s && isRestrictedSensitivity(value(g))) s.restricted += g.count; });
   each(counts.periods, (g, s) => { if (s) add(s.periods, value(g), g.count); });
   each(counts.riskStatus, (g, s) => { if (s && isOpenStatus(value(g))) s.risks += g.count; });
 
@@ -465,13 +488,15 @@ export function computeOutline(areas, counts, cited = [], { product = '' } = {})
   return { areas: rows, total, unfiled, truncated, roots: tree.roots, kinds: Object.fromEntries(kinds), confidence: Object.fromEntries(confidence) };
 }
 
+/** Whether a client reader must not see an area's text: it cites, or may cite, a restricted claim. */
+export const textWithheld = (a) => (!!a.summary || a.findings.length > 0) && (a.citable === 0 || a.citesRestricted);
+
 /** Every Area note, through `gql(query, variables) → data` (a code-mode, CLI or kit client). */
 export async function readAreaNotes(gql) {
   const areas = (await gql(`{ area(first: 1000) { ${AREA_SELECTION} } }`)).area.map(areaFromRow);
   // The index skips some wikilinks, such as one with code in its alias, so resolve any it left out.
-  const missing = (a) => { const known = new Set([...a.cited, ...a.links].flatMap((p) => [stem(p), base(p)])); return linkTargets(ownText(a)).some((t) => !readings(a, t).slice(0, 2).some((r) => known.has(stem(r)))); };
-  return Promise.all(areas.map(async (a) => (a.audience === 'client' && missing(a)
-    ? { ...a, links: [...new Set([...a.links, ...textLinks(await resolveText(gql, a))])] } : a)));
+  const missing = (a) => { const known = new Set([...a.cited, ...a.links].flatMap((p) => [stem(p), base(p)])); return linkTargets(ownText(a)).some((t) => !readings(a, t).slice(1, 3).some((r) => known.has(stem(r)))); };
+  return some(areas, (a) => a.audience === 'client' && missing(a), async (chosen) => (await resolveText(gql, chosen)).map((a, i) => ({ ...chosen[i], links: [...new Set([...a.links, ...textLinks(a)])] })));
 }
 
 /** The CITED_SELECTION rows for these assertion paths. */
@@ -495,7 +520,7 @@ export async function resolveTargets(gql, areas) {
   const out = {};
   for (let i = 0; i < targets.length; i += 200) {
     const chunk = targets.slice(i, i + 200);
-    const refs = chunk.map((t) => (t.includes('/') && !t.endsWith('.md') ? `${t}.md` : t));
+    const refs = chunk.map((t) => (t.includes('/') && !/\.md$|^\[\[/i.test(t) ? `${t}.md` : t));
     const data = await gql(`{ ${refs.map((r, j) => `r${j}: resolve(ref: ${JSON.stringify(r)}) { found path resolvedType candidates { notePath kind typeName } }`).join(' ')} }`);
     chunk.forEach((t, j) => {
       const r = data?.[`r${j}`];
@@ -543,18 +568,19 @@ const DROPPED = ['withdrawn', 'retracted', 'superseded'].flatMap((s) => [s, s[0]
 export const LIVE_KEYS = [
   { field: 'withdrawnAt', also: ['frontmatterSupersededBy'], classes: '[{label: "live", values: [], missing: true}]', required: true },
   { field: 'status', classes: `[{label: "dropped", values: ${JSON.stringify(DROPPED)}}]` },
-  { field: 'sensitivity', classes: `[{label: "restricted", values: ${JSON.stringify(RESTRICTED)}}]` },
+  // The label itself, because a class matches one spelling and a client must not see any of them.
+  { field: 'sensitivity' },
 ];
 export const LIVE_COUNTED = "claims and restricted leave out withdrawn claims and claims whose frontmatter marks them superseded; members, direct, unfiled and total count every claim";
 
 /** Live and restricted claims per value of the first key, from groups keyed [key, ...LIVE_KEYS]. */
 export function liveCounts(result) {
   const out = new Map();
-  for (const { values: [[key], , [dropped], [restricted]], count } of result.groups) {
+  for (const { values: [[key], , [dropped], [sensitivity]], count } of result.groups) {
     if (!key || dropped) continue;
     const row = out.get(key) ?? out.set(key, { claims: 0, restricted: 0 }).get(key);
     row.claims += count;
-    if (restricted) row.restricted += count;
+    if (isRestrictedSensitivity(sensitivity)) row.restricted += count;
   }
   return out;
 }

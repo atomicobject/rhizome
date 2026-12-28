@@ -308,6 +308,8 @@ func (e *executor) resolveWorkspaceRelationGroup(item workspaceRelationGroup, se
 	e.eachSelectionField(set, func(field *ast.Field) {
 		key := responseKey(field)
 		switch field.Name {
+		case "__typename":
+			out[key] = field.ObjectDefinition.Name
 		case "key":
 			out[key] = item.Key
 		case "label":
@@ -323,6 +325,8 @@ func (e *executor) resolveWorkspaceRelationGroup(item workspaceRelationGroup, se
 				e.eachSelectionField(field.SelectionSet, func(child *ast.Field) {
 					childKey := responseKey(child)
 					switch child.Name {
+					case "__typename":
+						entry[childKey] = child.ObjectDefinition.Name
 					case "ref":
 						entry[childKey] = e.nodeRefGraphQLValue(value.Ref, child.SelectionSet)
 					case "title":

@@ -36,36 +36,39 @@ func (commandOptions *vaultCommandOptions) newOntologyQueryCmd() *cobra.Command 
 	var queryFile string
 	var variablesJSON string
 	var variablesFile string
+	// Every failure goes to stdout as GraphQL errors, so a pipe shows the reason.
+	fail := func(cmd *cobra.Command, err error) error {
+		if writeErr := writeOntologyQueryFailure(cmd.OutOrStdout(), err); writeErr != nil {
+			return writeErr
+		}
+		return silentExitError{code: 1}
+	}
 	cmd := &cobra.Command{
-		Use:   "query",
+		Use:   "query [query]",
 		Short: "Execute a read-only GraphQL ontology query",
+		Args:  cobra.MaximumNArgs(1),
 		Long:  "Execute a read-only GraphQL ontology query. Typed-root coverage is returned in extensions.typedRoots by response alias; continue with offset when nextOffset is present. Non-fatal warnings, such as a relation value left out of its list, are in extensions.warnings.",
 		RunE: func(cmd *cobra.Command, args []string) error {
-			rawQuery, err := readOntologyQueryInput(queryText, queryFile)
+			cmd.SilenceUsage, cmd.SilenceErrors = true, true
+			rawQuery, err := readOntologyQueryInput(args, queryText, queryFile)
 			if err != nil {
-				return err
+				return fail(cmd, err)
 			}
 			variables, err := readOntologyVariablesInput(variablesJSON, variablesFile)
 			if err != nil {
-				return err
+				return fail(cmd, err)
 			}
 			rt, prepared, cleanup, err := commandOptions.prepareOntologyQuery(cmd.Context(), rawQuery, variables)
 			if cleanup != nil {
 				defer cleanup()
 			}
 			if err != nil {
-				if writeErr := writeOntologyQueryFailure(cmd.OutOrStdout(), err); writeErr != nil {
-					return writeErr
-				}
-				return silentExitError{code: 1}
+				return fail(cmd, err)
 			}
 
 			result, err := rt.run(cmd.Context(), prepared)
 			if err != nil {
-				if writeErr := writeOntologyQueryFailure(cmd.OutOrStdout(), err); writeErr != nil {
-					return writeErr
-				}
-				return silentExitError{code: 1}
+				return fail(cmd, err)
 			}
 			if err := writeJSON(cmd.OutOrStdout(), result); err != nil {
 				return err
@@ -207,4 +210,11 @@ func (commandOptions *ontologyInvocationOptions) registerOntologyQueryCommands(o
 	ontologyCmd.AddCommand(commandOptions.newOntologyReferenceCmd())
 	ontologyCmd.AddCommand(commandOptions.newOntologyAuthoringGuideCmd())
 	ontologyCmd.AddCommand(commandOptions.newOntologyInspectCmd())
+
+	graphqlCmd := commandOptions.newOntologyQueryCmd()
+	graphqlCmd.Use = "graphql [query]"
+	graphqlCmd.Aliases = []string{"query"}
+	graphqlCmd.Short = "Execute a read-only GraphQL query, as `rzm ontology query` does"
+	graphqlCmd.Flags().StringVarP(&commandOptions.vaultName, "vault", "v", "", "vault name (uses default if unset)")
+	commandOptions.root.AddCommand(graphqlCmd)
 }

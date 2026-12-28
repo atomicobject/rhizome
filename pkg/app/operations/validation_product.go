@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"github.com/atomicobject/rhizome/pkg/shellquote"
 	"os"
+	"slices"
 	"strings"
 
 	"github.com/atomicobject/rhizome/pkg/paths"
@@ -13,7 +14,9 @@ import (
 )
 
 type ValidationProductRequest struct {
-	Selectors                                      []string
+	Selectors []string
+	// Paths limits every check to issues about these notes, files or folders.
+	Paths                                          []string
 	Surface                                        validate.ExecutionSurface
 	VaultName, ApplyCommand                        string
 	MaxIssues                                      int
@@ -24,6 +27,34 @@ type ValidationProductRequest struct {
 	// ApplySelection lists reviewed action IDs or stable issue keys; when
 	// non-empty, apply runs exactly those actions (validate.ApplyOptions.ApplySelection).
 	ApplySelection []string
+}
+
+// SplitValidationArgs reads "[selector] [path...]". The first argument is the
+// selector when it names a suite or check; every other argument is a path, so
+// "./tasks" reaches a folder that shares its name with a check.
+func SplitValidationArgs(args []string) (selectors, scope []string) {
+	if len(args) > 0 && validate.IsSelector(args[0]) {
+		return args[:1], append([]string(nil), args[1:]...)
+	}
+	return nil, slices.Clone(args)
+}
+
+// ScopeInputs returns every path that limits the run, --scope-note included.
+func (request ValidationProductRequest) ScopeInputs() []string {
+	scope := slices.Clone(request.Paths)
+	if request.ScopeNote != "" {
+		scope = append(scope, request.ScopeNote)
+	}
+	return scope
+}
+
+// CheckScopeOption refuses a scope option that was given without a value. The
+// run would otherwise cover, and repair, the whole vault.
+func CheckScopeOption(name, value string) error {
+	if strings.TrimSpace(value) == "" {
+		return fmt.Errorf("%s is empty, such as one from an unset variable; leave it out to cover the whole vault", name)
+	}
+	return nil
 }
 
 type ValidationProductRunner interface {
@@ -114,6 +145,13 @@ func buildValidationProductCommand(request ValidationProductRequest, apply bool)
 	parts = append(parts, "validate", "fix")
 	if len(request.Selectors) == 1 && strings.TrimSpace(request.Selectors[0]) != "" {
 		parts = append(parts, shellquote.Quote(request.Selectors[0]))
+	}
+	for i, path := range request.Paths {
+		// A folder named like a check would otherwise be read back as the check.
+		if i == 0 && len(request.Selectors) == 0 && validate.IsSelector(path) {
+			path = "./" + path
+		}
+		parts = append(parts, validate.QuoteScopePath(path))
 	}
 	if apply {
 		parts = append(parts, "--apply")

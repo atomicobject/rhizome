@@ -89,6 +89,8 @@ func (e *executor) resolveValidationSelectionSet(ctx context.Context, field *ast
 		}
 		key := responseKey(current)
 		switch current.Name {
+		case "__typename":
+			out[key] = current.ObjectDefinition.Name
 		case "status":
 			out[key] = state.Status
 		case "generation":
@@ -196,6 +198,8 @@ func (e *executor) resolveValidationScopeSelectionSet(scope semdb.ValidationScop
 		}
 		key := responseKey(field)
 		switch field.Name {
+		case "__typename":
+			out[key] = field.ObjectDefinition.Name
 		case "kind":
 			out[key] = scope.Kind
 		case "key":

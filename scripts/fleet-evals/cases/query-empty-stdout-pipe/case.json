@@ -1,0 +1,5 @@
+{
+  "vault": "yard",
+  "sessions": 5,
+  "failure": "A refused read piped to a parser shows a traceback, not the reason."
+}

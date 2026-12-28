@@ -91,6 +91,9 @@ export function isSemanticUnavailable(message) {
   return SEMANTIC_UNAVAILABLE_RE.test(String(message ?? ''));
 }
 
+/** What a read says instead of that engine message. It is a setting, not a failure. */
+export const WORDS_ONLY = 'meaning search is off here, so results match words only';
+
 const SOURCE_ROOT_MISSING_RE =
   /(?:cannot query field\s+(?:["']source["']|source\b)\s+on\s+type\s+(?:["']query["']|query\b)|unknown\s+(?:root|query\s+field)\s+(?:["']source["']|source\b))/i;
 
