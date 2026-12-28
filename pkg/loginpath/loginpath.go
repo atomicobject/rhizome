@@ -17,27 +17,57 @@ import (
 	"time"
 )
 
-var (
-	once  sync.Once
-	value string
-)
+var login pathCache
 
-// Path is PATH as the login shell sets it, followed by the well-known install
-// directories missing from it, which covers a shell that sets PATH only in an
-// interactive rc file. It is computed once per process.
-// On Windows it is the process PATH.
+type pathCache struct {
+	mu        sync.Mutex
+	value     string
+	retryAt   time.Time
+	refreshed time.Time
+}
+
+// Path returns the login shell's absolute PATH entries and well-known install
+// directories. On Windows it returns the process PATH.
 func Path() string {
-	once.Do(func() {
-		value = os.Getenv("PATH")
-		if runtime.GOOS == "windows" {
-			return
+	return login.get(false)
+}
+
+// Refresh rereads the login PATH even after a successful lookup.
+func Refresh() {
+	login.get(true)
+}
+
+func (c *pathCache) get(refresh bool) string {
+	if runtime.GOOS == "windows" {
+		return os.Getenv("PATH")
+	}
+	requested := time.Now()
+	c.mu.Lock()
+	defer c.mu.Unlock()
+
+	// Overlapping refreshes share one shell. A refresh that arrives during
+	// the initial lookup still gets a new probe.
+	if refresh {
+		if c.refreshed.After(requested) {
+			return c.value
 		}
-		if path := shellPath(); path != "" {
-			value = path
+	} else if requested.Before(c.retryAt) || (c.retryAt.IsZero() && c.value != "") {
+		return c.value
+	}
+
+	if path := shellPath(); path != "" {
+		c.value = withFallbacks(path)
+		c.retryAt = time.Time{}
+	} else {
+		if c.value == "" {
+			c.value = withFallbacks(os.Getenv("PATH"))
 		}
-		value = withFallbacks(value)
-	})
-	return value
+		c.retryAt = time.Now().Add(5 * time.Second)
+	}
+	if refresh {
+		c.refreshed = time.Now()
+	}
+	return c.value
 }
 
 func shellPath() string {
@@ -83,6 +113,8 @@ func withFallbacks(path string) string {
 			dirs = append(dirs, dir)
 		}
 	}
+	// A child may run in the vault. Never search it via a relative entry.
+	dirs = slices.DeleteFunc(dirs, func(dir string) bool { return !filepath.IsAbs(dir) })
 	return strings.Join(dirs, string(os.PathListSeparator))
 }
 
