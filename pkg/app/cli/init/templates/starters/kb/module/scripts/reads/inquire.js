@@ -45,6 +45,7 @@ const runQuery = async (query) => {
     data: r.payload?.data ?? null,
     errors: r.payload?.errors ?? null,
     typedRoots: r.payload?.extensions?.typedRoots ?? null,
+    sourceUnavailable: r.payload?.extensions?.warnings?.some((w) => w.code === 'source_unavailable'),
     stderr: r.stderr ?? null,
   };
 };
@@ -224,7 +225,8 @@ const queryRoot = async (spec) => {
     modeling.inSelectedProductScope(row, productScope, registeredProducts),
   );
   const rootTruncated = Boolean(
-    meta?.hasMore === true ||
+    r.sourceUnavailable ||
+      meta?.hasMore === true ||
       (meta?.nextOffset != null && meta.nextOffset > 0) ||
       meta?.status === 'unknown_candidate_bound' ||
       (meta?.status && meta.status !== 'complete' && rawRows.length >= limit),
@@ -236,7 +238,7 @@ const queryRoot = async (spec) => {
     recallMode: usedMode,
     rows: scopedRows,
     rawCount: rawRows.length,
-    coverage: meta?.status ?? (rootTruncated ? 'truncated' : 'complete'),
+    coverage: r.sourceUnavailable ? 'source_unavailable' : meta?.status ?? (rootTruncated ? 'truncated' : 'complete'),
     truncated: rootTruncated,
     fallbackReason,
     error: null,

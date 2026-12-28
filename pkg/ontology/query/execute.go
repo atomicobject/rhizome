@@ -194,8 +194,9 @@ type executor struct {
 // Typed roots keep their historic array shape. Coverage is keyed by the
 // response alias so independently bounded roots never share page state.
 type rootPage[T any] struct {
-	records        []T
-	candidateBound bool
+	records          []T
+	candidateBound   bool
+	unavailablePaths []string
 }
 
 type typedRootCoverage struct {
@@ -700,6 +701,10 @@ func (e *executor) resolveRootField(ctx context.Context, field *ast.Field, path 
 			if err != nil {
 				e.addError(path, err.Error())
 				return nil, false
+			}
+			if missing := page.unavailablePaths; len(missing) > 0 {
+				e.addWarning(path, "source_unavailable", fmt.Sprintf(
+					"Text search skipped notes with unavailable data (%d total, including %s). Retry after indexing finishes.", len(missing), sourcePathSample(missing)))
 			}
 			records, hasMore := pageTypedRootRecords(page.records, first, offset, selector)
 			coverage := newTypedRootCoverage(first, offset, len(records), hasMore, fetchFirst <= first, page.candidateBound)
