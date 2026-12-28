@@ -5,7 +5,10 @@ import (
 	"strings"
 )
 
-var tableDelimiter = regexp.MustCompile(`^[ \t]*\|?[ \t]*:?-+:?[ \t]*(\|[ \t]*:?-+:?[ \t]*)*\|?[ \t]*\r?$`)
+var (
+	tableDelimiter     = regexp.MustCompile(`^[ \t]*\|?[ \t]*:?-+:?[ \t]*(\|[ \t]*:?-+:?[ \t]*)*\|?[ \t]*\r?$`)
+	htmlBlockInterrupt = regexp.MustCompile(`^(?:<!--|<\?|<!\[CDATA\[|<![A-Za-z]|(?i:</?(?:address|article|aside|base|basefont|blockquote|body|caption|center|col|colgroup|dd|details|dialog|dir|div|dl|dt|fieldset|figcaption|figure|footer|form|frame|frameset|h[1-6]|head|header|hr|html|iframe|legend|li|link|main|menu|menuitem|nav|noframes|ol|optgroup|option|p|param|pre|script|search|section|style|summary|table|tbody|td|textarea|tfoot|th|thead|title|tr|track|ul)(?:[ \t>]|/>|$)))`)
+)
 
 // TableSpans locates pipe tables so a wikilink alias can use the table's
 // escaped separator without treating ordinary prose with a pipe as a row.
@@ -46,10 +49,10 @@ func endsPipeTable(body string) bool {
 	if _, fence := FenceDelimiter(body, ""); fence {
 		return true
 	}
-	if isATXHeading(trimmed) || listItemStart.MatchString(trimmed) {
+	if isATXHeading(trimmed) || listItemStart.MatchString(trimmed) || isThematicBreak(trimmed) {
 		return true
 	}
-	return isThematicBreak(trimmed)
+	return trimmed[0] == '<' && htmlBlockInterrupt.MatchString(trimmed)
 }
 
 func isATXHeading(trimmed string) bool {

@@ -296,14 +296,14 @@ func TestBrokenLinkConfirmationHandlesShortTableRowsAndDoubleMdTitles(t *testing
 	t.Parallel()
 	root, run, result := runBrokenLinksIn(t, map[string]string{
 		"Project-Guide.md.md": "# Guide\n",
-		"source.md":           "Guide | Status\n--- | ---\n[[Project Guide.md]]\n#todo | [[Project Guide.md]]\n",
+		"source.md":           "Guide | Status\n--- | ---\n[[Project Guide.md]]\n#todo | [[Project Guide.md]]\n<!-- end table -->\n[[Project Guide.md]]\n",
 	})
 	fix := fixByTarget(t, result.Fixes, "Project Guide.md")
-	require.Equal(t, 2, fix.InstanceCount)
+	require.Equal(t, 3, fix.InstanceCount)
 	applyCheckFixThroughPlan(t, run, result, fix)
 	got, err := os.ReadFile(filepath.Join(root, "source.md"))
 	require.NoError(t, err)
-	require.Equal(t, "Guide | Status\n--- | ---\n[[Project-Guide.md\\|Project Guide.md]]\n#todo | [[Project-Guide.md\\|Project Guide.md]]\n", string(got))
+	require.Equal(t, "Guide | Status\n--- | ---\n[[Project-Guide.md\\|Project Guide.md]]\n#todo | [[Project-Guide.md\\|Project Guide.md]]\n<!-- end table -->\n[[Project-Guide.md|Project Guide.md]]\n", string(got))
 	recheck := RunBrokenLinksContext(t.Context(), run, ScanOptions{})
 	require.Empty(t, recheck.Error)
 	require.Empty(t, recheck.Issues)
