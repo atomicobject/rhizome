@@ -4,6 +4,7 @@ import (
 	"context"
 	"os"
 
+	codeanchor "github.com/atomicobject/rhizome/pkg/anchors"
 	"github.com/atomicobject/rhizome/pkg/app/codeintel"
 	"github.com/atomicobject/rhizome/pkg/app/indexcore"
 	"github.com/atomicobject/rhizome/pkg/notemeta"
@@ -44,14 +45,7 @@ func CheckFreshness(ctx context.Context, def obsidian.VaultDefinition, resolved 
 	for _, row := range rows {
 		notes[row.Path] = row
 	}
-	candidates := discovered.Snapshot.Candidates()
-	codePaths := make([]string, 0, len(candidates))
-	for _, c := range candidates {
-		if c.Owner == notediscovery.Code {
-			codePaths = append(codePaths, c.Path.String())
-		}
-	}
-	code, err := store.CodeFileStatsByPaths(ctx, codePaths)
+	code, err := store.FileStates(ctx)
 	if err != nil {
 		return Freshness{}, err
 	}
@@ -61,7 +55,7 @@ func CheckFreshness(ctx context.Context, def obsidian.VaultDefinition, resolved 
 		Unfinished:        discovered.Recovery || discovered.GraphRecovery || outdated,
 		EmbeddingsPending: discovered.NotesRecovery || discovered.OntologyRecovery || discovered.CodeRecovery,
 	}
-	for _, c := range candidates {
+	for _, c := range discovered.Snapshot.Candidates() {
 		if c.PreviousOwner == notediscovery.Code {
 			result.Code++
 		}
@@ -70,9 +64,15 @@ func CheckFreshness(ctx context.Context, def obsidian.VaultDefinition, resolved 
 		case c.Present && c.Owner == notediscovery.Note:
 			row, ok := notes[c.Path.String()]
 			indexed, hash = ok, row.ContentHash
+			if ok && row.IndexerVersion != codeanchor.NoteIndexerVersion {
+				result.Unfinished = true
+			}
 		case c.Present && c.Owner == notediscovery.Code:
 			stat, ok := code[c.Path.String()]
 			indexed, hash = ok, stat.Hash
+			if ok && (stat.IndexerVersion != codeanchor.IndexerVersion || stat.CallEdgesStale) {
+				result.Unfinished = true
+			}
 		case c.PreviousOwner != notediscovery.Note && c.PreviousOwner != notediscovery.Code:
 			continue // ignored now and never indexed
 		}
