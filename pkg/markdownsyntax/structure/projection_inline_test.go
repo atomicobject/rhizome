@@ -52,6 +52,10 @@ func TestSectionInlinePropertiesKeepsWrappedValuesAroundBrackets(t *testing.T) {
 	require.Equal(t, map[string][]string{
 		"summary": {"A long value that wraps"}, "owner": {"Al"}, "note": {"Uses (std::map) here and there"},
 	}, SectionInlineProperties("summary:: A long value\nthat wraps (owner:: Al) loose text\nmore text\n\nnote:: Uses (std::map) here\nand there\n"))
+	require.Equal(t, map[string][]string{"state": {"open"}, "owner": {"Sam"}},
+		SectionInlineProperties("- Item\n\t[state:: open]\n\towner:: Sam\n"))
+	require.Equal(t, map[string][]string{"state": {"open"}, "owner": {"Sam"}},
+		SectionInlineProperties("(state:: open)\n    owner:: Sam\n"))
 }
 
 func TestHasUnpairedMark(t *testing.T) {

@@ -88,7 +88,9 @@ import (
 // carries an unquoted_number issue.
 // v44: embedded link fields report missing and wrong-type targets.
 // v45: RECORD strings and reference occurrences retain authored whitespace.
-const OntologyMaterializationVersion = 45
+// v46: indented section inline properties after a bracketed property keep their
+// list or paragraph context instead of being masked as indented code.
+const OntologyMaterializationVersion = 46
 
 // ErrFutureOntologyMaterialization means the persisted ontology projection was
 // produced by a newer materializer than this binary understands.

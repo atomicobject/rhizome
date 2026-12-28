@@ -1,7 +1,6 @@
 package structure
 
 import (
-	"slices"
 	"sort"
 	"strings"
 	"unicode"
@@ -51,22 +50,10 @@ func SectionInlineProperties(content string) map[string][]string {
 func ProseInlineProperties(content string) map[string][]string {
 	all := []ByteRange{{Start: 0, End: len(content)}}
 	protected := markdownsyntax.ProtectedSpans(content)
-	inCode := func(pos int) bool {
-		_, found := slices.BinarySearchFunc(protected, pos, func(span markdownsyntax.Span, target int) int {
-			if target < span.Start {
-				return 1
-			}
-			if target >= span.End {
-				return -1
-			}
-			return 0
-		})
-		return found
-	}
 	masked := markdownsyntax.MaskProtectedSpans(content, protected)
 	var spans []InlineFieldSpan
 	for _, span := range ScanInlineFields(content, all) {
-		if !inCode(span.KeyRange.Start) {
+		if !markdownsyntax.Contains(protected, span.KeyRange.Start) {
 			spans = append(spans, span)
 		}
 	}

@@ -289,3 +289,65 @@ type Service @node(locator:EMBEDDED) @source(shape:RECORD,paths:["model/*.yaml"]
 	require.False(t, f.sync(t, []string{path}, nil).Rebuilt)
 	check("Ready  ")
 }
+
+func TestRefreshClearsVersion45IndentedSectionFieldIssues(t *testing.T) {
+	const path = "notes/report.md"
+	root := t.TempDir()
+	writeOntologyTestConfig(t, root)
+	writeOntologySchema(t, root, `
+type Details implements Section {
+  owner: String! @field
+}
+type Report @node(paths: ["notes/*.md"]) {
+  details: Details @contains(level: H2, heading: "Details")
+}
+`)
+	writeOntologyNote(t, root, path, "# Report\n\n## Details\n- Item\n\t[state:: open]\n\towner:: Sam\n")
+
+	dbPath := filepath.Join(root, ".rhizome", "db.sqlite")
+	require.NoError(t, os.MkdirAll(filepath.Dir(dbPath), 0o755))
+	store, err := codeanchorsqlite.Open(dbPath)
+	require.NoError(t, err)
+	defer func() { _ = store.Close() }()
+
+	ctx := t.Context()
+	vaultDef := obsidian.VaultDefinition{Path: root}
+	_, err = testkit.NoteMetadataIndexer(t).EnsureIndexed(ctx, vaultDef, &obsidian.Note{}, store)
+	require.NoError(t, err)
+	_, err = ensureIndexedForTest(ctx, testkit.NoteMetadataIndexer(t), vaultDef, &obsidian.Note{}, store)
+	require.NoError(t, err)
+
+	assessments, err := store.OntologyAssessmentsByPaths(ctx, []string{path})
+	require.NoError(t, err)
+	row := assessments[path]
+	require.False(t, row.HasIssues)
+	assessment, err := AssessmentFromJSON(row.AssessmentJSON)
+	require.NoError(t, err)
+	require.Empty(t, assessment.Issues)
+
+	// Simulate a stale v45 assessment that missed the indented owner field.
+	assessment.Issues = append(assessment.Issues, ValidationIssue{
+		Code:      "missing_required_field",
+		NotePath:  path,
+		TypeName:  "Report",
+		FieldName: "details.owner",
+	})
+	setAssessmentRow(&row, *assessment)
+	_, err = store.DB().ExecContext(ctx, `UPDATE ontology_note_assessments SET has_issues = 1, assessment_json = ? WHERE note_path = ?`, row.AssessmentJSON, path)
+	require.NoError(t, err)
+	state, err := store.GetOntologySchemaState(ctx)
+	require.NoError(t, err)
+	state.MaterializationVersion = 45
+	require.NoError(t, store.UpsertOntologySchemaState(ctx, state))
+
+	result, err := ensureIndexedForTest(ctx, testkit.NoteMetadataIndexer(t), vaultDef, &obsidian.Note{}, store)
+	require.NoError(t, err)
+	require.True(t, result.Rebuilt)
+	assessments, err = store.OntologyAssessmentsByPaths(ctx, []string{path})
+	require.NoError(t, err)
+	row = assessments[path]
+	require.False(t, row.HasIssues)
+	assessment, err = AssessmentFromJSON(row.AssessmentJSON)
+	require.NoError(t, err)
+	require.Empty(t, assessment.Issues)
+}
