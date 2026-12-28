@@ -11,6 +11,7 @@ import (
 	"runtime"
 	"strings"
 
+	"github.com/atomicobject/rhizome/pkg/app/appbundle"
 	"github.com/atomicobject/rhizome/pkg/app/repoexec"
 	appruntime "github.com/atomicobject/rhizome/pkg/app/runtime"
 	appupdate "github.com/atomicobject/rhizome/pkg/app/update"
@@ -77,6 +78,12 @@ func (s *Service) Open(ctx context.Context, req Request) (OpenResult, error) {
 	build := appruntime.BuildID(version, target)
 	if ex.ExactBuild {
 		opts.BuildID = build
+		pinAuthorizesReplacement := plan.Authority == "managed" && req.Executable == ""
+		if !pinAuthorizesReplacement {
+			opts.CheckBuildReplacement = func(running string) error {
+				return checkCompanionReplacement(running, ex)
+			}
+		}
 	} else {
 		opts.SameExecutableBuildID = build
 	}
@@ -94,6 +101,28 @@ func (s *Service) Open(ctx context.Context, req Request) (OpenResult, error) {
 		return OpenResult{}, problem("runtime_error", "The running Rhizome build does not match the selected executable.")
 	}
 	return opened, nil
+}
+
+func checkCompanionReplacement(running string, selected repoexec.Execution) error {
+	if repoexec.SameExecutablePath(running, selected.Target) {
+		return nil
+	}
+	_, target, err := resolveCompanion(selected.Target)
+	if err == nil && target == "" && selected.FromCaller {
+		bridge, bridgeErr := desktopExecutable()
+		if bridgeErr != nil {
+			return bridgeErr
+		}
+		_, target, err = resolveCompanion(bridge)
+	}
+	if err != nil || target == "" {
+		return err
+	}
+	_, owner, err := resolveCompanion(running)
+	if err == nil && (owner == "" || appbundle.SamePath(owner, target)) {
+		return nil
+	}
+	return fmt.Errorf("%w. Finish your work in the running app. To switch builds, choose Restart Rhizome from the repository menu, then Try again.", appruntime.ErrBuildMismatch)
 }
 
 // prepare resolves what runs for the folder through repoexec.Resolve, then

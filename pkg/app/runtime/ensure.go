@@ -34,12 +34,12 @@ var replacedBuilds sync.Map
 // It attaches to a probe-verified manifest; waits (never spawns) while a
 // manifest's PID is alive but unresponsive; and spawns only under
 // SpawnLockPath. It replaces a headless runtime that differs from the desired
-// build. BuildID applies to all runtimes, while SameExecutableBuildID applies
-// only to headless runtimes from the selected executable. A mismatched attached
-// runtime returns ErrAttachedMismatch. With Autostart false and nothing live
-// it returns ErrAutostartDisabled. With Wait
-// false it returns as soon as a spawn was triggered, a spawn lease was held,
-// or an elected owner was observed, with no client.
+// build unless CheckBuildReplacement refuses. BuildID applies to all runtimes,
+// while SameExecutableBuildID applies only to headless runtimes from the
+// selected executable. A mismatched attached runtime returns ErrAttachedMismatch.
+// With Autostart false and nothing live it returns ErrAutostartDisabled.
+// With Wait false it returns as soon as a spawn was triggered, a spawn lease
+// was held, or an elected owner was observed, with no client.
 func Ensure(ctx context.Context, opts EnsureOptions) (result EnsureResult, resultErr error) {
 	op := diagnostics.NewOperation("runtime.ensure", "client")
 	parent := diagnostics.OperationFromContext(ctx)
@@ -113,6 +113,11 @@ func Ensure(ctx context.Context, opts EnsureOptions) (result EnsureResult, resul
 				}
 				logf("warning: runtime pid %d runs build %s, not %s; the executable changed during this call", health.PID, health.BuildID, wantBuild)
 				return EnsureResult{Client: client, Health: health, Spawned: spawned}, nil
+			}
+			if !opts.Replace && opts.CheckBuildReplacement != nil {
+				if err := opts.CheckBuildReplacement(client.Manifest.Executable); err != nil {
+					return EnsureResult{}, err
+				}
 			}
 			if err := replaceHeadless(ctx, client, health, opts.VaultPath, wantBuild, logf); err != nil {
 				return EnsureResult{}, err

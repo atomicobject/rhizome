@@ -3,7 +3,7 @@ type: TechnicalSpec
 id: SPEC-0113
 aliases: [SPEC-0113]
 spec-status: active
-last-updated: 2026-12-13
+last-updated: 2026-12-27
 summary: "A desktop app presents each Rhizome repository as one unit with switchable worktrees, starts the selected worktree's configured runtime with visible loading states, and manages the user installation."
 ---
 
@@ -78,7 +78,7 @@ Amended by [[workbench-redesign|SPEC-0126]] on 2026-10-25: presence shows on the
 
 The app MUST show in the worktree selector whether a Rhizome runtime is running for each worktree, and in the sidebar whether any worktree of each repository has one, regardless of which process started it, and MUST notice runtimes started or stopped by other processes within seconds. Selecting a worktree without a running runtime MUST start one through the opening steps above.
 
-While a worktree is displayed in any window, the app MUST keep its runtime available. The displayed Rhizome UI holds an event stream, and a headless runtime does not idle-exit while any UI event stream is open. When that runtime exits for any reason, the app MUST show that it is reconnecting and start the worktree's runtime again, and after three consecutive failed relaunches it MUST stop retrying and offer Retry. When another process replaces the runtime, for example `rzm start` taking over a headless runtime, the app MUST verify the replacement and follow it to its address. Worktrees that are not displayed keep Rhizome's normal runtime lifecycle. The app MUST NOT stop a runtime itself; opening goes through Rhizome's ensure, which replaces only a headless runtime whose build differs from the worktree's selected executable.
+While a worktree is displayed in any window, the app MUST keep its runtime available. The displayed Rhizome UI holds an event stream, and a headless runtime does not idle-exit while any UI event stream is open. When that runtime exits for any reason, the app MUST show that it is reconnecting and start the worktree's runtime again, and after three consecutive failed relaunches it MUST stop retrying and offer Retry. When another process replaces the runtime, for example `rzm start` taking over a headless runtime, the app MUST verify the replacement and follow it to its address. Worktrees that are not displayed keep Rhizome's normal runtime lifecycle. The app MUST NOT stop a runtime itself unless the user asks. Opening goes through Rhizome's ensure. When a different desktop installation needs another build for the same worktree, an ordinary open MUST report the conflict without stopping the first installation's companion. This includes a global executable selected in Settings. The user can finish work there, choose Restart Rhizome from the second app's repository menu, then choose Try again. Same-installation updates and repository pins still replace mismatched headless builds.
 
 Externally managed launchers retain their manager's binary ownership. Their launcher file MUST NOT be used as the running executable's build identity. Desktop may reuse their verified worktree runtime without replacing it based on the launcher's file metadata.
 

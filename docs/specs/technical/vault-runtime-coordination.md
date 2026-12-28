@@ -4,7 +4,7 @@ id: SPEC-0104
 aliases: [SPEC-0104, vault-runtime-coordination]
 summary: "One auto-started vault runtime per vault root owns watching, scheduling, and indexing; every client finds or starts it safely, `rzm index` and code mode execute inside it, and the cross-process lock protocol becomes diagnosable and prompt."
 spec-status: active
-last-updated: 2026-12-05
+last-updated: 2026-12-27
 ---
 
 # Vault runtime coordination
@@ -123,8 +123,8 @@ Prior art: Watchman's per-root daemon started on demand by clients, and `git mai
   verification:: integration tests for graceful, forced-headless, and attached refusal.
 - A headless runtime exits after one hour with no client requests, no open event streams, and an idle lane; an attached runtime never idle-exits. Either exits when its vault root disappears.
   verification:: test with a shortened idle timeout; test removing the vault root.
-- A client whose build identity differs from a headless runtime's replaces it (graceful stop, then spawn); against an attached mismatched runtime it reports the mismatch and falls back.
-  verification:: tests with a fake manifest carrying a different build id in each mode.
+- A client that requires another build normally replaces a headless runtime. An ordinary desktop open that would displace another installation's companion reports a conflict and offers a way to switch. Clients leave mismatched attached runtimes running.
+  verification:: tests with a different build in each mode and two desktop installations opening the same vault.
 - Headless runtimes persist structured diagnostics under `.rhizome/diagnostics`, with a separate rotated `runtime-output.log` for startup and crash output as defined by [[persistent-diagnostics|SPEC-0116]]. `rzm start` and `rzm serve` both take over from a live headless runtime (graceful stop, then election), because an attached runtime never idle-exits under an open browser; against a live attached runtime `rzm start` opens the browser at its URL and exits successfully, while `rzm serve` exits 3.
   verification:: integration tests.
 
@@ -251,7 +251,7 @@ Prior art: Watchman's per-root daemon started on demand by clients, and `git mai
 
 - Headless idle timeout defaults to one hour and is configurable through `runtime.idleTimeout`; activity means any control-API or agent-operation request or open event stream. Attached runtimes never idle-exit. A Desktop host stream (US7) is an open event stream.
 - `rzm stop` MUST use the shutdown endpoint, wait for the runtime to exit, and for headless runtimes MUST terminate after a 10 second grace period. Exit means the PID is gone or the runtime released a `runtime.lock` that named it: an exited runtime whose parent has not reaped it still has a PID. `rzm stop --all` uses the global registry.
-- Build-identity mismatch: a client MUST replace a headless runtime and MUST NOT replace an attached one.
+- Clients that require a different build MUST replace a headless runtime and MUST NOT replace an attached one, with one exception. An ordinary desktop open MUST leave another desktop installation's mismatched companion running and explain how to switch. Explicit Restart, repository pins and updates within one installation retain their replacement behavior.
 - A runtime MUST shut down when its vault root is removed.
 
 ### Platform and tests

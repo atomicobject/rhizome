@@ -145,7 +145,11 @@ links, and repository pin advances. `protocol.go` bounds input and returns proto
   bypassing the pin.
 - Open probes the selected version and headless capability from the checkout
   and passes the executable to `runtime.Ensure`. Exact builds replace a
-  mismatched headless runtime even when both version labels agree. A terminal
+  mismatched headless runtime even when both version labels agree. When
+  another desktop installation owns the running companion, ordinary Open
+  reports a conflict before shutdown. A standalone global selection uses
+  the opening app's installation for this check. Restart, managed pins and updates
+  within one installation retain their replacement behavior. A terminal
   runtime with a different build causes a `runtime_error` conflict.
   Successful responses include the verified runtime's build ID, run ID, and
   executable path when available. Existing manifest and health folder identity must agree.
