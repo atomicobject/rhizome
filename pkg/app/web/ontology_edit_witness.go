@@ -11,7 +11,7 @@ import (
 // OntologyEditWitness identifies one accepted revision, including its source evidence.
 type OntologyEditWitness string
 
-// Only omission opts out. An explicit null or empty string must not disable the guard.
+// UnmarshalJSON treats only omission as opting out; an explicit null or empty string must not disable the guard.
 func (w *OntologyEditWitness) UnmarshalJSON(data []byte) error {
 	var value string
 	if err := json.Unmarshal(data, &value); err != nil {

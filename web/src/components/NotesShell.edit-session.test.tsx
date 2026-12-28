@@ -547,7 +547,7 @@ describe("NotesShell restored edit sessions", () => {
     });
     render(<NotesShell />);
     expect(await screen.findByRole("button", { name: "Save" })).toBeDisabled();
-    expect(screen.getByRole("button", { name: "Done" })).toBeDisabled();
+    expect(screen.getByRole("button", { name: "Discard" })).toBeDisabled();
     await within(await screen.findByRole("tabpanel", { name: /Alpha/ })).findByRole("heading", {
       name: "Alpha",
       level: 2,

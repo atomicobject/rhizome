@@ -143,6 +143,11 @@ func (s *Server) ensureOntologyEditSession(ctx context.Context, defs *ontologyDe
 	return s.ensureEditSessionWithWitness(defs, sessionID, snapshot, 0, "")
 }
 
+type editSessionRestoreRefusal struct{ err error }
+
+func (e editSessionRestoreRefusal) Error() string { return e.err.Error() }
+func (e editSessionRestoreRefusal) Unwrap() error { return e.err }
+
 func (s *Server) ensureEditSessionWithWitness(defs *ontologyDefinitions, sessionID string, snapshot *OntologyEditSessionSnapshot, expectedRevision uint64, witness OntologyEditWitness) (*ontologyEditSession, error) {
 	if session, ok := s.ontologyEditSession(sessionID); ok {
 		return session, nil
@@ -154,7 +159,7 @@ func (s *Server) ensureEditSessionWithWitness(defs *ontologyDefinitions, session
 		return nil, fmt.Errorf("unsupported edit session snapshot version %d", snapshot.Version)
 	}
 	if err := s.admitOntologyEditOps(snapshot.Ops); err != nil {
-		return nil, err
+		return nil, editSessionRestoreRefusal{err}
 	}
 	if witness != "" {
 		if err := witness.checkSnapshot(sessionID, expectedRevision, snapshot); err != nil {
@@ -177,7 +182,7 @@ func (s *Server) ensureEditSessionWithWitness(defs *ontologyDefinitions, session
 	canonicalOps := cloneOntologyEditOps(snapshot.Ops)
 	editor, err := s.replayOntologyEditOpsWithBases(defs, canonicalOps, snapshot.BaseDocuments)
 	if err != nil {
-		return nil, err
+		return nil, editSessionRestoreRefusal{err}
 	}
 	if witness != "" && !slices.Equal(snapshot.BaseDocuments, editor.BaseDocuments()) {
 		return nil, fmt.Errorf("edit session witness changed: restored edits differ from the snapshot")

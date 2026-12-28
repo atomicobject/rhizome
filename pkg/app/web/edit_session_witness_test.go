@@ -418,4 +418,18 @@ func TestOntologyEditSessions_RefusalReleasesOnlyAnUnwrittenSave(t *testing.T) {
 	postJSONWithStatus(t, url+"/commit", save, http.StatusBadRequest, &unknown)
 	require.NotEqual(t, "EDIT_COMMIT_REFUSED", unknown.Code)
 	require.Contains(t, unknown.Error, "read edit commit receipt")
+
+	// After a server restart, a pre-write restore refusal (such as source ownership)
+	// confirms no prior receipt exists and returns EDIT_COMMIT_REFUSED.
+	ownedEdit := keep
+	ownedEdit.Value = "Owned after restart"
+	var restarted OntologyEditSessionResponse
+	postJSON(t, server.URL+"/api/v1/edit-sessions", OntologyEditSessionCreateRequest{Ops: []OntologyEditOp{ownedEdit}}, &restarted)
+	require.Len(t, restarted.Ops, 1)
+	require.True(t, srv.deleteOntologyEditSession(restarted.SessionID))
+	ownershipPath := filepath.Join(fixture.root, ".rhizome", "source-ownership.yml")
+	require.NoError(t, os.WriteFile(ownershipPath, []byte("sources:\n  - owner: External\n    reason: Managed externally.\n    paths:\n      - specs/100-demo/spec.md\n"), 0o600))
+	var restartRefusal ErrorResponse
+	postJSONWithStatus(t, server.URL+"/api/v1/edit-sessions/"+restarted.SessionID+"/commit", guardedSave(restarted), http.StatusBadRequest, &restartRefusal)
+	require.Equal(t, "EDIT_COMMIT_REFUSED", restartRefusal.Code)
 }

@@ -217,7 +217,12 @@ function useOntologyEditSessionState(vaultKey: string | null) {
           return [op];
 
         if (submittedRevision !== undefined && localRevision > submittedRevision) return [op];
-        const canonical = authoritative.get(key);
+
+        const canonical =
+          authoritative.get(key) ??
+          (!next.sessionWitness
+            ? authoritative.get(operationKey({ ...op, id: undefined }))
+            : undefined);
 
         if (canonical) return [canonical];
         localRevisionsRef.current.delete(key);
@@ -471,10 +476,13 @@ function useOntologyEditSessionState(vaultKey: string | null) {
     restoringRef.current = true;
     setRestoring(true);
     const { sessionId } = snapshot;
+    const legacy = snapshot.accepted === undefined;
     const submittedKeys = new Set(snapshot.pendingStage?.ops.map(operationKey));
-    localOpsRef.current = (snapshot.ops || []).map((op) =>
-      submittedKeys.has(operationKey(op)) ? op : identifyFieldEdit(op),
-    );
+    localOpsRef.current = legacy
+      ? snapshot.ops || []
+      : (snapshot.ops || []).map((op) =>
+          submittedKeys.has(operationKey(op)) ? op : identifyFieldEdit(op),
+        );
     localRevisionsRef.current = new Map(Object.entries(snapshot.localRevisions || {}));
     localRevisionClockRef.current = Math.max(0, ...localRevisionsRef.current.values());
     pendingCommitRef.current =
@@ -490,7 +498,6 @@ function useOntologyEditSessionState(vaultKey: string | null) {
         : undefined);
 
     if (!pendingCommitRef.current?.expectedRevision) pendingCommitRef.current = undefined;
-    const legacy = snapshot.accepted === undefined;
     const pending = localOpsRef.current.filter(isPendingClick);
     const known = new Set(snapshot.acknowledgedItemKeys);
 

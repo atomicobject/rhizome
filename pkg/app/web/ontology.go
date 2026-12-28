@@ -1035,6 +1035,10 @@ func (s *Server) commitOntologyEditSessionResponse(ctx context.Context, sessionI
 	}
 	session, err := s.ensureEditSessionWithWitness(defs, sessionID, req.Snapshot, req.ExpectedRevision, req.ExpectedWitness)
 	if err != nil {
+		var restoreRefused editSessionRestoreRefusal
+		if errors.As(err, &restoreRefused) {
+			return OntologyEditSessionResponse{}, req.refusedBeforeWrite(restoreRefused.err)
+		}
 		return OntologyEditSessionResponse{}, err
 	}
 	return s.commitTransientOntologyEditSession(ctx, session, defs, req)
