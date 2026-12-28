@@ -76,6 +76,24 @@ test('the engine messages that mean no embedding provider are told apart from on
   }
 });
 
+test('inquire marks a missing text match incomplete without exposing the warning path', async (t) => {
+  const { rzm } = inquireEngine();
+  const query = rzm.ontologyQuery;
+  rzm.ontologyQuery = async (request) => {
+    const result = await query(request);
+    if (request.query.includes('r: assertion(')) {
+      result.payload.extensions.warnings = [{ code: 'source_unavailable', path: ['r'], message: 'Skipped private.md' }];
+    }
+    return result;
+  };
+  const out = await run(vault(t), 'inquire.js', { query: 'order', semantic: false }, rzm);
+  assert.equal(out.coverage.assertion.count, 1);
+  assert.equal(out.coverage.assertion.status, 'source_unavailable');
+  assert.equal(out.truncated, true);
+  assert.deepEqual(out.truncatedRoots, ['assertion']);
+  assert.doesNotMatch(JSON.stringify(out), /private\.md/);
+});
+
 test('inquire asks a vault with no embedding provider for semantic recall once, then reads every root lexically', async (t) => {
   const root = vault(t);
   const off = inquireEngine({ semantic: () => 'semantic search is unavailable' });
