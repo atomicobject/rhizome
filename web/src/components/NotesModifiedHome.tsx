@@ -81,7 +81,7 @@ function useStagedDiff(session: OntologyEditSessionResponse | null) {
 
     setError(null);
 
-    if (!session?.sessionId) {
+    if (!session?.sessionId || !session.revision) {
       setData(null);
       setLoading(false);
 
@@ -89,14 +89,17 @@ function useStagedDiff(session: OntologyEditSessionResponse | null) {
     }
 
     setLoading(true);
-    diffOntologyEditSession(session.sessionId, {
-      version: 3,
-      revision: session.revision || 0,
-      sessionId: session.sessionId,
-      ops: session.ops || [],
-      baseFingerprints: session.baseFingerprints || {},
-      baseDocuments: session.baseDocuments || [],
-    })
+    diffOntologyEditSession(
+      session.sessionId,
+      session.readSnapshot ?? {
+        version: 3,
+        revision: session.revision || 0,
+        sessionId: session.sessionId,
+        ops: session.ops || [],
+        baseFingerprints: session.baseFingerprints || {},
+        baseDocuments: session.baseDocuments || [],
+      },
+    )
       .then((response) => current() && setData(response))
       .catch(
         (failure) =>
@@ -148,7 +151,18 @@ export function NotesModifiedHome({
   }, [conflicts, notes]);
 
   const entries = useMemo(() => groups.flatMap((group) => group.entries), [groups]);
-  const ids = useMemo(() => entries.map((entry) => entry.path), [entries]);
+
+  const localPaths = useMemo(() => {
+    if (data || loading || (session?.revision && !error)) return [];
+
+    return [...new Set(session?.ops?.map((op) => filePath(op.path)))];
+  }, [data, loading, session, error]);
+
+  const ids = useMemo(
+    () => (localPaths.length ? localPaths : entries.map((entry) => entry.path)),
+    [entries, localPaths],
+  );
+
   const location = useRecordLocation(viewParams, active);
 
   const selection = useLedgerSelection({
@@ -211,14 +225,17 @@ export function NotesModifiedHome({
           selection={selection}
           what="staged changes"
           status={
-            data || (!loading && !error)
+            data || localPaths.length || (!loading && !error)
               ? { status: "ready" }
               : error
                 ? { status: "error", error, retry }
                 : { status: "loading" }
           }
           partial={
-            data && error && `These changes are from before your last edit. ${error.message}`
+            error &&
+            (data
+              ? `These changes are from before your last edit. ${error.message}`
+              : localPaths.length > 0 && `Showing local edits without a diff. ${error.message}`)
           }
           onRetry={retry}
           answer={
@@ -289,12 +306,36 @@ export function NotesModifiedHome({
               </Row>
             )),
           ])}
-          {!loading && entries.length === 0 && (
-            <Empty key="empty" title="Nothing staged">
-              Edits you stage in notes and views collect here, each with its diff, for review before
-              you save them.
-            </Empty>
-          )}
+          {localPaths.map((path) => (
+            <Row
+              key={path}
+              id={path}
+              title={path}
+              onOpen={() => onOpenNote(path)}
+              actions={
+                <RowAction
+                  icon={<Undo2 {...ICON} />}
+                  label={`Discard all changes to ${path}`}
+                  onClick={() => discardFile(path)}
+                />
+              }
+            >
+              Local edits
+            </Row>
+          ))}
+          {!loading &&
+            !error &&
+            entries.length === 0 &&
+            (staged.length > 0 ? (
+              <Empty key="pending" title="Waiting for the server to confirm your edits">
+                {plural(staged.length, "change")} in this tab. The diff will appear after staging.
+              </Empty>
+            ) : (
+              <Empty key="empty" title="Nothing staged">
+                Edits you stage in notes and views collect here, each with its diff, for review
+                before you save them.
+              </Empty>
+            ))}
         </Ledger>
       </div>
     </section>

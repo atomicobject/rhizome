@@ -99,6 +99,8 @@ function activeEditSessionSnapshot(
   // A conflicted session still reads staged state while the conflict waits.
   if (!editSession?.sessionId || !editSession.revision) return undefined;
 
+  if ("readSnapshot" in editSession && editSession.readSnapshot) return editSession.readSnapshot;
+
   if ("hasUncommittedChanges" in editSession && editSession.hasUncommittedChanges === false) {
     return undefined;
   }
@@ -995,11 +997,15 @@ export function getNodeEventsUrl(refs: Array<string | NodeRef>) {
   return `/api/v1/nodes/events?${params.toString()}`;
 }
 
-export function createOntologyEditSession(ops: OntologyEditOp[] = [], sessionId?: string) {
-  return postJSON<{ sessionId?: string; ops?: OntologyEditOp[] }, OntologyEditSessionResponse>(
-    "/api/v1/edit-sessions",
-    { sessionId, ops },
-  );
+export function createOntologyEditSession(
+  ops: OntologyEditOp[] = [],
+  sessionId?: string,
+  requestId?: string,
+) {
+  return postJSON<
+    { sessionId?: string; requestId?: string; ops?: OntologyEditOp[] },
+    OntologyEditSessionResponse
+  >("/api/v1/edit-sessions", { sessionId, requestId, ops });
 }
 
 export function applyOntologyEdits(ops: OntologyEditOp[]) {
@@ -1014,6 +1020,7 @@ export function stageOntologyEditSession(
   body: {
     requestId?: string;
     expectedRevision?: number;
+    expectedWitness?: string;
     ops: OntologyEditOp[];
     replace?: boolean;
     snapshot?: OntologyEditSessionSnapshot;
@@ -1040,10 +1047,15 @@ export function previewOntologyEditSession(
 export function commitOntologyEditSession(
   sessionId: string,
   snapshot?: OntologyEditSessionSnapshot,
-  request?: { requestId?: string; expectedRevision?: number },
+  request?: { requestId?: string; expectedRevision?: number; expectedWitness?: string },
 ) {
   return postJSONAllowConflict<
-    { snapshot?: OntologyEditSessionSnapshot; requestId?: string; expectedRevision?: number },
+    {
+      snapshot?: OntologyEditSessionSnapshot;
+      requestId?: string;
+      expectedRevision?: number;
+      expectedWitness?: string;
+    },
     OntologyEditSessionResponse
   >(`/api/v1/edit-sessions/${encodeURIComponent(sessionId)}/commit`, {
     snapshot,

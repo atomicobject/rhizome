@@ -143,6 +143,8 @@ export function Band({
 export type ItemTarget = {
   /** The record's id, the same one the selection uses. */
   id: string;
+  /** Lets delegated handlers check which revision the deferred list displays. */
+  "data-row-revision"?: string;
   /** Where the full record is, so the title is a real link. */
   href?: string;
   /** Opens the full record. In a list with a leaf, a plain click selects instead. */
@@ -202,6 +204,7 @@ function useItem({ id, href, onOpen, shortcuts, away = false }: ItemTarget, titl
  */
 export function Card({
   id,
+  "data-row-revision": revision,
   href,
   onOpen,
   shortcuts,
@@ -228,6 +231,7 @@ export function Card({
     <article
       className={clsx("rz-card", className)}
       data-row={id}
+      data-row-revision={revision}
       data-rhizome-cite={cite}
       data-selected={open}
       draggable={draggable || undefined}
@@ -263,6 +267,7 @@ export type RowProps = ItemTarget & {
  */
 export function Row({
   id,
+  "data-row-revision": revision,
   mark,
   title,
   detail,
@@ -286,6 +291,7 @@ export function Row({
       role="row"
       className={clsx("rz-row rz-grid", className)}
       data-row={id}
+      data-row-revision={revision}
       data-rhizome-cite={cite}
       data-selected={open}
       aria-busy={busy || undefined}

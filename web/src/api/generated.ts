@@ -2319,6 +2319,8 @@ export interface components {
       items?: string[];
     };
     OntologyEditExpected: {
+      /** @description Echo the embedded row's opaque source revision captured when editing began. */
+      rowRevision?: string;
       field?: components["schemas"]["OntologyEditFieldValue"];
       sourceHash?: string;
       sourceContent?: string;
@@ -2329,6 +2331,8 @@ export interface components {
       content: string;
     };
     OntologyEditSessionCreateRequest: {
+      /** @description Unique identifier for this create request. The live session echoes it at revision one. */
+      requestId?: string;
       sessionId?: string;
       ops?: components["schemas"]["OntologyEditOp"][];
     };
@@ -2355,6 +2359,8 @@ export interface components {
     OntologyEditSessionStageRequest: {
       requestId?: string;
       expectedRevision?: number;
+      /** @description Stage only against this accepted session state. Requires a requestId and a positive expectedRevision. Reuse the same guard when retrying that requestId. */
+      expectedWitness?: string;
       ops?: components["schemas"]["OntologyEditOp"][];
       replace?: boolean;
       snapshot?: components["schemas"]["OntologyEditSessionSnapshot"];
@@ -2365,11 +2371,19 @@ export interface components {
     OntologyEditSessionCommitRequest: {
       requestId?: string;
       expectedRevision?: number;
+      /** @description Commit only this accepted session state. Requires a requestId, a positive expectedRevision and the matching version 3 snapshot, including on retry. */
+      expectedWitness?: string;
       snapshot?: components["schemas"]["OntologyEditSessionSnapshot"];
     };
     OntologyEditSessionResponse: {
       sessionId: string;
       revision: number;
+      /** @description Original create request ID, only on the initial live revision. Snapshot recovery never supplies it. */
+      createRequestId?: string;
+      /** @description Opaque identity of the returned session revision, ordered operations and verified base documents. A successful commit returns the identity of the clean session. */
+      sessionWitness?: string;
+      /** @description Identity of the submitted state confirmed by a successful guarded commit or its replay. Absent on conflict. */
+      committedWitness?: string;
       /** @enum {string} */
       status: "clean" | "dirty" | "stale" | "rebased" | "conflicted";
       /** @enum {string} */
@@ -3000,6 +3014,8 @@ export interface components {
     };
     ViewExecutionState: components["schemas"]["ViewExecuteRequest"] & Record<string, never>;
     ViewTableRow: {
+      /** @description Opaque revision of the document that supplied this embedded row, including staged edits. */
+      rowRevision?: string;
       readOnlyReason?: string;
       ref: components["schemas"]["NodeRef"];
       path?: string;
@@ -5630,6 +5646,15 @@ export interface operations {
         };
         content: {
           "application/json": components["schemas"]["OntologyEditSessionResponse"];
+        };
+      };
+      /** @description EDIT_COMMIT_REFUSED confirms a guarded Save was refused before writing. Other bad requests do not establish the outcome of a prior delivery. */
+      400: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorResponse"];
         };
       };
       /** @description Edit session conflict */

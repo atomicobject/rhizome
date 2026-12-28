@@ -17,6 +17,7 @@ function setField(value: string): OntologyEditOp {
 function sessionResponse(): OntologyEditSessionResponse {
   return {
     sessionId: "edit-1",
+    revision: 1,
     status: "dirty",
     ops: [],
     baseFingerprints: {},

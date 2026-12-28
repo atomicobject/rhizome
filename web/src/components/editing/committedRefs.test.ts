@@ -101,3 +101,33 @@ it("chains only exact committed strong refs while preserving operation and sourc
     remapCommittedEditOps([op], [{ original, preview: { ...middle, notePath: "other.md" } }]),
   ).toEqual([op]);
 });
+
+it("keeps source proof for offset clicks, whole-file edits and other revisions", () => {
+  const expected = {
+    field: { kind: "unset" as const },
+    sourceHash: "h0",
+    sourceContent: "original",
+  };
+
+  const saved: OntologyEditOp = {
+    kind: "setField",
+    path: "a.md",
+    field: "status",
+    value: "ready",
+    expected,
+  };
+
+  const pending: OntologyEditOp[] = [
+    { kind: "setField", path: "a.md#item-1", field: "done", value: "true", expected },
+    { kind: "setSource", path: "a.md", markdown: "new", expected },
+    {
+      kind: "setField",
+      path: "a.md",
+      field: "owner",
+      expected: { ...expected, sourceHash: "h1", sourceContent: "newer" },
+    },
+    { kind: "setField", path: "b.md", field: "owner", expected },
+  ];
+
+  expect(rebaseCommittedFieldWitnesses(pending, [saved])).toEqual(pending);
+});

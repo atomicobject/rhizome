@@ -82,6 +82,7 @@ export function ConfiguredTableCellContent({
   if (edit.kind === "enum" && edit.options?.length) {
     return (
       <EnumEditableCell
+        key={row.rowRevision}
         capability={capability}
         options={edit.options}
         value={current}
@@ -97,6 +98,7 @@ export function ConfiguredTableCellContent({
 
     return (
       <BooleanEditableCell
+        key={row.rowRevision}
         capability={capability}
         checked={checked}
         value={current}
@@ -109,6 +111,7 @@ export function ConfiguredTableCellContent({
   if (edit.kind === "node") {
     return (
       <NodeEditableCell
+        key={row.rowRevision}
         viewID={viewID}
         field={field}
         capability={capability}
@@ -137,6 +140,7 @@ export function ConfiguredTableCellContent({
   if (scalarEditKind(edit.kind)) {
     return (
       <ScalarEditableCell
+        key={configuredTableRowKey(row)}
         row={row}
         field={field}
         columnIndex={columnIndex}

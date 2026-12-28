@@ -184,7 +184,7 @@ export function ConfiguredViewTable(props: Props) {
 
   const [editing, setEditing] = useState<string | null>(null);
 
-  const checks = useRowSelection(ids);
+  const checks = useRowSelection(ids, entries);
   const { clear: clearChecks } = checks;
 
   useEffect(() => {
@@ -425,7 +425,7 @@ export function ConfiguredViewTable(props: Props) {
               type="checkbox"
               aria-label="Select all shown rows"
               checked={allChecked}
-              onChange={() => (allChecked ? checks.clear() : checks.setAll(ids))}
+              onChange={() => (allChecked ? checks.clear() : checks.setAll())}
             />
           }
           selection={selection}
@@ -457,6 +457,9 @@ export function ConfiguredViewTable(props: Props) {
       {checkedRows.length > 0 && (
         <ConfiguredViewBulkBar
           rows={checkedRows}
+          linksPending={
+            props.showStagedEdits && checkedRows.some((row) => row.rowRevision !== undefined)
+          }
           profile={profile}
           capabilities={capabilities}
           viewID={viewID}

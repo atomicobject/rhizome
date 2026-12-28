@@ -104,10 +104,22 @@ export function operationKey(op: OntologyEditOp): string {
   return [op.kind, op.path, op.nodeId || "", op.field || op.collection || ""].join(":");
 }
 
+export function identifyFieldEdit(op: OntologyEditOp): OntologyEditOp {
+  if (op.id || !["setField", "setLinkField", "setRootMetadataList"].includes(op.kind)) return op;
+
+  return { ...op, id: operationKey(op) };
+}
+
 /** A newer replacement starts from the field value this submitted boundary saved. */
 export function rebaseCommittedFieldWitnesses(ops: OntologyEditOp[], submitted: OntologyEditOp[]) {
-  // ponytail: scan the small saved batch; index targets if large batches make this costly.
   return ops.map((op) => {
+    const expected = op.expected;
+
+    if (expected?.rowRevision !== undefined) return op;
+
+    if (!expected?.field || !["setField", "setLinkField", "setRootMetadataList"].includes(op.kind))
+      return op;
+
     const saved = submitted.find(
       (base) =>
         base.kind === op.kind &&
@@ -117,17 +129,35 @@ export function rebaseCommittedFieldWitnesses(ops: OntologyEditOp[], submitted: 
         base.field === op.field,
     );
 
-    if (!saved || !op.expected?.field || (op.kind !== "setField" && op.kind !== "setLinkField"))
-      return op;
+    const notePath = op.path.split("#", 1)[0];
+    const needsOffsetProof = !op.structuralFingerprint && (op.nodeId || op.path).includes("#item-");
 
-    const field =
-      saved.fieldValue ??
-      (saved.kind === "setLinkField" || saved.values !== undefined
-        ? { kind: "list" as const, items: saved.values ?? [] }
-        : { kind: "scalar" as const, scalar: saved.value ?? "" });
+    const retired =
+      !needsOffsetProof &&
+      expected.sourceHash &&
+      submitted.some(
+        (base) =>
+          base.expected?.sourceHash === expected.sourceHash &&
+          base.expected?.sourceContent === expected.sourceContent &&
+          base.path.split("#", 1)[0] === notePath,
+      );
 
-    return { ...op, expected: { ...op.expected, field } };
+    if (!saved && !retired) return op;
+    const field = saved ? committedFieldValue(saved) : expected.field;
+
+    return { ...op, expected: retired ? { field } : { ...expected, field } };
   });
+}
+
+function committedFieldValue(saved: OntologyEditOp) {
+  return (
+    saved.fieldValue ??
+    (saved.kind === "setLinkField" ||
+    saved.kind === "setRootMetadataList" ||
+    saved.values !== undefined
+      ? { kind: "list" as const, items: saved.values ?? [] }
+      : { kind: "scalar" as const, scalar: saved.value ?? "" })
+  );
 }
 
 /** Retarget only strong field refs whose survival a successful commit verified. */
@@ -138,6 +168,8 @@ export function remapCommittedEditOps(
   return ops.map((op) => {
     if ((op.kind !== "setField" && op.kind !== "setLinkField") || !op.structuralFingerprint)
       return op;
+
+    if (op.expected?.rowRevision !== undefined) return op;
     let mapped = op;
 
     for (const { original, preview } of lineage) {
@@ -181,13 +213,23 @@ export function consolidateSourceOperations(
   baseDocuments: OntologyEditSessionResponse["baseDocuments"],
 ) {
   let nextCurrent = current;
+  const targets = new Map(current.map((op) => [operationKey(op), op]));
 
   const normalized = incoming.map((op) => {
-    if (op.kind !== "setSource") return keepReplacedTarget(nextCurrent, op);
+    if (op.kind !== "setSource") {
+      const next = keepReplacedTarget(targets, op);
+      targets.set(operationKey(next), next);
+
+      return next;
+    }
+
     const notePath = op.path.split("#", 1)[0] || op.path;
-    nextCurrent = nextCurrent.filter(
-      (candidate) => (candidate.path.split("#", 1)[0] || candidate.path) !== notePath,
-    );
+    nextCurrent = nextCurrent.filter((candidate) => {
+      if ((candidate.path.split("#", 1)[0] || candidate.path) !== notePath) return true;
+      targets.delete(operationKey(candidate));
+
+      return false;
+    });
     const base = baseDocuments?.find((document) => document.notePath === notePath);
 
     if (!base) return op;
@@ -202,14 +244,46 @@ export function consolidateSourceOperations(
   return { current: nextCurrent, incoming: normalized };
 }
 
-/**
- * A second edit to the same field is read from staged state, where the node
- * carries its preview identity. The session addresses nodes by their committed
- * identity and rejects a reused op id with another target, so the replacement
- * keeps the target and witness of the op it replaces, as the server does.
- */
-function keepReplacedTarget(current: OntologyEditOp[], op: OntologyEditOp): OntologyEditOp {
-  const replaced = current.find((candidate) => operationKey(candidate) === operationKey(op));
+function sameFieldTarget(a: OntologyEditOp, b: OntologyEditOp) {
+  if (a.kind !== b.kind || a.field !== b.field || a.path !== b.path) return false;
+
+  if (a.expected?.rowRevision !== b.expected?.rowRevision) return false;
+
+  if (!a.path.includes("#") && !a.nodeId?.includes("#") && !b.nodeId?.includes("#")) return true;
+
+  if (a.nodeId !== b.nodeId) return false;
+
+  if (a.path.includes("#^") || a.nodeId?.includes("#^")) return true;
+
+  if (a.structuralFingerprint || b.structuralFingerprint)
+    return a.structuralFingerprint === b.structuralFingerprint;
+
+  return Boolean(
+    a.expected?.sourceHash &&
+    a.expected.sourceHash === b.expected?.sourceHash &&
+    a.expected.sourceContent !== undefined &&
+    a.expected.sourceContent === b.expected?.sourceContent,
+  );
+}
+
+function keepReplacedTarget(
+  targets: Map<string, OntologyEditOp>,
+  op: OntologyEditOp,
+): OntologyEditOp {
+  let replaced = targets.get(operationKey(op));
+
+  if (["setField", "setLinkField", "setRootMetadataList"].includes(op.kind)) {
+    // A different sibling can occupy the same preview offset. Reuse a field
+    // only if the target agrees, including edits saved under older IDs.
+    const collision = replaced && !sameFieldTarget(replaced, op);
+
+    if (collision || (!replaced && !op.id))
+      replaced = [...targets.values()].find((old) => sameFieldTarget(old, op));
+
+    if (!replaced)
+      return collision ? { ...op, id: newEditRequestID("field") } : identifyFieldEdit(op);
+    op = { ...op, id: operationKey(replaced) };
+  }
 
   if (!replaced) return op;
 
@@ -281,7 +355,20 @@ function isBaseDocument(v: JsonValue): boolean {
   return isJsonObject(v) && isString(v.notePath) && isString(v.fingerprint) && isString(v.content);
 }
 
+export type AcceptedEditSession = {
+  snapshot: OntologyEditSessionSnapshot;
+  witness?: string;
+};
+
+export type PendingStage = {
+  requestId: string;
+  ops: OntologyEditOp[];
+  replace?: boolean;
+  revisions: Record<string, number>;
+};
+
 export type PendingCommitSubmission = {
+  expectedWitness?: string;
   requestId: string;
   expectedRevision: number;
   snapshot: OntologyEditSessionSnapshot;
@@ -298,6 +385,7 @@ function isPendingCommitSubmission(v: unknown): v is PendingCommitSubmission {
     isJsonObject(v) &&
     isString(v.requestId) &&
     isFiniteNumber(v.expectedRevision) &&
+    (v.expectedWitness === undefined || isString(v.expectedWitness)) &&
     isStoredSnapshot(v.snapshot) &&
     Array.isArray(v.boundaryOps) &&
     v.boundaryOps.every(isEditOp) &&
@@ -308,6 +396,8 @@ function isPendingCommitSubmission(v: unknown): v is PendingCommitSubmission {
 /** Snapshot we previously wrote to localStorage; re-validated because the tab may be stale. */
 export type StoredEditSnapshot = OntologyEditSessionSnapshot & {
   acknowledgedItemKeys?: string[];
+  accepted?: AcceptedEditSession | null;
+  pendingStage?: PendingStage;
   pendingCommitRequestId?: string;
   pendingCommit?: PendingCommitSubmission;
   localRevisions?: Record<string, number>;
@@ -319,6 +409,19 @@ function isStoredSnapshot(v: unknown): v is StoredEditSnapshot {
     isString(v.sessionId) &&
     (v.version === undefined || (isFiniteNumber(v.version) && v.version <= 3)) &&
     (v.revision === undefined || isFiniteNumber(v.revision)) &&
+    (v.accepted === undefined ||
+      v.accepted === null ||
+      (isJsonObject(v.accepted) &&
+        isStoredSnapshot(v.accepted.snapshot) &&
+        v.accepted.snapshot.sessionId === v.sessionId &&
+        (v.accepted.witness === undefined || isString(v.accepted.witness)))) &&
+    (v.pendingStage === undefined ||
+      (isJsonObject(v.pendingStage) &&
+        isString(v.pendingStage.requestId) &&
+        Array.isArray(v.pendingStage.ops) &&
+        v.pendingStage.ops.every(isEditOp) &&
+        (v.pendingStage.replace === undefined || typeof v.pendingStage.replace === "boolean") &&
+        isNumberMap(v.pendingStage.revisions))) &&
     (v.pendingCommitRequestId === undefined || isString(v.pendingCommitRequestId)) &&
     (v.pendingCommit === undefined || isPendingCommitSubmission(v.pendingCommit)) &&
     (v.localRevisions === undefined || isNumberMap(v.localRevisions)) &&
@@ -350,6 +453,8 @@ export function readStoredSnapshot(vaultKey: string | null): StoredEditSnapshot 
       baseDocuments: parsed.baseDocuments || [],
       pendingCommitRequestId: parsed.pendingCommitRequestId,
       pendingCommit: parsed.pendingCommit,
+      accepted: parsed.accepted,
+      pendingStage: parsed.pendingStage,
       localRevisions: parsed.localRevisions || {},
       acknowledgedItemKeys: parsed.acknowledgedItemKeys,
     };
@@ -364,6 +469,8 @@ export function persistSnapshot(
   pendingCommit?: PendingCommitSubmission,
   localRevisions: Record<string, number> = {},
   acknowledgedItems?: WeakSet<OntologyEditOp>,
+  accepted?: AcceptedEditSession | null,
+  pendingStage?: PendingStage,
 ): string | null {
   if (typeof window === "undefined") return null;
 
@@ -390,6 +497,8 @@ export function persistSnapshot(
         baseFingerprints: session.baseFingerprints || {},
         baseDocuments: session.baseDocuments || baseDocumentsFromOps(session.ops || []),
         pendingCommit,
+        accepted,
+        pendingStage,
         localRevisions,
         acknowledgedItemKeys: session.ops
           ?.filter((op) => acknowledgedItems?.has(op))

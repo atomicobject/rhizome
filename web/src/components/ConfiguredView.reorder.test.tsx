@@ -106,6 +106,38 @@ function draftBoard() {
 }
 
 describe("manual ordering", () => {
+  it("keeps the dragged row's revision when its position is reused during a drag", () => {
+    const onStageOps = vi.fn(async () => {});
+
+    const table = (rowRevision: string) => {
+      const result = rankedExecution({
+        rows: rows.map((row) =>
+          row.title === "Charlie"
+            ? { ...row, ref: { ...row.ref, kind: "EMBEDDED", fragment: "item-1" }, rowRevision }
+            : row,
+        ),
+      });
+
+      return <ConfiguredViewTable {...props(result, onStageOps)} />;
+    };
+
+    const { rerender } = render(table("original"));
+    const transfer = fakeDataTransfer();
+    const handle = rowOf("Charlie").querySelector(".configured-view__drag-handle");
+
+    if (!handle) throw new Error("Charlie has no drag handle");
+    fireEvent.dragStart(handle, { dataTransfer: transfer });
+    rerender(table("replacement"));
+    dragAt("drop", rowOf("Bravo"), transfer, -1);
+
+    expect(onStageOps).toHaveBeenCalledWith([
+      expect.objectContaining({
+        field: "rank",
+        expected: expect.objectContaining({ rowRevision: "original" }),
+      }),
+    ]);
+  });
+
   it("stages a midpoint rank when a table row is dropped between two others", async () => {
     const onStageOps = vi.fn(async () => {});
     const { container } = render(<ConfiguredViewTable {...props(rankedExecution(), onStageOps)} />);

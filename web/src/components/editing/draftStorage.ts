@@ -1,5 +1,5 @@
 import { isCallable, isJsonObject, isString, isStringArray } from "../../api/parse";
-import type { OntologyEditFieldValue } from "../../api/types";
+import type { OntologyEditFieldValue, OntologyEditOp } from "../../api/types";
 
 const EDITOR_DRAFT_KEY_PREFIX = "rhizome:edit-draft:";
 
@@ -12,17 +12,13 @@ export const EDITOR_DRAFT_CLEARED_EVENT = "rhizome:editor-draft-cleared";
 /** The server refused an edit; the editor for `detail.operationTarget` resets to the saved value. */
 export const EDITOR_REJECTED_EVENT = "rhizome:editor-rejected";
 
-export type OntologyEditExpected = {
-  field?: OntologyEditFieldValue;
-  sourceHash?: string;
-  sourceContent?: string;
-};
+export type OntologyEditExpected = NonNullable<OntologyEditOp["expected"]>;
 
 export type PersistedEditorDraft = {
   version: 1;
   value: string;
   expected?: OntologyEditExpected;
-  /** Bare pre-versioned values can be displayed, but have no safe witness. */
+  /** The text can be displayed, but needs a fresh edit before staging. */
   legacy?: boolean;
 };
 
@@ -52,6 +48,7 @@ export function readPersistedEditorDraft(
 export function readPersistedEditorDraftRecord(
   vaultKey: string | null,
   operationTarget: string,
+  rowRevision?: string,
 ): PersistedEditorDraft | null {
   const key = editorDraftStorageKey(vaultKey, operationTarget);
 
@@ -65,7 +62,17 @@ export function readPersistedEditorDraftRecord(
     try {
       const parsed: unknown = JSON.parse(raw);
 
-      if (isPersistedEditorDraft(parsed)) return parsed;
+      if (isPersistedEditorDraft(parsed)) {
+        // A field value alone cannot identify a row at a reused address.
+        if (
+          rowRevision !== undefined &&
+          !parsed.expected?.rowRevision &&
+          !parsed.expected?.sourceHash
+        )
+          return { version: 1, value: parsed.value, legacy: true };
+
+        return parsed;
+      }
     } catch {
       // Legacy drafts were stored as raw strings. Keep them recoverable while
       // withholding a witness until the user explicitly edits them again.
@@ -88,7 +95,12 @@ export function writePersistedEditorDraft(
   if (!key) return;
 
   try {
-    const previous = readPersistedEditorDraftRecord(vaultKey, operationTarget);
+    const previous = readPersistedEditorDraftRecord(
+      vaultKey,
+      operationTarget,
+      expected?.rowRevision,
+    );
+
     const preservedExpected = previous?.legacy ? undefined : previous?.expected;
     window.localStorage.setItem(
       key,
@@ -113,6 +125,7 @@ function isPersistedEditorDraft(value: unknown): value is PersistedEditorDraft {
 
   return (
     (value.expected.field === undefined || isExpectedFieldValue(value.expected.field)) &&
+    (value.expected.rowRevision === undefined || isString(value.expected.rowRevision)) &&
     (value.expected.sourceHash === undefined || isString(value.expected.sourceHash)) &&
     (value.expected.sourceContent === undefined || isString(value.expected.sourceContent))
   );

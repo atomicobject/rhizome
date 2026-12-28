@@ -8,7 +8,7 @@ import {
   STAGE_RESULT_MESSAGE,
   type HostMessage,
 } from "../src/lib/customViewMessages";
-import { connectWorkspaceHost } from "./editSession";
+import { connectWorkspaceHost, setFieldOp } from "./editSession";
 
 const op: OntologyEditOp = { kind: "setField", path: "docs/a.md#item-1", field: "done" };
 
@@ -29,6 +29,18 @@ function fakeParent() {
 afterEach(() => {
   vi.useRealTimers();
   document.body.replaceChildren();
+});
+
+it("forwards the source revision supplied with an embedded row", () => {
+  const target = {
+    notePath: "docs/a.md",
+    nodeId: "docs/a.md#item-120",
+    fragment: "item-120",
+    structuralFingerprint: "row",
+    rowRevision: "rendered-source",
+  };
+
+  expect(setFieldOp(target, "done", "true").expected).toEqual({ rowRevision: "rendered-source" });
 });
 
 describe("connectWorkspaceHost", () => {

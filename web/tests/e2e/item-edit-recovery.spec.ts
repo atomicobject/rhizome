@@ -264,3 +264,95 @@ test("reload after the server accepts Reopen keeps the moved item open", async (
   });
   await saveAndCheck(page, note.file, note.blocked);
 });
+
+test("a lost Save reply confirms only its own edit after session loss", async ({ page, note }) => {
+  await checkTarget(page);
+  const commit = `${sessions}/*/commit`;
+  let capture!: (route: Route) => void;
+
+  const held = new Promise<Route>((resolve) => {
+    capture = resolve;
+  });
+
+  await page.route(commit, capture, { times: 1 });
+  await save(page).click();
+  const route = await held;
+  const first = route.request().postDataJSON();
+  expect(first.expectedRevision).toBeGreaterThan(0);
+  expect(first.expectedWitness).toBeTruthy();
+
+  const status = page.locator('.record-page [data-field="status"]');
+  await status.getByRole("button", { name: "Blocked" }).click();
+  const applied = await route.fetch();
+  expect(applied.ok(), await applied.text()).toBe(true);
+  expect((await applied.json()).committedWitness).toBe(first.expectedWitness);
+  const checked = note.bothDone.replace(`- [x] ${sibling}`, `- [ ] ${sibling}`);
+  expect(readFileSync(note.file, "utf8")).toBe(checked);
+  await route.abort();
+  await expect(save(page)).toBeEnabled();
+
+  const session = route.request().url().slice(0, -"/commit".length);
+  await expect(await page.request.delete(session)).toBeOK();
+
+  const [replayed] = await Promise.all([
+    page.waitForResponse(commit),
+    page.reload({ waitUntil: "domcontentloaded" }),
+  ]);
+
+  expect(replayed.request().postDataJSON()).toEqual(first);
+  expect((await replayed.json()).committedWitness).toBe(first.expectedWitness);
+  await expect(save(page)).toBeEnabled();
+  await saveAndCheck(
+    page,
+    note.file,
+    checked.replace(
+      `- [x] ${target} #editable-action-item\n  status:: open`,
+      `- [x] ${target} #editable-action-item\n  status:: blocked`,
+    ),
+  );
+});
+
+test("failed restore and a dropped Save request keep the checked item available", async ({
+  page,
+  note,
+}) => {
+  await checkTarget(page);
+  const original = readFileSync(note.file, "utf8");
+  const preview = `${sessions}/*/preview`;
+  await page.route(
+    preview,
+    (route) =>
+      route.fulfill({
+        status: 503,
+        json: { code: "UNAVAILABLE", error: "Cannot restore the draft yet" },
+      }),
+    { times: 1 },
+  );
+
+  const [failed] = await Promise.all([
+    page.waitForResponse(preview),
+    page.reload({ waitUntil: "domcontentloaded" }),
+  ]);
+
+  expect(failed.status()).toBe(503);
+  await expect(save(page)).toBeEnabled();
+  const commit = `${sessions}/*/commit`;
+  await page.route(commit, (route) => route.abort(), { times: 1 });
+
+  const [dropped] = await Promise.all([
+    page.waitForEvent("requestfailed", (request) => request.url().endsWith("/commit")),
+    save(page).click(),
+  ]);
+
+  expect(readFileSync(note.file, "utf8")).toBe(original);
+  await expect(save(page)).toBeEnabled();
+  const retried = await clickAndWait(save(page), commit);
+  expect(retried.ok(), await retried.text()).toBe(true);
+  const submission = dropped.postDataJSON();
+  expect(submission.expectedWitness).toBeTruthy();
+  expect(retried.request().postDataJSON()).toEqual(submission);
+  expect((await retried.json()).committedWitness).toBe(submission.expectedWitness);
+  expect(readFileSync(note.file, "utf8")).toBe(
+    original.replace(`- [ ] ${target}`, `- [x] ${target}`),
+  );
+});

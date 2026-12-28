@@ -190,12 +190,11 @@ export function editOpForCell(
   const list = listOverride ?? Array.isArray(current);
   const values = cellEditValues(value);
 
-  const expected = expectedOverride
-    ? {
-        ...expectedOverride,
-        field: expectedOverride.field ?? fieldEditValueForCurrent(current, list || link),
-      }
-    : { field: fieldEditValueForCurrent(current, list || link) };
+  // A recovered draft owns its whole witness, even if it predates row revisions.
+  const expected = {
+    ...(expectedOverride ?? { rowRevision: row.rowRevision }),
+    field: expectedOverride?.field ?? fieldEditValueForCurrent(current, list || link),
+  };
 
   const base: OntologyEditOp = {
     id: stableFieldOperationID(path, row.ref.nodeId, field),

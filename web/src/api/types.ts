@@ -195,6 +195,10 @@ export type OntologyEditSessionSnapshot = Omit<
 };
 
 export type OntologyEditSessionResponse = {
+  readSnapshot?: OntologyEditSessionSnapshot;
+  sessionWitness?: string;
+  createRequestId?: string;
+  committedWitness?: string;
   sessionId: string;
   revision?: number;
   status: OntologyEditSessionStatus;

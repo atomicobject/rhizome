@@ -20,11 +20,9 @@ import {
 
 import {
   ApiError,
-  commitOntologyEditSession,
   createOntologyEditSession,
   deleteOntologyEditSession,
   previewOntologyEditSession,
-  stageOntologyEditSession,
 } from "../api/publicClient";
 import { queryKeys } from "../api/queryKeys";
 import type { NodeWorkspace, OntologyEditOp, OntologyEditSessionResponse } from "../api/types";
@@ -34,16 +32,30 @@ import {
   compactOperations,
   consolidateSourceOperations,
   mergeBaseDocuments,
+  identifyFieldEdit,
   newEditRequestID,
   newEditSessionID,
   operationKey,
   persistSnapshot,
   readStoredSnapshot,
-  rebaseCommittedFieldWitnesses,
-  remapCommittedEditOps,
+  type AcceptedEditSession,
+  type PendingStage,
   toSnapshot,
   type PendingCommitSubmission,
 } from "./editing/editSessionState";
+import {
+  checkpoint,
+  matchesCreate,
+  refusedEdit,
+  isDivergence,
+  remainingEdits,
+  revisionOf,
+  sameEdits,
+  sameBases,
+  saveBoundary,
+  sendCommit,
+  sendStage,
+} from "./editing/editRecovery";
 import { clearPersistedEditorDraft, EDITOR_REJECTED_EVENT } from "./editing/draftStorage";
 
 type StageBase = {
@@ -81,7 +93,10 @@ function useOntologyEditSessionState(vaultKey: string | null) {
   const acknowledgedItems = useRef(new WeakSet<OntologyEditOp>());
   const localRevisionsRef = useRef(new Map<string, number>());
   const localRevisionClockRef = useRef(0);
-  const serverRevisionRef = useRef(0);
+  const refusals = useRef(0);
+  const accepted = useRef<AcceptedEditSession | null>(null);
+  const pendingStage = useRef<PendingStage | undefined>(undefined);
+  const needsPreview = useRef(false);
   const transportDirtyRef = useRef(false);
   // Workspaces the last save returned, built from the written files. The index
   // catches up asynchronously, so panes apply these instead of re-reading.
@@ -112,7 +127,13 @@ function useOntologyEditSessionState(vaultKey: string | null) {
     (next: OntologyEditSessionResponse | null) => {
       sessionRef.current = next;
 
-      if (next === null) serverRevisionRef.current = 0;
+      if (next === null) {
+        accepted.current = null;
+        pendingStage.current = undefined;
+        needsPreview.current = false;
+        transportDirtyRef.current = false;
+        setTransportDirty(false);
+      }
 
       if (!mountedRef.current) return;
       setSession(next);
@@ -123,6 +144,8 @@ function useOntologyEditSessionState(vaultKey: string | null) {
           pendingCommitRef.current,
           Object.fromEntries(localRevisionsRef.current),
           acknowledgedItems.current,
+          accepted.current,
+          pendingStage.current,
         ),
       );
     },
@@ -131,30 +154,28 @@ function useOntologyEditSessionState(vaultKey: string | null) {
 
   const applyServerSession = useCallback(
     (next: OntologyEditSessionResponse) => {
-      const nextRevision = next.revision || 0;
-
-      if (nextRevision < serverRevisionRef.current) return;
-      serverRevisionRef.current = nextRevision;
+      accepted.current = checkpoint(next);
+      needsPreview.current = false;
       const localOps = localOpsRef.current;
-
-      const serverOps = new Map(
-        (next.ops || []).map((op) => [operationKey(op), JSON.stringify(op)]),
-      );
-
-      transportDirtyRef.current = false;
+      const dirty = !sameEdits(next.ops, localOps);
 
       for (const op of localOps) {
-        if (serverOps.get(operationKey(op)) !== JSON.stringify(op)) {
-          transportDirtyRef.current = true;
-        } else if (op.nodeId?.includes("#item-") && op.structuralFingerprint) {
+        if (op.nodeId?.includes("#item-") && op.structuralFingerprint && next.ops?.includes(op))
           acknowledgedItems.current.add(op);
-        }
       }
 
-      setTransportDirty(transportDirtyRef.current);
+      transportDirtyRef.current = dirty;
+      setTransportDirty(dirty);
       applySession(
-        localOps.length > 0 && next.hasUncommittedChanges
-          ? { ...next, ops: compactOperations(next.ops || [], localOps) }
+        dirty
+          ? {
+              ...next,
+              readSnapshot: accepted.current.snapshot,
+              ops: localOps,
+              hasUncommittedChanges: true,
+              status: next.status === "conflicted" ? next.status : "dirty",
+              baseDocuments: mergeBaseDocuments(next.baseDocuments, localOps),
+            }
           : next,
       );
     },
@@ -163,15 +184,37 @@ function useOntologyEditSessionState(vaultKey: string | null) {
 
   const acknowledgeServerSession = useCallback(
     (next: OntologyEditSessionResponse, submittedRevisions: Map<string, number>) => {
+      const before = localOpsRef.current;
+      let anonymousRevision = -1;
+
+      for (const op of before) {
+        if (!op.id)
+          anonymousRevision = Math.max(
+            anonymousRevision,
+            submittedRevisions.get(operationKey(op)) ?? -1,
+          );
+      }
+
+      let through = anonymousRevision;
+
+      if (next.sessionWitness) {
+        for (const revision of submittedRevisions.values()) through = Math.max(through, revision);
+      }
+
+      const prior = new Map(accepted.current?.snapshot.ops?.map((op) => [operationKey(op), op]));
       const authoritative = new Map((next.ops || []).map((op) => [operationKey(op), op]));
       localOpsRef.current = localOpsRef.current.flatMap((op) => {
         const key = operationKey(op);
         const submittedRevision = submittedRevisions.get(key);
         const localRevision = localRevisionsRef.current.get(key) || 0;
 
-        // Reopening a moved item can remove an earlier ID. Only follow the
+        // Undo through a preview address can retire an earlier ID. Follow the
         // server's result for that exact accepted edit, never a newer draft.
-        if (submittedRevision === undefined && !acknowledgedItems.current.has(op)) return [op];
+        const original = prior.get(key);
+        const stillAccepted = original && localRevision <= through && sameEdits([original], [op]);
+
+        if (submittedRevision === undefined && !acknowledgedItems.current.has(op) && !stillAccepted)
+          return [op];
 
         if (submittedRevision !== undefined && localRevision > submittedRevision) return [op];
         const canonical = authoritative.get(key);
@@ -181,24 +224,234 @@ function useOntologyEditSessionState(vaultKey: string | null) {
 
         return [];
       });
+      const byKey = new Map(localOpsRef.current.map((op) => [operationKey(op), op]));
+
+      if (anonymousRevision >= 0) {
+        const canonical = (next.ops || []).filter(
+          (op) => byKey.has(operationKey(op)) || !prior.has(operationKey(op)),
+        );
+
+        localOpsRef.current = compactOperations(canonical, localOpsRef.current);
+      }
+
       applyServerSession(next);
     },
     [applyServerSession],
   );
 
-  const resumeClicks = useEffectEvent((clicks: OntologyEditOp[]) => {
-    if (!clicks.length) return;
-    void Promise.allSettled(clicks.map((click) => stageOps([click]))).then((results) => {
-      const failed = results.find((result) => result.status === "rejected");
+  const stage = useCallback(
+    async (request: PendingStage) => {
+      const base = accepted.current;
 
-      if (failed && mountedRef.current) {
-        setError(
-          failed.reason instanceof Error
-            ? failed.reason.message
-            : "Couldn't restore a list item edit.",
-        );
+      if (!base) throw new Error("No confirmed edit session");
+      pendingStage.current = request;
+      applySession(sessionRef.current);
+      let next: OntologyEditSessionResponse;
+
+      try {
+        next = await sendStage(base, request);
+      } catch (error) {
+        if (refusedEdit(error)) {
+          pendingStage.current = undefined;
+          applySession(sessionRef.current);
+        }
+
+        throw error;
       }
-    });
+
+      pendingStage.current = undefined;
+      acknowledgeServerSession(next, new Map(Object.entries(request.revisions)));
+
+      return next;
+    },
+    [acknowledgeServerSession, applySession],
+  );
+
+  const create = useCallback(
+    async (ops: OntologyEditOp[], revisions: Map<string, number>) => {
+      const current = sessionRef.current;
+
+      if (!current) throw new Error("Edit session was cleared before staging");
+      const requestId = newEditRequestID("create");
+      pendingStage.current = { requestId, ops, revisions: Object.fromEntries(revisions) };
+      applySession(current);
+      const next = await createOntologyEditSession(ops, current.sessionId, requestId);
+      pendingStage.current = undefined;
+      acknowledgeServerSession(next, revisions);
+
+      return next;
+    },
+    [acknowledgeServerSession, applySession],
+  );
+
+  const adoptCommit = useCallback(
+    (
+      submission: PendingCommitSubmission,
+      next: OntologyEditSessionResponse,
+      followUp: "new" | "current",
+    ) => {
+      pendingCommitRef.current = undefined;
+      setWarnings(next.warnings || []);
+      setError(next.outcome === "failed" ? "Couldn't save. Your changes are still staged." : null);
+
+      if (!editCommitSucceeded(next)) {
+        applySession({
+          ...sessionRef.current,
+          ...next,
+          ops: localOpsRef.current,
+          hasUncommittedChanges: true,
+          revision: transportDirtyRef.current ? undefined : submission.expectedRevision,
+          baseDocuments: submission.snapshot.baseDocuments,
+          sessionWitness: submission.expectedWitness,
+        });
+        needsPreview.current = followUp === "new";
+        setReadLifecycle((before) => ({
+          ...before,
+          outcome: next.outcome === "conflicted" ? "conflicted" : "failed",
+        }));
+
+        return sessionRef.current;
+      }
+
+      const remaining = remainingEdits(
+        localOpsRef.current,
+        localRevisionsRef.current,
+        submission,
+        next,
+      );
+
+      localOpsRef.current = remaining;
+      setReadLifecycle((before) => ({
+        revision: before.revision + 1,
+        outcome: "saved",
+        savedSession: { ...next, ops: submission.boundaryOps },
+      }));
+      forgetCommittedStagedReads(queryClient);
+
+      if (!remaining.length) {
+        setSavedWorkspaces(next.workspaces ?? NO_WORKSPACES);
+        applySession(null);
+        setNotice("Saved");
+
+        return next;
+      }
+
+      accepted.current =
+        followUp === "new"
+          ? null
+          : checkpoint({ ...next, ops: [], baseDocuments: [], baseFingerprints: {} });
+      needsPreview.current = false;
+      transportDirtyRef.current = true;
+      setTransportDirty(true);
+
+      const draft: OntologyEditSessionResponse = {
+        sessionId: followUp === "new" ? newEditSessionID() : next.sessionId,
+        createdAt: next.createdAt,
+        updatedAt: next.updatedAt,
+        status: "dirty",
+        ops: remaining,
+        hasUncommittedChanges: true,
+        baseDocuments: mergeBaseDocuments([], remaining),
+      };
+
+      applySession(draft);
+      setNotice("Saved earlier changes");
+
+      return draft;
+    },
+    [applySession, queryClient],
+  );
+
+  const reconcile = useCallback(
+    async (id: string, cancelled: () => boolean = () => false) => {
+      const base = accepted.current;
+
+      const next = await previewOntologyEditSession(
+        id,
+        base?.snapshot ?? {
+          version: 3,
+          sessionId: id,
+          ops: [],
+          baseDocuments: [],
+        },
+      );
+
+      if (cancelled()) return null;
+
+      if (base?.witness && !next.sessionWitness) throw new Error("Missing edit session witness");
+      const outstanding = pendingStage.current;
+
+      if (outstanding && !base) {
+        if (next.sessionId === id && matchesCreate(outstanding, next)) {
+          pendingStage.current = undefined;
+          acknowledgeServerSession(next, new Map(Object.entries(outstanding.revisions)));
+
+          return next;
+        }
+
+        if (!next.ops?.length) pendingStage.current = undefined;
+      }
+
+      if (outstanding && base) {
+        let reply: OntologyEditSessionResponse;
+
+        try {
+          reply = await sendStage(base, outstanding);
+        } catch (error) {
+          if (cancelled()) return null;
+
+          if (
+            refusedEdit(error) &&
+            next.sessionWitness === base.witness &&
+            next.revision === base.snapshot.revision
+          ) {
+            if (outstanding.ops.every(isPendingClick)) {
+              const refused = new Map(Object.entries(outstanding.revisions));
+              localOpsRef.current = localOpsRef.current.filter((op) => {
+                const key = operationKey(op);
+
+                return !refused.has(key) || localRevisionsRef.current.get(key) !== refused.get(key);
+              });
+            }
+
+            pendingStage.current = undefined;
+            applyServerSession(next);
+          }
+
+          throw error;
+        }
+
+        if (cancelled()) return null;
+
+        if (
+          base.witness
+            ? next.sessionWitness !== base.witness && reply.sessionWitness !== next.sessionWitness
+            : next.revision !== base.snapshot.revision &&
+              (next.revision !== reply.revision || !sameEdits(next.ops, reply.ops))
+        )
+          throw new Error(
+            "Another page changed this draft. Your local changes are still backed up.",
+          );
+        pendingStage.current = undefined;
+        acknowledgeServerSession(reply, new Map(Object.entries(outstanding.revisions)));
+
+        return reply;
+      }
+
+      if (
+        (base?.witness && !sameBases(next.baseDocuments, base.snapshot.baseDocuments)) ||
+        (!sameEdits(next.ops, base?.snapshot.ops) && !sameEdits(next.ops, localOpsRef.current))
+      )
+        throw new Error("Another page changed this draft. Your local changes are still backed up.");
+      applyServerSession(next);
+
+      return next;
+    },
+    [acknowledgeServerSession, applyServerSession],
+  );
+
+  const resumeClicks = useEffectEvent((clicks: OntologyEditOp[]) => {
+    for (const click of clicks) void stageOps([click]).catch(() => undefined);
   });
 
   useEffect(() => {
@@ -218,7 +471,10 @@ function useOntologyEditSessionState(vaultKey: string | null) {
     restoringRef.current = true;
     setRestoring(true);
     const { sessionId } = snapshot;
-    localOpsRef.current = snapshot.ops || [];
+    const submittedKeys = new Set(snapshot.pendingStage?.ops.map(operationKey));
+    localOpsRef.current = (snapshot.ops || []).map((op) =>
+      submittedKeys.has(operationKey(op)) ? op : identifyFieldEdit(op),
+    );
     localRevisionsRef.current = new Map(Object.entries(snapshot.localRevisions || {}));
     localRevisionClockRef.current = Math.max(0, ...localRevisionsRef.current.values());
     pendingCommitRef.current =
@@ -232,116 +488,96 @@ function useOntologyEditSessionState(vaultKey: string | null) {
             boundaryRevisions: Object.fromEntries(localRevisionsRef.current),
           }
         : undefined);
-    serverRevisionRef.current = snapshot.revision || 0;
+
+    if (!pendingCommitRef.current?.expectedRevision) pendingCommitRef.current = undefined;
+    const legacy = snapshot.accepted === undefined;
+    const pending = localOpsRef.current.filter(isPendingClick);
+    const known = new Set(snapshot.acknowledgedItemKeys);
+
+    for (const op of localOpsRef.current) {
+      if (known.has(operationKey(op))) acknowledgedItems.current.add(op);
+    }
+
+    const verified = localOpsRef.current.filter((op) => !pending.includes(op));
+    accepted.current =
+      legacy && snapshot.revision
+        ? { snapshot: toSnapshot({ ...snapshot, ops: verified })! }
+        : (snapshot.accepted ?? null);
+    pendingStage.current = snapshot.pendingStage;
+    needsPreview.current = true;
+    const now = new Date().toISOString();
+
+    const backup: OntologyEditSessionResponse = {
+      sessionId,
+      status: "dirty",
+      ops: localOpsRef.current,
+      hasUncommittedChanges: true,
+      createdAt: now,
+      updatedAt: now,
+      baseDocuments: mergeBaseDocuments(snapshot.baseDocuments, localOpsRef.current),
+    };
+
+    sessionRef.current = backup;
+    setSession(backup);
+    transportDirtyRef.current = true;
+    setTransportDirty(true);
     setEditing(true);
     beginOperation();
 
     const restored = actionChainRef.current
       .catch(() => undefined)
       .then(async () => {
+        const stopped = () => cancelled || !mountedRef.current;
+
+        if (stopped()) return;
         const submission = pendingCommitRef.current;
 
-        const pending: OntologyEditOp[] = [];
-        const accepted: OntologyEditOp[] = [];
+        if (submission) {
+          const result = await sendCommit(submission);
 
-        for (const op of snapshot.ops || []) {
-          if (!op.structuralFingerprint && (op.nodeId || op.path).includes("#item-"))
-            pending.push(op);
-          else accepted.push(op);
+          if (!stopped()) adoptCommit(submission, result, "new");
+
+          return;
         }
 
-        const next = submission
-          ? await commitOntologyEditSession(
-              submission.snapshot.sessionId || sessionId,
-              submission.snapshot,
-              {
-                requestId: submission.requestId,
-                expectedRevision: submission.expectedRevision,
-              },
-            )
-          : await previewOntologyEditSession(sessionId, toSnapshot({ ...snapshot, ops: accepted }));
+        const next = legacy
+          ? await previewOntologyEditSession(sessionId, toSnapshot({ ...snapshot, ops: verified }))
+          : await reconcile(sessionId, stopped);
 
-        if (mountedRef.current && !cancelled) {
-          serverRevisionRef.current = Math.max(serverRevisionRef.current, next.revision || 0);
+        if (!next || stopped()) return;
 
-          if (submission && editCommitSucceeded(next)) {
-            pendingCommitRef.current = undefined;
-
-            const remaining = remapCommittedEditOps(
-              rebaseCommittedFieldWitnesses(
-                localOpsRef.current.filter(
-                  (op) =>
-                    (localRevisionsRef.current.get(operationKey(op)) || 0) >
-                    (submission.boundaryRevisions[operationKey(op)] || 0),
-                ),
-                submission.boundaryOps,
-              ),
-              next.refLineage ?? [],
-            );
-
-            for (const [key, revision] of Object.entries(submission.boundaryRevisions)) {
-              if ((localRevisionsRef.current.get(key) || 0) <= revision) {
-                localRevisionsRef.current.delete(key);
-              }
-            }
-
-            localOpsRef.current = remaining;
-            setReadLifecycle((before) => ({
-              revision: before.revision + 1,
-              outcome: "saved",
-              savedSession: { ...next, ops: submission.boundaryOps },
-            }));
-            forgetCommittedStagedReads(queryClient);
-
-            if (remaining.length === 0) {
-              setSavedWorkspaces(next.workspaces ?? NO_WORKSPACES);
-              applySession(null);
-              setNotice("Saved");
-            } else {
-              applySession({
-                ...next,
-                status: "dirty",
-                outcome: undefined,
-                ops: remaining,
-                hasUncommittedChanges: true,
-              });
-              setNotice("Saved earlier changes");
-            }
-          } else {
-            if (!submission && pending.length) {
-              // A stage can succeed just before reload interrupts its response.
-              // Keep unsent drafts, but never overlay a superseded server edit.
-              const known = new Set(snapshot.acknowledgedItemKeys);
-              localOpsRef.current =
-                (next.revision || 0) > (snapshot.revision || 0)
-                  ? compactOperations(
-                      next.ops || [],
-                      accepted.filter((op) => !known.has(operationKey(op))),
-                    )
-                  : accepted;
-            }
-
-            applyServerSession(submission ? { ...next, hasUncommittedChanges: true } : next);
-
-            if (!submission) resumeClicks(pending);
-
-            if (submission)
-              setReadLifecycle((before) => ({
-                ...before,
-                outcome: next.outcome === "conflicted" ? "conflicted" : "failed",
-              }));
-          }
-
-          setError(
-            submission && next.outcome === "failed"
-              ? "Couldn't save. Your changes are still staged."
-              : null,
+        if (legacy) {
+          const advanced = (next.revision ?? 0) > (snapshot.revision ?? 0);
+          localOpsRef.current = localOpsRef.current.filter(
+            (op) => !pending.includes(op) && !(advanced && known.has(operationKey(op))),
           );
-          setWarnings(next.warnings || []);
+
+          if (advanced && pending.length)
+            localOpsRef.current = compactOperations(next.ops || [], localOpsRef.current);
+          applyServerSession(next);
+          resumeClicks(pending);
+        } else {
+          const clicks = localOpsRef.current.filter(
+            (op) => pending.includes(op) && isPendingClick(op),
+          );
+
+          if (clicks.length) {
+            localOpsRef.current = localOpsRef.current.filter((op) => !clicks.includes(op));
+            resumeClicks(clicks);
+          }
         }
+
+        setError(null);
+        setWarnings(next.warnings || []);
       })
       .catch((err) => {
         if (mountedRef.current && !cancelled) {
+          if (isDivergence(err) || commitRefused(err)) {
+            pendingCommitRef.current = undefined;
+            pendingStage.current = undefined;
+            applySession(sessionRef.current);
+          }
+
           setError(err instanceof Error ? err.message : "Failed to restore edits");
         }
       })
@@ -362,7 +598,15 @@ function useOntologyEditSessionState(vaultKey: string | null) {
     return () => {
       cancelled = true;
     };
-  }, [applyServerSession, applySession, beginOperation, finishOperation, queryClient, vaultKey]);
+  }, [
+    adoptCommit,
+    applyServerSession,
+    applySession,
+    beginOperation,
+    finishOperation,
+    reconcile,
+    vaultKey,
+  ]);
 
   const stageOps = useCallback(
     async (ops: OntologyEditOp[], options: { replace?: boolean } = {}) => {
@@ -377,7 +621,7 @@ function useOntologyEditSessionState(vaultKey: string | null) {
       const previous = sessionRef.current;
 
       let base: StageBase = {
-        ops: localOpsRef.current.length > 0 ? localOpsRef.current : previous?.ops || [],
+        ops: localOpsRef.current,
         revisions: new Map(localRevisionsRef.current),
       };
 
@@ -413,6 +657,8 @@ function useOntologyEditSessionState(vaultKey: string | null) {
       // they replaced, unless a newer local edit already did, so the rest of
       // the session still saves and the edited controls show the saved value.
       const rollBack = () => {
+        refusals.current++;
+
         const superseded = (key: string) =>
           localRevisionsRef.current.get(key) !== stagedRevision(key);
 
@@ -478,6 +724,7 @@ function useOntologyEditSessionState(vaultKey: string | null) {
         ...previous,
         sessionId: optimisticSessionID,
         status: "dirty",
+        readSnapshot: previous?.revision ? accepted.current?.snapshot : undefined,
         ops: optimisticOps,
         hasUncommittedChanges: true,
         baseDocuments: mergeBaseDocuments(previous?.baseDocuments, optimisticOps),
@@ -486,6 +733,7 @@ function useOntologyEditSessionState(vaultKey: string | null) {
       });
       beginOperation();
 
+      let submitting = false;
       let recovery: StageBase | undefined;
 
       const pending = actionChainRef.current
@@ -501,7 +749,28 @@ function useOntologyEditSessionState(vaultKey: string | null) {
             };
           }
 
-          const currentSession = sessionRef.current;
+          if (!mountedRef.current && previous?.sessionId) return null;
+
+          if (pendingCommitRef.current) {
+            transportDirtyRef.current = true;
+            setTransportDirty(true);
+
+            return sessionRef.current;
+          }
+
+          const canReplace = options.replace && accepted.current?.witness && !pendingStage.current;
+
+          if (needsPreview.current && sessionRef.current && !canReplace)
+            await reconcile(sessionRef.current.sessionId);
+
+          if (pendingStage.current && accepted.current?.witness) {
+            try {
+              await stage(pendingStage.current);
+            } catch (error) {
+              if (!refusedEdit(error)) throw error;
+            }
+          }
+
           const pendingByKey = new Map(localOpsRef.current.map((op) => [operationKey(op), op]));
           const batch = !previous?.sessionId || sourceConsolidated ? optimisticOps : incoming;
 
@@ -514,7 +783,7 @@ function useOntologyEditSessionState(vaultKey: string | null) {
 
             // A save ahead of this queued stage already rebound its local op.
             // New reader input arrives with its own current strong reference.
-            if (!pending) return op;
+            if (!pending || pending.expected?.rowRevision !== op.expected?.rowRevision) return op;
 
             const rebound = {
               ...op,
@@ -530,57 +799,55 @@ function useOntologyEditSessionState(vaultKey: string | null) {
 
           let next: OntologyEditSessionResponse;
 
-          if (!previous?.sessionId) {
-            next = await createOntologyEditSession(transportOps, optimisticSessionID);
+          submitting = true;
+
+          if (!accepted.current) {
+            const stagedRevisions = new Map([...base.revisions, ...ownRevisions]);
+
+            const batch = saveBoundary(
+              optimisticOps,
+              stagedRevisions,
+              localOpsRef.current,
+              localRevisionsRef.current,
+            );
+
+            next = await create(batch, stagedRevisions);
           } else {
-            if (!currentSession?.sessionId) {
-              throw new Error("Edit session was cleared before pending changes were staged");
-            }
-
-            const requestId = newEditRequestID("stage");
-
-            try {
-              next = await stageOntologyEditSession(currentSession.sessionId, {
-                requestId,
-                expectedRevision: serverRevisionRef.current,
-                ops: transportOps,
-                replace: options.replace || sourceConsolidated,
-              });
-            } catch {
-              // A server restart may drop the in-memory session. Retry once
-              // with the verified local snapshot so ordinary stage requests
-              // stay compact while recovery retains its original witnesses.
-              next = await stageOntologyEditSession(currentSession.sessionId, {
-                requestId,
-                expectedRevision: serverRevisionRef.current,
-                ops: transportOps,
-                replace: options.replace || sourceConsolidated,
-                snapshot: toSnapshot(currentSession),
-              });
-            }
+            next = await stage({
+              requestId: newEditRequestID("stage"),
+              ops: transportOps,
+              replace: options.replace || sourceConsolidated,
+              revisions: Object.fromEntries(submittedRevisions),
+            });
           }
 
           if (recovery) recovery.ops = next.ops || [];
-          acknowledgeServerSession(next, submittedRevisions);
           setError(null);
           setWarnings(next.warnings || []);
 
           return next;
         })
         .catch((err) => {
-          if (
-            err instanceof ApiError &&
-            err.status >= 400 &&
-            err.status < 500 &&
-            err.status !== 408 &&
-            err.status !== 429
-          ) {
+          if (submitting && (refusedEdit(err) || (options.replace && isDivergence(err)))) {
+            pendingStage.current = undefined;
+
+            if (isDivergence(err)) needsPreview.current = true;
+
             if (options.replace || recovery) recovery = base;
             rollBack();
+
+            if (needsPreview.current && sessionRef.current)
+              applySession({ ...sessionRef.current, revision: undefined });
             setError(`Couldn't stage ${describeOps(incoming)}: ${err.message}`);
             throw err;
           }
 
+          if (isDivergence(err)) pendingStage.current = undefined;
+
+          if (isDivergence(err) || !accepted.current) needsPreview.current = true;
+
+          if (needsPreview.current && sessionRef.current)
+            applySession({ ...sessionRef.current, revision: undefined });
           transportDirtyRef.current = true;
           setTransportDirty(true);
           setError(err instanceof Error ? err.message : "Failed to stage edits");
@@ -596,7 +863,16 @@ function useOntologyEditSessionState(vaultKey: string | null) {
 
       return pending;
     },
-    [acknowledgeServerSession, applySession, beginOperation, finishOperation, vaultKey],
+    [
+      acknowledgeServerSession,
+      applySession,
+      beginOperation,
+      create,
+      finishOperation,
+      reconcile,
+      stage,
+      vaultKey,
+    ],
   );
 
   const preview = useCallback(async () => {
@@ -610,12 +886,10 @@ function useOntologyEditSessionState(vaultKey: string | null) {
 
         if (!currentSession?.sessionId) return null;
 
-        const next = await previewOntologyEditSession(
-          currentSession.sessionId,
-          toSnapshot(currentSession),
-        );
+        if (pendingCommitRef.current) return currentSession;
+        const next = await reconcile(currentSession.sessionId);
 
-        applyServerSession(next);
+        if (!next) return null;
         setError(null);
         setWarnings(next.warnings || []);
 
@@ -634,10 +908,11 @@ function useOntologyEditSessionState(vaultKey: string | null) {
     );
 
     return pending;
-  }, [applyServerSession, beginOperation, finishOperation]);
+  }, [beginOperation, finishOperation, reconcile]);
 
   const commit = useCallback(async () => {
     if (!sessionRef.current?.sessionId) return null;
+    const refusedBeforeSave = refusals.current;
     const boundaryOps = cloneOps(localOpsRef.current);
 
     const boundaryRevisions = Object.fromEntries(
@@ -655,108 +930,80 @@ function useOntologyEditSessionState(vaultKey: string | null) {
       .then(async () => {
         const currentSession = sessionRef.current;
 
-        if (!currentSession?.sessionId) return null;
-        let commitSession = currentSession;
+        if (!currentSession?.sessionId || !mountedRef.current) return null;
+
+        if (refusedBeforeSave !== refusals.current) return null;
         let submission = pendingCommitRef.current;
 
-        if (!submission && transportDirtyRef.current) {
-          commitSession = await stageOntologyEditSession(currentSession.sessionId, {
-            requestId: newEditRequestID("flush"),
-            expectedRevision: serverRevisionRef.current,
-            ops: boundaryOps,
-            replace: true,
-            snapshot: toSnapshot(currentSession),
-          });
-          applyServerSession(commitSession);
-        }
-
         if (!submission) {
-          const snapshot = toSnapshot(commitSession);
+          if (needsPreview.current) await reconcile(currentSession.sessionId);
 
-          if (!snapshot) throw new Error("Edit session snapshot is unavailable");
+          if (pendingStage.current && accepted.current?.witness) await stage(pendingStage.current);
+          const atBoundary = new Map(Object.entries(boundaryRevisions));
+
+          const ops = saveBoundary(
+            boundaryOps,
+            atBoundary,
+            localOpsRef.current,
+            localRevisionsRef.current,
+          );
+
+          if (!accepted.current) {
+            if (!ops.length) return null;
+            await create(ops, atBoundary);
+          } else if (transportDirtyRef.current && !sameEdits(ops, accepted.current.snapshot.ops)) {
+            if (!ops.length) throw new Error("The saved edits changed while waiting to Save.");
+            await stage({
+              requestId: newEditRequestID("flush"),
+              ops,
+              replace: true,
+              revisions: boundaryRevisions,
+            });
+          }
+
+          const confirmed = accepted.current;
+
+          if (!confirmed) throw new Error("Missing edit session");
+
+          for (const op of confirmed.snapshot.ops ?? []) {
+            const key = operationKey(op);
+
+            if (!atBoundary.has(key)) atBoundary.set(key, 0);
+          }
+
           submission = {
             requestId: newEditRequestID("commit"),
-            expectedRevision: commitSession.revision || serverRevisionRef.current,
-            snapshot,
-            boundaryOps,
-            boundaryRevisions,
+            expectedRevision: revisionOf(confirmed),
+            expectedWitness: confirmed.witness,
+            snapshot: confirmed.snapshot,
+            boundaryOps: confirmed.snapshot.ops ?? [],
+            boundaryRevisions: Object.fromEntries(atBoundary),
           };
           pendingCommitRef.current = submission;
           applySession(sessionRef.current);
         }
 
-        const next = await commitOntologyEditSession(
-          submission.snapshot.sessionId || commitSession.sessionId,
-          submission.snapshot,
-          {
-            requestId: submission.requestId,
-            expectedRevision: submission.expectedRevision,
-          },
-        );
-
-        serverRevisionRef.current = Math.max(serverRevisionRef.current, next.revision || 0);
-        pendingCommitRef.current = undefined;
-        let visibleResult = next;
-
-        if (editCommitSucceeded(next)) {
-          const remaining = remapCommittedEditOps(
-            rebaseCommittedFieldWitnesses(
-              localOpsRef.current.filter(
-                (op) =>
-                  (localRevisionsRef.current.get(operationKey(op)) || 0) >
-                  (submission.boundaryRevisions[operationKey(op)] || 0),
-              ),
-              submission.boundaryOps,
-            ),
-            next.refLineage ?? [],
-          );
-
-          for (const [key, revision] of Object.entries(submission.boundaryRevisions)) {
-            if ((localRevisionsRef.current.get(key) || 0) <= revision) {
-              localRevisionsRef.current.delete(key);
-            }
-          }
-
-          localOpsRef.current = remaining;
-          setReadLifecycle((before) => ({
-            revision: before.revision + 1,
-            outcome: "saved",
-            savedSession: { ...next, ops: submission.boundaryOps },
-          }));
-          forgetCommittedStagedReads(queryClient);
-
-          if (remaining.length === 0) {
-            setSavedWorkspaces(next.workspaces ?? NO_WORKSPACES);
-            applySession(null);
-            setNotice("Saved");
-          } else {
-            visibleResult = {
-              ...next,
-              status: "dirty",
-              outcome: undefined,
-              ops: remaining,
-              hasUncommittedChanges: true,
-            };
-            applySession(visibleResult);
-            setNotice("Saved earlier changes");
-          }
-        } else {
-          applyServerSession({ ...next, hasUncommittedChanges: true });
-          setReadLifecycle((before) => ({
-            ...before,
-            outcome: next.outcome === "conflicted" ? "conflicted" : "failed",
-          }));
-        }
-
-        setError(
-          next.outcome === "failed" ? "Couldn't save. Your changes are still staged." : null,
-        );
-        setWarnings(next.warnings || []);
+        const next = await sendCommit(submission);
+        const visibleResult = adoptCommit(submission, next, "current");
         void queryClient.invalidateQueries({ queryKey: queryKeys.all });
 
         return visibleResult;
       })
       .catch((err) => {
+        if (commitRefused(err)) {
+          pendingCommitRef.current = undefined;
+          applySession(sessionRef.current);
+        } else if (isDivergence(err) || (!accepted.current && !pendingCommitRef.current)) {
+          needsPreview.current = true;
+
+          if (isDivergence(err)) {
+            pendingStage.current = undefined;
+            pendingCommitRef.current = undefined;
+          }
+
+          if (sessionRef.current) applySession({ ...sessionRef.current, revision: undefined });
+        }
+
         const reason = err instanceof Error ? err.message : "the server did not respond";
         setError(`Couldn't save: ${reason}. Your changes are still staged.`);
         setReadLifecycle((before) => ({ ...before, outcome: "failed" }));
@@ -774,7 +1021,16 @@ function useOntologyEditSessionState(vaultKey: string | null) {
     );
 
     return pending;
-  }, [applyServerSession, applySession, beginOperation, finishOperation, queryClient]);
+  }, [
+    adoptCommit,
+    applySession,
+    beginOperation,
+    create,
+    finishOperation,
+    queryClient,
+    reconcile,
+    stage,
+  ]);
 
   const discard = useCallback(async () => {
     beginOperation();
@@ -905,6 +1161,14 @@ function useOntologyEditSessionState(vaultKey: string | null) {
   );
 }
 
+function commitRefused(cause: unknown) {
+  return cause instanceof ApiError && cause.status === 400 && cause.code === "EDIT_COMMIT_REFUSED";
+}
+
+function isPendingClick(op: OntologyEditOp) {
+  return !op.structuralFingerprint && (op.nodeId || op.path).includes("#item-");
+}
+
 const NO_WORKSPACES: NodeWorkspace[] = [];
 
 const DISCARD_IN_FLIGHT = "Discard was in progress, so the latest edit was not staged.";
@@ -933,7 +1197,9 @@ export function OntologyEditSessionProvider({
  * (tests and isolated renders read committed state).
  */
 export function useActiveEditSession() {
-  return useContext(OntologyEditSessionContext)?.session ?? null;
+  const session = useContext(OntologyEditSessionContext)?.session;
+
+  return session?.revision ? session : null;
 }
 
 export function useOntologyEditSession() {

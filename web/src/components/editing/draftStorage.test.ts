@@ -34,6 +34,7 @@ describe("draftStorage", () => {
   it("preserves the first expected witness while a draft is rewritten", () => {
     const expected = {
       field: { kind: "scalar" as const, scalar: "before" },
+      rowRevision: "row-before",
       sourceHash: "source-before",
       sourceContent: "before",
     };
@@ -41,6 +42,7 @@ describe("draftStorage", () => {
     writePersistedEditorDraft("/vault/a", "field:notes/a.md:title", "draft", expected);
     writePersistedEditorDraft("/vault/a", "field:notes/a.md:title", "newer-draft", {
       field: { kind: "scalar", scalar: "after" },
+      rowRevision: "row-after",
       sourceHash: "source-after",
       sourceContent: "after",
     });

@@ -129,6 +129,36 @@ describe("ConfiguredViewBoard", () => {
     ]);
   });
 
+  it("closes the Move menu when another revision takes the card's place", () => {
+    const onStageOps = vi.fn(async () => {});
+
+    const board = (rowRevision: string) => {
+      const execution = boardExecution();
+      const first = execution.rows[0]!;
+      execution.rows[0] = {
+        ...first,
+        ref: { ...first.ref, kind: "EMBEDDED", fragment: "item-1" },
+        rowRevision,
+      };
+
+      return <ConfiguredViewBoard {...rendererProps({ execution, onStageOps })} />;
+    };
+
+    const { rerender } = renderWithQueryClient(board("original"));
+    const open = () => fireEvent.click(screen.getByRole("button", { name: "Move Alpha Spec" }));
+    open();
+    expect(screen.getByRole("menu", { name: "Move to column" })).toBeVisible();
+    rerender(board("replacement"));
+    expect(screen.queryByRole("menu", { name: "Move to column" })).toBeNull();
+    open();
+    fireEvent.click(screen.getByRole("menuitem", { name: "Active" }));
+    expect(onStageOps).toHaveBeenCalledWith([
+      expect.objectContaining({
+        expected: expect.objectContaining({ rowRevision: "replacement" }),
+      }),
+    ]);
+  });
+
   it("shows a staged move in the target column while the view re-executes", () => {
     const editSession: OntologyEditSessionResponse = {
       sessionId: "edit-1",
