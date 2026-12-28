@@ -47,6 +47,9 @@ func (e *executor) ontologyQueryPlan(ctx context.Context, args map[string]any) O
 			plan.Warnings = append(plan.Warnings, diag.Warning{Code: "unsupported_interface_constraint", Message: err.Error()})
 			return plan
 		}
+	} else if warning, invalid := e.validateRootFilterWarning(ctx, typeName, queryArgs["filters"]); invalid {
+		plan.Warnings = append(plan.Warnings, warning)
+		return plan
 	}
 	rootPlan := e.indexedOntologyNodeRootPlan(ctx, typeName, queryArgs)
 	residualFilters, residualSort, planWarnings := graphqlFiltersFromInputs(rootPlan.residual), graphqlSortsFromInputs(rootPlan.sort), rootPlan.warnings

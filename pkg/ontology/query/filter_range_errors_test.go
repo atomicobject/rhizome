@@ -122,10 +122,12 @@ type TaskItem implements Section @node(locator: EMBEDDED)
 			require.Empty(t, res.Data, tc.name)
 		}
 
-		planRes := run(t, env, `{ ontology { queryPlan(type: "Task", filters: [{field: "due", op: lte, value: "next week"}]) { pushedFilters warnings { code message } } } }`, nil)
+		planRes := run(t, env, `{ ontology { queryPlan(type: "Task", filters: [{field: "due", op: lte, value: "next week"}]) { execution pushedFilters residualFilters warnings { code message } } } }`, nil)
 		require.Empty(t, planRes.Errors)
 		qp := planRes.Data["ontology"].(map[string]any)["queryPlan"].(map[string]any)
+		require.Equal(t, "projection_fallback", qp["execution"])
 		require.Empty(t, qp["pushedFilters"])
+		require.Empty(t, qp["residualFilters"])
 		warnings := qp["warnings"].([]any)
 		var codes []string
 		for _, item := range warnings {

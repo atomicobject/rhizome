@@ -2,6 +2,7 @@ package query
 
 import (
 	"context"
+	"fmt"
 	"github.com/atomicobject/rhizome/pkg/vault/obsidian"
 	"github.com/stretchr/testify/require"
 	"testing"
@@ -43,6 +44,62 @@ name: Alice
 	require.Equal(t, "not_required", plan["projection"])
 	require.Equal(t, []any{"name eq"}, plan["pushedFilters"])
 	require.NotContains(t, warningCodes(plan["warnings"].([]any)), "non_embedded_root")
+}
+
+func TestExecute_OntologyRuntimeQueryPlanRejectsUnknownConcreteFilters(t *testing.T) {
+	env := newQueryTestEnv(t)
+	for _, tc := range []struct{ typeName, root, field string }{
+		{"Project", "project", "residualSort"},
+		{"Team", "team", "residualFilters"},
+	} {
+		t.Run(tc.typeName, func(t *testing.T) {
+			filters := fmt.Sprintf(`[{field: %q}]`, tc.field)
+			prepared, errs := Prepare(env.execSchema, fmt.Sprintf(`{ %s(filters: %s) { path } }`, tc.root, filters))
+			require.Empty(t, errs)
+			result := Execute(t.Context(), env.deps(nil), env.schema, prepared)
+			require.Len(t, result.Errors, 1)
+			require.Contains(t, result.Errors[0].Message, fmt.Sprintf(`unknown filter field %q`, tc.field))
+
+			data := runGuess(t, env, fmt.Sprintf(`{
+  ontology {
+    queryPlan(type: %q, filters: %s) {
+      execution pushedFilters residualFilters warnings { code message }
+    }
+  }
+}`, tc.typeName, filters), nil)
+			plan := data["ontology"].(map[string]any)["queryPlan"].(map[string]any)
+			require.Equal(t, "projection_fallback", plan["execution"])
+			require.Empty(t, plan["pushedFilters"])
+			require.Empty(t, plan["residualFilters"])
+			require.Equal(t, []any{map[string]any{
+				"code":    "unsupported_root_constraint",
+				"message": result.Errors[0].Message,
+			}}, plan["warnings"])
+		})
+	}
+}
+
+func TestExecute_OntologyRuntimeQueryPlanClassifiesValidConcreteFilters(t *testing.T) {
+	env := newQueryTestEnv(t)
+	data := runGuess(t, env, `{
+  ontology {
+    exact: queryPlan(type: "Project", filters: [{field: "name", op: eq, value: "Roadmap Refresh"}]) {
+      execution pushedFilters residualFilters
+    }
+    partial: queryPlan(type: "Project", filters: [{field: "name", op: contains, value: "Roadmap"}]) {
+      execution pushedFilters residualFilters
+    }
+  }
+}`, nil)
+	plans := data["ontology"].(map[string]any)
+	exact := plans["exact"].(map[string]any)
+	require.Equal(t, "indexed", exact["execution"])
+	require.Equal(t, []any{"name eq"}, exact["pushedFilters"])
+	require.Empty(t, exact["residualFilters"])
+	partial := plans["partial"].(map[string]any)
+	require.Equal(t, "indexed_with_residual", partial["execution"])
+	require.Empty(t, partial["pushedFilters"])
+	require.Equal(t, []any{"name contains"}, partial["residualFilters"])
 }
 
 func TestExecute_OntologyRuntimeFieldCapabilitiesSplitIndexedAndResidualOps(t *testing.T) {
