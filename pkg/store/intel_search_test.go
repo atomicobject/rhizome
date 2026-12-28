@@ -62,6 +62,48 @@ func TestSearchIntelFTS(t *testing.T) {
 	require.NoError(t, err)
 }
 
+func TestSearchIntelFTS_OnlyMatchesSearchableText(t *testing.T) {
+	t.Parallel()
+
+	ctx := context.Background()
+	store, err := Open(currentSchemaTestDBPath(t, "db.sqlite"))
+	require.NoError(t, err)
+	t.Cleanup(func() { _ = store.Close() })
+
+	_, err = store.db.ExecContext(ctx, `
+		INSERT INTO intel_fts(item_type, item_id, path, title, body) VALUES
+			('anchor', 'a1', 'pkg/main.go', 'Run', ''),
+			('doc_section', 'opaqueid', 'notes/setup.md', 'Setup', ''),
+			('anchor', 'a2', 'pkg/queue.go', 'Poll', ''),
+			('anchor', 'a3', 'pkg/jobs.go', 'Enqueue', ''),
+			('doc_section', 's1', 'notes/jobs.md', 'Jobs', 'Retry failed jobs'),
+			(?, 'intro', 'notes/jobs.md', 'Jobs', 'Retry failed jobs')
+	`, ontologyNoteIntroFTSType)
+	require.NoError(t, err)
+
+	for _, tc := range []struct {
+		query string
+		want  []string
+	}{
+		{"anchor", nil},
+		{"opaqueid", nil},
+		{"queue", []string{"a2"}},
+		{"enqueue", []string{"a3"}},
+		{"retry", []string{"s1"}},
+		{"anchor opaqueid queue enqueue retry", []string{"a2", "a3", "s1"}},
+	} {
+		t.Run(tc.query, func(t *testing.T) {
+			rows, err := store.SearchIntelFTS(ctx, tc.query, 10)
+			require.NoError(t, err)
+			var ids []string
+			for _, row := range rows {
+				ids = append(ids, row.ID)
+			}
+			require.ElementsMatch(t, tc.want, ids)
+		})
+	}
+}
+
 func TestSearchIntelFTS_DownweightsPathMatches(t *testing.T) {
 	t.Parallel()
 
