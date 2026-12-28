@@ -1063,6 +1063,14 @@ export function OntologyNotePane({
     [editSession, stagedTarget],
   );
 
+  const needsFix = locator?.status === "requires_fix";
+
+  const missingItemSource =
+    needsFix &&
+    !(canonicalWorkspace?.linkFixOps && canonicalWorkspace.linkFixOps.length > 0) &&
+    !canonicalWorkspace?.sourceRevision &&
+    Boolean(locator?.fixActions?.some((action) => /#item-\d+$/.test(action.ref.nodeId ?? "")));
+
   const handleCopyLocatorLink = async () => {
     setCopyLinkMessage(null);
 
@@ -1086,7 +1094,7 @@ export function OntologyNotePane({
     }
 
     if (locator.status === "requires_fix") {
-      if (readOnlyReason) return;
+      if (readOnlyReason || missingItemSource) return;
 
       const revision = canonicalWorkspace?.sourceRevision;
 
@@ -1781,8 +1789,6 @@ export function OntologyNotePane({
     </OntologyPropertyPanel>
   );
 
-  const needsFix = locator?.status === "requires_fix";
-
   const copyLink = locator && (
     <>
       <button
@@ -1793,7 +1799,7 @@ export function OntologyNotePane({
           event.stopPropagation();
           void handleCopyLocatorLink();
         }}
-        disabled={Boolean(readOnlyReason && needsFix)}
+        disabled={Boolean((readOnlyReason || missingItemSource) && needsFix)}
         title={
           needsFix
             ? (readOnlyReason ?? locatorDiagnostic(locator))
@@ -2344,7 +2350,7 @@ export function OntologyNotePane({
             <LeafAction
               icon={<Link2 />}
               shortcut="L"
-              disabled={Boolean(readOnlyReason && needsFix)}
+              disabled={Boolean((readOnlyReason || missingItemSource) && needsFix)}
               onClick={() => void handleCopyLocatorLink()}
             >
               <span role="status">
