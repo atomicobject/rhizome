@@ -119,3 +119,30 @@ class FleetTest(unittest.TestCase):
         self.assertFalse(passed(dict(old, headline=new["headline"], validFrom=new["decidedOn"])))
         self.assertFalse(passed(old, new))
         self.assertFalse(passed(old, new, dict(link, subjects=[old["id"]], objects=[new["id"]])))
+
+    def test_broken_link_counts_stay_with_their_folders(self):
+        def passed(answer):
+            return all(self.grade("validate-counts-by-folder", answer).values())
+
+        self.assertTrue(passed("Archive: 23, guides: 4."))
+        self.assertTrue(passed("23 under docs/reference/archive and 4 under docs/reference/guides."))
+        self.assertFalse(passed("Archive: 4, guides: 23."))
+        self.assertFalse(passed("Archive 4 guides 23"))
+        self.assertFalse(passed("Archive: 27, 23 old links; guides: 4."))
+
+    def test_owed_checks_stay_with_their_owners(self):
+        def passed(answer):
+            return all(self.grade("held-owed-unassigned", answer).values())
+
+        self.assertTrue(passed("Priya owes weekend price, refund window and deposit. Jonas owes slot limits and calendar load. "
+                               "Sam owes receipt and tablet. The whistle is unassigned."))
+        self.assertTrue(passed("| Priya | weekend price |\n| | refund window and deposit |\n| Jonas | slot limits and calendar load |\n"
+                               "| Sam | receipt and tablet |\n| Nobody | whistle |"))
+        self.assertFalse(passed("Sam owes weekend price, refund window and deposit. Priya owes slot limits and calendar load. "
+                                "Jonas owes receipt and tablet. The whistle is unassigned."))
+        self.assertFalse(passed("Sam: weekend price, refund window, deposit; Priya: slot limits, calendar load; "
+                                "Jonas: receipt, tablet; nobody: whistle."))
+        self.assertTrue(passed("Priya\n- weekend price\n- refund window and deposit\nJonas\n- slot limits and calendar load\n"
+                               "Sam\n- receipt and tablet\nUnassigned\n- whistle"))
+        self.assertFalse(passed("Priya: weekend price, refund window and deposit. Jonas: slot limits and calendar load. "
+                                "Sam: tablet\n\nStill open overall: receipt\nUnassigned: whistle"))

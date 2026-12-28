@@ -9,12 +9,15 @@ OWNERS = {
 
 
 def owned(answer, check, owner):
-    """A line names the check beside this owner, or under the last owner named."""
-    current = ""
-    for line in answer.splitlines():
-        named = [o for o in OWNERS if re.search(o, line, re.I)]
-        current = named or current
-        if re.search(check, line, re.I) and owner in current:
+    """Allow a shared owner heading or blank table cells, but never pool several owners."""
+    current = None
+    for clause in re.split(r"\n|[;.!?]\s+", answer):
+        named = [o for o in OWNERS if re.search(rf"\b(?:{o})\b", clause, re.I)]
+        if named:
+            current = named[0] if len(named) == 1 else None
+        elif clause.strip() and not re.match(r"\s*(?:\|\s*\||(?:[-*+]|\d+[.)])\s+)", clause):
+            current = None
+        if current == owner and re.search(check, clause, re.I):
             return True
     return False
 

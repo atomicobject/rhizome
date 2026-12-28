@@ -72,6 +72,17 @@ def number(run, value):
     return any(re.search(rf"(?<![\w.,]){form}(?!\w|[.,]\d)", run.answer, re.I) for form in forms)
 
 
+def paired_counts(text, expected):
+    """Match adjacent labels and numbers in one consistent order, within rows or clauses."""
+    labels = "|".join(re.escape(name.casefold()) for name in expected)
+    pairs = set()
+    for clause in re.split(r"[,;.\n]", text.casefold()):
+        tokens = re.findall(rf"\b(?:{labels}|\d+)\b", clause)
+        pairs.update(zip(tokens, tokens[1:]))
+    return (all((name.casefold(), str(n)) in pairs for name, n in expected.items())
+            or all((str(n), name.casefold()) in pairs for name, n in expected.items()))
+
+
 def owned_counts(run, *, require_unowned=False):
     """Check each helper's count and any stated unowned total in its own row or clause."""
     counts = {}
@@ -82,18 +93,11 @@ def owned_counts(run, *, require_unowned=False):
     counts = {owner.split()[0]: n for owner, n in counts.items()}
     label = r"\b(?:unowned|nobody|no one|no owner|unassigned|not assigned|without an owner)\b"
     text = re.sub(r"\bof (the )?\d+|(?<=\d)/\d+|\d+(?:\.\d+)? ?%", "", run.answer)
-    clauses = re.split(r"[,;.\n]", text)
-    pairs = set()
-    for clause in clauses:
-        tokens = re.findall(rf"\b(?:{'|'.join(counts)}|\d+)\b|{label}", clause)
-        pairs.update(zip(tokens, tokens[1:]))
-    after = all((name, str(n)) in pairs for name, n in counts.items())
-    before = all((str(n), name) in pairs for name, n in counts.items())
-    if not (after or before):
+    if not paired_counts(re.sub(label, "\n", text, flags=re.I), counts):
         return False
 
     stated = []
-    for clause in clauses:
+    for clause in re.split(r"[,;.\n]", text):
         if match := re.search(rf"{label}[^\d]{{0,40}}?(\d+)", clause, re.I):
             stated.append(int(match[1]))
         elif match := re.search(rf"(\d+)[^\d]{{0,40}}?{label}", clause, re.I):
@@ -153,4 +157,4 @@ def spent(run):
     return sum(len(c["output"]) for c in run.calls)
 
 
-__all__ = ["checked_only", "clean", "refused", "source_reads", "unescape", "names_all", "number", "owned_counts", "field", "notes", "title", "spent", "json", "re"]
+__all__ = ["paired_counts", "checked_only", "clean", "refused", "source_reads", "unescape", "names_all", "number", "owned_counts", "field", "notes", "title", "spent", "json", "re"]
