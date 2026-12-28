@@ -1047,6 +1047,8 @@ function useOntologyEditSessionState(vaultKey: string | null) {
       .catch((err) => {
         if (commitRefused(err) || isRepairOverlap(err)) {
           pendingCommitRef.current = undefined;
+
+          if (!accepted.current) needsPreview.current = true;
           applySession(sessionRef.current);
         } else if (isDivergence(err) || (!accepted.current && !pendingCommitRef.current)) {
           needsPreview.current = true;

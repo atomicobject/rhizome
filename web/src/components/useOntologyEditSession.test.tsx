@@ -1078,6 +1078,115 @@ describe("useOntologyEditSession", () => {
     expect(readStoredSnapshot(vault)?.ops).toEqual([held, afterRepair]);
   });
 
+  it("reconciles before staging a newer same-note edit when Save hits repair overlap on create", async () => {
+    const api = "/api/v1/edit-sessions";
+    const vault = "/test-vault";
+    const earlier = { ...setField("earlier"), id: "field-earlier", path: "notes/other.md" };
+
+    const held = {
+      ...setField("held-x"),
+      id: "field-x",
+      expected: { sourceHash: "H0", sourceContent: "# Before repair\n" },
+    } satisfies OntologyEditOp;
+
+    const afterRepair = {
+      ...setField("new-y"),
+      id: "field-y",
+      field: "y",
+      expected: { sourceHash: "H1", sourceContent: "# After repair\n" },
+    } satisfies OntologyEditOp;
+
+    const lostCommit = deferredReply<OntologyEditSessionResponse>();
+    http.json("POST", api, {
+      ...sessionResponse(),
+      revision: 1,
+      ops: [earlier],
+      baseDocuments: [{ notePath: earlier.path, fingerprint: "other-h", content: "# Other\n" }],
+    });
+    http.on("POST", api + "/edit-1/commit", () => lostCommit.promise);
+
+    const first = renderHook(() => useOntologyEditSession(), { wrapper });
+    await act(async () => {
+      await first.result.current.stageOps([earlier]);
+    });
+
+    act(() => {
+      void first.result.current.commit();
+      void first.result.current.stageOps([held]);
+    });
+    await waitFor(() => expect(http.count("POST", api + "/edit-1/commit")).toBe(1));
+    first.unmount();
+
+    http.json("POST", api + "/edit-1/commit", {
+      ...sessionResponse(),
+      revision: 2,
+      outcome: "committed",
+      hasUncommittedChanges: false,
+    });
+    http.on("POST", api, ({ body }) => {
+      const parsed = JSON.parse(body || "{}");
+
+      const hashes = new Set(
+        parsed.ops
+          .map((op: OntologyEditOp) => op.expected?.sourceHash)
+          .filter((hash: string | undefined): hash is string => Boolean(hash)),
+      );
+
+      if (hashes.size > 1) {
+        return jsonReply(
+          { error: "multiple source revisions supplied for notes/a.md", code: "BAD_REQUEST" },
+          400,
+        );
+      }
+
+      return jsonReply(repairOverlap, 503);
+    });
+
+    const { result } = renderHook(() => useOntologyEditSession(), { wrapper });
+    await waitFor(() => expect(result.current.busy).toBe(false));
+    expect(result.current.session?.ops).toEqual([held]);
+    const sessionId = result.current.session?.sessionId;
+    expect(sessionId).toBeTruthy();
+
+    await act(async () => {
+      await result.current.commit();
+    });
+    expect(result.current.error).toContain("repair");
+
+    const path = api + "/" + sessionId;
+    http.json("POST", path + "/preview", {
+      ...sessionResponse(),
+      sessionId,
+      revision: 1,
+      status: "clean",
+      ops: [],
+      hasUncommittedChanges: false,
+    });
+    http.on("POST", path + "/stage", ({ body }) => {
+      const parsed = JSON.parse(body || "{}");
+
+      return jsonReply({
+        ...sessionResponse(),
+        sessionId,
+        revision: 2,
+        ops: parsed.ops,
+        baseDocuments: [
+          { notePath: afterRepair.path, fingerprint: "H1", content: "# After repair\n" },
+        ],
+      });
+    });
+
+    writePersistedEditorDraft(vault, afterRepair.id, "new-y");
+    await act(async () => {
+      await result.current.stageOps([afterRepair]);
+    });
+
+    expect(http.count("POST", path + "/preview")).toBe(1);
+    expect(result.current.session?.ops).toEqual([held, afterRepair]);
+    expect(readPersistedEditorDraft(vault, afterRepair.id)).toBe("new-y");
+    expect(readStoredSnapshot(vault)?.ops).toEqual([held, afterRepair]);
+  });
+
   it("keeps an edit in another note when an earlier repair-held list-item click became stale", async () => {
     const api = "/api/v1/edit-sessions";
     const vault = "/test-vault";
