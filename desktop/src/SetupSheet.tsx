@@ -346,6 +346,9 @@ export function SetupSheet({
 
   const provider = plan.search.providers.find((p) => p.id === choices.search);
   const needsKey = !!provider?.key && !provider.ready;
+  const keyLabel = provider?.teamKey
+    ? `Atomic Object Rhizome key or ${provider.keyLabel}`
+    : provider?.keyLabel;
   // Setup wrote part of the configuration, so it cannot run again here.
   const partial = setupError?.code === "setup_partial";
   const reportedAddons = plan.addons.filter((a) => a.enabled).map((a) => a.id);
@@ -355,6 +358,11 @@ export function SetupSheet({
       : `${provider?.label ?? choices.search}${
           provider?.ready ? "" : provider?.key ? ", needs a key" : ", not installed"
         }`;
+
+  function credentialsChanged() {
+    setRefreshing(true);
+    setCredentialRevision((revision) => revision + 1);
+  }
 
   return (
     <section className="setup-sheet" aria-labelledby="setup-title">
@@ -570,16 +578,8 @@ export function SetupSheet({
                     type="password"
                     autoComplete="off"
                     spellCheck={false}
-                    aria-label={
-                      provider.teamKey
-                        ? `Atomic Object Rhizome key or ${provider.keyLabel}`
-                        : provider.keyLabel
-                    }
-                    placeholder={
-                      provider.teamKey
-                        ? `Atomic Object Rhizome key or ${provider.keyLabel}`
-                        : provider.keyLabel
-                    }
+                    aria-label={keyLabel}
+                    placeholder={keyLabel}
                     value={key}
                     onChange={(e) => setKey(e.target.value)}
                   />
@@ -633,21 +633,8 @@ export function SetupSheet({
           Search keys and sign-in
           <span className="hint">Optional, for search by meaning</span>
         </summary>
-        <TeamAccount
-          setup
-          disabled={running || partial}
-          onChange={() => {
-            setRefreshing(true);
-            setCredentialRevision((revision) => revision + 1);
-          }}
-        />
-        <CredentialImport
-          disabled={running || partial}
-          onImported={() => {
-            setRefreshing(true);
-            setCredentialRevision((revision) => revision + 1);
-          }}
-        />
+        <TeamAccount setup disabled={running || partial} onChange={credentialsChanged} />
+        <CredentialImport disabled={running || partial} onImported={credentialsChanged} />
       </details>
     </section>
   );

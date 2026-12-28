@@ -115,29 +115,21 @@ export function RepositoryRhizome({
     version?: string;
     buildId?: string;
     build?: BuildIdentity;
-  } = sourceDevelopment
-    ? { path: worktree.executable, build: worktree.selectedBuild }
-    : selection === "app" && app?.bundledPath
-      ? {
-          path: app.bundledPath,
-          version: app.bundledVersion || selectedGlobal?.version,
-          buildId: app.bundledBuildId || selectedGlobal?.buildId,
-          build: worktree.selectedBuild || app.bundledBuild || app.build,
-        }
-      : selection === "default" && worktree.configuredDevelopment
-        ? { path: worktree.executable, build: worktree.selectedBuild }
-        : selectedGlobal
-          ? {
-              path: selectedGlobal.path,
-              version: selectedGlobal.version,
-              buildId: selectedGlobal.buildId,
-              build: selectedGlobal.build,
-            }
-          : {
-              path: worktree.executable || customChosen,
-              version: selection === "default" && managed ? pin : undefined,
-              build: worktree.selectedBuild,
-            };
+  } =
+    sourceDevelopment || (selection === "default" && worktree.configuredDevelopment)
+      ? { path: worktree.executable, build: worktree.selectedBuild }
+      : selection === "app" && app?.bundledPath
+        ? {
+            path: app.bundledPath,
+            version: app.bundledVersion || selectedGlobal?.version,
+            buildId: app.bundledBuildId || selectedGlobal?.buildId,
+            build: worktree.selectedBuild || app.bundledBuild || app.build,
+          }
+        : (selectedGlobal ?? {
+            path: worktree.executable || customChosen,
+            version: selection === "default" && managed ? pin : undefined,
+            build: worktree.selectedBuild,
+          });
   const {
     path: selectedPath,
     version: selectedVersion,

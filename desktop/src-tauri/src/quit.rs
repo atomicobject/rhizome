@@ -26,16 +26,6 @@ fn preferences(app: &AppHandle) -> Preferences {
     Preferences::load(&app.state::<Desktop>().directory)
 }
 
-/// Changes a preference under the preferences lock and returns the result.
-fn change(app: &AppHandle, f: impl FnOnce(&mut Preferences)) -> Result<Preferences, String> {
-    let desktop = app.state::<Desktop>();
-    let _saving = desktop.preferences.lock().unwrap();
-    let mut saved = Preferences::load(&desktop.directory);
-    f(&mut saved);
-    saved.save(&desktop.directory)?;
-    Ok(saved)
-}
-
 /// The last window closed: on macOS, Rhizome stays in the menu bar without a
 /// Dock icon. Linux has no app icon to drop.
 pub fn to_menu_bar(_app: &AppHandle) {
@@ -67,7 +57,8 @@ pub fn quit(app: &AppHandle) {
         return quit_completely(app);
     }
     let first = !preferences(app).menu_bar_notice_shown
-        && change(app, |saved| saved.menu_bar_notice_shown = true).is_ok();
+        && crate::commands::change_preferences(app, |saved| saved.menu_bar_notice_shown = true)
+            .is_ok();
     if !first {
         return windows::stash(app);
     }

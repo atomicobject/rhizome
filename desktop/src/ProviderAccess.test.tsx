@@ -78,24 +78,7 @@ it("shows automatic routing without claiming a source was chosen, then writes an
   ).toBeVisible();
 });
 
-it("reverts an optimistic choice when saving fails", async () => {
-  serve();
-  const serving = call.getMockImplementation();
-  call.mockImplementation(async (operation, args) => {
-    if (operation === "provider-preference-set")
-      throw new Error("Could not save the source. Try again.");
-    return serving?.(operation, args);
-  });
-  render(<ProviderAccess />);
-  const group = await screen.findByRole("radiogroup", { name: "Voyage source" });
-  fireEvent.click(within(group).getByLabelText("Atomic Object server"));
-  expect(await screen.findByRole("alert")).toHaveTextContent(
-    "Could not save the source. Try again.",
-  );
-  expect(within(group).getByLabelText("Atomic Object server")).not.toBeChecked();
-});
-
-it("keeps a source-save error after the failure broadcast refreshes readable settings", async () => {
+it("reverts a failed source choice and keeps the error after the broadcast refresh", async () => {
   const serving = call.getMockImplementation();
   call.mockImplementation(async (operation, args) => {
     if (operation === "provider-preference-set") throw new Error("Cannot save provider settings.");
@@ -105,6 +88,7 @@ it("keeps a source-save error after the failure broadcast refreshes readable set
   const group = await screen.findByRole("radiogroup", { name: "Voyage source" });
   fireEvent.click(within(group).getByLabelText("Atomic Object server"));
   expect(await screen.findByRole("alert")).toHaveTextContent("Cannot save provider settings.");
+  expect(within(group).getByLabelText("Atomic Object server")).not.toBeChecked();
   await act(async () => {
     providerAccessChanged();
   });

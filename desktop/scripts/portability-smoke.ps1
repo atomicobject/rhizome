@@ -62,9 +62,7 @@ function Wait-Windows([Diagnostics.Process]$Process, [int]$Expected, [int]$Timeo
     do {
         $Process.Refresh()
         if ($Process.HasExited) { throw "Desktop exited before $Expected windows appeared." }
-        $windows = @([DesktopPortabilityWindows]::Visible($Process.Id) | Where-Object {
-            -not [DesktopPortabilityWindows]::ToolWindow($_)
-        })
+        $windows = @([DesktopPortabilityWindows]::ApplicationWindows($Process.Id))
         if ($windows.Count -ge $Expected) { return $windows }
         Start-Sleep -Milliseconds 100
     } while ([DateTime]::UtcNow -lt $deadline)

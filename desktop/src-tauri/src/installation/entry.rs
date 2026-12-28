@@ -1,4 +1,4 @@
-use super::{lock, message};
+use super::{lock, message, sha256_hex};
 use std::{fs, path::Path};
 
 pub(super) fn refresh(root: &Path, image: &Path, entry: &Path) -> Result<(), String> {
@@ -30,12 +30,7 @@ pub(super) fn refresh(root: &Path, image: &Path, entry: &Path) -> Result<(), Str
         .and_then(|name| name.to_str());
     if target.parent().and_then(Path::parent) != Some(root.join("images").as_path())
         || target.file_name() != Some(std::ffi::OsStr::new("rzm"))
-        || !hash.is_some_and(|value| {
-            value.len() == 64
-                && value
-                    .bytes()
-                    .all(|byte| byte.is_ascii_digit() || (b'a'..=b'f').contains(&byte))
-        })
+        || !hash.is_some_and(sha256_hex)
         || target == image
     {
         return Ok(());

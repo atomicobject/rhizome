@@ -340,11 +340,8 @@ export type PageCommand =
   | { command: "section"; section: PageSection }
   | { command: "search"; query: string }
   | { command: "issues" }
-  | { command: "shortcuts" }
   | { command: "activity" }
-  | { command: "find" }
   | { command: "pane" }
-  | { command: "chat" }
   | { command: "pick" }
   | { command: "full-window" }
   /** Asks the app to store the sidebar state and send it to every window's page. */
@@ -548,10 +545,8 @@ type Results = {
   add: { library: Library; id: string };
   remove: Library;
   "set-primary": Library;
-  "set-executable": Library;
   "set-local-override": LocalOverrideResult;
   "set-global-executable": Library;
-  "app-executable": string;
   "global-status": GlobalInfo;
   "update-status": UpdateStatus;
   "check-for-updates": UpdateStatus;
@@ -613,7 +608,6 @@ type Args = {
   add: { path: string };
   remove: { id: string };
   "set-primary": { id: string; worktree: string | null };
-  "set-executable": { id: string; worktree: string; executable: string | null; bundled?: boolean };
   "set-local-override": {
     id: string;
     worktree: string;
@@ -621,7 +615,6 @@ type Args = {
     executable?: string | null;
   };
   "set-global-executable": { executable: string | null };
-  "app-executable": Record<string, never>;
   "global-status": Record<string, never>;
   "update-status": Record<string, never>;
   "check-for-updates": Record<string, never>;

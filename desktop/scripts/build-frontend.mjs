@@ -3,7 +3,6 @@
 // incremental typechecking in parallel with Vite when rebuilding. Only changed
 // files in desktop/dist are overwritten so Tauri/Cargo does not recompile the
 // native binary on test-only or no-op edits.
-import { spawn } from "node:child_process";
 import {
   copyFileSync,
   existsSync,
@@ -16,36 +15,9 @@ import {
 } from "node:fs";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
-import { hashPaths } from "../../scripts/build/web_build.mjs";
+import { hashPaths, localBin, readCache, runCommand } from "../../scripts/build/web_build.mjs";
 
 const DESKTOP_DIR = resolve(dirname(fileURLToPath(import.meta.url)), "..");
-
-function localBin(dir, name) {
-  const ext = process.platform === "win32" ? ".cmd" : "";
-  return join(dir, "node_modules", ".bin", `${name}${ext}`);
-}
-
-function runCommand(command, args, { cwd }) {
-  return new Promise((resolvePromise, reject) => {
-    const child = spawn(command, args, {
-      cwd,
-      stdio: "inherit",
-      shell: process.platform === "win32" && command.endsWith(".cmd"),
-    });
-    child.on("error", reject);
-    child.on("close", (code, signal) => {
-      if (code === 0) {
-        resolvePromise();
-      } else {
-        reject(
-          new Error(
-            `${command} ${args.join(" ")} failed (${signal ? `signal ${signal}` : `exit ${code}`})`,
-          ),
-        );
-      }
-    });
-  });
-}
 
 function filesEqual(a, b) {
   const sa = statSync(a);
@@ -75,14 +47,6 @@ export function syncDirIfChanged(stageDir, targetDir) {
         copyFileSync(src, dst);
       }
     }
-  }
-}
-
-function readCache(cacheFile) {
-  try {
-    return JSON.parse(readFileSync(cacheFile, "utf8"));
-  } catch {
-    return null;
   }
 }
 

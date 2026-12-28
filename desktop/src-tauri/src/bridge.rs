@@ -78,6 +78,15 @@ pub struct Request<'a> {
     pub migrate_overrides: Option<&'a [MigrateOverrideEntry]>,
 }
 
+impl<'a> Request<'a> {
+    pub(crate) fn new(operation: &'a str) -> Self {
+        Self {
+            operation,
+            ..Self::default()
+        }
+    }
+}
+
 #[derive(Clone, Debug, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct LocalOverrideRequest {

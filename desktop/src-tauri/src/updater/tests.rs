@@ -168,18 +168,10 @@ async fn refresh_with_limit(
     server: &Server,
     download_timeout: Duration,
 ) -> Status {
-    refresh_at(app, &server.url, download_timeout).await
-}
-
-async fn refresh_at(
-    app: &tauri::App<MockRuntime>,
-    url: &url::Url,
-    download_timeout: Duration,
-) -> Status {
     let builder = app
         .updater_builder()
         .target("test-target")
-        .endpoints(vec![url.clone()])
+        .endpoints(vec![server.url.clone()])
         .unwrap()
         .no_proxy();
     tokio::time::timeout(

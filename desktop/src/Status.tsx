@@ -1,5 +1,6 @@
 import { useEffect, useReducer, useState, type ReactNode } from "react";
 import type { Failure, OpenState } from "./api";
+import { basename } from "./Switcher";
 
 const progress: Partial<Record<OpenState["step"], string>> = {
   checking: "Checking the worktree",
@@ -41,10 +42,6 @@ const reconnecting = {
   stopped: "Rhizome stopped — reconnecting",
   moved: "Rhizome moved to a new address — reconnecting",
 };
-
-function basename(path: string) {
-  return path.split("/").filter(Boolean).pop() ?? path;
-}
 
 export function OpenStatus({
   state,
