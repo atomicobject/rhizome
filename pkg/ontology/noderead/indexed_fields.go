@@ -193,7 +193,7 @@ func recordWithIndexedFieldValues(record NodeRecord, rows []readmodel.FieldValue
 			continue
 		}
 		record.FieldValues[fieldName] = append(record.FieldValues[fieldName], row)
-		record.InlineProps[fieldName] = append(record.InlineProps[fieldName], row.ValueText)
+		record.InlineProps[fieldName] = append(record.InlineProps[fieldName], strings.TrimSpace(row.ValueText))
 	}
 	return record
 }
