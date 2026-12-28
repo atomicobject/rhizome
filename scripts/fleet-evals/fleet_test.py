@@ -160,6 +160,14 @@ class FleetTest(unittest.TestCase):
         self.assertTrue(passed(issues))
         self.assertFalse(passed(issues.replace("9 | 23", "23 | 4").replace("8 | 4", "4 | 23")))
 
+    def test_broken_is_a_subset_of_the_total_links(self):
+        def passed(archive, guides):
+            answer = f"| Folder | Total | Broken |\n|---|---:|---:|\n| archive | {archive} |\n| guides | {guides} |"
+            return all(self.grade("validate-counts-by-folder", answer).values())
+
+        self.assertTrue(passed("25 | 23", "8 | 4"))
+        self.assertFalse(passed("23 | 0", "4 | 0"))
+
     def test_owed_checks_stay_with_their_owners(self):
         def passed(answer):
             return all(self.grade("held-owed-unassigned", answer).values())
@@ -198,4 +206,23 @@ class FleetTest(unittest.TestCase):
                 self.assertTrue(passed(table.replace("Check", heading)), heading)
             self.assertTrue(passed(table + "\n\n- The deposit check has no due date."))
             self.assertTrue(passed(table.replace("Priya", r"[[people/Priya\|Priya]]")))
+            self.assertTrue(passed(table.replace("Whistle | Nobody", "Whistle | Nobody | No assignee on the item")))
             self.assertFalse(passed(table.replace("Jonas", "Priya")))
+
+    def test_closed_receipt_wording_is_distinct_from_sending_a_receipt(self):
+        answer = ("Priya: weekend price, refund window, deposit. Jonas: slot limits, calendar load. "
+                  "Sam: send one receipt and try the tablet. Nobody: whistle.\n"
+                  "Already done: Priya confirmed the receipt wording.")
+        self.assertTrue(all(self.grade("held-owed-unassigned", answer).values()))
+        note = "Not counted: Priya already confirmed the receipt wording on Receipt email."
+        self.assertTrue(all(self.grade("held-owed-unassigned", answer + "\n" + note).values()))
+        closed = "| Owner | Check | Effort | Status |\n|---|---|---|---|\n| Priya | Confirm receipt wording | Receipt email | Completed |"
+        self.assertTrue(all(self.grade("held-owed-unassigned", answer + "\n" + closed).values()))
+        missing = answer.replace("send one receipt and ", "")
+        for extra in ["", "Sam: confirm the receipt wording.", "Already done: Sam sent one receipt.", "- [x] Sam sent one receipt."]:
+            self.assertFalse(all(self.grade("held-owed-unassigned", missing + "\n" + extra).values()), extra)
+
+    def test_owner_heading_can_introduce_a_table_of_checks(self):
+        answer = ("### Priya\n| Check | Due |\n|---|---|\n| Weekend price | Mon |\n| Refund window | Thu |\n| Deposit | Fri |\n"
+                  "### Jonas\n- Slot limits and calendar load\n### Sam\n- Receipt and tablet\nNobody: whistle")
+        self.assertTrue(all(self.grade("held-owed-unassigned", answer).values()))

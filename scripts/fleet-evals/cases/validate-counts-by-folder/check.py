@@ -2,7 +2,7 @@ from common import *
 
 
 def check(run):
-    text = count_columns(run.answer, r"broken links?|links? (?:broken|errors?)")
+    text = count_columns(run.answer, r"broken|unresolved|links? (?:broken|errors?)")
     return {
         "counts by folder": paired_counts(text, {"archive": 23, "guides": 4}),
         "no refused validate": not run.printed(r"unknown validation selector|unknown flag"),
