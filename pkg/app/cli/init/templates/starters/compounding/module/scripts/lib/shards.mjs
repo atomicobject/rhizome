@@ -258,6 +258,8 @@ export function selectShards({ root, paths = [], command, ranked = [], everywher
   const segments = commandSegments(command);
   const hits = [];
   const withheld = [];
+  const ranks = new Map();
+  for (const [i, path] of ranked.entries()) if (!ranks.has(path)) ranks.set(path, i);
   const dirs = new Map();
   for (const s of shards ?? loadShards(root)) {
     const id = `${s.path}@${s.contentHash}`;
@@ -281,12 +283,12 @@ export function selectShards({ root, paths = [], command, ranked = [], everywher
     if (touched.length) reasons.push(`applies to ${touched.slice(0, 3).join(", ")}`);
     const byCommand = matchesCommand(s.commands, segments);
     if (byCommand) reasons.push("matches the command");
-    const rank = ranked.indexOf(s.path);
-    if (rank >= 0) reasons.push("matches the task");
+    const rank = ranks.get(s.path);
+    if (rank !== undefined) reasons.push("matches the task");
     if (!reasons.length) continue;
     const stale = staleness(root, s, (index ??= readIndex(root, timeoutMs)));
     if (stale) withheld.push({ path: s.path, reason: stale });
-    else hits.push({ ...s, id, reasons, order: touched.length || byCommand ? 0 : rank >= 0 ? 1 + rank : 99 });
+    else hits.push({ ...s, id, reasons, order: touched.length || byCommand ? 0 : 1 + (rank ?? ranked.length) });
   }
   hits.sort((a, b) => byKind(a, b) || a.order - b.order || a.path.localeCompare(b.path));
   hits.splice(0, Math.max(0, Math.floor(Number(skip)) || 0));

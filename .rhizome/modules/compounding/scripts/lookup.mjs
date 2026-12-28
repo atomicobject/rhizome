@@ -62,7 +62,6 @@ export function rankByWords(shards, task) {
     .map((d) => ({ path: d.path, score: asked.reduce((sum, [w, n]) => sum + (d.words.has(w) ? Math.log(1 + docs.length / n) : 0), 0) }))
     .filter((d) => d.score > 0)
     .sort((a, b) => b.score - a.score)
-    .slice(0, 2 * MAX_SHARDS)
     .map((d) => d.path);
 }
 

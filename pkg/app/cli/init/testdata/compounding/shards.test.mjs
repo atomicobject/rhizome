@@ -323,3 +323,17 @@ test("a task lookup lists a small store whole, ranks by shared words when search
   assert.doesNotMatch(none, /No current context shards match/);
   assert.deepEqual(lookup({ root, task: "anything", search: () => [] }).shards, [], "a search that ran and found nothing is a real miss");
 });
+
+test("word fallback keeps weakly matched rules first and pages through every match", () => {
+  const facts = Array.from({ length: 11 }, (_, n) => proposal(`dock-${n}`, {
+    kind: "fact", statement: `Dock ${n} uses a card reader.`,
+  }));
+  const rule = proposal("limit", { statement: "Keep dock gates shut." });
+  const { root, sm } = repo([...facts, rule]);
+  const paths = [...facts, rule].map((p) => sm("approve", p.cluster, "--confirm-publish").approved);
+  const search = () => { throw new Error("index unavailable"); };
+  const pages = [0, 5, 10].map((skip) => lookup({ root, task: "dock card reader", skip, search }));
+  assert.equal(pages[0].shards[0].kind, "rule");
+  assert.deepEqual(pages.map((p) => p.omitted), [7, 2, 0]);
+  assert.deepEqual(pages.flatMap((p) => p.shards.map((s) => s.path)).sort(), paths.sort());
+});
