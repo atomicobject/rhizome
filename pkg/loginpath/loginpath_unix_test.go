@@ -5,6 +5,8 @@ package loginpath
 import (
 	"os"
 	"path/filepath"
+	"strings"
+	"sync"
 	"testing"
 	"time"
 )
@@ -19,8 +21,13 @@ func TestLookFindsLocalBinUnderBarePath(t *testing.T) {
 		t.Fatal(err)
 	}
 	t.Setenv("HOME", home)
-	t.Setenv("SHELL", "/bin/sh")
+	shell := filepath.Join(home, "shell")
+	if err := os.WriteFile(shell, []byte("#!/bin/sh\nprintf '__RZM_LOGIN_PATH__%s' \"$PATH\"\n"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("SHELL", shell)
 	t.Setenv("PATH", "/usr/bin:/bin:/usr/sbin:/sbin")
+	Refresh()
 	got, err := Look("fake-agent-cli")
 	if err != nil {
 		t.Fatal(err)
@@ -45,4 +52,55 @@ func TestShellPathReturnsWhenAProfileLeavesOutputOpen(t *testing.T) {
 	if got != "/from/login" {
 		t.Fatalf("shellPath = %q, want %q", got, "/from/login")
 	}
+}
+
+func TestConcurrentLoginPathRetriesFailureAndCachesSuccess(t *testing.T) {
+	home := t.TempDir()
+	shell := filepath.Join(home, "shell")
+	if err := os.WriteFile(shell, []byte(`#!/bin/sh
+echo probe >> "$HOME/probes"
+test -n "$REPLY_PATH" || exit 1
+printf '__RZM_LOGIN_PATH__%s' "$REPLY_PATH"
+`), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("HOME", home)
+	t.Setenv("SHELL", shell)
+	t.Setenv("PATH", "/process")
+	t.Setenv("REPLY_PATH", "")
+
+	var cache pathCache
+	read := func(want string, probes int) {
+		t.Helper()
+		var wg sync.WaitGroup
+		for range 16 {
+			wg.Go(func() {
+				if got := cache.path(); got != withFallbacks(want) {
+					t.Errorf("PATH = %q, want %q first", got, want)
+				}
+			})
+		}
+		wg.Wait()
+		log, err := os.ReadFile(filepath.Join(home, "probes"))
+		if err != nil || string(log) != strings.Repeat("probe\n", probes) {
+			t.Fatalf("shell log = %q, %v, want %d probes", log, err, probes)
+		}
+	}
+	read("/process", 1)
+	t.Setenv("REPLY_PATH", "/login")
+	read("/process", 1)
+	cache.refresh(time.Now())
+	read("/login", 2)
+	t.Setenv("REPLY_PATH", "/changed")
+	read("/login", 2)
+	requested := time.Now()
+	var refreshes sync.WaitGroup
+	for range 16 {
+		refreshes.Go(func() { cache.refresh(requested) })
+	}
+	refreshes.Wait()
+	read("/changed", 3)
+	t.Setenv("REPLY_PATH", "")
+	cache.refresh(time.Now())
+	read("/changed", 4)
 }

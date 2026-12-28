@@ -114,9 +114,10 @@ func (s *Service) harnessStatus(ctx context.Context, kind harness.Kind, driver h
 	return status
 }
 
-// ForgetHarnessStatus drops every cached probe and each driver's cached CLI
-// version, so the next read probes again and sees an upgraded CLI.
+// ForgetHarnessStatus refreshes the login PATH before invalidating the probes
+// and CLI versions that depend on it.
 func (s *Service) ForgetHarnessStatus() {
+	loginpath.Refresh()
 	s.mu.Lock()
 	clear(s.status)
 	s.statusGeneration++

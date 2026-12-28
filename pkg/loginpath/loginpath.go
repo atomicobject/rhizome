@@ -14,29 +14,61 @@ import (
 	"slices"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 )
 
-var (
-	once  sync.Once
-	value string
-)
+var login pathCache
 
-// Path is PATH as the login shell sets it, followed by the well-known install
-// directories missing from it, which covers a shell that sets PATH only in an
-// interactive rc file. It is computed once per process.
-// On Windows it is the process PATH.
+type pathCache struct {
+	mu      sync.Mutex
+	started time.Time
+	value   atomic.Pointer[string]
+}
+
+// Path returns the login PATH plus well-known install directories for shells
+// that set PATH only in an interactive rc file. Windows uses the process PATH.
 func Path() string {
-	once.Do(func() {
-		value = os.Getenv("PATH")
-		if runtime.GOOS == "windows" {
-			return
+	if runtime.GOOS == "windows" {
+		return os.Getenv("PATH")
+	}
+	return login.path()
+}
+
+// Refresh rereads the login PATH, keeping the last good value on failure.
+func Refresh() {
+	if runtime.GOOS != "windows" {
+		login.refresh(time.Now())
+	}
+}
+
+func (c *pathCache) path() string {
+	// A running refresh must not spend another command's timeout.
+	if value := c.value.Load(); value != nil {
+		return *value
+	}
+	return c.refresh(time.Time{})
+}
+
+func (c *pathCache) refresh(requested time.Time) string {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+
+	// Share a probe only if it started after the requested change.
+	previous := c.value.Load()
+	if previous != nil && !c.started.Before(requested) {
+		return *previous
+	}
+	c.started = time.Now()
+	path := shellPath()
+	if path == "" {
+		if previous != nil {
+			return *previous
 		}
-		if path := shellPath(); path != "" {
-			value = path
-		}
-		value = withFallbacks(value)
-	})
+		path = os.Getenv("PATH")
+	}
+	value := withFallbacks(path)
+	c.value.Store(&value)
 	return value
 }
 
@@ -89,7 +121,20 @@ func withFallbacks(path string) string {
 // Look finds a command on Path. Names with a path separator are left for exec
 // to resolve against the command's Dir.
 func Look(name string) (string, error) {
+	return look(name, false)
+}
+
+// LookAbsolute skips relative login PATH entries when looking for a tool
+// that must not be supplied by the current repository.
+func LookAbsolute(name string) (string, error) {
+	return look(name, true)
+}
+
+func look(name string, absoluteOnly bool) (string, error) {
 	if strings.ContainsRune(name, '/') || strings.ContainsRune(name, filepath.Separator) {
+		if absoluteOnly && !filepath.IsAbs(name) {
+			return "", fmt.Errorf("command %q is relative", name)
+		}
 		return name, nil
 	}
 	if runtime.GOOS == "windows" {
@@ -100,6 +145,9 @@ func Look(name string) (string, error) {
 		return "", fmt.Errorf("command %q is not on PATH", name)
 	}
 	for _, dir := range filepath.SplitList(Path()) {
+		if absoluteOnly && !filepath.IsAbs(dir) {
+			continue
+		}
 		candidate := filepath.Join(dir, name)
 		if info, err := os.Stat(candidate); err == nil && !info.IsDir() && info.Mode()&0o111 != 0 {
 			return candidate, nil
@@ -108,12 +156,12 @@ func Look(name string) (string, error) {
 	return "", fmt.Errorf("command %q is not on the login shell's PATH", name)
 }
 
-// Extend returns path followed by the entries of Path it lacks, so an explicit
-// PATH keeps priority and a bare one still reaches installed tools.
+// Extend appends missing absolute login directories to the child PATH.
+// Keep explicit entries first and never add a directory relative to the vault.
 func Extend(path string) string {
 	dirs := filepath.SplitList(path)
 	for _, dir := range filepath.SplitList(Path()) {
-		if !slices.Contains(dirs, dir) {
+		if filepath.IsAbs(dir) && !slices.Contains(dirs, dir) {
 			dirs = append(dirs, dir)
 		}
 	}
