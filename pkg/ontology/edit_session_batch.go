@@ -46,7 +46,7 @@ func tryApplySetFieldOpsBatch(state *documentState, ops []setFieldOp) (string, [
 			edits = append(edits, opEdits[j])
 		}
 	}
-	if editsOverlap(edits) || editsPairMarks(snapshot.Content, edits) {
+	if editsOverlap(edits) || editsNeedSequentialReplay(snapshot.Content, edits) {
 		return "", nil, nil, false, nil, nil
 	}
 	sort.SliceStable(edits, func(i, j int) bool {
@@ -214,10 +214,7 @@ func editsOverlap(edits []contentEdit) bool {
 	return false
 }
 
-// editsPairMarks reports edits of one line where a new text has an unpaired bracket or
-// backtick, which could pair with one in another. Those run one at a time, so that each is
-// checked against what the line then holds.
-func editsPairMarks(content string, edits []contentEdit) bool {
+func editsNeedSequentialReplay(content string, edits []contentEdit) bool {
 	sorted := slices.Clone(edits)
 	slices.SortFunc(sorted, func(a, b contentEdit) int { return a.r.Start - b.r.Start })
 	for i := 1; i < len(sorted); i++ {
@@ -225,7 +222,8 @@ func editsPairMarks(content string, edits []contentEdit) bool {
 		if strings.Contains(content[before.r.Start:after.r.Start], "\n") {
 			continue
 		}
-		if mdstructure.HasUnpairedMark(before.replacement) || mdstructure.HasUnpairedMark(after.replacement) {
+		if (before.order != after.order && (before.replacement == "" || after.replacement == "")) ||
+			mdstructure.HasUnpairedMark(before.replacement) || mdstructure.HasUnpairedMark(after.replacement) {
 			return true
 		}
 	}
@@ -342,40 +340,136 @@ func checkboxBatchEdits(snapshot *DocumentSnapshot, projection *NodeProjection, 
 }
 
 func inlineFieldEdits(snapshot *DocumentSnapshot, projection *NodeProjection, field *ontoschema.Field, values []string) ([]contentEdit, error) {
-	binding := projection.Fields[field.Name]
+	spans := projection.Fields[field.Name].InlineSpans
 	propertyName := ontoschema.DefaultPropertyName(field.Name, projection.PropertyCase)
-	lineText := propertyName + ":: " + strings.Join(values, ", ")
-	if len(binding.InlineSpans) > 0 {
-		edits := make([]contentEdit, 0, len(binding.InlineSpans))
-		first := binding.InlineSpans[0]
-		editRange := inlineFieldEditRange(snapshot.Content, first)
-		replacement, err := inlineFieldReplacement(snapshot.Content, first, lineText)
+	if !field.List && len(values) == 0 {
+		values = []string{""}
+	}
+	if field.List && projection.Ref.Kind == NodeKindNote && field.Source != "" {
+		propertyName = field.Source
+	}
+
+	item := snapshot.SourceSpansByID[projection.Ref.NodeID]
+	if field.List {
+		for _, value := range values {
+			if value == "" || strings.ContainsAny(value, "\r\n") {
+				return nil, fmt.Errorf("%w: each %s value must be nonempty and fit on one line", errUnsupportedTarget, field.Name)
+			}
+		}
+	}
+	edits := make([]contentEdit, len(spans), len(spans)+1)
+	var insertion contentEdit
+	var added []InlineFieldSpan
+	spansBeforeInsert := -1
+	if extra := len(values) - len(spans); extra > 0 {
+		indent := ""
+		insertAt, separator := inlineInsertOffset(snapshot, projection)
+		if projection.Ref.Kind == NodeKindEmbedded && item != nil {
+			if at, itemIndent, ok := listItemInlineInsert(snapshot.Content, item); ok {
+				insertAt, indent, separator = at, itemIndent, ""
+			}
+		}
+		if insertAt < 0 || insertAt > len(snapshot.Content) {
+			return nil, fmt.Errorf("%w: invalid inline insert offset for %s", errUnsupportedTarget, field.Name)
+		}
+		spansBeforeInsert = 0
+		for spansBeforeInsert < len(spans) && spans[spansBeforeInsert].WholeRange.Start < insertAt {
+			spansBeforeInsert++
+		}
+		eol := documentEOL(snapshot.Content)
+		var lines strings.Builder
+		if insertAt > 0 && snapshot.Content[insertAt-1] != '\n' {
+			lines.WriteString(eol)
+		}
+		for _, value := range values[spansBeforeInsert : spansBeforeInsert+extra] {
+			lines.WriteString(indent + propertyName + ":: " + value + eol)
+			if field.List {
+				added = append(added, InlineFieldSpan{Key: propertyName, Value: value})
+			}
+		}
+		lines.WriteString(separator)
+		insertion = contentEdit{r: ByteRange{Start: insertAt, End: insertAt}, replacement: lines.String()}
+		values = slices.Concat(values[:spansBeforeInsert], values[spansBeforeInsert+extra:])
+	}
+	for i, span := range spans {
+		if i >= len(values) {
+			edits[i] = contentEdit{r: inlineFieldRemovalRange(snapshot.Content, span)}
+			continue
+		}
+		if field.List {
+			edits[i] = contentEdit{r: span.ValueRange, replacement: values[i]}
+			continue
+		}
+		text := propertyName + ":: " + values[i]
+		editRange := inlineFieldEditRange(snapshot.Content, span)
+		replacement, err := inlineFieldReplacement(snapshot.Content, span, text)
 		if err != nil {
 			return nil, err
 		}
 		endsLine := editRange.End == len(snapshot.Content) || strings.HasSuffix(snapshot.Content[:editRange.End], "\n")
-		if editRange == first.LineRange && endsLine && rangeStartsLine(snapshot.Content, first.LineRange.Start) {
+		if editRange == span.LineRange && endsLine && rangeStartsLine(snapshot.Content, span.LineRange.Start) {
 			replacement += documentEOL(snapshot.Content)
 		}
-		edits = append(edits, contentEdit{r: editRange, replacement: replacement})
-		for i := 1; i < len(binding.InlineSpans); i++ {
-			edits = append(edits, contentEdit{r: inlineFieldRemovalRange(snapshot.Content, binding.InlineSpans[i])})
+		edits[i] = contentEdit{r: editRange, replacement: replacement}
+	}
+	if spansBeforeInsert >= 0 {
+		edits = slices.Insert(edits, spansBeforeInsert, insertion)
+	}
+	if field.List && len(edits) > 0 && !inlineListEditsReadBack(snapshot, projection.Ref, spans, edits, added) {
+		return nil, fmt.Errorf("%w: editing %s would change an inline value or a neighboring field", errUnsupportedTarget, field.Name)
+	}
+	return edits, nil
+}
+
+func inlineListEditsReadBack(snapshot *DocumentSnapshot, ref NodeRef, spans []InlineFieldSpan, edits []contentEdit, added []InlineFieldSpan) bool {
+	source := snapshot.Content
+	scope := ByteRange{Start: snapshot.FrontmatterRange.End, End: len(source)}
+	scan := scanInlineFields
+	if item := snapshot.SourceSpansByID[ref.NodeID]; item != nil && item.Shape != ontoschema.EmbeddedSourceShapeSection {
+		scope = item.Range
+		scan = scanInlineFieldsInListOwnContent
+	} else if section := snapshot.SectionsByID[ref.NodeID]; section != nil {
+		scope = ByteRange{Start: section.StartByte, End: sectionOwnEnd(section)}
+		scan = scanSectionInlineFields
+	}
+	var updated strings.Builder
+	cursor := scope.Start
+	var insertAt int
+	for _, edit := range edits {
+		if edit.r.Start < cursor || edit.r.End > scope.End {
+			return false
 		}
-		return edits, nil
-	}
-	indent := ""
-	insertAt, separator := inlineInsertOffset(snapshot, projection)
-	if span := snapshot.SourceSpansByID[projection.Ref.NodeID]; projection.Ref.Kind == NodeKindEmbedded && span != nil {
-		if at, itemIndent, ok := listItemInlineInsert(snapshot.Content, span); ok {
-			insertAt, indent, separator = at, itemIndent, ""
+		updated.WriteString(source[cursor:edit.r.Start])
+		updated.WriteString(edit.replacement)
+		cursor = edit.r.End
+		if edit.r.Len() == 0 {
+			insertAt = edit.r.Start
 		}
 	}
-	if insertAt < 0 || insertAt > len(snapshot.Content) {
-		return nil, fmt.Errorf("%w: invalid inline insert offset for %s", errUnsupportedTarget, field.Name)
+	updated.WriteString(source[cursor:scope.End])
+	var want []InlineFieldSpan
+	i := 0
+	for _, f := range scan(source, []ByteRange{scope}) {
+		if len(added) > 0 && f.KeyRange.Start >= insertAt {
+			want = append(want, added...)
+			added = nil
+		}
+		if i < len(spans) && f.KeyRange.Start == spans[i].KeyRange.Start {
+			edit := edits[i]
+			if len(edits) > len(spans) && f.KeyRange.Start >= insertAt {
+				edit = edits[i+1]
+			}
+			i++
+			if edit.replacement == "" {
+				continue
+			}
+			f.Value = edit.replacement
+		}
+		want = append(want, f)
 	}
-	prefix := ""
-	if insertAt > 0 && snapshot.Content[insertAt-1] != '\n' {
-		prefix = documentEOL(snapshot.Content)
-	}
-	return []contentEdit{{r: ByteRange{Start: insertAt, End: insertAt}, replacement: prefix + indent + lineText + documentEOL(snapshot.Content) + separator}}, nil
+	want = append(want, added...)
+	got := scan(updated.String(), []ByteRange{{End: updated.Len()}})
+	return i == len(spans) && slices.EqualFunc(got, want, func(a, b InlineFieldSpan) bool {
+		return a.Key == b.Key && a.Value == b.Value
+	})
 }

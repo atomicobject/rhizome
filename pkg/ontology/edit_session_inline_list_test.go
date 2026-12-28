@@ -25,6 +25,7 @@ type Task implements Section
   @node(locator: EMBEDDED)
   @source(shape: LIST_ITEM, marker: "#task", paths: ["**/*.md"]) {
   waiting: [String!] @field @authoring(style: INLINE_PROPERTY)
+  blocked: [String!] @field
   state: String @field @authoring(style: INLINE_PROPERTY)
 }
 `)
@@ -139,6 +140,160 @@ func TestEditSessionInlineListReplay(t *testing.T) {
 			}
 			require.True(t, result.Applied)
 			require.Equal(t, tc.expected, string(written))
+		})
+	}
+}
+
+func TestEditSessionInlineListBatch(t *testing.T) {
+	const source = "- Report #task [waiting::  old]  state:: open\n  waiting::\tolder\n"
+	_, session, ref := newInlineListSession(t, source)
+	require.NoError(t, session.SetScalarListField(ref, "waiting", []string{"one", "two", "three"}))
+	require.NoError(t, session.SetScalarField(ref, "state", "done"))
+	plan, err := session.Preview(t.Context())
+	require.NoError(t, err)
+	require.Len(t, plan.Files, 1)
+	require.Equal(t, "- Report #task [waiting::  one]  state:: done\n  waiting::\ttwo\n  waiting:: three\n", plan.Files[0].UpdatedContentPreview)
+}
+
+func TestEditSessionInlineListRejectsLossyValues(t *testing.T) {
+	for _, value := range []string{"", "a\nb", "first state:: lost", "ends #tag"} {
+		t.Run(value, func(t *testing.T) {
+			const source = "- Report #task\n"
+			vault, session, ref := newInlineListSession(t, source)
+			require.NoError(t, session.SetScalarListField(ref, "waiting", []string{"ok", value}))
+			result, err := session.Commit(t.Context())
+			require.NoError(t, err)
+			require.False(t, result.Applied)
+			require.Len(t, result.Conflicts, 1)
+			require.Equal(t, ConflictKindUnsupportedTarget, result.Conflicts[0].Kind)
+			written, err := os.ReadFile(filepath.Join(vault.Path, taskListPath))
+			require.NoError(t, err)
+			require.Equal(t, source, string(written))
+		})
+	}
+}
+
+func TestEditSessionInlineListUsesNotePropertyNames(t *testing.T) {
+	root := t.TempDir()
+	writeOntologyTestConfig(t, root)
+	writeOntologySchema(t, root, `type Report @node(paths: ["notes/*.md"]) {
+ waiting: [String!] @field(sourceKind: INLINE, sources: ["pending", "legacy"])
+ }`)
+	writeOntologyNote(t, root, taskListPath, "  legacy::  old  \n")
+	schema, err := ontoschema.LoadSchema(root)
+	require.NoError(t, err)
+	session := NewEditSession(obsidian.VaultDefinition{Path: root}, &obsidian.Note{}, schema)
+	require.NoError(t, session.SetScalarListField(NodeRef{NotePath: taskListPath, Kind: NodeKindNote}, "waiting", []string{"new", "more"}))
+	plan, err := session.Preview(t.Context())
+	require.NoError(t, err)
+	require.Len(t, plan.Files, 1)
+	require.Equal(t, "  legacy::  new  \npending:: more\n", plan.Files[0].UpdatedContentPreview)
+}
+
+func TestEditSessionInlineListClearAbsent(t *testing.T) {
+	const source = "- Report #task"
+	_, session, ref := newInlineListSession(t, source)
+	require.NoError(t, session.SetScalarListField(ref, "waiting", []string{}))
+	plan, err := session.Preview(t.Context())
+	require.NoError(t, err)
+	require.Len(t, plan.Files, 1)
+	require.False(t, plan.Files[0].HasMaterialChange)
+	require.Equal(t, source, plan.Files[0].UpdatedContentPreview)
+}
+
+func TestEditSessionInlineListProtectsPackedFields(t *testing.T) {
+	for _, tc := range []struct {
+		name, source string
+		values       []string
+	}{
+		{"clearing exposes prose to a neighbor", "- Report #task owner:: Sam (waiting:: x) (waiting:: y) by Friday\n", nil},
+		{"a shared bracket does not protect a trailing tag", "- Report #task [waiting:: old state:: open]\n", []string{"new #tag"}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			vault, session, ref := newInlineListSession(t, tc.source)
+			require.NoError(t, session.SetScalarListField(ref, "waiting", tc.values))
+			result, err := session.Commit(t.Context())
+			require.NoError(t, err)
+			require.False(t, result.Applied)
+			require.Len(t, result.Conflicts, 1)
+			require.Equal(t, ConflictKindUnsupportedTarget, result.Conflicts[0].Kind)
+			written, err := os.ReadFile(filepath.Join(vault.Path, taskListPath))
+			require.NoError(t, err)
+			require.Equal(t, tc.source, string(written))
+		})
+	}
+}
+
+func TestEditSessionInlineListKeepsBulletText(t *testing.T) {
+	root := t.TempDir()
+	writeOntologyTestConfig(t, root)
+	writeOntologySchema(t, root, `
+type Details implements Section { waiting: [String!] @field }
+type Report @node(paths: ["notes/*.md"]) {
+ details: Details @contains(level: H2, heading: "Details")
+}
+`)
+	const source = "# Report\n\n## Details\n- Contacts\n    - waiting:: old\n    - waiting:: later\n"
+	writeOntologyNote(t, root, taskListPath, source)
+	schema, err := ontoschema.LoadSchema(root)
+	require.NoError(t, err)
+	vault := obsidian.VaultDefinition{Path: root}
+	note, err := ProjectNote(t.Context(), vault, &obsidian.Note{}, schema, taskListPath)
+	require.NoError(t, err)
+	refs := note.Fields["details"].ChildRefs
+	require.Len(t, refs, 1)
+	session := NewEditSession(vault, &obsidian.Note{}, schema)
+	require.NoError(t, session.SetScalarListField(refs[0], "waiting", []string{"see owner:: Sam", "later"}))
+	plan, err := session.Preview(t.Context())
+	require.NoError(t, err)
+	require.Len(t, plan.Files, 1)
+	require.Equal(t, "# Report\n\n## Details\n- Contacts\n    - waiting:: see owner:: Sam\n    - waiting:: later\n", plan.Files[0].UpdatedContentPreview)
+}
+
+func TestEditSessionInlineListBatchClearPreservesNeighbor(t *testing.T) {
+	const source = "- Report #task owner:: Sam (waiting:: x) (blocked:: y) by Friday\n"
+	vault, session, ref := newInlineListSession(t, source)
+	for _, field := range []string{"waiting", "blocked"} {
+		require.NoError(t, session.SetScalarListField(ref, field, nil))
+	}
+	result, err := session.Commit(t.Context())
+	require.NoError(t, err)
+	require.False(t, result.Applied)
+	require.Len(t, result.Conflicts, 1)
+	require.Equal(t, ConflictKindUnsupportedTarget, result.Conflicts[0].Kind)
+	written, err := os.ReadFile(filepath.Join(vault.Path, taskListPath))
+	require.NoError(t, err)
+	require.Equal(t, source, string(written))
+}
+
+func TestEditSessionInlineListRejectsHiddenProperty(t *testing.T) {
+	for _, tc := range []struct {
+		name, source string
+		values       []string
+	}{
+		{"new values pair backticks", "# Report\n", []string{"a ` b", "c ` d"}},
+		{"clearing leaves indented code", "# Report\n\n[waiting:: a]  [waiting:: b]  [owner:: Sam]\n", nil},
+		{"replacement hides the next property", "# Report\n\nwaiting:: a\nowner:: Sam\nwaiting:: b\n", []string{"a ` b", "c ` d"}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			root := t.TempDir()
+			writeOntologyTestConfig(t, root)
+			writeOntologySchema(t, root, `type Report @node(paths: ["notes/*.md"]) {
+ waiting: [String!] @field(sourceKind: INLINE)
+ }`)
+			writeOntologyNote(t, root, taskListPath, tc.source)
+			schema, err := ontoschema.LoadSchema(root)
+			require.NoError(t, err)
+			session := NewEditSession(obsidian.VaultDefinition{Path: root}, &obsidian.Note{}, schema)
+			require.NoError(t, session.SetScalarListField(NodeRef{NotePath: taskListPath, Kind: NodeKindNote}, "waiting", tc.values))
+			result, err := session.Commit(t.Context())
+			require.NoError(t, err)
+			require.False(t, result.Applied)
+			require.Len(t, result.Conflicts, 1)
+			require.Equal(t, ConflictKindUnsupportedTarget, result.Conflicts[0].Kind)
+			written, err := os.ReadFile(filepath.Join(root, taskListPath))
+			require.NoError(t, err)
+			require.Equal(t, tc.source, string(written))
 		})
 	}
 }
