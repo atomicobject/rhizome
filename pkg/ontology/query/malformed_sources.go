@@ -13,10 +13,7 @@ import (
 	"github.com/atomicobject/rhizome/pkg/paths"
 )
 
-const (
-	warningMalformedSource   = "malformed_source"
-	malformedSourcesReported = 5
-)
+const warningMalformedSource = "malformed_source"
 
 // malformedSourceReader reads the malformed notes once, on the first root that
 // asks. A note the overlay touches is left out: its staged content replaces
@@ -110,12 +107,17 @@ func (e *executor) warnMalformedSources(ctx context.Context, typeName string, ar
 	if len(affected) == 0 {
 		return
 	}
-	listed := strings.Join(affected[:min(len(affected), malformedSourcesReported)], ", ")
-	if more := len(affected) - malformedSourcesReported; more > 0 {
+	e.addWarning(path, warningMalformedSource, fmt.Sprintf(
+		"results may omit, misplace, or wrongly include %s records: %d malformed source(s) did not parse, so their type and fields are unknown: %s", typeName, len(affected), sourcePathSample(affected)))
+}
+
+func sourcePathSample(affected []string) string {
+	const limit = 5
+	listed := strings.Join(affected[:min(len(affected), limit)], ", ")
+	if more := len(affected) - limit; more > 0 {
 		listed += fmt.Sprintf(", and %d more", more)
 	}
-	e.addWarning(path, warningMalformedSource, fmt.Sprintf(
-		"results may omit, misplace, or wrongly include %s records: %d malformed source(s) did not parse, so their type and fields are unknown: %s", typeName, len(affected), listed))
+	return listed
 }
 
 // fieldReadsMetadata reports whether the type's field takes its value from the

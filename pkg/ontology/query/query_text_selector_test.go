@@ -6,6 +6,8 @@ import (
 	"testing"
 
 	codeanchor "github.com/atomicobject/rhizome/pkg/anchors"
+	"github.com/atomicobject/rhizome/pkg/ontology/noderead"
+	"github.com/atomicobject/rhizome/pkg/store"
 	"github.com/stretchr/testify/require"
 )
 
@@ -85,12 +87,58 @@ func TestTypedRootTextIntersectsFiltersAndHonoursSort(t *testing.T) {
 	  paged: meeting(text: "indemnity", first: 1, offset: 1, sort: [{field: "path", direction: asc}]) { path }
 	}`)
 	require.Empty(t, result.Errors)
+	require.Empty(t, result.Extensions["warnings"])
 	require.ElementsMatch(t, []string{"notes/meetings/kickoff.md", "notes/meetings/retro.md"}, resultPaths(result.Data["open"]))
 	require.Equal(t, []string{"notes/meetings/standup.md", "notes/meetings/retro.md", "notes/meetings/kickoff.md"}, resultPaths(result.Data["sorted"]))
 	require.Equal(t, []string{"notes/meetings/retro.md"}, resultPaths(result.Data["paged"]))
 	coverage := result.Extensions["typedRoots"].(map[string]typedRootCoverage)
 	require.Equal(t, "complete", coverage["open"].Status)
 	require.Equal(t, "capped", coverage["paged"].Status)
+}
+
+func TestTypedRootTextWarnsOnlyForUnavailableHits(t *testing.T) {
+	lowerPublicRootFirstMax(t, 4)
+	env := newTextSelectorEnv(t)
+	const missing = "notes/meetings/kickoff.md"
+	const deleted = "notes/meetings/retro.md"
+	deps := env.deps(nil)
+	deps.ReadOverlay = &ReadOverlay{SourceFormat: "markdown", Notes: map[string]noderead.ReadOverlayNote{
+		deleted: {Deleted: true},
+	}}
+	load := deps.ExactNoteMetadataRows
+	deps.ExactNoteMetadataRows = func(ctx context.Context, paths []string) (map[string]store.NoteMetadataRow, error) {
+		rows, err := load(ctx, paths)
+		delete(rows, missing)
+		return rows, err
+	}
+	prepared, errs := Prepare(env.execSchema, `{
+	  affected: work(text: "indemnity", first: 3, filters: [{field: "status", op: eq, value: "open"}]) { ... on NoteNode { path } }
+	  singleton: meeting(text: "legal", first: 3) { path }
+	  staged: meeting(text: "discussed", first: 3) { path }
+	  absent: meeting(text: "unmatched", first: 3) { path }
+	}`)
+	require.Empty(t, errs)
+	result := Execute(t.Context(), deps, env.schema, prepared)
+	require.Empty(t, result.Errors)
+	require.Equal(t, []string{"notes/matters/contract.md"}, resultPaths(result.Data["affected"]))
+	require.Empty(t, result.Data["singleton"])
+	require.Empty(t, result.Data["staged"])
+	require.Empty(t, result.Data["absent"])
+	warnings, _ := result.Extensions["warnings"].([]Warning)
+	require.Len(t, warnings, 2)
+	for i, alias := range []string{"affected", "singleton"} {
+		require.Equal(t, "source_unavailable", warnings[i].Code)
+		require.Equal(t, []string{alias}, warnings[i].Path)
+		require.Contains(t, warnings[i].Message, missing)
+		require.NotContains(t, warnings[i].Message, deleted)
+		require.NotContains(t, warnings[i].Message, "standup.md")
+	}
+	coverage := result.Extensions["typedRoots"].(map[string]typedRootCoverage)
+	require.Equal(t, "unknown_candidate_bound", coverage["affected"].Status)
+	require.Nil(t, coverage["affected"].HasMore)
+	require.Equal(t, "complete", coverage["singleton"].Status)
+	require.Equal(t, "complete", coverage["staged"].Status)
+	require.Equal(t, "complete", coverage["absent"].Status)
 }
 
 func TestInterfaceRootTextSpansImplementors(t *testing.T) {
