@@ -8,6 +8,7 @@ status: complete
 summary: "Keep an ordinary desktop open from stopping another installation’s runtime when their builds differ."
 governing-specs: ["[[docs/specs/technical/vault-runtime-coordination|SPEC-0104]]","[[docs/specs/technical/rhizome-desktop|SPEC-0113]]"]
 closed-at: "2026-12-28T00:02:46Z"
+pull-requests: ["#429"]
 ---
 
 # Protect a running desktop installation on open
