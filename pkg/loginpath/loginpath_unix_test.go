@@ -75,7 +75,7 @@ printf '__RZM_LOGIN_PATH__%s' "$REPLY_PATH"
 		var wg sync.WaitGroup
 		for range 16 {
 			wg.Go(func() {
-				if got := cache.get(false); got != withFallbacks(want) {
+				if got := cache.path(); got != withFallbacks(want) {
 					t.Errorf("PATH = %q, want %q first", got, want)
 				}
 			})
@@ -89,38 +89,18 @@ printf '__RZM_LOGIN_PATH__%s' "$REPLY_PATH"
 	read("/process", 1)
 	t.Setenv("REPLY_PATH", "/login")
 	read("/process", 1)
-	cache.retryAt = time.Now().Add(-time.Second)
+	cache.refresh(time.Now())
 	read("/login", 2)
 	t.Setenv("REPLY_PATH", "/changed")
 	read("/login", 2)
-	cache.get(true)
+	requested := time.Now()
+	var refreshes sync.WaitGroup
+	for range 16 {
+		refreshes.Go(func() { cache.refresh(requested) })
+	}
+	refreshes.Wait()
 	read("/changed", 3)
 	t.Setenv("REPLY_PATH", "")
-	cache.get(true)
+	cache.refresh(time.Now())
 	read("/changed", 4)
-}
-
-func TestLoginPathSkipsRelativeEntries(t *testing.T) {
-	home := t.TempDir()
-	t.Chdir(home)
-	t.Setenv("HOME", home)
-	t.Setenv("PATH", "/process")
-	shell := filepath.Join(home, "shell")
-	if err := os.WriteFile(shell, []byte("#!/bin/sh\nprintf '__RZM_LOGIN_PATH__.:bin::/login'\n"), 0o755); err != nil {
-		t.Fatal(err)
-	}
-	t.Setenv("SHELL", shell)
-	if err := os.Mkdir("bin", 0o755); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.WriteFile("bin/rzm-vault-cli", []byte("#!/bin/sh\n"), 0o755); err != nil {
-		t.Fatal(err)
-	}
-	Refresh()
-	if path, err := Look("rzm-vault-cli"); err == nil {
-		t.Fatalf("found vault command %q", path)
-	}
-	if got := Extend("/process"); !strings.HasPrefix(got, "/process:/login:") {
-		t.Fatalf("unexpected child PATH %q", got)
-	}
 }

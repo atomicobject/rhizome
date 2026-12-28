@@ -4,11 +4,16 @@ package command
 
 import (
 	"context"
+	"os"
+	"path/filepath"
 	"strconv"
 	"strings"
 	"syscall"
 	"testing"
 	"time"
+
+	"github.com/atomicobject/rhizome/pkg/loginpath"
+	"github.com/stretchr/testify/require"
 )
 
 func TestRunReturnsWhileAGrandchildHoldsTheOutputPipe(t *testing.T) {
@@ -49,4 +54,39 @@ func TestKillTreeCancelStopsTheTree(t *testing.T) {
 	if err == nil || time.Since(start) > waitDelay+5*time.Second {
 		t.Fatalf("Run = %v after %s, want a prompt context error", err, time.Since(start))
 	}
+}
+
+func TestAgentLookupSkipsRelativeLoginEntries(t *testing.T) {
+	home, process, login := t.TempDir(), t.TempDir(), t.TempDir()
+	t.Chdir(home)
+	t.Setenv("HOME", home)
+	t.Setenv("PATH", process)
+	t.Setenv("LOGIN_BIN", login)
+	shell := filepath.Join(home, "shell")
+	require.NoError(t, os.WriteFile(shell, []byte(`#!/bin/sh
+printf '__RZM_LOGIN_PATH__.:bin::%s' "$LOGIN_BIN"
+`), 0o755))
+	t.Setenv("SHELL", shell)
+	loginpath.Refresh()
+
+	const name = "rzm-test-agent"
+	dummy := []byte("#!/bin/sh\n")
+	require.NoError(t, os.Mkdir("bin", 0o755))
+	require.NoError(t, os.WriteFile(filepath.Join("bin", name), dummy, 0o755))
+	repoTool, err := loginpath.Look(name)
+	require.NoError(t, err)
+	require.Equal(t, filepath.Join("bin", name), repoTool)
+
+	runner := OSRunner{}
+	_, err = runner.LookPath(name)
+	require.Error(t, err)
+	require.NoError(t, os.WriteFile(filepath.Join(login, name), dummy, 0o755))
+	path, err := runner.LookPath(name)
+	require.NoError(t, err)
+	require.Equal(t, filepath.Join(login, name), path)
+	require.NoError(t, os.WriteFile(filepath.Join(process, name), dummy, 0o755))
+	path, err = runner.LookPath(name)
+	require.NoError(t, err)
+	require.Equal(t, filepath.Join(process, name), path)
+	require.True(t, strings.HasPrefix(loginpath.Extend(process), process+":"+login+":"))
 }

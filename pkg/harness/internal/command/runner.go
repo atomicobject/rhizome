@@ -46,7 +46,7 @@ func (OSRunner) LookPath(name string) (string, error) {
 	if path, err := exec.LookPath(name); err == nil {
 		return path, nil
 	}
-	path, err := loginpath.Look(name)
+	path, err := loginpath.LookAbsolute(name)
 	if err != nil {
 		return "", err
 	}
