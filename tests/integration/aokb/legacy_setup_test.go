@@ -39,6 +39,7 @@ func TestAOKBLegacyKnowledgeOnlySetup(t *testing.T) {
 	repo := fixture.RepoRoot(t)
 	kb := &aoKB{t: t, root: filepath.Join(t.TempDir(), "vault"), home: t.TempDir()}
 	require.NoError(t, os.CopyFS(kb.root, os.DirFS(filepath.Join(repo, "testdata/ao-kb-legacy"))))
+	kb.write("sources/policies/fees#2026.md", "# Fees\n")
 	kb.write(".rhizome/config.yml", "notes:\n  includes:\n    - \"**/*.md\"\n    - \".kb/curation/*.md\"\n")
 	pinned := filepath.Join(kb.root, ".rhizome", "bin", appupdate.CurrentPlatformDir(), "rzm")
 	require.NoError(t, os.MkdirAll(filepath.Dir(pinned), 0o755))
@@ -120,7 +121,7 @@ func TestAOKBLegacyKnowledgeOnlySetup(t *testing.T) {
 		}
 	}
 	require.NoError(t, json.Unmarshal([]byte(output), &result), output)
-	for root, count := range map[string]int{"assertion": 43, "source": 7, "concept": 4, "artifact": 5, "mapOfContent": 3} {
+	for root, count := range map[string]int{"assertion": 43, "source": 8, "concept": 4, "artifact": 5, "mapOfContent": 3} {
 		require.Len(t, result.Data[root], count, root)
 		require.Equal(t, "complete", result.Extensions.TypedRoots[root].Status, root)
 	}

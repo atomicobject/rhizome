@@ -599,7 +599,7 @@ type Args = {
   "credential-status": Record<string, never>;
   "credential-import": { source: CredentialSource };
   "credential-cancel": Record<string, never>;
-  "chat-settings": Record<string, never>;
+  "chat-settings": { refresh?: boolean };
   "change-summary": { changes: { path: string; kind: string; diff?: string }[] };
   /** Turns a chat agent on or off; one that is off leaves chat's model picker. */
   "chat-settings-set": { harness: ChatHarness; enabled: boolean };

@@ -2,9 +2,11 @@ package codex
 
 import (
 	"context"
+	"encoding/json"
 	"testing"
 
 	"github.com/atomicobject/rhizome/pkg/harness"
+	"github.com/atomicobject/rhizome/pkg/harness/harnesstest"
 	"github.com/atomicobject/rhizome/pkg/harness/internal/command"
 	"github.com/stretchr/testify/require"
 )
@@ -56,4 +58,49 @@ func TestForgetVersionSeesAnUpgradedCLI(t *testing.T) {
 	version, err := driver.checkedVersion(context.Background(), "fake-version")
 	require.NoError(t, err)
 	require.Equal(t, "0.154.0", version)
+}
+
+func TestHandshakeProductVersion(t *testing.T) {
+	for _, tc := range []struct {
+		name, agent string
+		wantErr     error
+		userInput   bool
+	}{
+		{"prerelease", "rhizome/0.172.0-alpha.3 (Mac OS 26.1.2; arm64) Terminal/2.1.0 (rhizome; dev)", nil, true},
+		{"build metadata", "rhizome/0.171.0-beta.1+build.42 (Mac OS 26.1.2; arm64)", nil, false},
+		{"older", "codex-cli/0.154.0 (Mac OS 26.1.2; arm64)", nil, false},
+		{"multiword product", "Example App/0.154.0 (Mac OS 26.1.2; arm64) Terminal/2.1.0", nil, false},
+		{"minimum", "rhizome/0.150.0", nil, false},
+		{"unsupported", "rhizome/0.149.0 (Mac OS 26.1.2; arm64)", harness.ErrInitialize, false},
+		{"development", "rhizome/dev (Mac OS 26.1.2; arm64)", harness.ErrDecode, false},
+		{"missing", "rhizome (Mac OS 26.1.2; arm64) Terminal/2.1.0", harness.ErrDecode, false},
+		{"os only", "(Mac OS 26.1.2; arm64)", harness.ErrDecode, false},
+		{"partial", "rhizome/0.170 (Mac OS 26.1.2; arm64)", harness.ErrDecode, false},
+		{"extra component", "rhizome/0.172.0.1", harness.ErrDecode, false},
+		{"embedded", "rhizome/dev-0.172.0", harness.ErrDecode, false},
+		{"empty suffix", "rhizome/0.172.0- Terminal/2.1.0", harness.ErrDecode, false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			script := harnesstest.NewScriptedIO(
+				`{"id":1,"result":{"userAgent":"`+tc.agent+`"}}`,
+				`{"id":2,"result":{"thread":{"id":"test"}}}`,
+			)
+			session, err := testDriver(script).StartSession(t.Context(), harness.SessionOptions{Cwd: t.TempDir()})
+			if session != nil {
+				require.NoError(t, session.Stop())
+			}
+			if tc.wantErr != nil {
+				require.ErrorIs(t, err, tc.wantErr, "sent %s", script.Writes())
+				require.NotContains(t, transcriptMethods(t, script.Writes()), "thread/start")
+				return
+			}
+			require.NoError(t, err)
+			var start rpcMessage
+			require.NoError(t, json.Unmarshal([]byte(script.Writes()[2]), &start))
+			var params threadParams
+			require.NoError(t, json.Unmarshal(start.Params, &params))
+			features, _ := params.Config["features"].(map[string]any)
+			require.Equal(t, tc.userInput, features["default_mode_request_user_input"] == true)
+		})
+	}
 }

@@ -246,7 +246,7 @@ func (e *executor) loadRecordIssueCounts(ctx context.Context, scopes []semdb.Val
 	if len(scopes) == 0 || !ok || store == nil {
 		return nil
 	}
-	generation := e.validationState(ctx).PublishedGeneration
+	generation := e.validationState().PublishedGeneration
 	if generation <= 0 {
 		return nil
 	}

@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"regexp"
 	"strings"
 	"sync/atomic"
 
@@ -32,6 +33,11 @@ func newSessionClient(transport transport, route func(context.Context, error, rp
 	return &client{transport: transport, route: route}
 }
 
+// Only the leading product carries the server version. Later tokens can name the OS or terminal.
+var userAgentVersion = regexp.MustCompile(`^[^/\s()]+(?: [^/\s()]+)*/(\d+\.\d+\.\d+)` +
+	`(?:-[0-9A-Za-z-]+(?:\.[0-9A-Za-z-]+)*)?` +
+	`(?:\+[0-9A-Za-z-]+(?:\.[0-9A-Za-z-]+)*)?(?:\s|$)`)
+
 func (c *client) initialize(ctx context.Context) (string, error) {
 	var result initializeResponse
 	// OpenAI's Compliance Logs identify the client by clientInfo; send Rhizome's own name and build.
@@ -46,11 +52,11 @@ func (c *client) initialize(ctx context.Context) (string, error) {
 	if err := c.notify(ctx, "initialized", nil); err != nil {
 		return "", err
 	}
-	match := versionPattern.FindStringSubmatch(result.UserAgent)
+	match := userAgentVersion.FindStringSubmatch(result.UserAgent)
 	if match == nil {
 		return "", harness.Phase(harness.ErrDecode, fmt.Errorf("initialize response did not include a parseable userAgent"))
 	}
-	return strings.Join(match[1:], "."), nil
+	return match[1], nil
 }
 
 func (c *client) startThread(ctx context.Context, params threadParams, notify func(rpcMessage) bool) (string, error) {

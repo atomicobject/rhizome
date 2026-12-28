@@ -1,4 +1,4 @@
-import { skipToken, useQuery, useQueryClient } from "@tanstack/react-query";
+import { skipToken, useQuery } from "@tanstack/react-query";
 import { MessageSquare, Search } from "lucide-react";
 import { type CSSProperties, lazy, Suspense, useEffect, useMemo, useRef, useState } from "react";
 
@@ -9,6 +9,7 @@ import { queryKeys } from "../api/queryKeys";
 import { ActivityIndicator, DesktopActivityPopover } from "./ActivityIndicator";
 import { useBackgroundActivities } from "./backgroundActivity";
 import { AgentWorkspace } from "./AgentWorkspace";
+import { useAgentSettingsChanged } from "./agent/ChatAgentControls";
 import { BareHTMLNote } from "./BareHTMLNote";
 import {
   type DesktopActivityItem,
@@ -524,6 +525,7 @@ export function AppShell() {
 
   const fullWindow = useFullWindow();
   const pageTools = usePageTools();
+  const agentSettingsChanged = useAgentSettingsChanged();
 
   useDesktopCommands((command) => {
     // The app's toolbar shows the sidebar and right pane; acting on them gives the window back.
@@ -551,7 +553,7 @@ export function AppShell() {
     } else if (command.command === "full-window") {
       if (route === "notes" && pageTools.fullWindow) setFullWindow(!fullWindow);
     } else if (command.command === "agent-settings") {
-      void queryClient.invalidateQueries({ queryKey: queryKeys.agent.settings() });
+      agentSettingsChanged();
     }
   });
 
@@ -606,8 +608,6 @@ export function AppShell() {
   // WHY: one status owner at AppShell scope per SPEC-0071.US2.AC3 — do not
   // push a second read into ExplorerWorkspace. The query may refresh after a
   // reconnect/invalidation, while tab switches reuse the same cached value.
-  const queryClient = useQueryClient();
-
   const statusQuery = useQuery({
     queryKey: queryKeys.status(),
     queryFn: getStatus,

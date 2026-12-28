@@ -14,7 +14,7 @@ import (
 
 func (e *executor) resolveValidationSelectionSet(ctx context.Context, field *ast.Field, path []string) map[string]any {
 	args := e.fieldArgs(field)
-	state := e.validationState(ctx)
+	state := e.validationState()
 	selectionReady := validationSelectionReady(state)
 	checkFilter := strings.TrimSpace(stringValue(args["check"]))
 	selectedCheck := ""

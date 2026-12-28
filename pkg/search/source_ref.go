@@ -45,11 +45,13 @@ func (r *SourceRef) FillFrom(other SourceRef) {
 		{&r.AnchorID, other.AnchorID},
 		{&r.NoteID, other.NoteID},
 		{&r.NodeID, other.NodeID},
-		{&r.ParentNodeID, other.ParentNodeID},
 	} {
 		if strings.TrimSpace(*field.dst) == "" {
 			*field.dst = field.src
 		}
+	}
+	if r.NodeID == other.NodeID && strings.TrimSpace(r.ParentNodeID) == "" {
+		r.ParentNodeID = other.ParentNodeID
 	}
 	if r.ChunkIndex < 0 && other.ChunkIndex >= 0 {
 		r.ChunkIndex = other.ChunkIndex

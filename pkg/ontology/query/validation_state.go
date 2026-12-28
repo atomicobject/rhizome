@@ -67,8 +67,8 @@ type validationIssue struct {
 	ActionIDs          []string
 }
 
-func (e *executor) validationState(ctx context.Context) validationStateResult {
-	store, ok := e.deps.Store.(validationResultStore)
+func readValidationState(ctx context.Context, source Store) validationStateResult {
+	store, ok := source.(validationResultStore)
 	if !ok || store == nil {
 		return emptyValidationState(semdb.ValidationStatusNeverRan, 0, "")
 	}

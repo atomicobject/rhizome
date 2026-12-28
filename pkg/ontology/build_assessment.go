@@ -518,47 +518,19 @@ func assessLinkField(doc *noteDoc, field *ontoschema.Field, cache *obsidian.Note
 
 	out := make([]semdb.OntologyEdgeRow, 0, len(values))
 	for _, raw := range values {
-		resolved, ok := ResolveLinkValue(cache, raw, doc.Path)
-		if !ok {
-			issue := withTypeFieldVariant(ValidationIssue{
-				Code:      "link_target_missing",
-				NotePath:  doc.Path,
-				TypeName:  doc.TypeName,
-				FieldName: field.Name,
-				Message:   fmt.Sprintf("field %s target %q does not resolve to a note", field.Name, raw),
-			})
-			fieldAssessment.Issues = append(fieldAssessment.Issues, issue)
-			relationAssessment.Issues = append(relationAssessment.Issues, issue)
-			issues = append(issues, issue)
+		target, issue := assessLinkTarget(doc.Path, doc.TypeName, field, raw, cache, resolveType, schema)
+		if issue != nil {
+			fieldAssessment.Issues = append(fieldAssessment.Issues, *issue)
+			relationAssessment.Issues = append(relationAssessment.Issues, *issue)
+			issues = append(issues, *issue)
 			continue
 		}
-		targetPath := resolved.Path
-		dstType := resolveType(targetPath)
-		if !ontoschema.TypeMatchesOrImplements(schema, dstType, field.TypeName) {
-			issue := withTargetTypeVariant(ValidationIssue{
-				Code:      "wrong_target_type",
-				NotePath:  doc.Path,
-				TypeName:  doc.TypeName,
-				FieldName: field.Name,
-				Message:   fmt.Sprintf("field %s expects %s but %s resolves to %s", field.Name, field.TypeName, raw, firstNonEmpty(dstType, "untyped note")),
-			}, field.TypeName)
-			fieldAssessment.Issues = append(fieldAssessment.Issues, issue)
-			relationAssessment.Issues = append(relationAssessment.Issues, issue)
-			issues = append(issues, issue)
-			continue
-		}
-		fieldAssessment.ValidValues = append(fieldAssessment.ValidValues, targetPath)
-		target := RelationTarget{
-			Path:       targetPath,
-			TypeName:   firstNonEmpty(dstType, field.TypeName),
-			Provenance: "field",
-			Structural: true,
-		}
+		fieldAssessment.ValidValues = append(fieldAssessment.ValidValues, target.Path)
 		relationAssessment.Targets = append(relationAssessment.Targets, target)
 		out = append(out, semdb.OntologyEdgeRow{
 			SrcPath:      doc.Path,
 			RelationName: field.Name,
-			DstPath:      targetPath,
+			DstPath:      target.Path,
 			DstType:      target.TypeName,
 			Provenance:   "field",
 			Structural:   true,
@@ -568,6 +540,26 @@ func assessLinkField(doc *noteDoc, field *ontoschema.Field, cache *obsidian.Note
 	}
 	relationAssessment.Present = relationAssessment.Present || len(relationAssessment.Targets) > 0
 	return fieldAssessment, relationAssessment, out, issues
+}
+
+func assessLinkTarget(notePath, typeName string, field *ontoschema.Field, raw string, cache *obsidian.NotePathCache, resolveType func(string) string, schema *ontoschema.Schema) (RelationTarget, *ValidationIssue) {
+	resolved, ok := ResolveLinkValue(cache, raw, notePath)
+	if !ok {
+		issue := withTypeFieldVariant(ValidationIssue{
+			Code: "link_target_missing", NotePath: notePath, TypeName: typeName, FieldName: field.Name,
+			Message: fmt.Sprintf("field %s target %q does not resolve to a note", field.Name, raw),
+		})
+		return RelationTarget{}, &issue
+	}
+	dstType := resolveType(resolved.Path)
+	if !ontoschema.TypeMatchesOrImplements(schema, dstType, field.TypeName) {
+		issue := withTargetTypeVariant(ValidationIssue{
+			Code: "wrong_target_type", NotePath: notePath, TypeName: typeName, FieldName: field.Name,
+			Message: fmt.Sprintf("field %s expects %s but %s resolves to %s", field.Name, field.TypeName, raw, firstNonEmpty(dstType, "untyped note")),
+		}, field.TypeName)
+		return RelationTarget{}, &issue
+	}
+	return RelationTarget{Path: resolved.Path, TypeName: dstType, Provenance: "field", Structural: true}, nil
 }
 
 func relationHasTarget(targets []RelationTarget, edge semdb.OntologyEdgeRow) bool {

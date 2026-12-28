@@ -53,7 +53,12 @@ fn provider_settings_decode_the_shell_contract_and_reject_keys_elsewhere() {
 fn chat_settings_decode_the_shell_contract() {
     assert!(matches!(
         serde_json::from_value::<Action>(json!({"operation":"chat-settings"})).unwrap(),
-        Action::ChatSettings
+        Action::ChatSettings { refresh: false }
+    ));
+    assert!(matches!(
+        serde_json::from_value::<Action>(json!({"operation":"chat-settings","refresh":true}))
+            .unwrap(),
+        Action::ChatSettings { refresh: true }
     ));
     let Action::ChatSettingsSet { harness, enabled } = serde_json::from_value(
         json!({"operation":"chat-settings-set","harness":"claude","enabled":false}),

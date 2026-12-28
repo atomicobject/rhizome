@@ -64,6 +64,7 @@ func Execute(ctx context.Context, deps Deps, schema *ontoschema.Schema, prepared
 		recordFactScopes:    make(map[semdb.ValidationScope]struct{}),
 		groupReads:          newGroupReads(),
 		malformedSources:    malformedSourceReader(ctx, deps),
+		validationState:     sync.OnceValue(func() validationStateResult { return readValidationState(ctx, deps.Store) }),
 		sharedNotePathCache: sharedPaths,
 	}
 	data := exec.resolveQuerySelectionSet(ctx, prepared.Operation.SelectionSet, nil)
@@ -174,6 +175,7 @@ type executor struct {
 	malformedSources func() ([]ontoschema.MalformedSource, error)
 
 	// Execution-local read-only sharing across concurrent root workers.
+	validationState       func() validationStateResult
 	sharedNotePathCache   *noderead.SharedNotePathCache
 	sharedResolvePrefetch *sharedResolvePrefetch
 	prefetchedTargets     map[string]prefetchedTargetResult
@@ -267,6 +269,7 @@ func (e *executor) newChildExecutor(baseOwnership *sourceownership.Policy) *exec
 		recordFactScopes:      make(map[semdb.ValidationScope]struct{}),
 		groupReads:            e.groupReads,
 		malformedSources:      e.malformedSources,
+		validationState:       e.validationState,
 		sharedNotePathCache:   e.sharedNotePathCache,
 		sharedResolvePrefetch: e.sharedResolvePrefetch,
 	}

@@ -38,21 +38,32 @@ export async function verifyIndex(root, ir, query = text => JSON.parse(run(proce
   }
 }
 
+const noteRef = notePath => notePath.includes('#') ? JSON.stringify({notePath, kind: 'NOTE'}) : notePath;
+
 // A complete empty result is valid. Missing roots or pending coverage are not.
 export async function verifyKnowledgeIndex(root, query = text => JSON.parse(run(process.env.RZM || 'rzm', ['ontology', 'query', '--query', text], {cwd: root}))) {
   const selection = await readJSON(path.join(root, '.rhizome/modules/ao-kb/bindings/selection.json'));
   const files = await siteInventory(root, selection?.product);
   for (let offset = 0; offset < files.length; offset += 100) {
     const batch = files.slice(offset, offset + 100);
-    const response = await query(`{ nodes(refs: ${JSON.stringify(batch)}, first: ${batch.length}) { items { requestedRef ref { notePath } node { __typename } error { code message } } pageInfo { truncated } } }`);
+    const remaining = new Map(batch.map(file => [noteRef(file), file]));
+    const response = await query(`{ nodes(refs: ${JSON.stringify([...remaining.keys()])}, first: ${batch.length}) { items { requestedRef ref { notePath kind fragment } node { __typename } error { code message } } pageInfo { truncated } } }`);
     if (response.errors?.length) throw new Error(`ao_index_query_failed: ${response.errors[0].message}`);
     const result = response.data?.nodes;
     if (!Array.isArray(result?.items) || result.pageInfo?.truncated !== false) throw new Error('ao_index_coverage_missing: complete node batch is required');
-    const failed = result.items.find(item => item.error);
-    if (failed) throw new Error(`ao_index_projection_incomplete: ${failed.requestedRef}: ${failed.error.message}. Check note includes and ignore rules.`);
-    const found = new Set(result.items.filter(item => item.node).map(item => item.requestedRef));
-    const missing = batch.filter(file => !found.has(file));
-    if (missing.length) throw new Error(`ao_index_projection_incomplete: ${missing.join(', ')}. Check note includes and ignore rules.`);
+    const failed = result.items.find(item => item?.error);
+    if (failed) throw new Error(`ao_index_projection_incomplete: ${remaining.get(failed.requestedRef) ?? failed.requestedRef}: ${failed.error.message}. Check note includes and ignore rules.`);
+    for (const item of result.items) {
+      const file = remaining.get(item?.requestedRef);
+      if (!file || !item.node) continue;
+      if (file.includes('#')) {
+        const ref = item.ref;
+        if (!item.node.__typename || ref?.kind !== 'NOTE' || ref.fragment !== null) continue;
+        if (typeof ref.notePath !== 'string' || ref.notePath.toLowerCase() !== file.toLowerCase()) continue;
+      }
+      remaining.delete(item.requestedRef);
+    }
+    if (remaining.size) throw new Error(`ao_index_projection_incomplete: ${[...remaining.values()].join(', ')}. Check note includes and ignore rules.`);
   }
   let pending = ['assertion', 'source', 'concept', 'artifact', 'mapOfContent', 'submission', 'curationDocument', 'conflictRegistry'].map(name => ({name, offset: 0}));
   while (pending.length) {

@@ -46,7 +46,8 @@ export type DesktopCommand =
   /** Gives the custom view on screen the whole window, or returns it. */
   | { command: "full-window" }
   /** The chat settings changed in the app's Settings, so the page reads them again. */
-  | { command: "agent-settings" };
+  | { command: "agent-settings" }
+  | { command: "agent-recheck" };
 
 /** One active background process reported to the Desktop toolbar. */
 export type DesktopActivityItem = {
@@ -148,7 +149,8 @@ function readCommand(event: Event): DesktopCommand | null {
     command === "activity" ||
     command === "pick" ||
     command === "full-window" ||
-    command === "agent-settings"
+    command === "agent-settings" ||
+    command === "agent-recheck"
   )
     return { command };
 
