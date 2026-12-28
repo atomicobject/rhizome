@@ -7,6 +7,7 @@ import { useEffect, useEffectEvent, useRef, useState, useSyncExternalStore } fro
 import { getAgentSettings, getAgentSkills, saveAgentSettings } from "../../api/internalAgentClient";
 import { queryKeys } from "../../api/queryKeys";
 import type { AgentSession, AgentSettingsResponse, AgentSkill } from "../../api/types";
+import { useDesktopCommands } from "../desktopHost";
 import {
   agentGroups,
   blockerFor,
@@ -25,8 +26,17 @@ import { commandKey, IS_MAC, ModeMenu, ModelPicker } from "./ChatAgentPanels";
 
 const shortcut = (key: string) => (IS_MAC ? `⇧⌘${key}` : `Ctrl+Shift+${key}`);
 
-/** Saves and "Check again" run one at a time, so the last one started lands last. */
+/** Choice saves, rechecks and switch changes settle in order. */
 const AGENT_SETTINGS_SCOPE = { id: "agent-settings" };
+
+export function useAgentSettingsChanged() {
+  const queryClient = useQueryClient();
+
+  return useMutation({
+    scope: AGENT_SETTINGS_SCOPE,
+    mutationFn: () => queryClient.invalidateQueries({ queryKey: queryKeys.agent.settings() }),
+  }).mutate;
+}
 
 // The last working choice before one that left chat blocked, so the notice
 // can offer it back. It lasts as long as the page, across both composers.
@@ -149,6 +159,10 @@ export function useChatAgent(session?: Pick<AgentSession, "harness"> | null) {
       if (pendingChoices(queryClient) === 0) await store(next);
       void queryClient.invalidateQueries({ queryKey: [...queryKeys.agent.all(), "skills"] });
     },
+  });
+
+  useDesktopCommands((command) => {
+    if (command.command === "agent-recheck") recheck.mutate();
   });
 
   // Skills are fetched per active provider only once the composer is used,

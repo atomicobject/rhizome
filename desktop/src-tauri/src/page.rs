@@ -481,10 +481,14 @@ pub fn set_sidebar(app: &AppHandle, collapsed: bool) -> Result<(), String> {
 pub fn agent_settings_changed<R: Runtime>(app: &AppHandle<R>) {
     app.state::<crate::pane::Panes>()
         .broadcast(&json!({"type": "chat-settings-changed"}));
+    broadcast_setting(app, Command::AgentSettings {});
+}
+
+pub fn broadcast_setting<R: Runtime>(app: &AppHandle<R>, command: Command) {
     let handle = app.clone();
     let _ = app.run_on_main_thread(move || {
         for window in handle.windows().values() {
-            send_setting(window, &Command::AgentSettings {});
+            send_setting(window, &command);
         }
     });
 }
@@ -567,6 +571,8 @@ pub enum Command {
     /// chat settings again. Only the app sends it.
     #[serde(skip_deserializing, rename = "agent-settings")]
     AgentSettings {},
+    #[serde(skip_deserializing, rename = "agent-recheck")]
+    AgentRecheck {},
     /// Delivers the window's latest saved view state to a fresh runtime origin.
     /// Only the app sends it.
     #[serde(skip_deserializing, rename = "view-state")]
@@ -1285,6 +1291,10 @@ mod tests {
             Command::AgentSettings {}.script().unwrap(),
             r#"window.dispatchEvent(new CustomEvent('rhizome:desktop', { detail: {"command":"agent-settings"} }))"#
         );
+        assert_eq!(
+            Command::AgentRecheck {}.script().unwrap(),
+            r#"window.dispatchEvent(new CustomEvent('rhizome:desktop', { detail: {"command":"agent-recheck"} }))"#
+        );
         for invalid in [
             json!({"command": "pane", "collapsed": true}),
             json!({"command": "chat", "tab": "chat"}),
@@ -1297,6 +1307,7 @@ mod tests {
             json!({"command": "task", "task": "docs-drift"}),
             // Nor tell pages the chat settings changed; the app does after a save.
             json!({"command": "agent-settings"}),
+            json!({"command": "agent-recheck"}),
             json!({"command": "section", "section": "settings"}),
             json!({"command": "navigate", "url": "https://example.com"}),
             json!({"command": "search"}),

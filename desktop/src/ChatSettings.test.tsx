@@ -62,6 +62,22 @@ it("shows each agent's status, Claude Code first, with detected agents on", asyn
   expect(screen.queryByRole("combobox")).toBeNull();
 });
 
+it("requests a Chat refresh only for Check Again", async () => {
+  render(<ChatSettings />);
+  const check = await screen.findByRole("button", { name: "Check Again" });
+  act(() => chatSettingsChanged());
+  await waitFor(() => expect(check).toBeEnabled());
+  report = structuredClone(report);
+  report.harnesses[0]!.status.loggedIn = true;
+  fireEvent.click(check);
+  await waitFor(() => expect(within(row("Codex")).getByText("Ready")).toBeVisible());
+  expect(call.mock.calls).toEqual([
+    ["chat-settings", {}],
+    ["chat-settings", {}],
+    ["chat-settings", { refresh: true }],
+  ]);
+});
+
 it("saves an agent turned off and on", async () => {
   render(<ChatSettings />);
   const codex = await screen.findByRole("switch", { name: "Use Codex in chat" });

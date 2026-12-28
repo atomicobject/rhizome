@@ -51,9 +51,9 @@ export function ChatSettings() {
       if (alive.current && current === revision.current) setError(failure(cause).message);
     }
   }
-  const check = useCallback(async () => {
+  const check = useCallback(async (options: { refresh?: boolean } = {}) => {
     setChecking(true);
-    await apply(() => request("chat-settings", {}));
+    await apply(() => request("chat-settings", options));
     if (alive.current) setChecking(false);
   }, []);
   useEffect(() => {
@@ -143,7 +143,7 @@ export function ChatSettings() {
         !error && <p>Checking coding agents…</p>
       )}
       <div className="actions chat-check">
-        <button disabled={checking || saving} onClick={() => void check()}>
+        <button disabled={checking || saving} onClick={() => void check({ refresh: true })}>
           {checking ? "Checking…" : "Check Again"}
         </button>
       </div>
