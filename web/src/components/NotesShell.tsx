@@ -72,6 +72,7 @@ import type { OpenNodeOptions, ViewContext } from "../views/context";
 import { withViewParams, type ViewParamValue } from "../views/params";
 import { withRecord } from "../views/recordLocation";
 import type { OpenSearchRequest } from "../views/viewBridge";
+import { usePublishedValidationRepair } from "./useValidationRepair";
 import { useValidationScopeSummaries, validationScopeKey } from "./useValidationScopeSummaries";
 import { validationHealth } from "./validation/validationPresentation";
 import { inChatComposer } from "./agent/chatAgent";
@@ -488,6 +489,10 @@ export function NotesShell({ active = true }: { active?: boolean }) {
   const activeNotePath = tabs.activeTab.kind === "note" ? tabs.activeTab.path : null;
   const validationQuery = useValidationQuery(active);
 
+  const repair = usePublishedValidationRepair(
+    validationQuery.isError ? null : validationQuery.data,
+  );
+
   const activeValidationScope = useMemo(
     () => (activeNotePath ? [{ kind: "note" as const, key: activeNotePath }] : []),
     [activeNotePath],
@@ -834,6 +839,7 @@ export function NotesShell({ active = true }: { active?: boolean }) {
   ) => (
     <HomeTab
       active={noteSurfacesActive && tabs.activeId === id}
+      repairController={tabSelectedType === PSEUDO_TYPE_ISSUES ? repair : undefined}
       summary={summary}
       selection={selection}
       selectedType={tabSelectedType}

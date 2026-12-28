@@ -53,13 +53,15 @@ export function RepairNotices({
 /** The repairs selected across findings, and the one step that reviews them together. */
 export function RepairActionBar({
   selectedCount,
-  canReview,
+  hasPlan,
+  canStage,
   staging,
   onClear,
   onStage,
 }: {
   selectedCount: number;
-  canReview: boolean;
+  hasPlan: boolean;
+  canStage: boolean;
   staging: boolean;
   onClear: () => void;
   onStage: () => void;
@@ -70,7 +72,7 @@ export function RepairActionBar({
     <div className="ledger-bar" role="region" aria-label="Selected repairs">
       <span>
         <strong>{selectedCount}</strong> {selectedCount === 1 ? "repair" : "repairs"} selected
-        {!canReview && (
+        {!hasPlan && (
           <>
             . To preview {selectedCount === 1 ? "it" : "them"}, run <code>rzm validate fix</code>.
           </>
@@ -79,11 +81,11 @@ export function RepairActionBar({
       <button type="button" className="button" onClick={onClear}>
         Clear
       </button>
-      {canReview && (
+      {hasPlan && (
         <button
           type="button"
           className="button button--primary"
-          disabled={staging}
+          disabled={!canStage}
           onClick={onStage}
         >
           {staging ? "Staging…" : `Stage ${selectedCount} ${selectedCount === 1 ? "fix" : "fixes"}`}

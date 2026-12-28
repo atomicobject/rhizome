@@ -45,6 +45,7 @@ const count = (total: number, word: string) => `${total} ${word}${total === 1 ? 
 
 type Props = {
   review: ValidationRepairReview;
+  canApply: boolean;
   requestedActionCount: number;
   applying: boolean;
   restoring?: boolean;
@@ -73,6 +74,7 @@ function ChoiceBox({ item, onToggle }: { item: Choice; onToggle: (item: Choice) 
 /** Every file a set of repairs would change, with its diff, before any of them is saved. */
 export function ValidationRepairReviewPanel({
   review,
+  canApply,
   requestedActionCount,
   applying,
   restoring = false,
@@ -83,12 +85,12 @@ export function ValidationRepairReviewPanel({
   onClose,
   onReviewDrafts,
 }: Props) {
-  const choices = review.requiredConfirmations ?? [];
+  const choices = restoring || onRetryRecovery ? [] : (review.requiredConfirmations ?? []);
   const [confirmed, setConfirmed] = useState<ReadonlySet<string>>(new Set());
   const open = choices.filter((item) => !confirmed.has(choiceId(item))).length;
   const addedActionCount = Math.max(0, review.actionIds.length - requestedActionCount);
   const overlap = overlappingPaths(error);
-  const applied = result?.review.state === "applied";
+  const applied = review.state === "applied";
   const execution = result?.execution;
   const transactions = execution?.transactions ?? [];
 
@@ -252,7 +254,7 @@ export function ValidationRepairReviewPanel({
           <button
             type="button"
             className="button button--primary"
-            disabled={applying || restoring || open > 0 || review.state !== "pending"}
+            disabled={!canApply || open > 0}
             onClick={() => onApply(choices)}
           >
             {applying ? "Saving…" : "Save fixes"}
@@ -299,6 +301,8 @@ function ReviewAnswer({
       </Answer>
     );
   }
+
+  if (review.state === "applied") return <Answer verdict="This review has been applied." />;
 
   if (review.state === "stale")
     return (

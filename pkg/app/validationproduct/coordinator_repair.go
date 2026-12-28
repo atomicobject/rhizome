@@ -74,6 +74,7 @@ func (c *RefreshCoordinator) CreateRepairReview(ctx context.Context, generation 
 			c.generationMu.Unlock()
 			return validate.RepairReview{}, &validate.RepairReviewError{Code: validate.RepairReviewErrorGenerationMismatch, Message: "validation generation no longer has live repair authority"}
 		}
+		read = afterRead
 	}
 	defer c.generationMu.Unlock()
 
@@ -85,16 +86,22 @@ func (c *RefreshCoordinator) CreateRepairReview(ctx context.Context, generation 
 		vaultIdentity = authority.snapshot.VaultIdentity
 	}
 	request := validate.RepairReviewCreateRequest{
-		VaultIdentity: vaultIdentity, Generation: generation,
-		PlanFingerprint: planFingerprint, ActionIDs: append([]string(nil), actionIDs...),
-		Result: authority.run.Result.Result, RunContext: authority.run.RunContext,
+		VaultIdentity:      vaultIdentity,
+		Generation:         generation,
+		SummaryFingerprint: strings.TrimSpace(read.Snapshot.RepairPlanFingerprint),
+		ActionIDs:          append([]string(nil), actionIDs...),
+		Result:             authority.run.Result.Result,
+		RunContext:         authority.run.RunContext,
 	}
-	if request.Result.FixPlan == nil {
+	if request.Result.FixPlan == nil || request.SummaryFingerprint == "" {
 		return validate.RepairReview{}, &validate.RepairReviewError{Code: validate.RepairReviewErrorAuthorityUnavailable, Message: "validation result has no repair plan"}
 	}
 	trimmedPlan := strings.TrimSpace(planFingerprint)
-	if trimmedPlan != request.Result.FixPlan.Fingerprint &&
-		!(authority.reboundPlan && trimmedPlan == strings.TrimSpace(authority.snapshot.RepairPlanFingerprint)) {
+	expectedSummary := request.Result.FixPlan.Fingerprint
+	if authority.reboundPlan {
+		expectedSummary = strings.TrimSpace(authority.snapshot.RepairPlanFingerprint)
+	}
+	if trimmedPlan != request.SummaryFingerprint || trimmedPlan != expectedSummary {
 		return validate.RepairReview{}, &validate.RepairReviewError{Code: validate.RepairReviewErrorPlanFingerprintMismatch, Message: "repair action summary does not match published validation authority"}
 	}
 	prepared, err := validate.PrepareRepair(ctx, request.Result, request.RunContext)
@@ -276,12 +283,15 @@ func (c *RefreshCoordinator) ApplyRepairReview(ctx context.Context, id string, r
 	if review.State != validate.RepairReviewPending && review.State != validate.RepairReviewApplying {
 		return c.repairStore.Apply(ctx, id, request)
 	}
-	state, err := store.GetValidationState(ctx)
+	summary, current, err := store.CurrentValidationRepairFingerprint(ctx, request.Generation)
 	if err != nil {
 		return validate.Result{}, nil, err
 	}
-	if state.Status != semdb.ValidationStatusOK || state.Generation != request.Generation || state.PublishedGeneration != request.Generation {
+	if !current {
 		return validate.Result{}, nil, &validate.RepairReviewError{Code: validate.RepairReviewErrorGenerationMismatch, Message: "validation generation no longer has live repair authority"}
+	}
+	if review.SummaryFingerprint == "" || review.SummaryFingerprint != strings.TrimSpace(summary) {
+		return validate.Result{}, nil, &validate.RepairReviewError{Code: validate.RepairReviewErrorPlanFingerprintMismatch, Message: "repair action summary no longer matches published validation authority"}
 	}
 	return c.repairStore.Apply(ctx, id, request)
 }

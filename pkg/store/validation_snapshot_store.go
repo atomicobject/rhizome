@@ -233,6 +233,23 @@ func (s *Store) GetPublishedValidationSnapshot(ctx context.Context) (ValidationS
 	return snapshot, ok, nil
 }
 
+// CurrentValidationRepairFingerprint checks the publication in one read without
+// loading unrelated actions, checks or issue codes when applying a review.
+func (s *Store) CurrentValidationRepairFingerprint(ctx context.Context, generation int64) (string, bool, error) {
+	var fingerprint string
+	err := s.db.QueryRowContext(ctx, `
+		SELECT g.repair_plan_fingerprint
+		FROM validation_state s
+		JOIN validation_generations g ON g.generation = s.published_generation
+		WHERE s.id = 1 AND s.status = ? AND s.generation = ?
+			AND s.published_generation = s.generation AND TRIM(g.stale_reason) = ''
+	`, ValidationStatusOK, generation).Scan(&fingerprint)
+	if err == sql.ErrNoRows {
+		return "", false, nil
+	}
+	return fingerprint, err == nil, err
+}
+
 // GetValidationStateSnapshot reads lifecycle state and the retained published
 // snapshot from one SQLite read transaction. A response therefore cannot pair
 // a state row from one publication with checks/actions from another.
