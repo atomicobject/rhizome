@@ -22,19 +22,20 @@ import (
 )
 
 type ontologyEditSession struct {
-	mu              sync.Mutex
-	deleted         atomic.Bool
-	ID              string
-	CreateRequestID string
-	Revision        uint64
-	CreatedAt       time.Time
-	UpdatedAt       time.Time
-	Ops             []OntologyEditOp
-	Editor          *ontology.EditSession
-	Rebased         bool
-	StalePaths      []string
-	Overlay         *ontologyEditSessionReadOverlayCache
-	Receipts        map[string]ontologyEditRequestReceipt
+	mu                    sync.Mutex
+	deleted               atomic.Bool
+	ID                    string
+	CreateRequestID       string
+	Revision              uint64
+	CreatedAt             time.Time
+	UpdatedAt             time.Time
+	Ops                   []OntologyEditOp
+	Editor                *ontology.EditSession
+	Rebased               bool
+	StalePaths            []string
+	Overlay               *ontologyEditSessionReadOverlayCache
+	Receipts              map[string]ontologyEditRequestReceipt
+	NarrativeLastPrevious map[string]string
 }
 
 type ontologyEditSessionReadOverlayCache struct {

@@ -77,6 +77,119 @@ func (s *Server) validateOntologyRelationOpsAgainstPlan(ctx context.Context, def
 	return conflicts, nil
 }
 
+func mapStagedNarrativeRangesToBase(ctx context.Context, editor *ontology.EditSession, ops []OntologyEditOp, existingByID map[string]OntologyEditOp, lastPreviousByID map[string]string) error {
+	if editor == nil {
+		return nil
+	}
+	for i := range ops {
+		if strings.TrimSpace(ops[i].Kind) != "setNarrative" {
+			continue
+		}
+		id := strings.TrimSpace(ops[i].ID)
+		ref, refErr := ontologyNodeRefFromOp(ops[i])
+		var mappedStart, mappedEnd int
+		var mapped bool
+		if refErr == nil && ops[i].RangeEnd > ops[i].RangeStart {
+			mappedStart, mappedEnd, mapped = editor.MapPreviewNarrativeRangeToBase(ctx, ref, ops[i].RangeStart, ops[i].RangeEnd, ops[i].PreviousMarkdown)
+		}
+		if prev, exists := existingByID[id]; exists && strings.TrimSpace(prev.Kind) == "setNarrative" {
+			if ontologyEditOperationTarget(prev) != ontologyEditOperationTarget(ops[i]) {
+				return fmt.Errorf("operation id %q was reused for a different edit target", ops[i].ID)
+			}
+			if mapped {
+				if prev.RangeEnd > prev.RangeStart && (mappedEnd <= prev.RangeStart || mappedStart >= prev.RangeEnd) {
+					return fmt.Errorf("operation id %q was reused for a different edit target", ops[i].ID)
+				}
+			} else {
+				overlapsPreview := false
+				if refErr == nil && ops[i].RangeEnd > ops[i].RangeStart && prev.RangeEnd > prev.RangeStart {
+					livePrev := ops[i].PreviousMarkdown
+					if sameNormalizedNarrative(livePrev, prev.PreviousMarkdown) ||
+						sameNormalizedNarrative(livePrev, lastPreviousByID[id]) {
+						livePrev = ""
+					}
+					if previewStart, previewEnd, differentLive, hasPreview := editor.PreviewNarrativeMatch(ctx, ref, prev.RangeStart, prev.RangeEnd, ops[i].RangeStart, ops[i].RangeEnd, livePrev); hasPreview {
+						if differentLive {
+							return fmt.Errorf("operation id %q was reused for a different edit target", ops[i].ID)
+						}
+						overlapsPreview = ops[i].RangeStart < previewEnd && ops[i].RangeEnd > previewStart
+					}
+				}
+				if !overlapsPreview &&
+					!sameNormalizedNarrative(ops[i].PreviousMarkdown, prev.PreviousMarkdown) &&
+					!sameNormalizedNarrative(ops[i].PreviousMarkdown, prev.Markdown) {
+					return fmt.Errorf("operation id %q was reused for a different edit target", ops[i].ID)
+				}
+			}
+			if prev.PreviousMarkdown != "" {
+				ops[i].PreviousMarkdown = prev.PreviousMarkdown
+			}
+			if prev.RangeEnd > prev.RangeStart {
+				ops[i].RangeStart = prev.RangeStart
+				ops[i].RangeEnd = prev.RangeEnd
+			}
+			continue
+		}
+		if mapped {
+			ops[i].RangeStart = mappedStart
+			ops[i].RangeEnd = mappedEnd
+		}
+	}
+	return nil
+}
+
+func nextNarrativeLastPrevious(effectiveOps []OntologyEditOp, current, incoming map[string]string) map[string]string {
+	var next map[string]string
+	for _, op := range effectiveOps {
+		if strings.TrimSpace(op.Kind) != "setNarrative" {
+			continue
+		}
+		id := strings.TrimSpace(op.ID)
+		if id == "" {
+			continue
+		}
+		prev := incoming[id]
+		if prev == "" {
+			prev = current[id]
+		}
+		if prev == "" {
+			continue
+		}
+		if next == nil {
+			next = make(map[string]string)
+		}
+		next[id] = prev
+	}
+	return next
+}
+
+func mergeReplacedNarrativeOp(previous OntologyEditOp, op *OntologyEditOp) error {
+	if op == nil {
+		return nil
+	}
+	if strings.TrimSpace(op.Kind) == "setNarrative" && strings.TrimSpace(previous.Kind) == "setNarrative" &&
+		!sameNormalizedNarrative(op.PreviousMarkdown, previous.PreviousMarkdown) &&
+		!sameNormalizedNarrative(op.PreviousMarkdown, previous.Markdown) {
+		return fmt.Errorf("operation id %q was reused for a different edit target", op.ID)
+	}
+	if previous.PreviousMarkdown != "" {
+		op.PreviousMarkdown = previous.PreviousMarkdown
+		if strings.TrimSpace(op.Kind) == "setNarrative" && previous.RangeEnd > previous.RangeStart {
+			op.RangeStart = previous.RangeStart
+			op.RangeEnd = previous.RangeEnd
+		}
+	}
+	return nil
+}
+
+func sameNormalizedNarrative(left, right string) bool {
+	norm := func(s string) string {
+		return strings.TrimSpace(strings.ReplaceAll(s, "\r\n", "\n"))
+	}
+	a, b := norm(left), norm(right)
+	return a != "" && a == b
+}
+
 func (s *Server) replayOntologyEditOps(defs *ontologyDefinitions, ops []OntologyEditOp) (*ontology.EditSession, error) {
 	bases, err := editBaseDocumentsFromOps(ops)
 	if err != nil {

@@ -38,7 +38,7 @@ func (op addEmbeddedNodeOp) apply(state *documentState) error {
 	if insertAt < 0 || insertAt > len(state.content) {
 		return fmt.Errorf("%w: invalid insert offset for %s", errUnsupportedTarget, op.Field)
 	}
-	state.setContent(state.content[:insertAt] + snippet + state.content[insertAt:])
+	state.applyRangeEdit(ByteRange{Start: insertAt, End: insertAt}, snippet)
 	return nil
 }
 
@@ -54,7 +54,7 @@ func (op deleteNodeOp) apply(state *documentState) error {
 	if !r.Valid(len(snapshot.Content)) || r.Len() == 0 {
 		return fmt.Errorf("%w: invalid node span for %s", errMissingNode, projection.Ref.String())
 	}
-	state.setContent(replaceRange(state.content, r, ""))
+	state.applyRangeEdit(r, "")
 	return nil
 }
 
@@ -85,7 +85,8 @@ func (op reorderCollectionOp) apply(state *documentState) error {
 		}
 	}
 	if state.baseSnapshot != nil {
-		baseProjection, err := ProjectNodeFromSnapshot(state.baseSnapshot, state.schema, op.ParentRef)
+		baseRef := state.tracker.originalRef(state.activeOpIndex, op.ParentRef)
+		baseProjection, err := ProjectNodeFromSnapshot(state.baseSnapshot, state.schema, baseRef)
 		if err != nil {
 			return err
 		}
@@ -102,6 +103,7 @@ func (op reorderCollectionOp) apply(state *documentState) error {
 	}
 	itemByFragment := make(map[string]CollectionItem, len(collection.Items))
 	blockByFragment := make(map[string]string, len(collection.Items))
+	rangeByFragment := make(map[string]ByteRange, len(collection.Items))
 	for _, item := range collection.Items {
 		key := strings.TrimSpace(strings.TrimPrefix(item.Ref.Fragment, "#"))
 		itemByFragment[key] = item
@@ -117,6 +119,7 @@ func (op reorderCollectionOp) apply(state *documentState) error {
 			return fmt.Errorf("%w: invalid member span for %s", errCollectionDrift, item.Ref.String())
 		}
 		blockByFragment[key] = snapshot.Content[blockStart:blockEnd]
+		rangeByFragment[key] = ByteRange{Start: blockStart, End: blockEnd}
 	}
 	ordered := make([]CollectionItem, 0, len(op.OrderedFragments))
 	for _, fragment := range op.OrderedFragments {
@@ -130,15 +133,19 @@ func (op reorderCollectionOp) apply(state *documentState) error {
 		return fmt.Errorf("%w: collection %s has invalid range", errCollectionDrift, op.Field)
 	}
 	var b strings.Builder
+	moved := make([]movedSpan, 0, len(ordered))
+	nextStart := collection.Range.Start
 	for _, item := range ordered {
 		key := strings.TrimSpace(strings.TrimPrefix(item.Ref.Fragment, "#"))
 		block, ok := blockByFragment[key]
 		if !ok {
 			return fmt.Errorf("%w: invalid member span for %s", errCollectionDrift, item.Ref.String())
 		}
+		moved = append(moved, movedSpan{oldRange: rangeByFragment[key], newStart: nextStart})
+		nextStart += len(block)
 		b.WriteString(block)
 	}
-	state.setContent(replaceRange(state.content, collection.Range, b.String()))
+	state.applyReorder(collection.Range, moved, b.String())
 	return nil
 }
 

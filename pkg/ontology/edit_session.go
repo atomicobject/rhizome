@@ -131,15 +131,97 @@ type documentState struct {
 	captureRefLineage          bool
 	refLineage                 []PreviewRefLineage
 	invalidRefStructural       map[string]bool
+	tracker                    *replayTracker
+	extraNarratives            []trackedNarrative
+	activeOpIndex              int
 }
 
 func (s *documentState) setContent(content string) {
 	if s.content == content {
 		return
 	}
+	s.tracker.markOpaque()
+	s.setContentTracked(content)
+}
+
+func (s *documentState) setContentTracked(content string) {
+	if s.content == content {
+		return
+	}
 	s.content = content
 	s.snapshot = nil
 	s.snapshotFor = ""
+}
+
+func (s *documentState) applyRangeEdit(r ByteRange, replacement string) {
+	if !r.Valid(len(s.content)) {
+		return
+	}
+	if r.Len() == 0 && replacement == "" {
+		return
+	}
+	updated := replaceRange(s.content, r, replacement)
+	s.tracker.applyRangeEdit(r, replacement)
+	s.setContentTracked(updated)
+}
+
+func (s *documentState) applyNarrativeRangeEdit(r ByteRange, replacement string) {
+	if !r.Valid(len(s.content)) {
+		return
+	}
+	if r.Len() == 0 && replacement == "" {
+		return
+	}
+	updated := replaceRange(s.content, r, replacement)
+	s.tracker.applyNarrativeRangeEdit(r, replacement, updated)
+	s.setContentTracked(updated)
+}
+
+func (s *documentState) applyEditsReverse(edits []contentEdit) {
+	for i := len(edits) - 1; i >= 0; i-- {
+		s.applyRangeEdit(edits[i].r, edits[i].replacement)
+	}
+}
+
+func (s *documentState) applyOrderedEdits(updated string, edits []contentEdit) {
+	for _, edit := range edits {
+		s.tracker.applyRangeEdit(edit.r, edit.replacement)
+	}
+	s.setContentTracked(updated)
+}
+
+func (s *documentState) applyReorder(collectionRange ByteRange, moved []movedSpan, replacement string) {
+	updated := replaceRange(s.content, collectionRange, replacement)
+	s.tracker.applyReorder(collectionRange, moved)
+	s.setContentTracked(updated)
+}
+
+func (s *documentState) applyFrontmatterContent(updated string) {
+	if s.content == updated {
+		return
+	}
+	oldFM := frontmatterRange(s.content)
+	newFM := frontmatterRange(updated)
+	if oldFM.Valid(len(s.content)) && newFM.Valid(len(updated)) && s.content[oldFM.End:] == updated[newFM.End:] {
+		s.applyRangeEdit(ByteRange{Start: 0, End: oldFM.End}, updated[:newFM.End])
+		return
+	}
+	s.applyOpaqueContent(updated)
+}
+
+func (s *documentState) applyOpaqueContent(updated string) {
+	if s.content == updated {
+		return
+	}
+	oldFM := frontmatterRange(s.content)
+	newFM := frontmatterRange(updated)
+	if oldFM.Valid(len(s.content)) && newFM.Valid(len(updated)) &&
+		(oldFM.End > 0 || newFM.End > 0) && s.content[oldFM.End:] == updated[newFM.End:] {
+		s.applyRangeEdit(ByteRange{Start: 0, End: oldFM.End}, updated[:newFM.End])
+		return
+	}
+	s.tracker.markOpaque()
+	s.setContentTracked(updated)
 }
 
 type setFieldOp struct {

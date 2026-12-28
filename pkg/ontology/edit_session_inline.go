@@ -9,39 +9,26 @@ import (
 	"strings"
 )
 
-func setInlineField(snapshot *DocumentSnapshot, projection *NodeProjection, field *ontoschema.Field, values []string) (string, error) {
-	edits, err := inlineFieldEdits(snapshot, projection, field, values)
-	if err != nil {
-		return "", err
-	}
-	content := snapshot.Content
-	for i := len(edits) - 1; i >= 0; i-- {
-		content = replaceRange(content, edits[i].r, edits[i].replacement)
-	}
-	return content, nil
-}
-
-func unsetInlineField(snapshot *DocumentSnapshot, projection *NodeProjection, field *ontoschema.Field) (string, error) {
+func unsetInlineFieldEdits(snapshot *DocumentSnapshot, projection *NodeProjection, field *ontoschema.Field) ([]contentEdit, error) {
 	if snapshot == nil || projection == nil || field == nil {
-		return "", fmt.Errorf("%w: inline field projection is required", errMissingNode)
+		return nil, fmt.Errorf("%w: inline field projection is required", errMissingNode)
 	}
 	if field.List {
-		return setInlineField(snapshot, projection, field, nil)
+		return inlineFieldEdits(snapshot, projection, field, nil)
 	}
 	binding := projection.Fields[field.Name]
 	if len(binding.InlineSpans) == 0 {
-		return snapshot.Content, nil
+		return nil, nil
 	}
-	content := snapshot.Content
-	for index := len(binding.InlineSpans) - 1; index >= 0; index-- {
-		span := binding.InlineSpans[index]
+	edits := make([]contentEdit, 0, len(binding.InlineSpans))
+	for _, span := range binding.InlineSpans {
 		rangeToRemove := inlineFieldRemovalRange(snapshot.Content, span)
-		if !rangeToRemove.Valid(len(content)) {
-			return "", fmt.Errorf("%w: invalid inline field range for %s", errCollectionDrift, field.Name)
+		if !rangeToRemove.Valid(len(snapshot.Content)) {
+			return nil, fmt.Errorf("%w: invalid inline field range for %s", errCollectionDrift, field.Name)
 		}
-		content = replaceRange(content, rangeToRemove, "")
+		edits = append(edits, contentEdit{r: rangeToRemove})
 	}
-	return content, nil
+	return edits, nil
 }
 
 func inlineFieldEditRange(content string, span InlineFieldSpan) ByteRange {

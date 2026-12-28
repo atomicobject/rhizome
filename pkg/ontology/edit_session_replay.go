@@ -6,6 +6,16 @@ import (
 )
 
 func applyEditOps(state *documentState, ops []editOp) *editApplyError {
+	if rootOnly, err := state.providerRootOnly(); err == nil && !rootOnly {
+		state.tracker = newReplayTracker(state, ops)
+		if state.tracker != nil && len(state.extraNarratives) > 0 {
+			state.tracker.extraNarratives = state.extraNarratives
+		}
+		defer func() {
+			state.tracker = nil
+			state.activeOpIndex = 0
+		}()
+	}
 	for i := 0; i < len(ops); {
 		if _, ok := ops[i].(setFieldOp); ok {
 			start := i
@@ -15,7 +25,7 @@ func applyEditOps(state *documentState, ops []editOp) *editApplyError {
 				}
 				i++
 			}
-			if err := applySetFieldOps(state, ops[start:i]); err != nil {
+			if err := applySetFieldOps(state, ops[start:i], start); err != nil {
 				return err
 			}
 			continue
@@ -35,14 +45,19 @@ func applyEditOps(state *documentState, ops []editOp) *editApplyError {
 		if state.captureRefLineage {
 			beforeStructural = documentStructuralCounts(state)
 		}
-		if err := state.checkSharedBlockID(ops[i], targetRef(ops[i])); err != nil {
+		state.activeOpIndex = i
+		effectiveOp, resolveErr := state.tracker.resolveOp(state, i, ops[i])
+		if resolveErr != nil {
+			return &editApplyError{op: ops[i], err: resolveErr}
+		}
+		if err := state.checkSharedBlockID(ops[i], targetRef(effectiveOp)); err != nil {
 			return &editApplyError{op: ops[i], err: err}
 		}
-		if proseOp, ok := ops[i].(proseBoundaryOp); ok {
-			if err := applyProseBoundaryOp(state, ops[i], proseOp, ops[i+1:]); err != nil {
+		if proseOp, ok := effectiveOp.(proseBoundaryOp); ok {
+			if err := applyProseBoundaryOp(state, ops[i], proseOp, i+1, ops[i+1:]); err != nil {
 				return err
 			}
-		} else if err := ops[i].apply(state); err != nil {
+		} else if err := effectiveOp.apply(state); err != nil {
 			return &editApplyError{op: ops[i], err: err}
 		}
 		if !keepsNodesInPlace(ops[i]) {
@@ -70,10 +85,14 @@ type proseBoundaryTarget struct {
 // applyProseBoundaryOp verifies that an inline prose replacement or insertion
 // does not overwrite or shadow the resolved target of any later staged op by
 // manufacturing a matching heading or item at an earlier byte offset.
-func applyProseBoundaryOp(state *documentState, rawOp editOp, proseOp proseBoundaryOp, later []editOp) *editApplyError {
+func applyProseBoundaryOp(state *documentState, rawOp editOp, proseOp proseBoundaryOp, laterStart int, later []editOp) *editApplyError {
 	var targets []proseBoundaryTarget
-	for _, op := range later {
-		ref := targetRef(op)
+	for j, op := range later {
+		effectiveOp, resolveErr := state.tracker.resolveOp(state, laterStart+j, op)
+		if resolveErr != nil {
+			continue
+		}
+		ref := targetRef(effectiveOp)
 		if ref.Kind == NodeKindNote || (ref.NodeID == "" && ref.Fragment == "" && ref.Structural == "") {
 			continue
 		}
@@ -121,7 +140,7 @@ func applyProseBoundaryOp(state *documentState, rawOp editOp, proseOp proseBound
 	return nil
 }
 
-func applySetFieldOps(state *documentState, ops []editOp) *editApplyError {
+func applySetFieldOps(state *documentState, ops []editOp, startIndex int) *editApplyError {
 	if rootOnly, err := state.providerRootOnly(); err != nil {
 		return &editApplyError{op: ops[0], err: err}
 	} else if rootOnly {
@@ -138,13 +157,16 @@ func applySetFieldOps(state *documentState, ops []editOp) *editApplyError {
 		}
 		return nil
 	}
-	for _, op := range ops {
-		if err := state.checkSharedBlockID(op, targetRef(op)); err != nil {
-			return &editApplyError{op: op, err: err}
-		}
-	}
 	if len(ops) == 1 && !state.captureRefLineage {
-		if err := ops[0].apply(state); err != nil {
+		state.activeOpIndex = startIndex
+		effectiveOp, resolveErr := state.tracker.resolveOp(state, startIndex, ops[0])
+		if resolveErr != nil {
+			return &editApplyError{op: ops[0], err: resolveErr}
+		}
+		if err := state.checkSharedBlockID(ops[0], targetRef(effectiveOp)); err != nil {
+			return &editApplyError{op: ops[0], err: err}
+		}
+		if err := effectiveOp.apply(state); err != nil {
 			return &editApplyError{op: ops[0], err: err}
 		}
 		return nil
@@ -153,22 +175,30 @@ func applySetFieldOps(state *documentState, ops []editOp) *editApplyError {
 	for _, op := range ops {
 		typed = append(typed, op.(setFieldOp))
 	}
-	updated, targets, edits, ok, failedOp, err := tryApplySetFieldOpsBatch(state, typed)
+	updated, targets, edits, ok, failedOp, err := tryApplySetFieldOpsBatch(state, typed, startIndex)
 	if err != nil {
 		return &editApplyError{op: failedOp, err: err}
 	}
 	if ok {
-		state.setContent(updated)
+		state.applyOrderedEdits(updated, edits)
 		if state.captureRefLineage {
 			captureFieldRefLineage(state, targets, edits)
 		}
 		return nil
 	}
 	bindings := make(map[NodeRef]NodeRef)
-	for _, rawOp := range ops {
+	for j, rawOp := range ops {
+		opIndex := startIndex + j
+		state.activeOpIndex = opIndex
 		original := rawOp.(setFieldOp)
 		effective := original
-		if rebound, exists := bindings[original.Ref]; exists {
+		if state.tracker.hasTrackedNode(opIndex) {
+			resolvedOp, resolveErr := state.tracker.resolveOp(state, opIndex, rawOp)
+			if resolveErr != nil {
+				return &editApplyError{op: rawOp, err: resolveErr}
+			}
+			effective = resolvedOp.(setFieldOp)
+		} else if rebound, exists := bindings[original.Ref]; exists {
 			effective.Ref = rebound
 		}
 		_, projection, projectionErr := projectState(state, effective.Ref)
