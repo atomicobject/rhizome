@@ -114,7 +114,10 @@ pub enum Action {
     ProviderKeyClear {
         provider: String,
     },
-    ChatSettings,
+    ChatSettings {
+        #[serde(default)]
+        refresh: bool,
+    },
     ChatSettingsSet {
         harness: String,
         enabled: bool,
@@ -548,8 +551,8 @@ pub async fn desktop_request(
             app.state::<Presence>().rediscover();
             result
         }
-        Action::ChatSettings => {
-            bridge::call(
+        Action::ChatSettings { refresh } => {
+            let report = bridge::call(
                 &state.directory,
                 Request {
                     operation: "chat-settings",
@@ -557,7 +560,11 @@ pub async fn desktop_request(
                 },
                 bridge::TIMEOUT,
             )
-            .await
+            .await?;
+            if refresh {
+                page::broadcast_setting(&app, page::Command::AgentRecheck {});
+            }
+            Ok(report)
         }
         Action::ChangeSummary { changes } => {
             bridge::call(
