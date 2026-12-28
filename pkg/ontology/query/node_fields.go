@@ -351,7 +351,8 @@ func (e *executor) resolveSectionNodeField(ctx context.Context, node *sectionRec
 		case "localGraph":
 			return e.resolveLocalGraphSelectionSet(ctx, e.sectionNodeRef(node), field, path), true, true
 		case "children":
-			if node.Projection != nil {
+			heading := node.Node != nil && node.Node.Level != ""
+			if node.Projection != nil && !heading {
 				children := e.sectionRecordsFromProjectionField(node.Projection, node.Note, &ontoschema.Field{Name: "children"})
 				if node.Projection.Record != nil {
 					refs, _ := node.Projection.Prepared.Children(ref)
