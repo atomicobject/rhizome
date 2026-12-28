@@ -38,9 +38,6 @@ type graphResponseCache struct {
 }
 
 func newGraphResponseCache(maxScoped int) *graphResponseCache {
-	if maxScoped <= 0 {
-		maxScoped = defaultScopedGraphCacheEntries
-	}
 	ctx, cancel := context.WithCancel(context.Background())
 	return &graphResponseCache{
 		scoped:    make(map[string]*graphCacheEntry, maxScoped),
@@ -141,10 +138,6 @@ func (c *graphResponseCache) run(call *graphCacheCall, key string, global bool, 
 }
 
 func (c *graphResponseCache) putScopedLocked(key string, resp graphpresentation.GraphResponse) {
-	if entry, ok := c.scoped[key]; ok {
-		entry.resp = resp
-		return
-	}
 	if len(c.scoped) >= c.maxScoped && len(c.order) > 0 {
 		oldest := c.order[0]
 		c.order = c.order[1:]

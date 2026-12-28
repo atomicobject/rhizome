@@ -103,10 +103,11 @@ func TestAssessmentIssueDetails_HydratesFixTargets(t *testing.T) {
 	detailScope := noderead.NewService(obsidian.VaultDefinition{}, &obsidian.Note{}, store, schema).NewScope(noderead.ScopeOptions{})
 	detailAssessments, err := detailScope.AssessmentsByPaths(ctx, requested)
 	require.NoError(t, err)
-	issuesByPath, itemsByPath, detailAmbiguous, detailIssues, err := assessmentIssueDetails(ctx, schema, detailAssessments, detailScope.AssessmentsByPaths)
+	issuesByPath, itemsByPath, detailIssues, err := assessmentIssueDetails(ctx, schema, detailAssessments, detailScope.AssessmentsByPaths)
 	require.NoError(t, err)
 
-	require.Equal(t, 1, detailAmbiguous)
+	require.NotNil(t, detailAssessments["ambig.md"])
+	require.Equal(t, []string{"Spec", "Feature"}, detailAssessments["ambig.md"].CandidateTypes)
 	require.Equal(t, 1, detailIssues)
 
 	require.Equal(t, map[string]bool{"specs/auth.md": true}, issuesByPath)

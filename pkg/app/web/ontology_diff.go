@@ -135,7 +135,7 @@ func (s *Server) diffOntologyEditSessionResponse(ctx context.Context, sessionID 
 	resp.Totals = totals
 	resp.Notes = entries
 	resp.Conflicts = attachOntologyConflictOperationIDs(conflicts, ops)
-	resp.Rebased = planHasRebased(plan)
+	resp.Rebased = ontology.PlanHasRebased(plan)
 	resp.StalePaths = stalePathsFromPlan(plan)
 	return resp, nil
 }

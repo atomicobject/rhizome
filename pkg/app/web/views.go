@@ -346,22 +346,7 @@ func writePublicViewExecutionError(w http.ResponseWriter, err error) {
 }
 
 func parsePublicViewPath(urlPath string) (viewID string, action string, err error) {
-	const prefix = "/api/v1/views/"
-	if !strings.HasPrefix(urlPath, prefix) {
-		return "", "", errors.New("invalid view route")
-	}
-	rest := strings.Trim(strings.TrimPrefix(urlPath, prefix), "/")
-	parts := strings.Split(rest, "/")
-	if len(parts) == 0 || strings.TrimSpace(parts[0]) == "" {
-		return "", "", errMissing("id")
-	}
-	if len(parts) > 2 {
-		return "", "", errors.New("invalid view route")
-	}
-	if len(parts) == 2 {
-		action = strings.TrimSpace(parts[1])
-	}
-	return strings.TrimSpace(parts[0]), action, nil
+	return parsePublicResourcePath(urlPath, "/api/v1/views/", "view")
 }
 
 func configuredViewsGeneration(catalog appviews.Catalog) string {

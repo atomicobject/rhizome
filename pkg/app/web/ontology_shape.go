@@ -33,11 +33,6 @@ func (s *Server) handleOntologyShape(w http.ResponseWriter, r *http.Request) {
 	}
 	defs, err := s.ontologyDefinitions()
 	if err != nil {
-		if errors.Is(err, errIndexInitializing) {
-			w.Header().Set("Retry-After", "5")
-			writePublicError(w, http.StatusServiceUnavailable, PublicErrorIndexInitializing, errIndexInitializing)
-			return
-		}
 		writeError(w, http.StatusBadRequest, err)
 		return
 	}

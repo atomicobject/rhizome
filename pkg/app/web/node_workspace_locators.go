@@ -49,7 +49,7 @@ func (s *Server) fastNodeWorkspaceLocator(ctx context.Context, ref ontology.Node
 			Ref:          ref,
 			Markdown:     ref.NotePath,
 			Wikilink:     "[[" + s.fastWikilinkTarget(ctx, ref.NotePath) + "]]",
-			DisplayLabel: firstNonEmptyString(label, paths.NoteTitle(ref.NotePath)),
+			DisplayLabel: firstNonEmpty(label, paths.NoteTitle(ref.NotePath)),
 			Exists:       true,
 		}
 		return &ontology.NodeLocator{
@@ -68,7 +68,7 @@ func (s *Server) fastNodeWorkspaceLocator(ctx context.Context, ref ontology.Node
 			Ref:          ref,
 			Markdown:     ref.NotePath + "#^" + blockID,
 			Wikilink:     "[[" + s.fastWikilinkTarget(ctx, ref.NotePath) + "#^" + blockID + "]]",
-			DisplayLabel: firstNonEmptyString(label, ref.TypeName, blockID),
+			DisplayLabel: firstNonEmpty(label, ref.TypeName, blockID),
 			Exists:       true,
 			BlockID:      blockID,
 		}

@@ -96,9 +96,6 @@ func (s *Server) nodeWorkspace(ctx context.Context, requestedRef ontology.NodeRe
 	core := ontology.BuildNodeWorkspaceFromProjectionWithSchema(defs.schema, projection)
 	ontology.ApplySourceOwnership(sourceownership.Load(s.vaultDef().BasePath()), core)
 	traceStep("build-core")
-	if core == nil {
-		return NodeWorkspaceResponse{}, fmt.Errorf("failed to build node workspace")
-	}
 	node := core.Node
 	workspacePath := node.Ref.String()
 	if strings.TrimSpace(workspacePath) == "" {
@@ -244,7 +241,7 @@ func (s *Server) nodeWorkspace(ctx context.Context, requestedRef ontology.NodeRe
 
 	var rendered *RenderedFileResponse
 	if includes.Rendered {
-		rendered = s.buildNodeRenderedResponse(ctx, projection, workspacePath, node.ResolvedType, haveRenderedNote, renderedNote, sectionRendered)
+		rendered = s.buildNodeRenderedResponse(ctx, projection, workspacePath, node.ResolvedType, renderedNote, sectionRendered)
 	}
 	if includes.Structure {
 		switch projection.Ref.Kind {

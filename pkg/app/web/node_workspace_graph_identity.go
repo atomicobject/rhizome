@@ -1,11 +1,12 @@
 package web
 
 import (
+	"cmp"
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
 	"github.com/atomicobject/rhizome/pkg/ontology"
-	ontoschema "github.com/atomicobject/rhizome/pkg/ontology/schema"
+	"maps"
 	"strings"
 )
 
@@ -77,10 +78,6 @@ func workspaceFieldValueKind(field ontology.NodeFieldState) string {
 	}
 }
 
-func refFromRenderedSection(section RenderedSection) ontology.NodeRef {
-	return refFromSectionID(section.ID)
-}
-
 func refFromSectionID(id string) ontology.NodeRef {
 	notePath, fragment, _ := strings.Cut(id, "#")
 	ref := ontology.NodeRef{
@@ -108,8 +105,6 @@ func refFromStructuralNode(node StructuralNodeResponse) ontology.NodeRef {
 		ref.NodeID = ""
 	case "EMBEDDED":
 		ref.Kind = ontology.NodeKindEmbedded
-	case "SECTION":
-		ref.Kind = ontology.NodeKindSection
 	}
 	return ref
 }
@@ -122,7 +117,7 @@ func refFromStructuralNode(node StructuralNodeResponse) ontology.NodeRef {
 func mergeNodeDataFromRenderedSection(current *WorkspaceNodeData, section RenderedSection) *WorkspaceNodeData {
 	data := ensureNodeData(current)
 	data.Title = firstNonEmpty(data.Title, section.Title)
-	data.Level = firstNonEmptySectionLevel(data.Level, section.Level)
+	data.Level = cmp.Or(data.Level, section.Level)
 	defaultLocator := "SECTION"
 	if strings.HasPrefix(strings.TrimSpace(section.BlockID), "") && section.BlockID != "" {
 		defaultLocator = "EMBEDDED"
@@ -145,7 +140,7 @@ func mergeNodeDataFromStructuralNode(current *WorkspaceNodeData, node Structural
 	data := ensureNodeData(current)
 	data.Title = firstNonEmpty(data.Title, node.Title)
 	data.ResolvedType = firstNonEmpty(data.ResolvedType, node.TypeName)
-	data.Level = firstNonEmptySectionLevel(data.Level, node.Level)
+	data.Level = cmp.Or(data.Level, node.Level)
 	data.Locator = firstNonEmpty(data.Locator, node.Locator)
 	data.BlockID = firstNonEmpty(data.BlockID, strings.TrimPrefix(node.Fragment, "^"))
 	data.Fragment = firstNonEmpty(data.Fragment, node.Fragment)
@@ -173,7 +168,7 @@ func bindingFromRenderedSection(section RenderedSection) *WorkspaceSectionBindin
 		FieldPath:       section.FieldPath,
 		FieldList:       section.FieldList,
 		SectionDisplay:  section.SectionDisplay,
-		Properties:      cloneStringMap(section.Properties),
+		Properties:      maps.Clone(section.Properties),
 		IdentifierField: section.IdentifierField,
 		PreviewTemplate: section.PreviewTemplate,
 		Collapsed:       section.Collapsed,
@@ -197,7 +192,7 @@ func bindingFromStructuralNode(node StructuralNodeResponse) *WorkspaceSectionBin
 		FieldPath:       node.FieldPath,
 		FieldList:       node.FieldList,
 		SectionDisplay:  node.SectionDisplay,
-		Properties:      cloneStringMap(node.Properties),
+		Properties:      maps.Clone(node.Properties),
 		IdentifierField: node.IdentifierField,
 		PreviewTemplate: node.PreviewTemplate,
 		Collapsed:       node.Collapsed,
@@ -215,9 +210,9 @@ func mergeSectionBinding(current, incoming *WorkspaceSectionBindingData) *Worksp
 	current.FieldName = firstNonEmpty(current.FieldName, incoming.FieldName)
 	current.FieldPath = firstNonEmpty(current.FieldPath, incoming.FieldPath)
 	current.FieldList = current.FieldList || incoming.FieldList
-	current.SectionDisplay = firstNonEmptySectionDisplay(current.SectionDisplay, incoming.SectionDisplay)
+	current.SectionDisplay = cmp.Or(current.SectionDisplay, incoming.SectionDisplay)
 	if len(current.Properties) == 0 && len(incoming.Properties) > 0 {
-		current.Properties = cloneStringMap(incoming.Properties)
+		current.Properties = maps.Clone(incoming.Properties)
 	}
 	current.IdentifierField = firstNonEmpty(current.IdentifierField, incoming.IdentifierField)
 	current.PreviewTemplate = firstNonEmpty(current.PreviewTemplate, incoming.PreviewTemplate)
@@ -246,17 +241,6 @@ func appendUniqueChildID(ids []string, value string) []string {
 		}
 	}
 	return append(ids, value)
-}
-
-func cloneStringMap(in map[string]string) map[string]string {
-	if len(in) == 0 {
-		return nil
-	}
-	out := make(map[string]string, len(in))
-	for key, value := range in {
-		out[key] = value
-	}
-	return out
 }
 
 func cloneNoteWorkspaceGroups(groups []NoteWorkspaceGroup) []NoteWorkspaceGroup {
@@ -294,22 +278,4 @@ func uniqueStrings(values []string) []string {
 		out = append(out, value)
 	}
 	return out
-}
-
-func firstNonEmptySectionLevel(values ...ontoschema.SectionLevel) ontoschema.SectionLevel {
-	for _, value := range values {
-		if value != "" {
-			return value
-		}
-	}
-	return ""
-}
-
-func firstNonEmptySectionDisplay(values ...ontoschema.SectionDisplay) ontoschema.SectionDisplay {
-	for _, value := range values {
-		if value != "" {
-			return value
-		}
-	}
-	return ""
 }

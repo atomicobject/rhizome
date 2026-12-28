@@ -35,10 +35,7 @@ func (s *Server) handlePublicValidationDiagnostics(w http.ResponseWriter, r *htt
 		writePublicError(w, http.StatusMethodNotAllowed, PublicErrorMethodNotAllowed, errors.New("method not allowed"))
 		return
 	}
-	var store *semdb.Store
-	if s != nil && s.runtime != nil {
-		store = s.runtime.Intel()
-	}
+	store := s.runtime.Intel()
 	if store == nil {
 		writePublicError(w, http.StatusServiceUnavailable, PublicErrorIndexInitializing, errors.New("validation diagnostics are unavailable while the index initializes"))
 		return
@@ -125,10 +122,7 @@ func servePublicValidationRead[Request, Response any](
 		writePublicError(w, http.StatusMethodNotAllowed, PublicErrorMethodNotAllowed, errors.New("method not allowed"))
 		return
 	}
-	var store *semdb.Store
-	if s != nil && s.runtime != nil {
-		store = s.runtime.Intel()
-	}
+	store := s.runtime.Intel()
 	if store == nil {
 		writePublicError(w, http.StatusServiceUnavailable, PublicErrorIndexInitializing, fmt.Errorf("%s are unavailable while the index initializes", name))
 		return
@@ -196,13 +190,8 @@ const (
 // coordinator. Queue status comes from the live runtime.
 func (s *Server) readCachedValidationEnvelope(ctx context.Context) (envelope ValidationEnvelope) {
 	defer func() {
-		if s != nil && s.runtime != nil {
-			envelope.RefreshPending = s.runtime.ValidationRefreshPending()
-		}
+		envelope.RefreshPending = s.runtime.ValidationRefreshPending()
 	}()
-	if s == nil || s.runtime == nil {
-		return ValidationEnvelope{Status: semdb.ValidationStatusNeverRan, Health: ValidationHealthNeverChecked}
-	}
 	store := s.runtime.Intel()
 	if store == nil {
 		return ValidationEnvelope{Status: semdb.ValidationStatusNeverRan, Health: ValidationHealthNeverChecked}
@@ -270,7 +259,6 @@ func validationEnvelopeFromState(state semdb.ValidationState) ValidationEnvelope
 	}
 	out := ValidationEnvelope{
 		Status:              status,
-		Health:              validationHealth(status, nil),
 		Generation:          state.Generation,
 		PublishedGeneration: state.PublishedGeneration,
 		DurationMs:          state.DurationMs,

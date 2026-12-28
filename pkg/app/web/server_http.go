@@ -210,10 +210,7 @@ func (s *Server) registerRoutes() {
 				serveFile(w, r, root, "index.html")
 				return
 			}
-			clean := path.Clean(r.URL.Path)
-			if strings.HasPrefix(clean, "/") {
-				clean = strings.TrimPrefix(clean, "/")
-			}
+			clean := strings.TrimPrefix(path.Clean(r.URL.Path), "/")
 			if shouldServeSPA(clean) {
 				serveFile(w, r, root, "index.html")
 				return

@@ -58,9 +58,6 @@ func TestHTMLViewerCapabilityServesIsolatedDocumentAndResources(t *testing.T) {
 	}
 	body := document.Body.String()
 	bootstrapAt := strings.Index(body, "window, \"rhizome\"")
-	if bootstrapAt < 0 {
-		bootstrapAt = strings.Index(body, "Object.defineProperty(window")
-	}
 	authoredAt := strings.Index(body, "window.authored=true")
 	if bootstrapAt < 0 || authoredAt < 0 || bootstrapAt >= authoredAt {
 		t.Fatalf("bootstrap must precede authored script: %s", body)

@@ -150,9 +150,6 @@ func (s *Server) applyPublicValidationRepairReview(w http.ResponseWriter, r *htt
 }
 
 func (s *Server) validationRepairAuthority() ValidationRepairAuthority {
-	if s == nil || s.runtime == nil {
-		return nil
-	}
 	return s.runtime.ValidationRepairAuthority()
 }
 
@@ -215,18 +212,6 @@ func writeRepairReviewError(w http.ResponseWriter, err error, details any) {
 		status = http.StatusGone
 	case validate.RepairReviewErrorAuthorityUnavailable:
 		status = http.StatusServiceUnavailable
-	case validate.RepairReviewErrorActionNotFound,
-		validate.RepairReviewErrorActionUnavailable,
-		validate.RepairReviewErrorConfirmationRequired,
-		validate.RepairReviewErrorTransactionIncomplete,
-		validate.RepairReviewErrorPlanFingerprintMismatch,
-		validate.RepairReviewErrorSelectionFingerprintMismatch,
-		validate.RepairReviewErrorGenerationMismatch,
-		validate.RepairReviewErrorManualOverlap,
-		validate.RepairReviewErrorApplying,
-		validate.RepairReviewErrorCapacityFull,
-		validate.RepairReviewErrorRevalidationRequired:
-		status = http.StatusConflict
 	}
 	if details == nil {
 		details = reviewErr

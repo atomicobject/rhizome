@@ -16,8 +16,6 @@ const htmlViewerBridge = `(function(config) {
   let preparingDownload = false;
   let pendingDownload = null;
   const recentDownloads = [];
-  const completed = new Set();
-  const completedOrder = [];
   function requestId() { sequence += 1; return config.viewerId + ":" + sequence; }
   function envelope(type, payload, id) {
     return Object.assign({ version: VERSION, nonce: config.nonce, viewerId: config.viewerId,
@@ -29,10 +27,6 @@ const htmlViewerBridge = `(function(config) {
   }
   function resolveTarget(target) {
     try { return new URL(String(target), document.baseURI).href; } catch (_) { return ""; }
-  }
-  function rememberCompleted(id) {
-    completed.add(id); completedOrder.push(id);
-    while (completedOrder.length > 128) completed.delete(completedOrder.shift());
   }
   function checkRate() {
     const now = Date.now();
@@ -340,8 +334,8 @@ const htmlViewerBridge = `(function(config) {
       if (target) target.scrollIntoView({ block: "start" });
       return;
     }
-    if (data.type === "download-result" && pendingDownload && data.requestId === pendingDownload.id && !completed.has(data.requestId)) {
-      const pending = pendingDownload; pendingDownload = null; rememberCompleted(data.requestId);
+    if (data.type === "download-result" && pendingDownload && data.requestId === pendingDownload.id) {
+      const pending = pendingDownload; pendingDownload = null;
       if (data.ok) pending.resolve(data.requestId); else pending.reject(new Error(String(data.message || "download canceled")));
     }
   });

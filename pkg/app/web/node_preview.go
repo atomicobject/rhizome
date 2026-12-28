@@ -117,7 +117,7 @@ func (s *Server) handleNodePreview(w http.ResponseWriter, r *http.Request) {
 
 	node, ok, err := resolveOne(ref)
 	resolvedRequestedRef := ok
-	baseRef, requestedFragment := splitPreviewRef(ref)
+	baseRef, requestedFragment, _ := strings.Cut(ref, "#")
 	reservedSelector := ontology.IsReservedNodeSelector(requestedFragment)
 	if err == nil && !ok && !reservedSelector {
 		if baseRef != "" && requestedFragment != "" {
@@ -180,13 +180,6 @@ func (s *Server) handleNodePreview(w http.ResponseWriter, r *http.Request) {
 	preview := buildNodePreview(record, noteType, resolvedLinks, fragmentResolved)
 	preview.Fragment = fragment
 	writeJSON(w, http.StatusOK, preview)
-}
-
-func splitPreviewRef(ref string) (string, string) {
-	if index := strings.Index(ref, "#"); index >= 0 {
-		return ref[:index], ref[index+1:]
-	}
-	return ref, ""
 }
 
 // previewFragment describes a heading or block target. A note the edit

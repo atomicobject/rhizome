@@ -12,6 +12,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/atomicobject/rhizome/internal/testkit"
 	ontologytest "github.com/atomicobject/rhizome/internal/testkit/ontology"
 	"github.com/atomicobject/rhizome/pkg/paths"
 	semdb "github.com/atomicobject/rhizome/pkg/store"
@@ -92,7 +93,7 @@ func buildWebScaleBenchFixture(tb testing.TB, claimCount int) webScaleBenchFixtu
 
 	includes := []string{"**/*.md", "model/*.yaml"}
 	vaultDef := obsidian.VaultDefinition{Name: "web-scale-bench", Root: root, Includes: includes, Links: obsidian.LinkTypeBoth}
-	indexer := benchNoteMetadataIndexer(tb)
+	indexer := testkit.NoteMetadataIndexer(tb)
 	_, err = ontologytest.Publish(context.Background(), indexer, vaultDef, &obsidian.Note{}, store)
 	require.NoError(tb, err)
 

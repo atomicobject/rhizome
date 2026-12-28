@@ -276,11 +276,7 @@ func (s *Server) validateOntologyEditLinkTargets(ctx context.Context, defs *onto
 			actualType = targetType.Name
 		}
 		if !ontoschema.TypeMatchesOrImplements(defs.schema, actualType, field.TypeName) {
-			resolvedType := canonical.Record.TypeName
-			if targetType != nil {
-				resolvedType = targetType.Name
-			}
-			return fmt.Errorf("relation field %s requires %s, but %q resolves to %s", field.Name, field.TypeName, value, resolvedType)
+			return fmt.Errorf("relation field %s requires %s, but %q resolves to %s", field.Name, field.TypeName, value, actualType)
 		}
 	}
 	return nil
@@ -449,7 +445,7 @@ func (s *Server) ontologyEditOpMatchesCurrentValue(ctx context.Context, defs *on
 	if desiredKind == "scalar" && binding.Present && len(currentValues) == 0 {
 		currentValues = []string{""}
 	}
-	return binding.Present && stringSlicesEqual(currentValues, ontologyEditOpValues(op)), nil
+	return binding.Present && slices.Equal(currentValues, ontologyEditOpValues(op)), nil
 }
 
 func ontologyEditOpFieldValueKind(op OntologyEditOp) string {
@@ -480,16 +476,4 @@ func ontologyEditOpValues(op OntologyEditOp) []string {
 		return append([]string(nil), op.Values...)
 	}
 	return []string{op.Value}
-}
-
-func stringSlicesEqual(left, right []string) bool {
-	if len(left) != len(right) {
-		return false
-	}
-	for i := range left {
-		if left[i] != right[i] {
-			return false
-		}
-	}
-	return true
 }

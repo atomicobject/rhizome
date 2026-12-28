@@ -135,14 +135,7 @@ type Detail implements Section @node(locator: EMBEDDED) { summary: String @field
 		if live.LiveHealth().LastCompletedEpoch == nil || live.Lane() == nil || live.Lane().Status().Busy || provider.inflight.Load() != 0 {
 			return false
 		}
-		// The baseline has no durable scheduler table. On the integrated path,
-		// wait for every startup ticket, including backoff/unready work, to drain.
-		var hasDerivedWork bool
-		err := live.IntelStore().DB().QueryRowContext(t.Context(), `SELECT EXISTS(SELECT 1 FROM sqlite_master WHERE type='table' AND name='derived_work')`).Scan(&hasDerivedWork)
-		require.NoError(t, err)
-		if !hasDerivedWork {
-			return true
-		}
+		// Wait for all startup tickets to drain, including work in backoff.
 		var pending int
 		require.NoError(t, live.IntelStore().DB().QueryRowContext(t.Context(), `SELECT COUNT(*) FROM derived_work`).Scan(&pending))
 		return pending == 0
@@ -169,12 +162,7 @@ func TestLiveIndexingPublicHealthyProviderEventLatency(t *testing.T) {
 			select {
 			case event, ok := <-events:
 				require.True(t, ok)
-				// index.changed is the baseline's only readiness signal. The integrated
-				// structural path should announce node.changed before derived work.
-				if event.Kind != appruntime.GlobalEventNodeChanged && event.Kind != appruntime.GlobalEventIndexChanged {
-					continue
-				}
-				if fields, ok := event.Data.(map[string]any); event.Kind == appruntime.GlobalEventIndexChanged && ok && fields["domains"] != nil {
+				if event.Kind != appruntime.GlobalEventNodeChanged {
 					continue
 				}
 				data, err := json.Marshal(event.Data)
@@ -189,9 +177,7 @@ func TestLiveIndexingPublicHealthyProviderEventLatency(t *testing.T) {
 						}
 						elapsed := time.Since(start)
 						t.Logf("file-write to %s for %q: %s", event.Kind, marker, elapsed)
-						if event.Kind == appruntime.GlobalEventNodeChanged {
-							require.Less(t, elapsed, 2*time.Second, "structural readiness must bypass the semantic cooldown")
-						}
+						require.Less(t, elapsed, 2*time.Second, "structural readiness must bypass the semantic cooldown")
 						found = true
 					}
 				}

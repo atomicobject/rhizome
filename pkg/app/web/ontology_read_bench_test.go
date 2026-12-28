@@ -7,9 +7,8 @@ import (
 	"path/filepath"
 	"testing"
 
+	"github.com/atomicobject/rhizome/internal/testkit"
 	ontologytest "github.com/atomicobject/rhizome/internal/testkit/ontology"
-	"github.com/atomicobject/rhizome/pkg/noteformat/builtin"
-	"github.com/atomicobject/rhizome/pkg/notemeta"
 	semdb "github.com/atomicobject/rhizome/pkg/store"
 	"github.com/atomicobject/rhizome/pkg/vault/obsidian"
 	"github.com/atomicobject/rhizome/pkg/vault/repoconfig"
@@ -43,22 +42,12 @@ type Meeting
 `
 
 type ontologyBenchFixture struct {
-	server      *Server
-	notes       int
-	decisions   int
-	issueNotes  int
-	typedNotes  int
-	interfaces  int
-	decisionDir string
-}
-
-func benchNoteMetadataIndexer(tb testing.TB) notemeta.Indexer {
-	tb.Helper()
-	runtime, err := builtin.NewRuntime()
-	require.NoError(tb, err)
-	indexer, err := notemeta.NewIndexer(runtime)
-	require.NoError(tb, err)
-	return indexer
+	server     *Server
+	notes      int
+	decisions  int
+	issueNotes int
+	typedNotes int
+	interfaces int
 }
 
 // buildOntologyBenchFixture writes a vault of noteCount notes across four note
@@ -109,7 +98,7 @@ func buildOntologyBenchFixture(tb testing.TB, noteCount int) ontologyBenchFixtur
 	tb.Cleanup(func() { _ = store.Close() })
 
 	vaultDef := obsidian.VaultDefinition{Name: "bench", Path: root, Links: obsidian.LinkTypeBoth}
-	_, err = ontologytest.Publish(context.Background(), benchNoteMetadataIndexer(tb), vaultDef, &obsidian.Note{}, store)
+	_, err = ontologytest.Publish(context.Background(), testkit.NoteMetadataIndexer(tb), vaultDef, &obsidian.Note{}, store)
 	require.NoError(tb, err)
 
 	srv, err := NewServer(context.Background(), Config{
@@ -117,19 +106,18 @@ func buildOntologyBenchFixture(tb testing.TB, noteCount int) ontologyBenchFixtur
 		VaultDef:     vaultDef,
 		VaultPath:    root,
 		Runtime:      &Runtime{IntelStore: store},
-		NoteMetadata: benchNoteMetadataIndexer(tb),
+		NoteMetadata: testkit.NoteMetadataIndexer(tb),
 	}, nil)
 	require.NoError(tb, err)
 	tb.Cleanup(func() { _ = srv.Close() })
 
 	return ontologyBenchFixture{
-		server:      srv,
-		notes:       noteCount,
-		decisions:   decisions,
-		issueNotes:  issueNotes,
-		typedNotes:  noteCount,
-		interfaces:  1,
-		decisionDir: "decisions",
+		server:     srv,
+		notes:      noteCount,
+		decisions:  decisions,
+		issueNotes: issueNotes,
+		typedNotes: noteCount,
+		interfaces: 1,
 	}
 }
 

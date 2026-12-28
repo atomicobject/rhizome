@@ -172,7 +172,7 @@ func expectedAfterReplacing(previous, op OntologyEditOp) (*OntologyEditExpected,
 func sameOntologyFieldValue(left, right OntologyEditOp) bool {
 	leftValues, leftKind, leftErr := ontologyEditFieldValues(left)
 	rightValues, rightKind, rightErr := ontologyEditFieldValues(right)
-	return leftErr == nil && rightErr == nil && leftKind == rightKind && stringSlicesEqual(leftValues, rightValues)
+	return leftErr == nil && rightErr == nil && leftKind == rightKind && slices.Equal(leftValues, rightValues)
 }
 
 func changedFieldsByNode(ops []OntologyEditOp) map[string][]string {
@@ -233,8 +233,7 @@ func collectionChangesFromOps(ops []OntologyEditOp) []OntologyCollectionChange {
 			ref, _ := ontologyNodeRefFromOp(op)
 			var refPtr *ontology.NodeRef
 			if !ref.IsZero() {
-				refCopy := ref
-				refPtr = &refCopy
+				refPtr = &ref
 			}
 			out = append(out, OntologyCollectionChange{
 				Path:             strings.TrimSpace(op.Path),
@@ -269,15 +268,6 @@ func stalePathsFromPlan(plan ontology.CommitPlan) []string {
 		}
 	}
 	return sortedStringSet(set)
-}
-
-func planHasRebased(plan ontology.CommitPlan) bool {
-	for _, file := range plan.Files {
-		if file.Rebased {
-			return true
-		}
-	}
-	return false
 }
 
 func sortedStringSet(set map[string]struct{}) []string {

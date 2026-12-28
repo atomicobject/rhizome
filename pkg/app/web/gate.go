@@ -138,18 +138,7 @@ func (r *Runtime) IndexReady() bool {
 	gated := r.indexGated
 	ch := r.indexReady
 	r.mu.RUnlock()
-	if !gated {
-		return true
-	}
-	if ch == nil {
-		return false
-	}
-	select {
-	case <-ch:
-		return true
-	default:
-		return false
-	}
+	return gateReady(gated, ch)
 }
 
 // NoteReadReady reports whether note navigation can use a published metadata

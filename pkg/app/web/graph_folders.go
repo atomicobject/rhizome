@@ -171,9 +171,6 @@ func (s *Server) projectNotesOnlyFolderOverview(notePaths []string) graphpresent
 }
 
 func (s *Server) noteFolderPathOwned(path string, links *paths.SymlinkCache) bool {
-	if s == nil {
-		return false
-	}
 	if s.cfg.NotePathOwned != nil {
 		return s.cfg.NotePathOwned(path, links)
 	}

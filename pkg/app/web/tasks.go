@@ -48,10 +48,7 @@ type TasksAPI interface {
 	Stop(ctx context.Context, wait time.Duration) (bool, error)
 }
 
-var (
-	taskRunIDPattern  = regexp.MustCompile(`^[0-9]{8}T[0-9]{6}Z-[0-9a-f]{8}$`)
-	taskItemIDPattern = regexp.MustCompile(`^[0-9]{1,18}$`)
-)
+var taskItemIDPattern = regexp.MustCompile(`^[0-9]{1,18}$`)
 
 // launchTaskRun starts `rzm tasks run <item>` detached in the vault, the
 // way the runtime starts `rzm tasks run-due`.
@@ -115,7 +112,7 @@ func (s *Server) handleTasks(w http.ResponseWriter, r *http.Request) {
 		}
 	case len(parts) == 2 && parts[0] == "runs" && get:
 		id := parts[1]
-		if !taskRunIDPattern.MatchString(id) {
+		if !tasks.ValidRunID(id) {
 			writeError(w, http.StatusBadRequest, errors.New("invalid run id"))
 			return
 		}

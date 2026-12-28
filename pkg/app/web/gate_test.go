@@ -74,16 +74,12 @@ func TestRuntimeIndexGate_ConcurrentMarksAreSafe(t *testing.T) {
 	rt.EnableIndexGate()
 
 	var wg sync.WaitGroup
-	for i := 0; i < 32; i++ {
+	for range 32 {
 		wg.Add(1)
-		go func(i int) {
+		go func() {
 			defer wg.Done()
-			if i%2 == 0 {
-				rt.MarkIndexReady()
-				return
-			}
 			rt.MarkIndexReady()
-		}(i)
+		}()
 	}
 	wg.Wait()
 
