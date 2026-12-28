@@ -87,7 +87,8 @@ import (
 // v43: a number without quotes in a text or ID field that loses its spelling
 // carries an unquoted_number issue.
 // v44: embedded link fields report missing and wrong-type targets.
-const OntologyMaterializationVersion = 44
+// v45: RECORD strings and reference occurrences retain authored whitespace.
+const OntologyMaterializationVersion = 45
 
 // ErrFutureOntologyMaterialization means the persisted ontology projection was
 // produced by a newer materializer than this binary understands.

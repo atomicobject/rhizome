@@ -170,6 +170,9 @@ func nestedRecordValue(record noderead.NodeRecord, field *ontoschema.Field) (any
 		values := make([]string, len(rows))
 		for i, row := range rows {
 			values[i] = row.ValueText
+			if field.Record != nil {
+				values[i] = strings.TrimSpace(values[i])
+			}
 		}
 		if field.List {
 			return values, true

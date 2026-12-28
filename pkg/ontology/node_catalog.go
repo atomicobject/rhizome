@@ -263,6 +263,9 @@ func ontologyNodeFieldValueForValue(schema *ontoschema.Schema, node readmodel.No
 
 func ontologyNodeFieldValueForValueWithOptions(schema *ontoschema.Schema, node readmodel.NodeRow, field *ontoschema.Field, binding FieldBinding, value string, ordinal int, now int64, opts BuildIntelOntologyNodeReadModelOptions) (readmodel.FieldValueRow, *readmodel.LinkDependencyRow) {
 	row := FieldValueRow(field, value)
+	if field.Record != nil && (field.TypeName == "String" || field.Record.References != nil) {
+		row.ValueText = value
+	}
 	row.SourcePresence = string(binding.Presence)
 	row.SourceValueKind = string(binding.ValueKind)
 	if binding.SourceKind == ontoschema.FieldSourceProperty && len(binding.Values) == 0 && binding.ValueKind != "" {

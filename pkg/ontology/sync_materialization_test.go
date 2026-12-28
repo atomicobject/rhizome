@@ -257,3 +257,35 @@ type ActionItem implements Section @node(locator: EMBEDDED) @source(shape: CHECK
 	require.NoError(t, err)
 	require.NotEmpty(t, fields)
 }
+
+func TestRefreshRestoresVersion44RecordStringsAndTracksWhitespaceEdits(t *testing.T) {
+	const path = "model/services.yaml"
+	f := newRecordInvalidationFixture(t, `type Host @node(default:true) { status:String }
+type Service @node(locator:EMBEDDED) @source(shape:RECORD,paths:["model/*.yaml"],select:"services",key:{field:"id"},title:["id"],space:"test",logicalKind:"service") {
+  status: String @field(path:"status")
+}`, map[string]string{path: `services: [{id: a, status: " Ready "}]`})
+	ctx := t.Context()
+	check := func(want string) {
+		t.Helper()
+		var text, norm string
+		err := f.store.DB().QueryRowContext(ctx, `SELECT value_text, value_norm FROM ontology_node_field_values WHERE note_path = ? AND field_name = 'status'`, path).Scan(&text, &norm)
+		require.NoError(t, err)
+		require.Equal(t, want, text)
+		require.Equal(t, "ready", norm)
+	}
+
+	_, err := f.store.DB().ExecContext(ctx, `UPDATE ontology_node_field_values SET value_text = trim(value_text) WHERE field_name = 'status'`)
+	require.NoError(t, err)
+	state, err := f.store.GetOntologySchemaState(ctx)
+	require.NoError(t, err)
+	state.MaterializationVersion = 44
+	require.NoError(t, f.store.UpsertOntologySchemaState(ctx, state))
+	check("Ready")
+	require.True(t, f.sync(t, nil, nil).Rebuilt)
+	check(" Ready ")
+	require.False(t, f.sync(t, nil, nil).Dirty)
+
+	f.write(t, path, `services: [{id: a, status: "Ready  "}]`)
+	require.False(t, f.sync(t, []string{path}, nil).Rebuilt)
+	check("Ready  ")
+}
