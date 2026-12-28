@@ -215,9 +215,11 @@ class EditSessionServer {
       );
     }
 
-    const written = session.ops.filter((op) => this.vault.get(operationKey(op)) !== op.value);
+    const written = session.ops.filter(
+      (op) => this.vault.get(operationKey(op)) !== (op.markdown ?? op.value),
+    );
 
-    for (const op of written) this.vault.set(operationKey(op), op.value);
+    for (const op of written) this.vault.set(operationKey(op), op.markdown ?? op.value);
     const submission = `${id}|${body.expectedRevision}|${sorted(session.ops)}`;
     session.ops = [];
     session.revision += 1;
@@ -265,6 +267,104 @@ describe("useOntologyEditSession model paths", () => {
     sessionStorage.clear();
     sessionStorage.setItem("rhizome:ontology-edit-session:tab-id", TAB);
   });
+
+  const field = setX("first");
+
+  const source: OntologyEditOp = {
+    id: "source-b",
+    kind: "setSource",
+    path: "notes/b.md",
+    markdown: "second",
+    previousMarkdown: "base",
+    expected: { sourceHash: "hash", sourceContent: "base" },
+  };
+
+  const sameNote: OntologyEditOp = { ...source, id: "source-a", path: field.path };
+  const otherField: OntologyEditOp = { ...field, id: "field-b", path: source.path };
+  const extra: OntologyEditOp = { ...field, id: "field-c", path: "notes/c.md" };
+  const newer = setX("newer");
+  const edited: OntologyEditOp = { ...source, markdown: "newer" };
+
+  const cases: [
+    name: string,
+    before: OntologyEditOp[],
+    keep: OntologyEditOp,
+    queue: OntologyEditOp[],
+    accepted?: OntologyEditOp[],
+  ][] = [
+    ["save", [field, source], source, []],
+    ["reload", [field, source], source, []],
+    ["queued field", [field, source], source, [newer], [newer, source]],
+    ["queued source", [field, source], source, [edited], [field, edited]],
+    ["source then field", [sameNote, field], sameNote, [source], [sameNote, field, source]],
+    [
+      "intervening edit",
+      [sameNote, field],
+      sameNote,
+      [extra, source],
+      [sameNote, field, extra, source],
+    ],
+    ["refused field on the same note", [sameNote, field], sameNote, [newer]],
+    ["refused field on another note", [source, field], source, [newer]],
+    ["refused source", [field, otherField], field, [sameNote]],
+  ];
+
+  it.each(cases)(
+    "keeps the ordered draft after a refused partial discard: %s",
+    async (name, before, keep, queue, accepted) => {
+      const server = new EditSessionServer();
+      let page = loadPage();
+      await act(async () => {
+        await page.result.current.stageOps(before);
+      });
+      const api = `/api/v1/edit-sessions/${storedSnapshot().sessionId}`;
+      let discardId: string | undefined;
+      http.on("POST", api + "/stage", () => refused("structure changed"), {
+        when: (request) => {
+          const { requestId } = readBody(request);
+          discardId ??= requestId;
+
+          return !accepted || requestId === discardId;
+        },
+      });
+      await act(async () => {
+        const discard = page.result.current.replaceOps([keep]);
+        const pending = queue.map((op) => page.result.current.stageOps([op]));
+        await expect(discard).rejects.toThrow("structure changed");
+
+        for (const stage of pending) {
+          if (accepted) await stage;
+          else await expect(stage).rejects.toThrow("structure changed");
+        }
+      });
+      const draft = accepted ?? before;
+      const visible = page.result.current.session?.ops;
+      const backup = storedSnapshot().ops;
+
+      if (name === "reload") {
+        page.unmount();
+        page = loadPage();
+        await waitFor(() => expect(page.result.current.busy).toBe(false));
+        expect(page.result.current.session?.ops).toEqual(draft);
+      }
+
+      if (accepted && queue.at(-1)?.kind === "setSource") {
+        const stages = http.requests("POST", api + "/stage").map(readBody);
+        expect(stages.at(-1)?.ops).toEqual(draft);
+      }
+
+      await act(async () => {
+        await page.result.current.commit();
+      });
+
+      for (const op of draft)
+        expect(server.vault.get(operationKey(op))).toBe(op.markdown ?? op.value);
+      expect(visible).toEqual(draft);
+      expect(backup).toEqual(draft);
+      expect(readBody(http.requests("POST", api + "/commit")[0]).snapshot?.ops).toEqual(draft);
+      expect(storedSnapshot()).toBeNull();
+    },
+  );
 
   // NewestEditShown: outside a restore, the editor shows the newest edit the
   // user made unless the server refused it or the user discarded it.
