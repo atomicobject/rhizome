@@ -3,6 +3,7 @@ package tasks
 import (
 	"context"
 	"os"
+	"slices"
 )
 
 const keepTestRuns = 10
@@ -26,8 +27,6 @@ func (s *Service) retainTests(ctx context.Context, tests []RunRecord, referenced
 		kept = append(kept, r)
 		referenced[r.ID] = true
 	}
-	for i, j := 0, len(kept)-1; i < j; i, j = i+1, j-1 {
-		kept[i], kept[j] = kept[j], kept[i]
-	}
+	slices.Reverse(kept)
 	return kept
 }

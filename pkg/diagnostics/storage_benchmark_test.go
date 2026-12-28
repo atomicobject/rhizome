@@ -40,7 +40,7 @@ func BenchmarkRetainedHistoryAdmission(b *testing.B) {
 			b.ReportAllocs()
 			b.ResetTimer()
 			for i := 0; i < b.N; i++ {
-				if err := r.withGuard(func() error { return r.admitLocked(64<<10, 1, time.Now()) }); err != nil {
+				if err := r.withGuardWait(0, func() error { return r.admitLocked(64<<10, 1, time.Now()) }); err != nil {
 					b.Fatal(err)
 				}
 			}

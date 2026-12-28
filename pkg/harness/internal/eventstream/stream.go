@@ -48,17 +48,13 @@ func (s *Stream) Emit(event harness.Event) bool {
 	return true
 }
 
-func (s *Stream) Close() {
-	s.close()
-}
-
 // Abort closes a stream after a transport failure. Callers queue the terminal
 // event first; queued events receive the same bounded drain window as Close.
 func (s *Stream) Abort() {
-	s.close()
+	s.Close()
 }
 
-func (s *Stream) close() {
+func (s *Stream) Close() {
 	s.once.Do(func() {
 		s.mu.Lock()
 		s.closed = true
@@ -107,9 +103,7 @@ func (s *Stream) publish() {
 		timer := time.NewTimer(remaining)
 		select {
 		case s.events <- event:
-			if !timer.Stop() {
-				<-timer.C
-			}
+			timer.Stop()
 			s.removeFirst()
 		case <-timer.C:
 			return

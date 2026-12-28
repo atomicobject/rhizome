@@ -32,11 +32,7 @@ func splitPieces(pieces []contextpack.Piece, chunkChars int) [][]contextpack.Pie
 	currentChars := 0
 
 	for _, p := range pieces {
-		text := strings.TrimSpace(p.Text)
-		if text == "" {
-			continue
-		}
-		size := len(text)
+		size := len(strings.TrimSpace(p.Text))
 		if currentChars+size > chunkChars && len(current) > 0 {
 			chunks = append(chunks, current)
 			current = nil
@@ -50,16 +46,10 @@ func splitPieces(pieces []contextpack.Piece, chunkChars int) [][]contextpack.Pie
 		chunks = append(chunks, current)
 	}
 
-	if len(chunks) == 0 {
-		return nil
-	}
 	return chunks
 }
 
 func allocateChunkBudgets(chunks [][]contextpack.Piece, budget int) []int {
-	if len(chunks) == 0 {
-		return nil
-	}
 	if budget <= 0 {
 		out := make([]int, len(chunks))
 		return out
@@ -70,18 +60,10 @@ func allocateChunkBudgets(chunks [][]contextpack.Piece, budget int) []int {
 	for i, chunk := range chunks {
 		size := 0
 		for _, p := range chunk {
-			text := strings.TrimSpace(p.Text)
-			if text == "" {
-				continue
-			}
-			size += len(text)
+			size += len(strings.TrimSpace(p.Text))
 		}
 		chunkChars[i] = size
 		totalChars += size
-	}
-	if totalChars == 0 {
-		out := make([]int, len(chunks))
-		return out
 	}
 
 	remainingBudget := budget
@@ -225,15 +207,11 @@ func (c *LLMCompressor) resolveMaxOutputTokens(budget int, promptChars int) int 
 		desired = DefaultCerebrasMaxOutputTokens
 	}
 
-	contextTokens := modelContextTokens(c.model)
-	if contextTokens <= 0 {
-		contextTokens = DefaultModelContextTokens
-	}
 	promptTokens := estimateTokensForChars(promptChars)
 	// Keep explicit reasoning headroom before setting max output tokens. Without this,
 	// long prompts can starve reasoning-capable models and turn compression into a
 	// provider error instead of a useful fallback path.
-	available := contextTokens - promptTokens - c.reasoningTokens
+	available := DefaultModelContextTokens - promptTokens - c.reasoningTokens
 	if available > 0 {
 		desired = min(desired, available)
 	}
@@ -245,16 +223,6 @@ func estimateTokensForChars(chars int) int {
 		return 0
 	}
 	return int(math.Ceil(float64(chars) / 4.0))
-}
-
-func modelContextTokens(model string) int {
-	normalized := strings.ToLower(strings.TrimSpace(model))
-	switch {
-	case strings.HasPrefix(normalized, "gpt-oss-120b"):
-		return DefaultModelContextTokens
-	default:
-		return 0
-	}
 }
 
 func defaultChunkChars(maxInputTokens int) int {

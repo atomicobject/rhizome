@@ -22,7 +22,7 @@ func TestConcurrentInterruptsAllSeeTurnCompletion(t *testing.T) {
 	go func() { done <- session.SendTurn(context.Background(), "wait") }()
 	require.Eventually(t, func() bool { return script.WriteCount() >= 2 }, time.Second, time.Millisecond)
 	script.Push(`{"type":"stream_event","event":{"type":"message_start"},"session_id":"sid"}`)
-	awaitEvent(t, session.Events(), harness.EventTurnStarted)
+	harnesstest.AwaitEvent(t, session.Events(), harness.EventTurnStarted)
 	interrupted := make(chan error, 2)
 	for range 2 {
 		go func() { interrupted <- session.Interrupt(context.Background()) }()

@@ -52,9 +52,7 @@ type pageRelay struct {
 
 func newPageRelay(ctx context.Context) (*pageRelay, error) {
 	var token [32]byte
-	if _, err := rand.Read(token[:]); err != nil {
-		return nil, err
-	}
+	_, _ = rand.Read(token[:])
 	encoded := hex.EncodeToString(token[:])
 	// CreateTemp makes the file readable by this user only.
 	// ponytail: a killed runtime leaves its token files in the temp dir; they

@@ -113,8 +113,6 @@ func normalizeSettings(settings Settings) Settings {
 
 func normalizePermissionMode(mode harness.PermissionMode) harness.PermissionMode {
 	switch harness.PermissionMode(strings.ToLower(strings.TrimSpace(string(mode)))) {
-	case harness.PermissionAuto:
-		return harness.PermissionAuto
 	case harness.PermissionApprovalRequired:
 		return harness.PermissionApprovalRequired
 	case harness.PermissionAutoAcceptEdits:

@@ -99,7 +99,6 @@ type chatStore interface {
 	GetSession(context.Context, string) (Session, error)
 	UpdateSessionHarness(context.Context, string, harness.Kind, string, string) error
 	ListSessions(context.Context, int) ([]Session, error)
-	AddMessage(context.Context, string, string, string, ...*ViewContext) (Message, error)
 	Messages(context.Context, string) ([]Message, error)
 	Citation(context.Context, string, string) (Citation, error)
 	AddEvent(context.Context, Event) (Event, error)

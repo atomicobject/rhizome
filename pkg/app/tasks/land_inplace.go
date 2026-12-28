@@ -31,9 +31,6 @@ type inPlace struct {
 	excludeFile, exclude string
 }
 
-// hostCheckout is the checkout in-place tasks land in (taskCheckout).
-func (s *Service) hostCheckout() string { return s.taskCheckout() }
-
 // pushAllowed reports whether runs may push: the repository allows it and
 // the person turned push on for it on this machine.
 func (s *Service) pushAllowed() bool {
@@ -129,7 +126,7 @@ func (e slotLandedError) Error() string { return "slot already landed as " + e.c
 // on the primary ref's branch, a Git operation is under way there, or the
 // fast-forward could overwrite the person's files or was refused.
 func (s *Service) prepareInPlace(ctx context.Context, def Definition, a attempt, ref string) (*inPlace, string, error) {
-	dir := s.hostCheckout()
+	dir := s.taskCheckout()
 	if dir == "" {
 		return nil, "in-place tasks need a checkout, and this repository has none", nil
 	}

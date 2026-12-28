@@ -315,6 +315,19 @@ func (t *Transport[M]) Close(ctx context.Context) error {
 	return err
 }
 
+// WaitReader waits for the session reader to finish or the shutdown context to expire.
+func WaitReader(ctx context.Context, reader *sync.WaitGroup) {
+	done := make(chan struct{})
+	go func() {
+		reader.Wait()
+		close(done)
+	}()
+	select {
+	case <-done:
+	case <-ctx.Done():
+	}
+}
+
 func (t *Transport[M]) closeProcess(ctx context.Context) error {
 	defer t.closeOutput()
 	exited, tree := t.exited, t.tree

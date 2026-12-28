@@ -265,7 +265,6 @@ func TestEnsureNeedsDoesNotPersistEnvironmentCredentials(t *testing.T) {
 	env := setupSessionTest(t)
 	t.Setenv("OPENAI_API_KEY", "env-found")
 	var out bytes.Buffer
-	// Decline persistence; key still satisfies the need via env.
 	session := NewSession(env, WithTeamCoverage(func(key string) bool { return key == aoFixtureKey }), WithPrompts(bufio.NewReader(bytes.NewBufferString("n\n")), &out))
 	need, _ := NeedForProvider("openai", "semantic search")
 

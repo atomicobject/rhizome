@@ -8,13 +8,13 @@ import (
 	"os/exec"
 	"slices"
 	"strings"
-	"sync"
 	"testing"
 	"time"
 
 	"github.com/atomicobject/rhizome/pkg/harness"
 	"github.com/atomicobject/rhizome/pkg/harness/harnesstest"
 	"github.com/atomicobject/rhizome/pkg/harness/internal/command"
+	"github.com/atomicobject/rhizome/pkg/harness/internal/commandtest"
 	"github.com/stretchr/testify/require"
 )
 
@@ -245,7 +245,7 @@ func TestApprovalBlocksAndResponds(t *testing.T) {
 			require.Eventually(t, func() bool { return script.WriteCount() >= 2 }, time.Second, time.Millisecond)
 			script.Push(lines[2])
 			script.Push(lines[3])
-			event := awaitEvent(t, session.Events(), harness.EventApprovalRequested)
+			event := harnesstest.AwaitEvent(t, session.Events(), harness.EventApprovalRequested)
 			require.Equal(t, "9bb1f814-357e-4c97-b3b4-ebc3520ef611", event.RequestID)
 			require.Equal(t, []string{"/private/tmp/rz-harness/ctl/hello.txt"}, event.Paths)
 			require.True(t, event.AllowForSession)
@@ -283,7 +283,7 @@ func TestStopDeniesPendingApproval(t *testing.T) {
 	require.Eventually(t, func() bool { return script.WriteCount() >= 2 }, time.Second, time.Millisecond)
 	script.Push(`{"type":"assistant","message":{"content":[{"type":"tool_use","id":"tool","name":"Bash","input":{"command":"go test"}}]},"session_id":"sid"}`)
 	script.Push(`{"type":"control_request","request_id":"req","request":{"subtype":"can_use_tool","tool_name":"Bash","input":{"command":"go test"},"tool_use_id":"tool"},"session_id":"sid"}`)
-	awaitEvent(t, session.Events(), harness.EventApprovalRequested)
+	harnesstest.AwaitEvent(t, session.Events(), harness.EventApprovalRequested)
 	require.NoError(t, session.Stop())
 	require.Error(t, <-done)
 	require.True(t, script.Closed())
@@ -299,7 +299,7 @@ func TestSecondTurnRejected(t *testing.T) {
 	go func() { done <- session.SendTurn(context.Background(), "one") }()
 	require.Eventually(t, func() bool { return script.WriteCount() >= 2 }, time.Second, time.Millisecond)
 	script.Push(`{"type":"stream_event","event":{"type":"message_start"},"session_id":"sid"}`)
-	awaitEvent(t, session.Events(), harness.EventTurnStarted)
+	harnesstest.AwaitEvent(t, session.Events(), harness.EventTurnStarted)
 	err = session.SendTurn(context.Background(), "two")
 	require.ErrorIs(t, err, harness.ErrTurnStart)
 	require.NoError(t, session.Stop())
@@ -316,7 +316,7 @@ func TestInterruptTimeoutClosesSession(t *testing.T) {
 	go func() { done <- session.SendTurn(context.Background(), "wait") }()
 	require.Eventually(t, func() bool { return script.WriteCount() >= 2 }, time.Second, time.Millisecond)
 	script.Push(`{"type":"stream_event","event":{"type":"message_start"},"session_id":"sid"}`)
-	awaitEvent(t, session.Events(), harness.EventTurnStarted)
+	harnesstest.AwaitEvent(t, session.Events(), harness.EventTurnStarted)
 	err = session.Interrupt(context.Background())
 	require.ErrorIs(t, err, harness.ErrTimeout)
 	require.True(t, script.Closed())
@@ -382,7 +382,7 @@ func TestLateResultBetweenTurnsDoesNotCompleteNextTurn(t *testing.T) {
 	drainAvailable(session.Events())
 
 	script.Push(resultMessage("success", false))
-	diagnostic := awaitEvent(t, session.Events(), harness.EventDiagnostic)
+	diagnostic := harnesstest.AwaitEvent(t, session.Events(), harness.EventDiagnostic)
 	require.Contains(t, diagnostic.Text, "stale Claude")
 
 	second := make(chan error, 1)
@@ -412,7 +412,7 @@ func TestIdleTurnScopedClaudeMessagesBecomeDiagnostics(t *testing.T) {
 		script.Push(line)
 	}
 	for range 3 {
-		require.Contains(t, awaitEvent(t, session.Events(), harness.EventDiagnostic).Text, "stale Claude")
+		require.Contains(t, harnesstest.AwaitEvent(t, session.Events(), harness.EventDiagnostic).Text, "stale Claude")
 	}
 	require.NoError(t, session.Stop())
 }
@@ -431,7 +431,7 @@ func TestInterruptCompletesWhenResultArrives(t *testing.T) {
 	go func() { done <- session.SendTurn(context.Background(), "wait") }()
 	require.Eventually(t, func() bool { return script.WriteCount() >= 2 }, time.Second, time.Millisecond)
 	script.Push(`{"type":"stream_event","event":{"type":"message_start"},"session_id":"sid"}`)
-	awaitEvent(t, session.Events(), harness.EventTurnStarted)
+	harnesstest.AwaitEvent(t, session.Events(), harness.EventTurnStarted)
 	interrupted := make(chan error, 1)
 	go func() { interrupted <- session.Interrupt(context.Background()) }()
 	require.Eventually(t, func() bool { return script.WriteCount() == 3 }, time.Second, time.Millisecond)
@@ -442,7 +442,7 @@ func TestInterruptCompletesWhenResultArrives(t *testing.T) {
 }
 
 func testDriver(script *harnesstest.ScriptedIO) *Driver {
-	return &Driver{binary: "claude", runner: &fakeRunner{}, interruptTimeout: time.Second, start: func(context.Context, string, []string, string, []string) (transport, error) {
+	return &Driver{binary: "claude", runner: &commandtest.Runner{}, interruptTimeout: time.Second, start: func(context.Context, string, []string, string, []string) (transport, error) {
 		return newJSONTransport(script, script, script), nil
 	}}
 }
@@ -457,21 +457,6 @@ func initResponse(id string) string {
 }
 func resultMessage(subtype string, isError bool) string {
 	return `{"type":"result","subtype":"` + subtype + `","result":"done","is_error":` + map[bool]string{true: "true", false: "false"}[isError] + `,"session_id":"sid"}`
-}
-func awaitEvent(t *testing.T, events <-chan harness.Event, kind harness.EventKind) harness.Event {
-	t.Helper()
-	timer := time.NewTimer(time.Second)
-	defer timer.Stop()
-	for {
-		select {
-		case event := <-events:
-			if event.Kind == kind {
-				return event
-			}
-		case <-timer.C:
-			t.Fatalf("timed out waiting for %s", kind)
-		}
-	}
 }
 
 // drainAvailable collects events until the turn completes or no event arrives
@@ -532,41 +517,10 @@ func controlResponseFor(t *testing.T, lines []string, requestID string) message 
 	return message{}
 }
 
-type fakeRunner struct {
-	mu       sync.Mutex
-	lookErr  error
-	results  []command.Result
-	errors   []error
-	commands []command.Spec
-	run      func(context.Context, command.Spec) (command.Result, error)
+func notInstalledRunner() *commandtest.Runner {
+	return &commandtest.Runner{LookErr: exec.ErrNotFound}
 }
 
-func (r *fakeRunner) LookPath(name string) (string, error) {
-	if r.lookErr != nil {
-		return "", r.lookErr
-	}
-	return "/fake/" + name, nil
-}
-func (r *fakeRunner) Run(ctx context.Context, spec command.Spec) (command.Result, error) {
-	r.mu.Lock()
-	r.commands = append(r.commands, spec)
-	if r.run != nil {
-		run := r.run
-		r.mu.Unlock()
-		return run(ctx, spec)
-	}
-	var result command.Result
-	var err error
-	if len(r.results) > 0 {
-		result, r.results = r.results[0], r.results[1:]
-	}
-	if len(r.errors) > 0 {
-		err, r.errors = r.errors[0], r.errors[1:]
-	}
-	r.mu.Unlock()
-	return result, err
-}
-func notInstalledRunner() *fakeRunner { return &fakeRunner{lookErr: exec.ErrNotFound} }
 func commandInput(t *testing.T, spec command.Spec) string {
 	t.Helper()
 	data, err := io.ReadAll(spec.Stdin)

@@ -7,6 +7,7 @@ import (
 	"github.com/atomicobject/rhizome/pkg/harness"
 	"github.com/atomicobject/rhizome/pkg/harness/harnesstest"
 	"github.com/atomicobject/rhizome/pkg/harness/internal/command"
+	"github.com/atomicobject/rhizome/pkg/harness/internal/commandtest"
 	"github.com/stretchr/testify/require"
 )
 
@@ -42,7 +43,7 @@ func TestClaudeProcessesDropTheHostSession(t *testing.T) {
 
 	t.Run("version, generate and MCP listing", func(t *testing.T) {
 		seen := map[string][]string{}
-		runner := &fakeRunner{run: func(_ context.Context, spec command.Spec) (command.Result, error) {
+		runner := &commandtest.Runner{RunFunc: func(_ context.Context, spec command.Spec) (command.Result, error) {
 			seen[spec.Args[0]] = spec.Env
 			switch spec.Args[0] {
 			case "--version":
@@ -66,7 +67,7 @@ func TestClaudeProcessesDropTheHostSession(t *testing.T) {
 		for probe, id := range map[string]string{"status": "status-init", "skills": "init-skills"} {
 			script := harnesstest.NewScriptedIO(`{"type":"control_response","response":{"subtype":"success","request_id":"` + id + `","response":{}}}`)
 			driver := testDriver(script)
-			driver.runner = &fakeRunner{run: func(context.Context, command.Spec) (command.Result, error) {
+			driver.runner = &commandtest.Runner{RunFunc: func(context.Context, command.Spec) (command.Result, error) {
 				return command.Result{Stdout: "2.1.355 (Claude Code)"}, nil
 			}}
 			var overlay []string

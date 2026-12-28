@@ -9,7 +9,7 @@ import (
 	"time"
 
 	"github.com/atomicobject/rhizome/pkg/harness"
-	"github.com/mattn/go-sqlite3"
+	"github.com/atomicobject/rhizome/pkg/sqliteutil"
 )
 
 const eventPersistAttempts = 3
@@ -354,7 +354,7 @@ func (s *Service) persistAndPublish(ctx context.Context, event Event) error {
 			return nil
 		}
 		log.Printf("agent chat: persist event session_id=%q type=%q attempt=%d/%d: %v", event.SessionID, event.Type, attempt, eventPersistAttempts, err)
-		if attempt == eventPersistAttempts || !isTransientSQLiteError(err) {
+		if attempt == eventPersistAttempts || !sqliteutil.IsBusyOrLocked(err) {
 			break
 		}
 		timer := time.NewTimer(time.Duration(attempt) * 25 * time.Millisecond)
@@ -366,11 +366,6 @@ func (s *Service) persistAndPublish(ctx context.Context, event Event) error {
 		}
 	}
 	return err
-}
-
-func isTransientSQLiteError(err error) bool {
-	var sqliteErr sqlite3.Error
-	return errors.As(err, &sqliteErr) && (sqliteErr.Code == sqlite3.ErrBusy || sqliteErr.Code == sqlite3.ErrLocked)
 }
 
 // Hold the same publication lock for all transactions that append events.
@@ -471,7 +466,7 @@ func harnessName(kind harness.Kind) string {
 func (s *Service) writeEventsRetrying(write func() ([]Event, error)) error {
 	var err error
 	for attempt := 1; attempt <= eventPersistAttempts; attempt++ {
-		if err = s.writeEvents(write); err == nil || attempt == eventPersistAttempts || !isTransientSQLiteError(err) {
+		if err = s.writeEvents(write); err == nil || attempt == eventPersistAttempts || !sqliteutil.IsBusyOrLocked(err) {
 			return err
 		}
 		time.Sleep(time.Duration(attempt) * 25 * time.Millisecond)

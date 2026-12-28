@@ -60,7 +60,7 @@ func TestCodexTurnContextCancellationInterruptsAndCompletes(t *testing.T) {
 	require.Eventually(t, func() bool { return script.WriteCount() >= 4 }, time.Second, time.Millisecond)
 	script.Push(`{"jsonrpc":"2.0","id":3,"result":{"turn":{"id":"turn_1","status":"inProgress"}}}`)
 	script.Push(`{"jsonrpc":"2.0","method":"turn/started","params":{"threadId":"thr_1","turn":{"id":"turn_1","status":"inProgress"}}}`)
-	awaitEvent(t, session.Events(), harness.EventTurnStarted)
+	harnesstest.AwaitEvent(t, session.Events(), harness.EventTurnStarted)
 	cancel()
 	require.Eventually(t, func() bool { return containsMethod(script.Writes(), "turn/interrupt") }, time.Second, time.Millisecond)
 	script.Push(`{"jsonrpc":"2.0","method":"turn/completed","params":{"threadId":"thr_1","turn":{"id":"turn_1","status":"interrupted"}}}`)
@@ -82,7 +82,7 @@ func TestCodexTurnCancellationForceCloses(t *testing.T) {
 	require.Eventually(t, func() bool { return script.WriteCount() >= 4 }, time.Second, time.Millisecond)
 	script.Push(`{"jsonrpc":"2.0","id":3,"result":{"turn":{"id":"turn_1","status":"inProgress"}}}`)
 	script.Push(`{"jsonrpc":"2.0","method":"turn/started","params":{"threadId":"thr_1","turn":{"id":"turn_1","status":"inProgress"}}}`)
-	awaitEvent(t, session.Events(), harness.EventTurnStarted)
+	harnesstest.AwaitEvent(t, session.Events(), harness.EventTurnStarted)
 	cancel()
 	err = <-done
 	require.ErrorIs(t, err, harness.ErrTransportClosed)
@@ -102,7 +102,7 @@ func TestCodexEOFResolvesTurnAndApproval(t *testing.T) {
 			script.Push(`{"jsonrpc":"2.0","id":3,"result":{"turn":{"id":"turn_1","status":"inProgress"}}}`)
 			if withApproval {
 				script.Push(`{"jsonrpc":"2.0","id":99,"method":"item/commandExecution/requestApproval","params":{"threadId":"thr_1","turnId":"turn_1","itemId":"item","command":"go test"}}`)
-				awaitEvent(t, session.Events(), harness.EventApprovalRequested)
+				harnesstest.AwaitEvent(t, session.Events(), harness.EventApprovalRequested)
 			}
 			require.NoError(t, script.Close())
 			require.ErrorIs(t, <-done, harness.ErrTransportClosed)
@@ -176,7 +176,7 @@ func TestCodexRepliesToEveryServerRequestDuringRPCAndTurn(t *testing.T) {
 				approvalCount = 5
 			}
 			for range approvalCount {
-				event := awaitEvent(t, session.Events(), harness.EventApprovalRequested)
+				event := harnesstest.AwaitEvent(t, session.Events(), harness.EventApprovalRequested)
 				require.NotEmpty(t, event.Input)
 				sawLegacyCommand = sawLegacyCommand || event.Command == "go test"
 				sawLegacyPath = sawLegacyPath || len(event.Paths) == 1 && event.Paths[0] == "a.go"
@@ -213,7 +213,7 @@ func TestCodexStopRacesTurnOperations(t *testing.T) {
 	script.Push(`{"jsonrpc":"2.0","id":3,"result":{"turn":{"id":"turn_1","status":"inProgress"}}}`)
 	script.Push(`{"jsonrpc":"2.0","method":"turn/started","params":{"threadId":"thr_1","turn":{"id":"turn_1","status":"inProgress"}}}`)
 	script.Push(`{"jsonrpc":"2.0","id":99,"method":"item/commandExecution/requestApproval","params":{"threadId":"thr_1","turnId":"turn_1","itemId":"item","command":"go test"}}`)
-	event := awaitEvent(t, session.Events(), harness.EventApprovalRequested)
+	event := harnesstest.AwaitEvent(t, session.Events(), harness.EventApprovalRequested)
 	var wg sync.WaitGroup
 	wg.Add(3)
 	go func() { defer wg.Done(); _ = session.Respond(event.RequestID, harness.DecisionDeny) }()

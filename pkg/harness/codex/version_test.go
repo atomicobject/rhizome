@@ -8,16 +8,17 @@ import (
 	"github.com/atomicobject/rhizome/pkg/harness"
 	"github.com/atomicobject/rhizome/pkg/harness/harnesstest"
 	"github.com/atomicobject/rhizome/pkg/harness/internal/command"
+	"github.com/atomicobject/rhizome/pkg/harness/internal/commandtest"
 	"github.com/stretchr/testify/require"
 )
 
 func TestCanceledVersionProbeDoesNotPoisonCache(t *testing.T) {
 	calls := 0
-	runner := &fakeRunner{}
+	runner := &commandtest.Runner{}
 	driver := &Driver{runner: runner}
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
-	runner.run = func(ctx context.Context, _ command.Spec) (command.Result, error) {
+	runner.RunFunc = func(ctx context.Context, _ command.Spec) (command.Result, error) {
 		calls++
 		if calls == 1 {
 			cancel()
@@ -39,18 +40,18 @@ func TestCanceledVersionProbeDoesNotPoisonCache(t *testing.T) {
 }
 
 func TestVersionProbeCachesCompletedFailure(t *testing.T) {
-	runner := &fakeRunner{results: []command.Result{{ExitCode: 7, Stderr: "version unavailable"}}}
+	runner := &commandtest.Runner{Results: []command.Result{{ExitCode: 7, Stderr: "version unavailable"}}}
 	driver := &Driver{runner: runner}
 	for i := 0; i < 2; i++ {
 		_, err := driver.checkedVersion(context.Background(), "fake-version")
 		require.ErrorIs(t, err, harness.ErrCommandFailed)
 		require.Contains(t, err.Error(), "version unavailable")
 	}
-	require.Len(t, runner.commands, 1)
+	require.Len(t, runner.Commands, 1)
 }
 
 func TestForgetVersionSeesAnUpgradedCLI(t *testing.T) {
-	runner := &fakeRunner{results: []command.Result{{Stdout: "0.140.0"}, {Stdout: "0.154.0"}}}
+	runner := &commandtest.Runner{Results: []command.Result{{Stdout: "0.140.0"}, {Stdout: "0.154.0"}}}
 	driver := &Driver{runner: runner}
 	_, err := driver.checkedVersion(context.Background(), "fake-version")
 	require.ErrorIs(t, err, harness.ErrInitialize)

@@ -72,7 +72,7 @@ func TestClaudeTurnContextCancellationInterruptsAndCompletes(t *testing.T) {
 	go func() { done <- session.SendTurn(ctx, "wait") }()
 	require.Eventually(t, func() bool { return script.WriteCount() >= 2 }, time.Second, time.Millisecond)
 	script.Push(`{"type":"stream_event","event":{"type":"message_start"},"session_id":"sid"}`)
-	awaitEvent(t, session.Events(), harness.EventTurnStarted)
+	harnesstest.AwaitEvent(t, session.Events(), harness.EventTurnStarted)
 	cancel()
 	require.Eventually(t, func() bool { return script.WriteCount() >= 3 }, time.Second, time.Millisecond)
 	script.Push(resultMessage("interrupted", false))
@@ -93,7 +93,7 @@ func TestClaudeTurnCancellationForceCloses(t *testing.T) {
 	go func() { done <- session.SendTurn(ctx, "wait") }()
 	require.Eventually(t, func() bool { return script.WriteCount() >= 2 }, time.Second, time.Millisecond)
 	script.Push(`{"type":"stream_event","event":{"type":"message_start"},"session_id":"sid"}`)
-	awaitEvent(t, session.Events(), harness.EventTurnStarted)
+	harnesstest.AwaitEvent(t, session.Events(), harness.EventTurnStarted)
 	cancel()
 	err = <-done
 	require.ErrorIs(t, err, harness.ErrTransportClosed)
@@ -112,7 +112,7 @@ func TestClaudeEOFResolvesTurnAndApproval(t *testing.T) {
 			require.Eventually(t, func() bool { return script.WriteCount() >= 2 }, time.Second, time.Millisecond)
 			if withApproval {
 				script.Push(`{"type":"control_request","request_id":"req","request":{"subtype":"can_use_tool","tool_name":"Bash","input":{"command":"go test"}},"session_id":"sid"}`)
-				event := awaitEvent(t, session.Events(), harness.EventApprovalRequested)
+				event := harnesstest.AwaitEvent(t, session.Events(), harness.EventApprovalRequested)
 				require.NotEmpty(t, event.Input)
 			}
 			require.NoError(t, script.Close())
@@ -135,7 +135,7 @@ func TestClaudeControlCancelResolvesApproval(t *testing.T) {
 	go func() { done <- session.SendTurn(context.Background(), "wait") }()
 	require.Eventually(t, func() bool { return script.WriteCount() >= 2 }, time.Second, time.Millisecond)
 	script.Push(`{"type":"control_request","request_id":"req","request":{"subtype":"can_use_tool","tool_name":"Bash","input":{"command":"go test"}},"session_id":"sid"}`)
-	awaitEvent(t, session.Events(), harness.EventApprovalRequested)
+	harnesstest.AwaitEvent(t, session.Events(), harness.EventApprovalRequested)
 	script.Push(`{"type":"control_cancel_request","request_id":"req","session_id":"sid"}`)
 	require.Eventually(t, func() bool {
 		for _, event := range drainAvailable(session.Events()) {
@@ -159,7 +159,7 @@ func TestClaudeDoesNotDowngradeAllowForSession(t *testing.T) {
 	go func() { done <- session.SendTurn(context.Background(), "wait") }()
 	require.Eventually(t, func() bool { return script.WriteCount() >= 2 }, time.Second, time.Millisecond)
 	script.Push(`{"type":"control_request","request_id":"req","request":{"subtype":"can_use_tool","tool_name":"Bash","input":{"command":"go test"}},"session_id":"sid"}`)
-	event := awaitEvent(t, session.Events(), harness.EventApprovalRequested)
+	event := harnesstest.AwaitEvent(t, session.Events(), harness.EventApprovalRequested)
 	require.False(t, event.AllowForSession)
 	require.Error(t, session.Respond("req", harness.DecisionAllowForSession))
 	require.NoError(t, session.Respond("req", harness.DecisionDeny))
@@ -188,7 +188,7 @@ func TestClaudeStopRacesTurnOperations(t *testing.T) {
 	require.Eventually(t, func() bool { return script.WriteCount() >= 2 }, time.Second, time.Millisecond)
 	script.Push(`{"type":"stream_event","event":{"type":"message_start"},"session_id":"sid"}`)
 	script.Push(`{"type":"control_request","request_id":"req","request":{"subtype":"can_use_tool","tool_name":"Bash","input":{"command":"go test"}},"session_id":"sid"}`)
-	awaitEvent(t, session.Events(), harness.EventApprovalRequested)
+	harnesstest.AwaitEvent(t, session.Events(), harness.EventApprovalRequested)
 	var wg sync.WaitGroup
 	wg.Add(3)
 	go func() { defer wg.Done(); _ = session.Respond("req", harness.DecisionDeny) }()

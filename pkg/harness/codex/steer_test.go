@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"github.com/atomicobject/rhizome/pkg/harness"
+	"github.com/atomicobject/rhizome/pkg/harness/harnesstest"
 	"github.com/stretchr/testify/require"
 )
 
@@ -34,7 +35,7 @@ func TestSteerReachesTheRunningTurnAndIsReadOnceRecorded(t *testing.T) {
 	go func() { done <- session.SendTurn(context.Background(), "work") }()
 	require.Eventually(t, func() bool { return containsMethod(script.Writes(), "turn/start") }, time.Second, time.Millisecond)
 	script.Push(`{"jsonrpc":"2.0","method":"turn/started","params":{"threadId":"thr_1","turn":{"id":"turn_1","status":"inProgress"}}}`)
-	awaitEvent(t, session.Events(), harness.EventTurnStarted)
+	harnesstest.AwaitEvent(t, session.Events(), harness.EventTurnStarted)
 
 	steered := make(chan error, 1)
 	go func() { steered <- steerer.Steer(context.Background(), "s1", "also this") }()
@@ -48,12 +49,12 @@ func TestSteerReachesTheRunningTurnAndIsReadOnceRecorded(t *testing.T) {
 	defer cancel()
 	require.ErrorIs(t, steerer.Steer(timeout, "s0", "unanswered"), harness.ErrTimeout)
 	script.Push(`{"jsonrpc":"2.0","method":"item/started","params":{"threadId":"thr_1","turnId":"turn_1","item":{"type":"userMessage","id":"u0","clientId":"s0","content":[]}}}`)
-	require.Equal(t, "s0", awaitEvent(t, session.Events(), harness.EventSteer).ItemID)
+	require.Equal(t, "s0", harnesstest.AwaitEvent(t, session.Events(), harness.EventSteer).ItemID)
 	// Codex records the steer before it answers the request.
 	script.Push(`{"jsonrpc":"2.0","method":"item/started","params":{"threadId":"thr_1","turnId":"turn_1","item":{"type":"userMessage","id":"u1","clientId":"s1","content":[]}}}`)
 	script.Push(`{"jsonrpc":"2.0","id":` + string(request.ID) + `,"result":{"turnId":"turn_1"}}`)
 	require.NoError(t, <-steered)
-	read := awaitEvent(t, session.Events(), harness.EventSteer)
+	read := harnesstest.AwaitEvent(t, session.Events(), harness.EventSteer)
 	require.Equal(t, "s1", read.ItemID)
 	require.Equal(t, harness.PhaseCompleted, read.Phase)
 
@@ -73,7 +74,7 @@ func TestSteerCodexRefusesIsRefusedAndNeverRead(t *testing.T) {
 	go func() { done <- session.SendTurn(context.Background(), "work") }()
 	require.Eventually(t, func() bool { return containsMethod(script.Writes(), "turn/start") }, time.Second, time.Millisecond)
 	script.Push(`{"jsonrpc":"2.0","method":"turn/started","params":{"threadId":"thr_1","turn":{"id":"turn_1","status":"inProgress"}}}`)
-	awaitEvent(t, session.Events(), harness.EventTurnStarted)
+	harnesstest.AwaitEvent(t, session.Events(), harness.EventTurnStarted)
 
 	steered := make(chan error, 1)
 	go func() { steered <- session.(harness.Steerer).Steer(context.Background(), "s1", "redirect") }()

@@ -50,10 +50,6 @@ func openRegular(path string, flags int) (*os.File, error) {
 	return os.OpenFile(path, flags, 0o600)
 }
 
-func (r *Recorder) withGuard(fn func() error) error {
-	return r.withGuardWait(0, fn)
-}
-
 func (r *Recorder) withGuardWait(wait time.Duration, fn func() error) error {
 	if err := ensureDirectories(r.dir); err != nil {
 		return err

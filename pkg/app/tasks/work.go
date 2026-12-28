@@ -348,7 +348,7 @@ func (s *Service) removable(ctx context.Context, branch, dir string) error {
 	if parent := filepath.Dir(dir); parent != filepath.Join(s.stateDir, "worktrees") && parent != filepath.Join(s.stateDir, "tests") {
 		return refused("is not a worktree Rhizome made")
 	}
-	for _, keep := range []string{s.opts.Repo.MainCheckout, s.hostCheckout(), s.opts.Checkout} {
+	for _, keep := range []string{s.opts.Repo.MainCheckout, s.taskCheckout(), s.opts.Checkout} {
 		if keep != "" && holds(dir, keep) {
 			return refused("is or holds the checkout " + keep)
 		}

@@ -115,11 +115,7 @@ func (b *outcomeEvidenceBuffer) add(candidate outcomeEvidenceEvent) {
 		mergeOutcomeEvidenceEvent(&b.events[idx], clean)
 		return
 	}
-	limit := b.limit
-	if limit <= 0 {
-		limit = maxBufferedOutcomeEvents
-	}
-	if len(b.events) >= limit {
+	if len(b.events) >= b.limit {
 		worstIdx, worstPriority := -1, outcomeKindPriority(clean.Kind)
 		for i := len(b.events) - 1; i >= 0; i-- {
 			if p := outcomeKindPriority(b.events[i].Kind); p > worstPriority {
@@ -146,7 +142,7 @@ func (b *outcomeEvidenceBuffer) add(candidate outcomeEvidenceEvent) {
 		return
 	}
 	if b.byKey == nil {
-		b.byKey = make(map[string]int, min(limit, 16))
+		b.byKey = make(map[string]int, min(b.limit, 16))
 	}
 	b.byKey[key] = len(b.events)
 	b.events = append(b.events, clean)

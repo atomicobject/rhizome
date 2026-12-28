@@ -12,6 +12,7 @@ import (
 	"github.com/atomicobject/rhizome/pkg/harness"
 	"github.com/atomicobject/rhizome/pkg/harness/harnesstest"
 	"github.com/atomicobject/rhizome/pkg/harness/internal/command"
+	"github.com/atomicobject/rhizome/pkg/harness/internal/commandtest"
 	"github.com/atomicobject/rhizome/pkg/vault/version"
 	"github.com/stretchr/testify/require"
 )
@@ -33,7 +34,7 @@ func generateDriver(t *testing.T, script *harnesstest.ScriptedIO, version string
 	launch := &generateLaunch{}
 	return &Driver{
 		binary: "codex",
-		runner: &fakeRunner{results: []command.Result{{Stdout: "codex-cli " + version}}},
+		runner: &commandtest.Runner{Results: []command.Result{{Stdout: "codex-cli " + version}}},
 		start: func(_ context.Context, _ string, args []string, cwd string, env []string) (transport, error) {
 			launch.args, launch.cwd = args, cwd
 			catalog, err := os.ReadFile(filepath.Join(cwd, "models.json"))
