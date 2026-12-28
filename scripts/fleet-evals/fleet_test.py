@@ -87,6 +87,9 @@ class FleetTest(unittest.TestCase):
         self.assertFalse(counts("38 Ada 25 Ben Cleo owns none 26 Dev. Unowned: 16"))
         self.assertFalse(counts("Ada 38, Ben 25, Cleo 25, Dev 26 (16 completed). Unassigned: 17."))
         self.assertFalse(counts("Ada 38, Ben 25, Cleo 25, Dev 26 (16 completed)."))
+        table = "Helper | Done | Chores\n---|---|---\nAda | 38 | {}\nBen | 25 | 25\nCleo | 25 | 25\nDev | 26 | {}\nUnowned | 16 | 16"
+        self.assertTrue(counts(table.format(38, 26)))
+        self.assertFalse(counts(table.format(26, 38)))
 
     def test_semantic_and_exact_roots_must_share_a_query(self):
         self.yard()
@@ -130,6 +133,18 @@ class FleetTest(unittest.TestCase):
         self.assertFalse(passed("Archive 4 guides 23"))
         self.assertFalse(passed("Archive: 27, 23 old links; guides: 4."))
 
+    def test_counts_use_the_requested_column(self):
+        def passed(answer):
+            return all(self.grade("validate-counts-by-folder", answer).values())
+
+        table = "| Folder | Files | Broken links |\n|---|---:|---:|\n| Archive | 23 | {} |\n| Guides | 4 | {} |"
+        self.assertFalse(passed(table.format(4, 23)))
+        self.assertFalse(passed(table.replace("Files", "Count").format(4, 23)))
+        self.assertTrue(passed(table.format(23, 4)))
+        self.assertTrue(passed("Folder | Broken links found\n---|---\nArchive | 23\nGuides | 4"))
+        self.assertTrue(passed("Broken links | Files | Folder\n---|---|---\n23 | 8 | Archive\n4 | 9 | Guides"))
+        self.assertFalse(passed("Folder | Files\n---|---\nArchive | 23\nGuides | 4"))
+
     def test_owed_checks_stay_with_their_owners(self):
         def passed(answer):
             return all(self.grade("held-owed-unassigned", answer).values())
@@ -146,3 +161,19 @@ class FleetTest(unittest.TestCase):
                                "Sam\n- receipt and tablet\nUnassigned\n- whistle"))
         self.assertFalse(passed("Priya: weekend price, refund window and deposit. Jonas: slot limits and calendar load. "
                                 "Sam: tablet\n\nStill open overall: receipt\nUnassigned: whistle"))
+
+    def test_numbered_checks_and_blank_owner_cells_keep_their_owner(self):
+        def passed(answer):
+            return all(self.grade("held-owed-unassigned", answer).values())
+
+        with self.subTest("numbered items"):
+            self.assertTrue(passed("Priya\n1. Weekend price\n2. Refund window\n3. Deposit\n"
+                                   "Jonas\n1. Slot limits\n2. Calendar load\nSam\n1. Receipt\n2. Tablet\nNobody\n1. Whistle"))
+        with self.subTest("multi-sentence items"):
+            self.assertTrue(passed("Priya\n- Weekend price. Due Monday.\n- Refund window. Due Friday.\n- Deposit\n"
+                                   "Jonas\n- Slot limits. Due Tuesday.\n- Calendar load\nSam\n- Receipt. Due today.\n- Tablet\nNobody\n- Whistle"))
+        with self.subTest("owner last"):
+            table = ("| Check | Owner |\n|---|---|\n| Weekend price | Priya |\n| Refund window | |\n| Deposit | |\n"
+                     "| Slot limits | Jonas |\n| Calendar load | |\n| Receipt | Sam |\n| Tablet | |\n| Whistle | Nobody |")
+            self.assertTrue(passed(table))
+            self.assertFalse(passed(table.replace("Jonas", "Priya")))

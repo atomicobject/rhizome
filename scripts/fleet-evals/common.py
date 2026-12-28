@@ -72,6 +72,32 @@ def number(run, value):
     return any(re.search(rf"(?<![\w.,]){form}(?!\w|[.,]\d)", run.answer, re.I) for form in forms)
 
 
+def answer_columns(text, key, value):
+    columns = None
+    lines = []
+    for line in text.splitlines():
+        if "|" not in line:
+            columns = None
+            lines.append(line)
+            continue
+        cells = [s.strip() for s in line.split("|")]
+        headings = [s.strip("*_` ").casefold() for s in cells]
+        label = next((i for i, h in enumerate(headings) if re.fullmatch(key, h)), None)
+        if label is not None:
+            field = next((i for i, h in enumerate(headings) if re.match(value, h)), None)
+            if field is None and sum(map(bool, headings)) == 2:
+                field = next((i for i, h in enumerate(headings) if h in {"#", "count"}), None)
+            columns = label, field
+            continue
+        if columns is not None:
+            label, field = columns
+            if field is None or max(label, field) >= len(cells):
+                continue
+            line = f"| {cells[label]} | {cells[field]} |"
+        lines.append(line)
+    return "\n".join(lines)
+
+
 def paired_counts(text, expected):
     """Match adjacent labels and numbers in one consistent order, within rows or clauses."""
     labels = "|".join(re.escape(name.casefold()) for name in expected)
@@ -92,7 +118,8 @@ def owned_counts(run, *, require_unowned=False):
     unowned = counts.pop("", 0)
     counts = {owner.split()[0]: n for owner, n in counts.items()}
     label = r"\b(?:unowned|nobody|no one|no owner|unassigned|not assigned|without an owner)\b"
-    text = re.sub(r"\bof (the )?\d+|(?<=\d)/\d+|\d+(?:\.\d+)? ?%", "", run.answer)
+    text = answer_columns(run.answer, r"owner|helper|person|name", r"(?:total |# |number of )?chores?\b")
+    text = re.sub(r"\bof (the )?\d+|(?<=\d)/\d+|\d+(?:\.\d+)? ?%", "", text)
     if not paired_counts(re.sub(label, "\n", text, flags=re.I), counts):
         return False
 
@@ -157,4 +184,4 @@ def spent(run):
     return sum(len(c["output"]) for c in run.calls)
 
 
-__all__ = ["paired_counts", "checked_only", "clean", "refused", "source_reads", "unescape", "names_all", "number", "owned_counts", "field", "notes", "title", "spent", "json", "re"]
+__all__ = ["answer_columns", "paired_counts", "checked_only", "clean", "refused", "source_reads", "unescape", "names_all", "number", "owned_counts", "field", "notes", "title", "spent", "json", "re"]
