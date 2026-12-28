@@ -945,6 +945,25 @@ func (s *Server) stageOntologyEditSessionResponse(ctx context.Context, sessionID
 	if err != nil {
 		return OntologyEditSessionResponse{}, err
 	}
+	incomingNarrativePrev := make(map[string]string)
+	for _, op := range canonicalOps {
+		if strings.TrimSpace(op.Kind) == "setNarrative" {
+			if id := strings.TrimSpace(op.ID); id != "" && strings.TrimSpace(op.PreviousMarkdown) != "" {
+				incomingNarrativePrev[id] = op.PreviousMarkdown
+			}
+		}
+	}
+	if session.Editor != nil {
+		existingByID := make(map[string]OntologyEditOp, len(session.Ops))
+		for _, op := range session.Ops {
+			if id := strings.TrimSpace(op.ID); id != "" {
+				existingByID[id] = op
+			}
+		}
+		if err := mapStagedNarrativeRangesToBase(ctx, session.Editor, canonicalOps, existingByID, session.NarrativeLastPrevious); err != nil {
+			return OntologyEditSessionResponse{}, err
+		}
+	}
 	candidateOps := canonicalOps
 	if !req.Replace {
 		candidateOps = append(cloneOntologyEditOps(session.Ops), canonicalOps...)
@@ -975,6 +994,7 @@ func (s *Server) stageOntologyEditSessionResponse(ctx context.Context, sessionID
 		}
 	}
 	session.Ops = cloneOntologyEditOps(effectiveOps)
+	session.NarrativeLastPrevious = nextNarrativeLastPrevious(effectiveOps, session.NarrativeLastPrevious, incomingNarrativePrev)
 	session.Editor = editor
 	session.Rebased = false
 	session.StalePaths = nil
@@ -1236,6 +1256,7 @@ func (s *Server) commitOntologyEditSessionLocked(ctx context.Context, session *o
 		}
 	}
 	session.Ops = nil
+	session.NarrativeLastPrevious = nil
 	session.Editor = s.newOntologyEditSession(defs.schema)
 	session.Rebased = false
 	session.StalePaths = nil

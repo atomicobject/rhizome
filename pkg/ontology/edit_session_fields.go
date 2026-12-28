@@ -27,7 +27,7 @@ func (op removeBlockIDOp) notePath() string { return op.Ref.NotePath }
 func (op rewriteFileOp) notePath() string { return op.NotePathValue }
 
 func (op rewriteFileOp) apply(state *documentState) error {
-	state.setContent(op.NewContent)
+	state.applyOpaqueContent(op.NewContent)
 	return nil
 }
 
@@ -38,7 +38,7 @@ func (op transformFileOp) apply(state *documentState) error {
 	if err != nil {
 		return err
 	}
-	state.setContent(updated)
+	state.applyOpaqueContent(updated)
 	return nil
 }
 
@@ -58,14 +58,14 @@ func (op setFieldOp) apply(state *documentState) error {
 			if err != nil {
 				return err
 			}
-			state.setContent(updated)
+			state.applyFrontmatterContent(updated)
 			return nil
 		}
 		updated, err := setFrontmatterField(state.content, &ontoschema.Field{Name: op.Field, Source: op.Field, Kind: ontoschema.FieldKindScalar, TypeName: "String", List: true}, op.Values, false)
 		if err != nil {
 			return err
 		}
-		state.setContent(updated)
+		state.applyFrontmatterContent(updated)
 		return nil
 	}
 	snapshot, projection, err := projectState(state, op.Ref)
@@ -77,46 +77,45 @@ func (op setFieldOp) apply(state *documentState) error {
 		return err
 	}
 	if strings.EqualFold(op.Field, "title") {
-		updated, err := setNodeTitleField(snapshot, projection, op.Values)
-		if err != nil {
-			return err
-		}
-		state.setContent(updated)
-		return nil
+		return applyNodeTitleField(state, snapshot, projection, op.Values)
 	}
 	if op.Unset {
-		var updated string
 		switch {
 		case field.SourceKind == ontoschema.FieldSourceCheckbox:
-			updated, err = setCheckboxField(snapshot, projection, field, []string{"false"})
+			return applyCheckboxField(state, snapshot, projection, field, []string{"false"})
 		case projection.Ref.Kind == NodeKindNote && field.SourceKind == ontoschema.FieldSourceFrontmatter:
-			updated, err = unsetFrontmatterField(state.content, field)
+			updated, err := unsetFrontmatterField(state.content, field)
+			if err != nil {
+				return err
+			}
+			state.applyFrontmatterContent(updated)
+			return nil
 		case field.SourceKind == ontoschema.FieldSourceInline:
-			updated, err = unsetInlineField(snapshot, projection, field)
+			edits, err := unsetInlineFieldEdits(snapshot, projection, field)
+			if err != nil {
+				return err
+			}
+			state.applyEditsReverse(edits)
+			return nil
 		default:
-			err = fmt.Errorf("%w: unsupported field target %s", errUnsupportedTarget, op.Field)
+			return fmt.Errorf("%w: unsupported field target %s", errUnsupportedTarget, op.Field)
 		}
-		if err != nil {
-			return err
-		}
-		state.setContent(updated)
-		return nil
 	}
 	if field.SourceKind == ontoschema.FieldSourceCheckbox {
-		updated, err := setCheckboxField(snapshot, projection, field, op.Values)
-		if err != nil {
-			return err
-		}
-		state.setContent(updated)
-		return nil
+		return applyCheckboxField(state, snapshot, projection, field, op.Values)
 	}
 	if projection.Ref.Kind == NodeKindEmbedded && embeddedNodeNeedsBlockID(snapshot, projection) {
-		updated, _, err := EnsureBlockIDInSnapshot(snapshot, projection, "")
+		edit, blockID, changed, err := ensureBlockIDEditInSnapshot(snapshot, projection, "")
 		if err != nil {
 			return err
 		}
-		state.setContent(updated)
+		if changed {
+			state.applyRangeEdit(edit.r, edit.replacement)
+		}
 		updatedRef := op.Ref
+		if strings.TrimSpace(blockID) != "" {
+			updatedRef.Fragment = "^" + strings.TrimPrefix(strings.TrimSpace(blockID), "^")
+		}
 		updatedRef.NodeID = ""
 		updatedRef.Structural = ""
 		updatedRef.StartByte = 0
@@ -126,20 +125,24 @@ func (op setFieldOp) apply(state *documentState) error {
 			return err
 		}
 	}
-	var updated string
 	switch {
 	case projection.Ref.Kind == NodeKindNote && field.SourceKind == ontoschema.FieldSourceFrontmatter:
-		updated, err = setFrontmatterField(state.content, field, op.Values, op.IsLinks)
+		updated, err := setFrontmatterField(state.content, field, op.Values, op.IsLinks)
+		if err != nil {
+			return err
+		}
+		state.applyFrontmatterContent(updated)
+		return nil
 	case field.SourceKind == ontoschema.FieldSourceInline:
-		updated, err = setInlineField(snapshot, projection, field, op.Values)
+		edits, err := inlineFieldEdits(snapshot, projection, field, op.Values)
+		if err != nil {
+			return err
+		}
+		state.applyEditsReverse(edits)
+		return nil
 	default:
-		err = fmt.Errorf("%w: unsupported field target %s", errUnsupportedTarget, op.Field)
+		return fmt.Errorf("%w: unsupported field target %s", errUnsupportedTarget, op.Field)
 	}
-	if err != nil {
-		return err
-	}
-	state.setContent(updated)
-	return nil
 }
 
 func fieldSupportsValueList(field *ontoschema.Field) bool {
@@ -202,38 +205,60 @@ func validateSetFieldOperation(projection *NodeProjection, op setFieldOp, schema
 	return field, nil
 }
 
-func setNodeTitleField(snapshot *DocumentSnapshot, projection *NodeProjection, values []string) (string, error) {
+func applyNodeTitleField(state *documentState, snapshot *DocumentSnapshot, projection *NodeProjection, values []string) error {
 	if snapshot == nil || projection == nil {
-		return "", fmt.Errorf("%w: title projection is required", errMissingNode)
+		return fmt.Errorf("%w: title projection is required", errMissingNode)
 	}
 	if len(values) != 1 {
-		return "", fmt.Errorf("%w: title expects one value", errUnsupportedTarget)
+		return fmt.Errorf("%w: title expects one value", errUnsupportedTarget)
 	}
 	value := oneLineTitleValue(values[0])
 	switch projection.Ref.Kind {
 	case NodeKindNote:
 		if _, ok := snapshot.Frontmatter["title"]; ok || snapshot.FrontmatterRange.Len() > 0 {
-			return setFrontmatterField(snapshot.Content, &ontoschema.Field{Name: "title", Source: "title", SourceKind: ontoschema.FieldSourceFrontmatter, TypeName: "String"}, []string{value}, false)
-		}
-		return setNotePrimaryHeadingTitle(snapshot, value)
-	case NodeKindSection:
-		return setSectionHeadingTitle(snapshot, projection, value)
-	case NodeKindEmbedded:
-		if span := snapshot.SourceSpansByID[projection.Ref.NodeID]; span != nil {
-			if span.Shape == ontoschema.EmbeddedSourceShapeSection {
-				return setSectionHeadingTitle(snapshot, projection, value)
+			updated, err := setFrontmatterField(snapshot.Content, &ontoschema.Field{Name: "title", Source: "title", SourceKind: ontoschema.FieldSourceFrontmatter, TypeName: "String"}, []string{value}, false)
+			if err != nil {
+				return err
 			}
-			return setSourceSpanTitleField(snapshot, projection, value)
+			state.applyFrontmatterContent(updated)
+			return nil
 		}
-		return setSectionHeadingTitle(snapshot, projection, value)
+		edit, err := notePrimaryHeadingTitleEdit(snapshot, value)
+		if err != nil {
+			return err
+		}
+		state.applyRangeEdit(edit.r, edit.replacement)
+		return nil
+	case NodeKindSection:
+		edit, err := sectionHeadingTitleEdit(snapshot, projection, value)
+		if err != nil {
+			return err
+		}
+		state.applyRangeEdit(edit.r, edit.replacement)
+		return nil
+	case NodeKindEmbedded:
+		if span := snapshot.SourceSpansByID[projection.Ref.NodeID]; span != nil && span.Shape != ontoschema.EmbeddedSourceShapeSection {
+			edit, err := sourceSpanTitleFieldEdit(snapshot, projection, value)
+			if err != nil {
+				return err
+			}
+			state.applyRangeEdit(edit.r, edit.replacement)
+			return nil
+		}
+		edit, err := sectionHeadingTitleEdit(snapshot, projection, value)
+		if err != nil {
+			return err
+		}
+		state.applyRangeEdit(edit.r, edit.replacement)
+		return nil
 	default:
-		return "", fmt.Errorf("%w: unsupported title target %s", errUnsupportedTarget, projection.Ref.String())
+		return fmt.Errorf("%w: unsupported title target %s", errUnsupportedTarget, projection.Ref.String())
 	}
 }
 
-func setNotePrimaryHeadingTitle(snapshot *DocumentSnapshot, value string) (string, error) {
+func notePrimaryHeadingTitleEdit(snapshot *DocumentSnapshot, value string) (contentEdit, error) {
 	if snapshot == nil {
-		return "", fmt.Errorf("%w: title projection is required", errMissingNode)
+		return contentEdit{}, fmt.Errorf("%w: title projection is required", errMissingNode)
 	}
 	h1s := make([]*SectionNode, 0, 1)
 	for _, node := range snapshot.Sections {
@@ -242,24 +267,24 @@ func setNotePrimaryHeadingTitle(snapshot *DocumentSnapshot, value string) (strin
 		}
 	}
 	if len(h1s) != 1 {
-		return "", fmt.Errorf("%w: note title requires title frontmatter or one H1", errUnsupportedTarget)
+		return contentEdit{}, fmt.Errorf("%w: note title requires title frontmatter or one H1", errUnsupportedTarget)
 	}
-	return replaceHeadingLineTitle(snapshot.Content, h1s[0].StartByte, value)
+	return replaceHeadingLineTitleEdit(snapshot.Content, h1s[0].StartByte, value)
 }
 
-func setSectionHeadingTitle(snapshot *DocumentSnapshot, projection *NodeProjection, value string) (string, error) {
+func sectionHeadingTitleEdit(snapshot *DocumentSnapshot, projection *NodeProjection, value string) (contentEdit, error) {
 	if snapshot == nil || projection == nil {
-		return "", fmt.Errorf("%w: title projection is required", errMissingNode)
+		return contentEdit{}, fmt.Errorf("%w: title projection is required", errMissingNode)
 	}
 	if node := snapshot.SectionsByID[projection.Ref.NodeID]; node != nil {
-		return replaceHeadingLineTitle(snapshot.Content, node.StartByte, value)
+		return replaceHeadingLineTitleEdit(snapshot.Content, node.StartByte, value)
 	}
-	return "", fmt.Errorf("%w: heading title not found for %s", errMissingNode, projection.Ref.String())
+	return contentEdit{}, fmt.Errorf("%w: heading title not found for %s", errMissingNode, projection.Ref.String())
 }
 
-func replaceHeadingLineTitle(content string, lineStart int, value string) (string, error) {
+func replaceHeadingLineTitleEdit(content string, lineStart int, value string) (contentEdit, error) {
 	if lineStart < 0 || lineStart >= len(content) {
-		return "", fmt.Errorf("%w: invalid heading title range", errCollectionDrift)
+		return contentEdit{}, fmt.Errorf("%w: invalid heading title range", errCollectionDrift)
 	}
 	lineEnd := len(content)
 	if nextLine := strings.IndexByte(content[lineStart:], '\n'); nextLine >= 0 {
@@ -275,7 +300,7 @@ func replaceHeadingLineTitle(content string, lineStart int, value string) (strin
 		hashes++
 	}
 	if hashes == leading || hashes-leading > 6 {
-		return "", fmt.Errorf("%w: target line is not a heading", errUnsupportedTarget)
+		return contentEdit{}, fmt.Errorf("%w: target line is not a heading", errUnsupportedTarget)
 	}
 	titleStart := hashes
 	for titleStart < len(line) && (line[titleStart] == ' ' || line[titleStart] == '\t') {
@@ -285,7 +310,7 @@ func replaceHeadingLineTitle(content string, lineStart int, value string) (strin
 	if titleEnd < titleStart {
 		titleEnd = titleStart
 	}
-	return replaceRange(content, ByteRange{Start: lineStart + titleStart, End: lineStart + titleEnd}, value), nil
+	return contentEdit{r: ByteRange{Start: lineStart + titleStart, End: lineStart + titleEnd}, replacement: value}, nil
 }
 
 func trimHeadingTitleEnd(line string, start, end int) int {
@@ -303,55 +328,52 @@ func trimHeadingTitleEnd(line string, start, end int) int {
 	return end
 }
 
-func setSourceSpanTitleField(snapshot *DocumentSnapshot, projection *NodeProjection, value string) (string, error) {
+func sourceSpanTitleFieldEdit(snapshot *DocumentSnapshot, projection *NodeProjection, value string) (contentEdit, error) {
 	span := snapshot.SourceSpansByID[projection.Ref.NodeID]
 	if span == nil || (span.Shape != ontoschema.EmbeddedSourceShapeCheckboxItem && span.Shape != ontoschema.EmbeddedSourceShapeListItem) {
-		return "", fmt.Errorf("%w: unsupported title target %s", errUnsupportedTarget, projection.Ref.String())
+		return contentEdit{}, fmt.Errorf("%w: unsupported title target %s", errUnsupportedTarget, projection.Ref.String())
 	}
 	if !span.ContentRange.Valid(len(snapshot.Content)) || span.ContentRange.Len() == 0 {
-		return "", fmt.Errorf("%w: invalid title range for %s", errCollectionDrift, projection.Ref.String())
+		return contentEdit{}, fmt.Errorf("%w: invalid title range for %s", errCollectionDrift, projection.Ref.String())
 	}
-	edit, err := sourceSpanTitleEdit(snapshot, span, value)
-	if err != nil {
-		return "", err
-	}
-	return replaceRange(snapshot.Content, edit.r, edit.replacement), nil
+	return sourceSpanTitleEdit(snapshot, span, value)
 }
 
 func oneLineTitleValue(value string) string {
 	return strings.Join(strings.Fields(strings.ReplaceAll(value, "\n", " ")), " ")
 }
 
-func setCheckboxField(snapshot *DocumentSnapshot, projection *NodeProjection, field *ontoschema.Field, values []string) (string, error) {
+func applyCheckboxField(state *documentState, snapshot *DocumentSnapshot, projection *NodeProjection, field *ontoschema.Field, values []string) error {
 	if snapshot == nil || projection == nil || field == nil {
-		return "", fmt.Errorf("%w: checkbox projection is required", errMissingNode)
+		return fmt.Errorf("%w: checkbox projection is required", errMissingNode)
 	}
 	if field.TypeName != "Boolean" || field.List {
-		return "", fmt.Errorf("%w: checkbox field %s must be a singular Boolean", errUnsupportedTarget, field.Name)
+		return fmt.Errorf("%w: checkbox field %s must be a singular Boolean", errUnsupportedTarget, field.Name)
 	}
 	if len(values) != 1 {
-		return "", fmt.Errorf("%w: checkbox field %s expects one value", errUnsupportedTarget, field.Name)
+		return fmt.Errorf("%w: checkbox field %s expects one value", errUnsupportedTarget, field.Name)
 	}
 	desired, err := parseCheckboxEditValue(values[0])
 	if err != nil {
-		return "", err
+		return err
 	}
 	span := snapshot.SourceSpansByID[projection.Ref.NodeID]
 	if span == nil || span.Shape != ontoschema.EmbeddedSourceShapeCheckboxItem || span.Checkbox == nil {
-		return "", fmt.Errorf("%w: %s is not a checkbox item", errUnsupportedTarget, projection.Ref.String())
+		return fmt.Errorf("%w: %s is not a checkbox item", errUnsupportedTarget, projection.Ref.String())
 	}
 	r := span.Checkbox.TokenRange
 	if !r.Valid(len(snapshot.Content)) || r.Len() != len("[ ]") {
-		return "", fmt.Errorf("%w: invalid checkbox token range for %s", errCollectionDrift, projection.Ref.String())
+		return fmt.Errorf("%w: invalid checkbox token range for %s", errCollectionDrift, projection.Ref.String())
 	}
 	if span.Checkbox.Checked == desired {
-		return snapshot.Content, nil
+		return nil
 	}
 	token := "[ ]"
 	if desired {
 		token = "[x]"
 	}
-	return replaceRange(snapshot.Content, r, token), nil
+	state.applyRangeEdit(r, token)
+	return nil
 }
 
 func parseCheckboxEditValue(value string) (bool, error) {

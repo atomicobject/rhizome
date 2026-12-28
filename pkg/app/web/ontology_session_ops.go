@@ -320,8 +320,8 @@ func (s *Server) reduceOntologyEditOps(ctx context.Context, defs *ontologyDefini
 			if strings.TrimSpace(op.ID) != "" && ontologyEditOperationTarget(previous) != ontologyEditOperationTarget(op) {
 				return nil, fmt.Errorf("operation id %q was reused for a different edit target", op.ID)
 			}
-			if previous.PreviousMarkdown != "" {
-				op.PreviousMarkdown = previous.PreviousMarkdown
+			if err := mergeReplacedNarrativeOp(previous, &op); err != nil {
+				return nil, err
 			}
 			if previous.Expected != nil {
 				op.Expected = previous.Expected

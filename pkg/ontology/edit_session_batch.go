@@ -9,7 +9,7 @@ import (
 	"strings"
 )
 
-func tryApplySetFieldOpsBatch(state *documentState, ops []setFieldOp) (string, []fieldReplayTarget, []contentEdit, bool, editOp, error) {
+func tryApplySetFieldOpsBatch(state *documentState, ops []setFieldOp, startIndex int) (string, []fieldReplayTarget, []contentEdit, bool, editOp, error) {
 	snapshot, err := state.documentSnapshot()
 	if err != nil {
 		return "", nil, nil, false, ops[0], err
@@ -20,11 +20,19 @@ func tryApplySetFieldOpsBatch(state *documentState, ops []setFieldOp) (string, [
 		targets = make([]fieldReplayTarget, 0, len(ops))
 	}
 	for i, op := range ops {
-		projection, err := projectSnapshot(snapshot, state.schema, op.Ref, state.allowSelectorRecovery)
+		effectiveOp, resolveErr := state.tracker.resolveOp(state, startIndex+i, op)
+		if resolveErr != nil {
+			return "", nil, nil, false, op, resolveErr
+		}
+		effective := effectiveOp.(setFieldOp)
+		if err := state.checkSharedBlockID(op, effective.Ref); err != nil {
+			return "", nil, nil, false, op, err
+		}
+		projection, err := projectSnapshot(snapshot, state.schema, effective.Ref, state.allowSelectorRecovery)
 		if err != nil {
 			return "", nil, nil, false, op, err
 		}
-		field, err := validateSetFieldOperation(projection, op, state.schema, state.allowSelectorRecovery)
+		field, err := validateSetFieldOperation(projection, effective, state.schema, state.allowSelectorRecovery)
 		if err != nil {
 			return "", nil, nil, false, op, err
 		}
@@ -34,7 +42,7 @@ func tryApplySetFieldOpsBatch(state *documentState, ops []setFieldOp) (string, [
 		if state.captureRefLineage {
 			targets = append(targets, fieldReplayTarget{Original: op.Ref, Before: projection.Ref})
 		}
-		opEdits, ok, err := setFieldBatchEdits(snapshot, projection, field, op)
+		opEdits, ok, err := setFieldBatchEdits(snapshot, projection, field, effective)
 		if err != nil {
 			return "", nil, nil, false, op, err
 		}

@@ -12,27 +12,29 @@ func (op ensureBlockIDOp) apply(state *documentState) error {
 	if err != nil {
 		return err
 	}
-	if updated, ok, err := ensureIdentifierBackedBlockID(snapshot, projection, op.BlockID); err != nil {
+	if edits, ok, err := ensureIdentifierBackedBlockIDEdits(snapshot, projection, op.BlockID); err != nil {
 		return err
 	} else if ok {
-		state.setContent(updated)
+		state.applyEditsReverse(edits)
 		return nil
 	}
-	updated, _, err := EnsureBlockIDInSnapshot(snapshot, projection, op.BlockID)
+	edit, _, changed, err := ensureBlockIDEditInSnapshot(snapshot, projection, op.BlockID)
 	if err != nil {
 		return err
 	}
-	state.setContent(updated)
+	if changed {
+		state.applyRangeEdit(edit.r, edit.replacement)
+	}
 	return nil
 }
 
-func ensureIdentifierBackedBlockID(snapshot *DocumentSnapshot, projection *NodeProjection, preferred string) (string, bool, error) {
+func ensureIdentifierBackedBlockIDEdits(snapshot *DocumentSnapshot, projection *NodeProjection, preferred string) ([]contentEdit, bool, error) {
 	if projection == nil || projection.Ref.Kind != NodeKindEmbedded || projection.Type == nil {
-		return "", false, nil
+		return nil, false, nil
 	}
 	field := preferredBlockIdentifierField(projection.Type)
 	if field == nil || field.SourceKind != ontoschema.FieldSourceInline {
-		return "", false, nil
+		return nil, false, nil
 	}
 	blockID := strings.TrimSpace(strings.TrimPrefix(preferred, "^"))
 	if blockID == "" {
@@ -40,22 +42,26 @@ func ensureIdentifierBackedBlockID(snapshot *DocumentSnapshot, projection *NodeP
 	}
 	blockID = BlockSafeIdentifier(blockID)
 	if !ValidBlockID(blockID) {
-		return "", false, fmt.Errorf("%w: invalid block ID %q", errUnsupportedTarget, blockID)
+		return nil, false, fmt.Errorf("%w: invalid block ID %q", errUnsupportedTarget, blockID)
 	}
 	if owner, ok := existingBlockIDs(snapshot)[blockID]; ok && owner != projection.Ref.NodeID {
-		return "", false, fmt.Errorf("%w: duplicate block ID %q", errUnsupportedTarget, blockID)
+		return nil, false, fmt.Errorf("%w: duplicate block ID %q", errUnsupportedTarget, blockID)
 	}
-	updated, err := setInlineField(snapshot, projection, field, []string{"^" + blockID})
+	edits, err := inlineFieldEdits(snapshot, projection, field, []string{"^" + blockID})
 	if err != nil {
-		return "", false, err
+		return nil, false, err
 	}
 	if node := snapshot.SectionsByID[projection.Ref.NodeID]; node != nil && node.RepeatedBlockID != "" {
+		updated := snapshot.Content
+		for i := len(edits) - 1; i >= 0; i-- {
+			updated = replaceRange(updated, edits[i].r, edits[i].replacement)
+		}
 		// A copied anchor above the field still decides the ID. Replace that instead.
 		if ok, err := blockIDNamesNodeAt(snapshot.NotePath, updated, blockID, node.StartByte); err != nil || !ok {
-			return "", false, err
+			return nil, false, err
 		}
 	}
-	return updated, true, nil
+	return edits, true, nil
 }
 
 func preferredBlockIdentifierField(noteType *ontoschema.NoteType) *ontoschema.Field {
@@ -105,14 +111,16 @@ func (op setBlockIDOp) apply(state *documentState) error {
 	}
 	blockRange, ok := sectionBlockIDRange(snapshot.Content, node)
 	if !ok {
-		updated, _, err := EnsureBlockIDInSnapshot(snapshot, projection, blockID)
+		edit, _, changed, err := ensureBlockIDEditInSnapshot(snapshot, projection, blockID)
 		if err != nil {
 			return err
 		}
-		state.setContent(updated)
+		if changed {
+			state.applyRangeEdit(edit.r, edit.replacement)
+		}
 		return nil
 	}
-	state.setContent(replaceRange(snapshot.Content, blockRange, "^"+blockID))
+	state.applyRangeEdit(blockRange, "^"+blockID)
 	return nil
 }
 
@@ -136,10 +144,10 @@ func (op removeBlockIDOp) apply(state *documentState) error {
 	// the orphan-cleanup pass strips an unreferenced anchor, the source line
 	// to delete is the whole `id:: ^...` line, not just the standalone
 	// `^block-id` byte range that sectionBlockIDRange finds.
-	if removed, ok, err := tryRemoveDerivableIdentifierLine(state, snapshot, projection, node); err != nil {
+	if removal, ok, err := tryRemoveDerivableIdentifierLineRange(snapshot, projection); err != nil {
 		return err
 	} else if ok {
-		state.setContent(removed)
+		state.applyRangeEdit(removal, "")
 		return nil
 	}
 	blockRange, ok := sectionBlockIDRange(snapshot.Content, node)
@@ -165,35 +173,32 @@ func (op removeBlockIDOp) apply(state *documentState) error {
 			start--
 		}
 	}
-	state.setContent(replaceRange(snapshot.Content, ByteRange{Start: start, End: end}, ""))
+	state.applyRangeEdit(ByteRange{Start: start, End: end}, "")
 	return nil
 }
 
-// tryRemoveDerivableIdentifierLine deletes the authored `id:: ^...` line on a
-// derivable-identity embedded node when the orphan-cleanup pass targets the
-// node's preferred-identifier field. Returns (newContent, true, nil) when a
-// derivable identifier line was found and removed, or (_, false, nil) when the
-// node's anchor is sourced from a standalone `^block-id` and the caller should
-// fall back to the legacy byte-range removal.
-func tryRemoveDerivableIdentifierLine(state *documentState, snapshot *DocumentSnapshot, projection *NodeProjection, node *SectionNode) (string, bool, error) {
+// tryRemoveDerivableIdentifierLineRange finds the byte range of the authored
+// `id:: ^...` line on a derivable-identity embedded node when the orphan-cleanup
+// pass targets the node's preferred-identifier field.
+func tryRemoveDerivableIdentifierLineRange(snapshot *DocumentSnapshot, projection *NodeProjection) (ByteRange, bool, error) {
 	if projection == nil || projection.Type == nil {
-		return "", false, nil
+		return ByteRange{}, false, nil
 	}
 	field := projection.Type.PreferredIdentifierField()
 	if field == nil || !field.IsDerivableIdentifier || field.SourceKind != ontoschema.FieldSourceInline {
-		return "", false, nil
+		return ByteRange{}, false, nil
 	}
 	binding, ok := projection.Fields[field.Name]
 	if !ok || binding.Derived || len(binding.InlineSpans) == 0 {
 		// Either the field is purely derived (no authored line to remove) or
 		// the projection didn't surface a span to delete; either way nothing
 		// to do via this path.
-		return "", false, nil
+		return ByteRange{}, false, nil
 	}
 	span := binding.InlineSpans[0]
 	start, end := span.LineRange.Start, span.LineRange.End
 	if start < 0 || end <= start {
-		return "", false, nil
+		return ByteRange{}, false, nil
 	}
 	// Walk back to consume the leading newline so the line removal does not
 	// leave a blank line behind.
@@ -207,9 +212,7 @@ func tryRemoveDerivableIdentifierLine(state *documentState, snapshot *DocumentSn
 	if end < len(snapshot.Content) && snapshot.Content[end] == '\n' {
 		end++
 	}
-	updated := replaceRange(snapshot.Content, ByteRange{Start: start, End: end}, "")
-	_ = state
-	return updated, true, nil
+	return ByteRange{Start: start, End: end}, true, nil
 }
 
 func sameCollectionMembers(left, right []CollectionItem) bool {

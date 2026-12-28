@@ -63,7 +63,7 @@ func (op addSectionFieldOp) apply(state *documentState) error {
 		return err
 	}
 	snippet := sectionHeadingSnippet(state.content, insertAt, strings.Repeat("#", level)+" "+heading)
-	state.setContent(state.content[:insertAt] + snippet + state.content[insertAt:])
+	state.applyRangeEdit(ByteRange{Start: insertAt, End: insertAt}, snippet)
 	return nil
 }
 
