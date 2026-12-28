@@ -12,10 +12,6 @@ import (
 
 // noteTextStore is the indexed lexical read behind the typed-root text selector.
 type noteTextStore interface {
-	SearchNotePathsByText(ctx context.Context, text string, noteTypes []string, limit int) ([]semdb.NoteTextHit, error)
-}
-
-type noteTextPendingStore interface {
 	SearchNotePathsByTextWithPending(ctx context.Context, text string, noteTypes []string, limit int) (semdb.NoteTextSearchResult, error)
 }
 
@@ -24,24 +20,16 @@ type noteTextPendingStore interface {
 // so the candidate limit never drops a matching note of the requested type in
 // favour of another type's notes.
 func (e *executor) textTypedNotes(ctx context.Context, text, typeFilter string, first int) (rootPage[*noteRecord], error) {
-	concreteTypes := e.possibleConcreteTypes(typeFilter)
-	var hits []semdb.NoteTextHit
-	var pending semdb.TextSearchPending
-	if pendingStore, ok := e.deps.Store.(noteTextPendingStore); ok {
-		res, err := pendingStore.SearchNotePathsByTextWithPending(ctx, text, concreteTypes, first)
-		if err != nil {
-			return rootPage[*noteRecord]{}, err
-		}
-		hits, pending = res.Hits, res.Pending
-	} else if store, ok := e.deps.Store.(noteTextStore); ok {
-		var err error
-		hits, err = store.SearchNotePathsByText(ctx, text, concreteTypes, first)
-		if err != nil {
-			return rootPage[*noteRecord]{}, err
-		}
-	} else {
+	store, ok := e.deps.Store.(noteTextStore)
+	if !ok {
 		return rootPage[*noteRecord]{}, fmt.Errorf("text search is unavailable")
 	}
+	concreteTypes := e.possibleConcreteTypes(typeFilter)
+	res, err := store.SearchNotePathsByTextWithPending(ctx, text, concreteTypes, first)
+	if err != nil {
+		return rootPage[*noteRecord]{}, err
+	}
+	hits, pending := res.Hits, res.Pending
 	pathsList := make([]string, 0, len(hits))
 	scoresByPath := make(map[string]float64, len(hits))
 	for _, hit := range hits {

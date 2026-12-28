@@ -2,6 +2,7 @@ package store
 
 import (
 	"context"
+	"fmt"
 	"testing"
 
 	codeanchor "github.com/atomicobject/rhizome/pkg/anchors"
@@ -134,17 +135,57 @@ func TestSearchTextWithPendingSnapshot(t *testing.T) {
 	require.False(t, wordless.Pending.Unbounded)
 	require.Empty(t, wordless.Pending.Notes)
 
-	// Once metadata and ontology hashes converge, pending clears even before
+	// Matching NotesHash alone without an ontology_readiness proof still
+	// reports pending publication (e.g. a revert after an interrupted publish).
+	metaState := NoteMetadataState{NotesHash: "hash-1", RawNotesHash: "raw-1", LoadedAt: 20, Ready: true}
+	schemaState := OntologySchemaState{SchemaHash: "schema-1", NotesHash: "hash-1", MaterializationVersion: 1, LoadedAt: 20, Ready: true}
+	require.NoError(t, st.ApplyNoteMetadataDelta(ctx, NoteMetadataDelta{State: metaState}))
+	require.NoError(t, st.ApplyOntologyDelta(ctx, OntologyDelta{SchemaState: &schemaState}))
+
+	hashOnly, err := st.SearchNotePathsByTextWithPending(ctx, "qz000001", []string{"Task"}, 5)
+	require.NoError(t, err)
+	require.True(t, hashOnly.Pending.Unbounded)
+
+	// Once ontology_readiness is published, pending clears even before
 	// ownership reconciliation is acknowledged.
-	require.NoError(t, st.ApplyNoteMetadataDelta(ctx, NoteMetadataDelta{
-		State: NoteMetadataState{NotesHash: "hash-1", RawNotesHash: "raw-1", LoadedAt: 20, Ready: true},
-	}))
 	require.NoError(t, st.ApplyOntologyDelta(ctx, OntologyDelta{
-		SchemaState: &OntologySchemaState{SchemaHash: "schema-1", NotesHash: "hash-1", MaterializationVersion: 1, LoadedAt: 20, Ready: true},
+		SchemaState: &schemaState,
+		Readiness: &OntologyReadinessPublication{
+			SchemaState:   schemaState,
+			MetadataState: metaState,
+			ProviderHash:  "provider-1",
+			Validate:      func(OntologyReadinessSnapshot) (bool, error) { return true, nil },
+		},
 	}))
 
 	converged, err := st.SearchNotePathsByTextWithPending(ctx, "qz000001", []string{"Task"}, 5)
 	require.NoError(t, err)
 	require.False(t, converged.Pending.Unbounded)
 	require.Empty(t, converged.Pending.Notes)
+
+	// Overflowing the 512-path checkpoint cap clears the checkpoint and falls
+	// back to an unbounded pending report.
+	bulk := make([]OwnershipTransition, 0, maxCheckpointPendingPaths+1)
+	for i := range maxCheckpointPendingPaths + 1 {
+		bulk = append(bulk, OwnershipTransition{
+			Path:   fmt.Sprintf("tasks/t%04d.md", i),
+			Target: OwnershipTargetNote,
+			Note: &NoteSourceState{
+				Title:             "Bulk",
+				FormatID:          "markdown",
+				ContentHash:       fmt.Sprintf("h-%d", i),
+				ProviderVersion:   "v1",
+				ProjectionVersion: "p1",
+				Status:            NoteProjectionStatusStale,
+				ObservedAt:        30,
+			},
+		})
+	}
+	_, err = st.ApplyOwnershipTransitions(ctx, bulk)
+	require.NoError(t, err)
+
+	overflow, err := st.SearchNotePathsByTextWithPending(ctx, "qz000001", []string{"Task"}, 5)
+	require.NoError(t, err)
+	require.True(t, overflow.Pending.Unbounded)
+	require.Empty(t, overflow.Pending.Notes)
 }

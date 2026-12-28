@@ -13,34 +13,22 @@ import (
 
 // recordTextStore is the indexed lexical read behind the embedded-root text selector.
 type recordTextStore interface {
-	SearchRecordNodeIDsByText(ctx context.Context, text string, typeNames []string, limit int) ([]semdb.RecordTextHit, error)
-}
-
-type recordTextPendingStore interface {
 	SearchRecordNodeIDsByTextWithPending(ctx context.Context, text string, typeNames []string, limit int) (semdb.RecordTextSearchResult, error)
 }
 
 // textEmbeddedNodes returns the type's embedded records whose indexed text
 // contains every word, ranked by BM25 relevance.
 func (e *executor) textEmbeddedNodes(ctx context.Context, text, typeFilter string, first int) (rootPage[*sectionRecord], error) {
-	concreteTypes := e.possibleConcreteTypes(typeFilter)
-	var hits []semdb.RecordTextHit
-	var pending semdb.TextSearchPending
-	if pendingStore, ok := e.deps.Store.(recordTextPendingStore); ok {
-		res, err := pendingStore.SearchRecordNodeIDsByTextWithPending(ctx, text, concreteTypes, first)
-		if err != nil {
-			return rootPage[*sectionRecord]{}, err
-		}
-		hits, pending = res.Hits, res.Pending
-	} else if store, ok := e.deps.Store.(recordTextStore); ok {
-		var err error
-		hits, err = store.SearchRecordNodeIDsByText(ctx, text, concreteTypes, first)
-		if err != nil {
-			return rootPage[*sectionRecord]{}, err
-		}
-	} else {
+	store, ok := e.deps.Store.(recordTextStore)
+	if !ok {
 		return rootPage[*sectionRecord]{}, fmt.Errorf("text search is unavailable")
 	}
+	concreteTypes := e.possibleConcreteTypes(typeFilter)
+	res, err := store.SearchRecordNodeIDsByTextWithPending(ctx, text, concreteTypes, first)
+	if err != nil {
+		return rootPage[*sectionRecord]{}, err
+	}
+	hits, pending := res.Hits, res.Pending
 	nodeIDs := make([]string, 0, len(hits))
 	for _, hit := range hits {
 		nodeIDs = append(nodeIDs, hit.NodeID)

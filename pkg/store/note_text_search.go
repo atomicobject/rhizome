@@ -228,18 +228,32 @@ func searchRecordNodeIDsByTextQuery(ctx context.Context, db noteMetadataQueryer,
 
 func textSearchPendingTx(ctx context.Context, tx *sql.Tx) (TextSearchPending, error) {
 	var generationRaw, acknowledgedRaw sql.NullString
-	var metaReady, ontoReady int
-	var metaHash, ontoHash string
+	var ontologyReady int
 	err := tx.QueryRowContext(ctx, `
 		SELECT
 			(SELECT value FROM index_metadata WHERE key = ?),
 			(SELECT value FROM index_metadata WHERE key = ?),
-			COALESCE((SELECT ready FROM note_metadata_state ORDER BY loaded_at DESC LIMIT 1), 0),
-			COALESCE((SELECT notes_hash FROM note_metadata_state ORDER BY loaded_at DESC LIMIT 1), ''),
-			COALESCE((SELECT ready FROM ontology_schema_state ORDER BY loaded_at DESC LIMIT 1), 0),
-			COALESCE((SELECT notes_hash FROM ontology_schema_state ORDER BY loaded_at DESC LIMIT 1), '')
+			EXISTS (
+				SELECT 1
+				FROM ontology_readiness p
+				JOIN ontology_schema_state o
+					ON p.schema_hash = o.schema_hash
+					AND p.notes_hash = o.notes_hash
+					AND p.materialization_version = o.materialization_version
+					AND p.ontology_loaded_at = o.loaded_at
+					AND p.error_json = COALESCE(o.error_json, '')
+				JOIN note_metadata_state m
+					ON p.notes_hash = m.notes_hash
+					AND p.raw_notes_hash = m.raw_notes_hash
+					AND p.metadata_loaded_at = m.loaded_at
+				WHERE p.id = 1
+					AND o.ready = 1
+					AND m.ready = 1
+					AND (SELECT count(*) FROM ontology_schema_state) = 1
+					AND (SELECT count(*) FROM note_metadata_state) = 1
+			)
 	`, ownershipReconciliationGenerationMetadataKey, ownershipReconciliationAcknowledgedMetadataKey).Scan(
-		&generationRaw, &acknowledgedRaw, &metaReady, &metaHash, &ontoReady, &ontoHash,
+		&generationRaw, &acknowledgedRaw, &ontologyReady,
 	)
 	if err != nil {
 		return TextSearchPending{}, err
@@ -252,10 +266,7 @@ func textSearchPendingTx(ctx context.Context, tx *sql.Tx) (TextSearchPending, er
 	if err != nil {
 		return TextSearchPending{}, err
 	}
-	if generation <= acknowledged {
-		return TextSearchPending{}, nil
-	}
-	if metaReady != 0 && ontoReady != 0 && strings.TrimSpace(metaHash) != "" && metaHash == ontoHash {
+	if generation <= acknowledged || ontologyReady != 0 {
 		return TextSearchPending{}, nil
 	}
 	cp, err := captureActiveCheckpointOnlyTx(ctx, tx, generation)
@@ -271,7 +282,12 @@ func textSearchPendingTx(ctx context.Context, tx *sql.Tx) (TextSearchPending, er
 	}
 	var notes []TextSearchPendingNote
 	if err := queryPathBatches(ctx, tx, pendingPaths, `
-		SELECT n.path, COALESCE(n.format_id, ''), COALESCE(p.status, ''), COALESCE(t.type_name, ''), a.note_path IS NULL
+		SELECT
+			n.path,
+			COALESCE(n.format_id, ''),
+			COALESCE(p.status, ''),
+			COALESCE(t.type_name, ''),
+			a.note_path IS NULL OR NOT json_valid(a.assessment_json) OR COALESCE(json_extract(a.assessment_json, '$.sourceContentHash'), '') != n.content_hash
 		FROM notes n
 		LEFT JOIN note_projection_state p ON p.note_id = n.id
 		LEFT JOIN ontology_note_types t ON t.note_path = n.path
@@ -279,14 +295,14 @@ func textSearchPendingTx(ctx context.Context, tx *sql.Tx) (TextSearchPending, er
 		WHERE n.path IN (%s)
 	`, func(rows *sql.Rows) error {
 		var path, formatID, status, currentType string
-		var missingAssessment bool
-		if err := rows.Scan(&path, &formatID, &status, &currentType, &missingAssessment); err != nil {
+		var assessmentStale bool
+		if err := rows.Scan(&path, &formatID, &status, &currentType, &assessmentStale); err != nil {
 			return err
 		}
 		if status == string(NoteProjectionStatusFatal) {
 			return nil
 		}
-		if status != string(NoteProjectionStatusCurrent) || missingAssessment {
+		if status != string(NoteProjectionStatusCurrent) || assessmentStale {
 			notes = append(notes, TextSearchPendingNote{
 				Path:        path,
 				FormatID:    formatID,

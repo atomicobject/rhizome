@@ -729,7 +729,7 @@ func (e *executor) resolveRootField(ctx context.Context, field *ast.Field, path 
 func (e *executor) warnTextSearchUnavailable(path, missing []string, publicationPending bool) {
 	if len(missing) > 0 {
 		e.addWarning(path, "source_unavailable", fmt.Sprintf(
-			"Text search skipped notes with unavailable data (%d total, including %s). Retry after indexing finishes.", len(missing), sourcePathSample(missing)))
+			"Text search may have missed notes with unavailable data (%d total, including %s). Retry after indexing finishes.", len(missing), sourcePathSample(missing)))
 	} else if publicationPending {
 		e.addWarning(path, "source_unavailable",
 			"Text search ran while indexing was updating notes. Retry after indexing finishes.")
