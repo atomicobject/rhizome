@@ -31,17 +31,12 @@ function normalizedRoutePoints(
 }
 
 function edgePath(points: RoutedPoint[]): string {
-  if (points.length === 0) return "";
   const [start, ...rest] = points;
 
   return [`M ${start.x} ${start.y}`, ...rest.map((point) => `L ${point.x} ${point.y}`)].join(" ");
 }
 
-function midpoint(points: RoutedPoint[]): { x: number; y: number } | undefined {
-  if (points.length === 0) return undefined;
-
-  if (points.length === 1) return points[0];
-
+function midpoint(points: RoutedPoint[]): RoutedPoint {
   let totalLength = 0;
 
   const segments = points.slice(1).map((point, index) => {
@@ -67,7 +62,7 @@ function midpoint(points: RoutedPoint[]): { x: number; y: number } | undefined {
     remaining -= segment.length;
   }
 
-  return points.at(-1);
+  return points[points.length - 1];
 }
 
 export function OntologyRoutedEdge({
@@ -106,8 +101,8 @@ export function OntologyRoutedEdge({
       id={id}
       path={path}
       label={label}
-      labelX={labelPoint?.x}
-      labelY={labelPoint?.y}
+      labelX={labelPoint.x}
+      labelY={labelPoint.y}
       labelStyle={labelStyle}
       labelBgStyle={labelBgStyle}
       labelBgPadding={labelBgPadding}

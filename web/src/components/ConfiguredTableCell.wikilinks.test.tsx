@@ -33,7 +33,6 @@ describe("wikilinks in string cells", () => {
               fields: { about: "[[New]]" },
             }}
             field="about"
-            columnIndex={1}
             capability={undefined}
             onOpenRelation={vi.fn()}
           />
@@ -64,7 +63,6 @@ describe("wikilinks in string cells", () => {
           fields: { about: "[[New note]]" },
         }}
         field="about"
-        columnIndex={1}
         capability={undefined}
         onOpenRelation={vi.fn()}
       />,
@@ -98,7 +96,6 @@ describe("wikilinks in string cells", () => {
               fields: { about: "[[Shared]]" },
             }}
             field="about"
-            columnIndex={1}
             capability={undefined}
             onOpenRelation={vi.fn()}
           />
@@ -122,7 +119,6 @@ describe("wikilinks in string cells", () => {
             key={notePath}
             row={{ ref: { notePath, kind: "NOTE" }, fields: { about: "[[#Details]]" } }}
             field="about"
-            columnIndex={1}
             capability={undefined}
             onOpenRelation={vi.fn()}
           />
@@ -155,7 +151,6 @@ describe("wikilinks in string cells", () => {
             fields: { about: ["[[First note|First]]", "[[Second note#Details|Second]]"] },
           }}
           field="about"
-          columnIndex={1}
           capability={{
             key: "about",
             label: "About",
@@ -219,7 +214,6 @@ describe("wikilinks in string cells", () => {
           },
         }}
         field="about"
-        columnIndex={1}
         capability={{
           key: "about",
           label: "About",
@@ -251,7 +245,6 @@ describe("wikilinks in string cells", () => {
           fields: { about: `[[${target}|Follow]]` },
         }}
         field="about"
-        columnIndex={1}
         capability={undefined}
         onOpenRelation={onOpenRelation}
       />,

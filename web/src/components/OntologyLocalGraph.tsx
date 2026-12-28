@@ -24,16 +24,8 @@ type GraphWorkspaceNode = WorkspaceContentNode & {
   kind: "note" | "embedded";
 };
 
-type EmbeddedWorkspaceNode = WorkspaceContentNode & {
-  kind: "embedded";
-};
-
 function isGraphNode(node: WorkspaceNode | undefined): node is GraphWorkspaceNode {
   return Boolean(node && (node.kind === "note" || node.kind === "embedded"));
-}
-
-function isEmbeddedNode(node: GraphWorkspaceNode): node is EmbeddedWorkspaceNode {
-  return node.kind === "embedded";
 }
 
 function nodeLabel(node: GraphWorkspaceNode) {
@@ -48,7 +40,7 @@ function nodePath(node: GraphWorkspaceNode) {
   return node.notePath;
 }
 
-function embeddedOpenTarget(node: EmbeddedWorkspaceNode) {
+function embeddedOpenTarget(node: GraphWorkspaceNode) {
   const fragment = node.ref.fragment || node.data.fragment;
 
   if (fragment) return `${node.notePath}#${fragment}`;
@@ -58,7 +50,7 @@ function embeddedOpenTarget(node: EmbeddedWorkspaceNode) {
   return node.notePath;
 }
 
-function toStructuralNode(node: EmbeddedWorkspaceNode): StructuralNode {
+function toStructuralNode(node: GraphWorkspaceNode): StructuralNode {
   return {
     nodeId: node.ref.nodeId || node.notePath,
     fragment: node.data.fragment || node.ref.fragment,
@@ -173,15 +165,13 @@ export function OntologyLocalGraph({ workspace, onOpen, onOpenNode }: Props) {
         return;
       }
 
-      if (isEmbeddedNode(node)) {
-        if (options.beside) {
-          onOpen(embeddedOpenTarget(node), "beside");
+      if (options.beside) {
+        onOpen(embeddedOpenTarget(node), "beside");
 
-          return;
-        }
-
-        onOpenNode?.(toStructuralNode(node));
+        return;
       }
+
+      onOpenNode?.(toStructuralNode(node));
     },
     [nodeMap, onOpen, onOpenNode],
   );

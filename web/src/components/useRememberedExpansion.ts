@@ -1,10 +1,8 @@
 import { useState } from "react";
 
 import { useScopedViewPreference } from "../viewPreferences/hooks";
-import { NATIVE_EXPANSION_KEYS, validNativePreference } from "../viewPreferences/native";
+import { type NATIVE_EXPANSION_KEYS, validNativePreference } from "../viewPreferences/native";
 import type { ViewPreferenceScope } from "../viewPreferences/types";
-
-export { NATIVE_EXPANSION_KEYS } from "../viewPreferences/native";
 
 /** Explicit expansion choices: grouping identity → group key → expanded. */
 export type ExpansionChoices = Record<string, Record<string, boolean>>;
@@ -114,7 +112,6 @@ export function useRememberedExpansion(
   };
 
   return {
-    choices,
     isExpanded,
     setExpanded,
     toggle: (groupKey: string, expandedByDefault: boolean) =>

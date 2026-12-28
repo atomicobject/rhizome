@@ -1,4 +1,10 @@
-import { buildRailGroups, groupLabel, label, type RailGroup } from "./noteRailGroups";
+import {
+  buildRailGroups,
+  catalogGroupLabels,
+  labelAndSortRailGroups,
+  label,
+  type RailGroup,
+} from "./noteRailGroups";
 import {
   memo,
   type ReactNode,
@@ -153,7 +159,6 @@ function PinButton({
 
 export type NotesLeftRailProps = {
   active?: boolean;
-  /** The vault this browser tab serves; Rhizome Desktop names it in its toolbar instead. */
   summary: OntologySummaryResponse | null;
   selectedType: string | null;
   activeCollection: string | null;
@@ -307,39 +312,25 @@ export const NotesLeftRail = memo(function NotesLeftRail({
 
   const itemsByGroup = new Map(standaloneGroups.map((group) => [group.group, group.items]));
 
-  const groupLabels = useMemo(() => {
-    const map = new Map<string, string>();
-
-    for (const target of catalogQuery.data?.targets ?? []) {
-      if (target.kind === "group" && target.label) map.set(target.name, target.label);
-    }
-
-    return map;
-  }, [catalogQuery.data?.targets]);
+  const groupLabels = useMemo(
+    () => catalogGroupLabels(catalogQuery.data?.targets),
+    [catalogQuery.data?.targets],
+  );
 
   // Views whose group matches a type group render inside it, so a group is
   // named once; any other view group is a group of its own, in name order.
   const treeGroups = useMemo(() => {
     const names = new Set(railGroups.map((group) => group.name));
 
-    return [
-      ...railGroups,
-      ...standaloneGroups
-        .filter((group) => !names.has(group.group))
-        .map((group): RailGroup => ({ name: group.group, children: [], viewsOnly: true })),
-    ]
-      .map((group) => {
-        const display = groupLabels.get(group.name);
-
-        return display ? { ...group, label: display } : group;
-      })
-      .sort((left, right) =>
-        left.name === "Other"
-          ? 1
-          : right.name === "Other"
-            ? -1
-            : groupLabel(left).localeCompare(groupLabel(right)),
-      );
+    return labelAndSortRailGroups(
+      [
+        ...railGroups,
+        ...standaloneGroups
+          .filter((group) => !names.has(group.group))
+          .map((group): RailGroup => ({ name: group.group, children: [], viewsOnly: true })),
+      ],
+      groupLabels,
+    );
   }, [railGroups, standaloneGroups, groupLabels]);
 
   const { pins, toggle: togglePin } = usePins(vaultKey, persistState);

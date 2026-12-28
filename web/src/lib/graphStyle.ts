@@ -90,9 +90,7 @@ export type ReducerState = {
 };
 
 const CAMERA = {
-  minRatio: 0.05,
   maxRatio: 4,
-  zoomStep: 0.8,
 };
 
 const LOD = {
@@ -214,25 +212,9 @@ function colorWithAlpha(color: string, alpha: number) {
     }
   }
 
-  const hex = color.startsWith("#") ? color.slice(1) : color;
+  const parsed = parseHexColor(color);
 
-  if (hex.length === 3) {
-    const r = parseInt(hex[0] + hex[0], 16);
-    const g = parseInt(hex[1] + hex[1], 16);
-    const b = parseInt(hex[2] + hex[2], 16);
-
-    return `rgba(${r}, ${g}, ${b}, ${alpha})`;
-  }
-
-  if (hex.length === 6) {
-    const r = parseInt(hex.slice(0, 2), 16);
-    const g = parseInt(hex.slice(2, 4), 16);
-    const b = parseInt(hex.slice(4, 6), 16);
-
-    return `rgba(${r}, ${g}, ${b}, ${alpha})`;
-  }
-
-  return color;
+  return parsed ? `rgba(${parsed.r}, ${parsed.g}, ${parsed.b}, ${alpha})` : color;
 }
 
 // Sigma blends with ONE, ONE_MINUS_SRC_ALPHA, so translucent colors must carry

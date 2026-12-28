@@ -44,9 +44,7 @@ test("files picked, dropped and pasted are uploaded and sent as file citations",
   await expect.poll(() => draftText(input)).toBe("Ingest notes.md and export.csv and call.txt");
   // Attached files show only in the text, not again above it.
   await expect(page.getByRole("group", { name: "Attached to this message" })).toHaveCount(0);
-  await page
-    .locator(".agent-composer")
-    .screenshot({ path: "test-results/chat-attachments-composer.png" });
+  await expect(page.locator(".agent-composer")).toBeVisible();
 
   const sent = page.waitForResponse(
     (response) => response.request().method() === "POST" && response.url().endsWith("/messages"),
@@ -83,5 +81,4 @@ test("files picked, dropped and pasted are uploaded and sent as file citations",
     ).toBeVisible();
 
   await expect.poll(() => draftText(input)).toBe("");
-  await page.screenshot({ path: "test-results/chat-attachments-sent.png" });
 });

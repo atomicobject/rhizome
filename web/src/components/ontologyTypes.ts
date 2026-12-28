@@ -1,5 +1,5 @@
 import type { OntologyAtlasResponse, TypeDoc, TypeFieldDoc } from "../api/types";
-import type { RailGroup, RailNode } from "./noteRailGroups";
+import { flattenRailNodes, type RailGroup, type RailNode } from "./noteRailGroups";
 
 /** A type or an interface of the schema, or a section of one, as the list and the leaf need it. */
 export type OntologyEntry = {
@@ -95,10 +95,6 @@ export function referencesTo(atlas: OntologyAtlasResponse | null, name: string):
 
 const nodeName = (node: RailNode) => (node.kind === "type" ? node.type.name : node.interface.name);
 
-function namesIn(nodes: readonly RailNode[]): string[] {
-  return nodes.flatMap((node) => [nodeName(node), ...namesIn(node.children)]);
-}
-
 /** The entries in the sidebar's groups and order. What no group claims comes last, as "Other". */
 export function groupEntries(
   entries: readonly OntologyEntry[],
@@ -111,7 +107,8 @@ export function groupEntries(
     bands.set(title, [...(bands.get(title) ?? []), entry]);
 
   for (const group of groups) {
-    for (const name of namesIn(group.children)) {
+    for (const node of flattenRailNodes(group.children)) {
+      const name = nodeName(node);
       const entry = byName.get(name);
 
       if (!entry) continue;

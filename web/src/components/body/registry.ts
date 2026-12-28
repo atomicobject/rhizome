@@ -55,52 +55,22 @@ export type BodyRenderer<T extends NodeBodyBlock = NodeBodyBlock> = ComponentTyp
   BodyRendererProps<T>
 >;
 
-/**
- * One entry in the lookup table. A `typeName` override allows type-specific
- * renderers (e.g. render `UserStory` child-sections differently from generic
- * `NarrativeSection` child-sections) without touching the walker.
- */
 export type RegistryEntry = {
   kind: NodeBodyBlockKind;
-  typeName?: string; // resolved-type discriminator (optional)
   view: BodyRenderer;
   /** Defaults to `view` when omitted. */
   edit?: BodyRenderer;
 };
 
-/**
- * Build a lookup function from a registry table. Exact (kind, typeName)
- * matches win; otherwise falls back to kind-only matches, then to the
- * explicit fallback component if provided.
- */
 export function buildRegistry(entries: RegistryEntry[], fallback: BodyRenderer) {
-  const byKindAndType = new Map<string, RegistryEntry>();
   const byKind = new Map<string, RegistryEntry>();
 
-  for (const entry of entries) {
-    if (entry.typeName) {
-      byKindAndType.set(`${entry.kind}:${entry.typeName}`, entry);
-    } else {
-      byKind.set(entry.kind, entry);
-    }
-  }
+  for (const entry of entries) byKind.set(entry.kind, entry);
 
-  return function pickRenderer(
-    block: NodeBodyBlock,
-    typeName: string | undefined,
-    mode: BodyRenderMode,
-  ): BodyRenderer {
-    if (typeName) {
-      const specialized = byKindAndType.get(`${block.kind}:${typeName}`);
+  return function pickRenderer(block: NodeBodyBlock, mode: BodyRenderMode): BodyRenderer {
+    const entry = byKind.get(block.kind);
 
-      if (specialized) return rendererForMode(specialized, mode);
-    }
-
-    const generic = byKind.get(block.kind);
-
-    if (generic) return rendererForMode(generic, mode);
-
-    return fallback;
+    return entry ? rendererForMode(entry, mode) : fallback;
   };
 }
 

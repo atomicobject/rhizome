@@ -253,11 +253,6 @@ export function testTask(task: string) {
   return post<{ launchedAt: string; sourceCheckout: string }>(`/api/tasks/tests/${enc(task)}`);
 }
 
-/** The open item's prompt to paste into any agent session, without Start's branch step. */
-export function getTaskItemPrompt(itemID: string) {
-  return fetchJSON<{ prompt: string }>(`/api/tasks/items/${enc(itemID)}/prompt`);
-}
-
 export function actOnTaskItem(itemID: string, action: TaskItemAction, until?: string) {
   return post<Record<string, never>>(
     `/api/tasks/items/${enc(itemID)}/${action}`,

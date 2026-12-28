@@ -142,9 +142,3 @@
 .note-preview__foot time {
   white-space: nowrap;
 }
-
-@media (prefers-reduced-motion: reduce) {
-  .note-preview {
-    scroll-behavior: auto;
-  }
-}

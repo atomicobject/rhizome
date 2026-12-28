@@ -29,8 +29,6 @@ export function focusFolderNodes(nodes: GraphViewNode[], path: string): GraphVie
   }));
 }
 
-export { fileFocusGraph } from "./fileFocusGraph";
-
 export function useRevealRail(
   initial: Set<string>,
   atRoot: boolean,

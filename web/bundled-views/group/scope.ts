@@ -435,7 +435,6 @@ export type TypeLink = {
   /** The type at the other end, or `UNTYPED`. */
   type: string;
   links: number;
-  relation: boolean;
   fields: readonly FieldCount[];
   plainLinks: number;
 };
@@ -456,7 +455,6 @@ export function typeLinks(type: string, pairs: readonly LinkPair[]) {
       others.push({
         type: pair.a === type ? pair.b : pair.a,
         links: pair.links,
-        relation: isRelation(pair),
         fields: pair.fields,
         plainLinks: pair.plainLinks,
       });

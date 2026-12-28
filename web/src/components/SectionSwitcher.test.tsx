@@ -124,37 +124,34 @@ describe("SectionSwitcher", () => {
     ]);
   });
 
-  it.each(["ArrowDown"])(
-    "opens with %s on the button, focuses the current item, navigates with arrows, and selects with Enter",
-    (openKey) => {
-      const onSelect = vi.fn();
+  it("opens with ArrowDown on the button, focuses the current item, navigates with arrows, and selects with Enter", () => {
+    const onSelect = vi.fn();
 
-      render(<SectionSwitcher route="explorer" onSelect={onSelect} />);
+    render(<SectionSwitcher route="explorer" onSelect={onSelect} />);
 
-      const trigger = screen.getByRole("button", { name: "Explorer" });
-      trigger.focus();
+    const trigger = screen.getByRole("button", { name: "Explorer" });
+    trigger.focus();
 
-      fireEvent.keyDown(trigger, { key: openKey });
-      const menu = screen.getByRole("menu", { name: "More tools" });
-      expect(within(menu).getByRole("menuitemradio", { name: "Explorer" })).toHaveFocus();
+    fireEvent.keyDown(trigger, { key: "ArrowDown" });
+    const menu = screen.getByRole("menu", { name: "More tools" });
+    expect(within(menu).getByRole("menuitemradio", { name: "Explorer" })).toHaveFocus();
 
-      fireEvent.keyDown(menu, { key: "ArrowDown" });
-      expect(within(menu).getByRole("menuitemradio", { name: "GraphQL" })).toHaveFocus();
+    fireEvent.keyDown(menu, { key: "ArrowDown" });
+    expect(within(menu).getByRole("menuitemradio", { name: "GraphQL" })).toHaveFocus();
 
-      fireEvent.keyDown(menu, { key: "ArrowUp" });
-      expect(within(menu).getByRole("menuitemradio", { name: "Explorer" })).toHaveFocus();
+    fireEvent.keyDown(menu, { key: "ArrowUp" });
+    expect(within(menu).getByRole("menuitemradio", { name: "Explorer" })).toHaveFocus();
 
-      fireEvent.keyDown(menu, { key: "ArrowUp" });
-      expect(within(menu).getByRole("menuitemradio", { name: "Ontology" })).toHaveFocus();
+    fireEvent.keyDown(menu, { key: "ArrowUp" });
+    expect(within(menu).getByRole("menuitemradio", { name: "Ontology" })).toHaveFocus();
 
-      fireEvent.keyDown(within(menu).getByRole("menuitemradio", { name: "Ontology" }), {
-        key: "Enter",
-      });
-      expect(onSelect).toHaveBeenCalledWith("ontology");
-      expect(screen.queryByRole("menu")).toBeNull();
-      expect(trigger).toHaveFocus();
-    },
-  );
+    fireEvent.keyDown(within(menu).getByRole("menuitemradio", { name: "Ontology" }), {
+      key: "Enter",
+    });
+    expect(onSelect).toHaveBeenCalledWith("ontology");
+    expect(screen.queryByRole("menu")).toBeNull();
+    expect(trigger).toHaveFocus();
+  });
 
   it("closes on Escape returning focus to the button, and closes on outside click", () => {
     const onSelect = vi.fn();

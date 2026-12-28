@@ -536,7 +536,6 @@ export type NodeWorkspace = {
   };
   nodeLocator?: NodeLocator;
   linkTarget?: components["schemas"]["NodeLinkTarget"];
-  linkFixOps?: OntologyEditOp[];
 };
 
 export type NodeWorkspaceGraph = Pick<NodeWorkspace, "focusedNodeId" | "nodes" | "edges" | "views">;
@@ -612,8 +611,6 @@ export type ModifiedNotesResponse = {
   stalePaths?: string[];
   updatedAt: string;
 };
-
-// --- Validation snapshot types ---
 
 export type ValidationHealth = components["schemas"]["ValidationHealth"];
 

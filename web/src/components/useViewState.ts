@@ -1,4 +1,4 @@
-import { useCallback, useMemo, useState } from "react";
+import { useMemo, useState } from "react";
 import {
   decodeJson,
   isJsonObject,
@@ -22,8 +22,6 @@ import {
 } from "../viewPreferences/native";
 import { preferenceScopeKey } from "../viewPreferences/types";
 import { notifyDesktopViewState } from "./desktopHost";
-
-export { viewStorageKey } from "../viewPreferences/native";
 
 const EMPTY_REQUEST: ViewExecuteRequest = {};
 
@@ -84,45 +82,42 @@ export function useViewState(
     ...durableRequest(preferences.values),
   };
 
-  const setState = useCallback(
-    (next: ViewExecuteRequest) => {
-      if (!view || !scope) return;
+  const setState = (next: ViewExecuteRequest) => {
+    if (!view || !scope) return;
 
-      const transient = Object.fromEntries(
-        Object.entries(next).filter(
-          ([field]) => !DURABLE_QUERY_FIELDS.some((durable) => durable === field),
-        ),
-      );
+    const transient = Object.fromEntries(
+      Object.entries(next).filter(
+        ([field]) => !DURABLE_QUERY_FIELDS.some((durable) => durable === field),
+      ),
+    );
 
-      try {
-        window.sessionStorage.setItem(key, JSON.stringify(transient));
-        notifyDesktopViewState(key);
-      } catch {}
+    try {
+      window.sessionStorage.setItem(key, JSON.stringify(transient));
+      notifyDesktopViewState(key);
+    } catch {}
 
-      setTransient((current) => ({ ...current, [key]: transient }));
-      const set: JsonObject = {};
-      const unset: string[] = [];
+    setTransient((current) => ({ ...current, [key]: transient }));
+    const set: JsonObject = {};
+    const unset: string[] = [];
 
-      for (const field of DURABLE_QUERY_FIELDS) {
-        if (JSON.stringify(next[field]) === JSON.stringify(state[field])) continue;
-        const value = next[field];
+    for (const field of DURABLE_QUERY_FIELDS) {
+      if (JSON.stringify(next[field]) === JSON.stringify(state[field])) continue;
+      const value = next[field];
 
-        const defaultValue =
-          field === "columnField" || field === "laneField"
-            ? view.variants.kanban?.[field]
-            : view.defaults[field];
+      const defaultValue =
+        field === "columnField" || field === "laneField"
+          ? view.variants.kanban?.[field]
+          : view.defaults[field];
 
-        if (value === undefined || JSON.stringify(value) === JSON.stringify(defaultValue))
-          unset.push(`native.${field}`);
-        else if (validNativePreference(field, value) && isJsonValue(value))
-          set[`native.${field}`] = value;
-      }
+      if (value === undefined || JSON.stringify(value) === JSON.stringify(defaultValue))
+        unset.push(`native.${field}`);
+      else if (validNativePreference(field, value) && isJsonValue(value))
+        set[`native.${field}`] = value;
+    }
 
-      if (preferences.store && (Object.keys(set).length || unset.length))
-        void preferences.store.patch({ set, unset }).catch(() => {});
-    },
-    [key, preferences.store, scope, state, view],
-  );
+    if (preferences.store && (Object.keys(set).length || unset.length))
+      void preferences.store.patch({ set, unset }).catch(() => {});
+  };
 
   return [
     state,

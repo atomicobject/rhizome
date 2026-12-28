@@ -225,21 +225,11 @@ export type RequestOutcome =
   | "answered"
   | "declined";
 
-function requestLine(event: AgentEvent, outcome?: RequestOutcome): [StatusTone, string] | null {
+function requestLine(event: AgentEvent, outcome?: RequestOutcome): [StatusTone, string] {
   if (event.type === "approval-requested") {
     const title = event.result?.name || event.toolName || "An action";
 
-    switch (outcome) {
-      case undefined:
-        return ["warning", `Waiting for approval: ${title}`];
-      case "deny":
-        return ["neutral", `Denied: ${title}`];
-      case "cancelled":
-      case "declined":
-        return null;
-      default:
-        return ["success", `Allowed: ${title}`];
-    }
+    return ["warning", `Waiting for approval: ${title}`];
   }
 
   const title = questionTitle(event.result?.questions);
@@ -260,8 +250,6 @@ function requestLine(event: AgentEvent, outcome?: RequestOutcome): [StatusTone, 
 /** An approval or question in the transcript: one line, since the dock answers it. */
 export function RequestLine({ event, outcome }: { event: AgentEvent; outcome?: RequestOutcome }) {
   const line = requestLine(event, outcome);
-
-  if (!line) return null;
 
   return (
     <p className="request-line">

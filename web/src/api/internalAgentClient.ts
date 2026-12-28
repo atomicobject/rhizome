@@ -12,7 +12,6 @@ export {
   interruptAgentSession,
   retryAgentTurn,
   replyToAgentPageRequest,
-  respondToAgentApproval,
   saveAgentSettings,
   stopAllAgentSessions,
 } from "./client";

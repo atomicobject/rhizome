@@ -3,7 +3,6 @@ import {
   buildNoteWebHref,
   normalizeNotePath,
   convertWikilinks,
-  resolveLinkTarget,
   resolveRenderedLinkTarget,
   resolveKnownRenderedLinkTarget,
   stripFrontmatter,
@@ -63,9 +62,9 @@ title: Demo
   });
 
   it("resolves explicit markdown targets from the file link list", () => {
-    const target = resolveLinkTarget("task-flow", {
+    const target = resolveRenderedLinkTarget("task-flow", {
       path: "notes/product-brief.md",
-      kind: "note",
+      title: "Product brief",
       links: [{ target: "notes/task-flow.md", text: "task-flow", kind: "wikilink" }],
     });
 
@@ -102,7 +101,7 @@ title: Demo
     "preserves malformed note URI payload %s",
     (raw) => {
       const href = `rhizome://note/${raw}`;
-      expect(resolveLinkTarget(href, null)).toBe(raw);
+      expect(resolveRenderedLinkTarget(href, null)).toBe(raw);
       expect(resolveRenderedLinkTarget(href, { path: "index.md", title: "Index", links: [] })).toBe(
         raw,
       );

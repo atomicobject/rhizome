@@ -71,10 +71,6 @@ export function stripFrontmatter(content: string) {
   return normalized.slice(match[0].length);
 }
 
-export function resolveLinkTarget(href: string | undefined, file: FileView | null) {
-  return resolveInternalTarget(href, file);
-}
-
 export function resolveRenderedLinkTarget(
   href: string | undefined,
   rendered: LinkCarrier | RenderedFile,

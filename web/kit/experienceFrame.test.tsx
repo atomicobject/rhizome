@@ -23,6 +23,40 @@ import { getViewParams, useViewParams } from "./viewParams";
 
 const { http, start, host, locate, sent } = withExperienceFrame();
 
+const noScopes: Parameters<typeof useValidationSummaries>[0] = [];
+
+function BriefingLike() {
+  const validation = useValidationSummaries(noScopes);
+  const { groups } = useDisplayGroups();
+
+  return (
+    <p data-testid="briefing">
+      {validation.health ?? "…"}:{groups?.[0]?.members[0]?.issueCount ?? "…"}
+    </p>
+  );
+}
+
+const displayGroups = (issueCount: number) =>
+  jsonReply({
+    groups: [
+      {
+        name: "Delivery",
+        members: [
+          {
+            name: "Spec",
+            kind: "type",
+            label: "Spec",
+            pluralLabel: "Specs",
+            count: 1,
+            issueCount,
+            implementors: [],
+            children: [],
+          },
+        ],
+      },
+    ],
+  });
+
 describe("per-page bindings", () => {
   it("keeps each hidden page on its own location when it re-renders", async () => {
     const tick = { value: 0, listeners: new Set<() => void>() };
@@ -301,40 +335,7 @@ describe("reads in retained pages", () => {
         snapshot: { generation: issueCount },
       }),
     );
-    http.on("GET", "/api/v1/display-groups", () =>
-      jsonReply({
-        groups: [
-          {
-            name: "Delivery",
-            members: [
-              {
-                name: "Spec",
-                kind: "type",
-                label: "Spec",
-                pluralLabel: "Specs",
-                count: 1,
-                issueCount,
-                implementors: [],
-                children: [],
-              },
-            ],
-          },
-        ],
-      }),
-    );
-
-    const noScopes: Parameters<typeof useValidationSummaries>[0] = [];
-
-    function BriefingLike() {
-      const validation = useValidationSummaries(noScopes);
-      const { groups } = useDisplayGroups();
-
-      return (
-        <p data-testid="briefing">
-          {validation.health ?? "…"}:{groups?.[0]?.members[0]?.issueCount ?? "…"}
-        </p>
-      );
-    }
+    http.on("GET", "/api/v1/display-groups", () => displayGroups(issueCount));
 
     start({ briefing: BriefingLike });
     await locate("tab-home", "n-1", { view: "briefing", generation: "G1" });
@@ -392,39 +393,8 @@ describe("reads in retained pages", () => {
     http.on("GET", "/api/v1/display-groups", (request) => {
       if (blockNextRefresh) return hangUntilAborted(request.signal);
 
-      return jsonReply({
-        groups: [
-          {
-            name: "Delivery",
-            members: [
-              {
-                name: "Spec",
-                kind: "type",
-                label: "Spec",
-                pluralLabel: "Specs",
-                count: 1,
-                issueCount,
-                implementors: [],
-                children: [],
-              },
-            ],
-          },
-        ],
-      });
+      return displayGroups(issueCount);
     });
-
-    const noScopes: Parameters<typeof useValidationSummaries>[0] = [];
-
-    function BriefingLike() {
-      const validation = useValidationSummaries(noScopes);
-      const { groups } = useDisplayGroups();
-
-      return (
-        <p data-testid="briefing">
-          {validation.health ?? "…"}:{groups?.[0]?.members[0]?.issueCount ?? "…"}
-        </p>
-      );
-    }
 
     start({ briefing: BriefingLike });
     await locate("tab-home", "n-1", { view: "briefing", generation: "G1" });

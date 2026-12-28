@@ -1,6 +1,6 @@
 import { act, cleanup, fireEvent, render, renderHook, screen } from "@testing-library/react";
 import { useRef } from "react";
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { FinderPalette } from "./FinderPalette";
 import { useModalOverlayFocus } from "./focusManagement";
@@ -240,10 +240,7 @@ describe("the phone top bar's section menu", () => {
 });
 
 describe("the finder on a phone", () => {
-  it("has a close button and offers a full-text search for the query", async () => {
-    const onSearchAll = vi.fn();
-    const onClose = vi.fn();
-
+  beforeAll(() => {
     HTMLDialogElement.prototype.showModal ??= function (this: HTMLDialogElement) {
       this.open = true;
     };
@@ -251,6 +248,11 @@ describe("the finder on a phone", () => {
     HTMLDialogElement.prototype.close ??= function (this: HTMLDialogElement) {
       this.open = false;
     };
+  });
+
+  it("has a close button and offers a full-text search for the query", async () => {
+    const onSearchAll = vi.fn();
+    const onClose = vi.fn();
 
     render(
       <FinderPalette
@@ -278,14 +280,6 @@ describe("the finder on a phone", () => {
   });
 
   it("lets Tab reach its buttons and wraps focus inside the dialog", async () => {
-    HTMLDialogElement.prototype.showModal ??= function (this: HTMLDialogElement) {
-      this.open = true;
-    };
-
-    HTMLDialogElement.prototype.close ??= function (this: HTMLDialogElement) {
-      this.open = false;
-    };
-
     render(
       <FinderPalette
         open

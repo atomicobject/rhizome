@@ -13,7 +13,7 @@ import { createRoot } from "react-dom/client";
 import { executePublicViewWithGeneration, queryPublicGraphQLOperation } from "../src/api/client";
 import type { JsonObject } from "../src/api/parse";
 import type { PublicGraphQLError, PublicGraphQLExtensions } from "../src/api/publicGraphQLTypes";
-import { recordResponse, shareResponse } from "./coverage";
+import { isData, recordResponse, shareResponse } from "./coverage";
 import { frameGeneration } from "./generation";
 import type { OntologyEditOp, ViewExecuteRequest, ViewExecuteResponse } from "../src/api/types";
 import { remapCommittedEditOps } from "../src/components/editing/editSessionState";
@@ -233,16 +233,11 @@ export type GraphQLError = PublicGraphQLError;
 
 const NO_ERRORS: readonly GraphQLError[] = [];
 
-// GraphQL data is always an object.
-function isWeakKey<T>(value: T): value is T & WeakKey {
-  return typeof value === "object" && value !== null;
-}
-
 // The errors a partial read tolerated, by the data object they arrived with.
 const toleratedErrors = new WeakMap<WeakKey, readonly GraphQLError[]>();
 
 const partialErrorsOf = <TData,>(data: TData) =>
-  (isWeakKey(data) && toleratedErrors.get(data)) || NO_ERRORS;
+  (isData(data) && toleratedErrors.get(data)) || NO_ERRORS;
 
 /**
  * Every error names a field inside a root field that still returned data,
@@ -291,8 +286,7 @@ async function readGraphQL<TData>(
 
   if (result.data === undefined) throw new Error("GraphQL response had no data");
 
-  if (result.errors?.length && isWeakKey(result.data))
-    toleratedErrors.set(result.data, result.errors);
+  if (result.errors?.length && isData(result.data)) toleratedErrors.set(result.data, result.errors);
 
   recordResponse(result.data, result.extensions);
 
@@ -334,7 +328,7 @@ export function useGraphQL<TData>(
       structuralSharing: (previous, next) => {
         const shared = shareResponse(previous, next);
 
-        if (partial && shared !== next && isWeakKey(shared))
+        if (partial && shared !== next && isData(shared))
           toleratedErrors.set(shared, partialErrorsOf(next));
 
         return shared;
@@ -471,16 +465,12 @@ async function readViewRows(
     };
   }, signal);
 
-  if (generation !== undefined || validationGeneration !== undefined) {
-    const extensions: PublicGraphQLExtensions = {};
+  const extensions: PublicGraphQLExtensions = {};
 
-    if (generation !== undefined) extensions.generation = generation;
+  if (generation !== undefined) extensions.generation = generation;
 
-    if (validationGeneration !== undefined) extensions.validationGeneration = validationGeneration;
-    recordResponse(data, extensions);
-  } else {
-    recordResponse(data, undefined);
-  }
+  if (validationGeneration !== undefined) extensions.validationGeneration = validationGeneration;
+  recordResponse(data, extensions);
 
   return data;
 }

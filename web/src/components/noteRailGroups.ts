@@ -2,6 +2,7 @@ import type {
   OntologyTypeSummary,
   OntologyInterfaceSummary,
   OntologySummaryResponse,
+  ViewTarget,
 } from "../api/types";
 
 export type RailNode =
@@ -13,6 +14,32 @@ export type RailGroup = { name: string; label?: string; children: RailNode[]; vi
 
 export function groupLabel(group: Pick<RailGroup, "name" | "label">): string {
   return group.label || group.name;
+}
+
+export function catalogGroupLabels(targets: ViewTarget[] | undefined) {
+  const labels = new Map<string, string>();
+
+  for (const target of targets ?? []) {
+    if (target.kind === "group" && target.label) labels.set(target.name, target.label);
+  }
+
+  return labels;
+}
+
+export function labelAndSortRailGroups(groups: RailGroup[], labels: ReadonlyMap<string, string>) {
+  return groups
+    .map((group) => {
+      const display = labels.get(group.name);
+
+      return display ? { ...group, label: display } : group;
+    })
+    .sort((left, right) =>
+      left.name === "Other"
+        ? 1
+        : right.name === "Other"
+          ? -1
+          : groupLabel(left).localeCompare(groupLabel(right)),
+    );
 }
 
 type DisplayPresentation = { group: string; parent: string };

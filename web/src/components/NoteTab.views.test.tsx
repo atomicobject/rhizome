@@ -982,7 +982,7 @@ describe("focused node presentations", () => {
     expect(frameContext()?.ref?.fragment).toBe("^effort-1");
   });
 
-  it("surfaces root failure and retries cleanly when switching an embedded custom record to Markdown", async () => {
+  function failFirstRootRead() {
     let rootAttempts = 0;
 
     http.onGraphQL("PublicNodeDetail", (request) => {
@@ -996,6 +996,10 @@ describe("focused node presentations", () => {
 
       return jsonReply({ data: { node: node(isString(ref) ? ref : "notes/a.md") } });
     });
+  }
+
+  it("surfaces root failure and retries cleanly when switching an embedded custom record to Markdown", async () => {
+    failFirstRootRead();
 
     render(<NoteTab {...props()} tab={tab()} anchor="^effort-1" />);
     await waitFor(() => expect(frameContext()?.ref?.fragment).toBe("^effort-1"));
@@ -1007,19 +1011,7 @@ describe("focused node presentations", () => {
   });
 
   it("offers Retry in the custom-view error banner when Info hydration fails on the root read", async () => {
-    let rootAttempts = 0;
-
-    http.onGraphQL("PublicNodeDetail", (request) => {
-      const ref = graphQLRequestBody(request).variables?.ref;
-
-      if (isString(ref) && !ref.includes("#")) {
-        rootAttempts += 1;
-
-        if (rootAttempts === 1) return jsonReply({ error: "Root unavailable" }, 500);
-      }
-
-      return jsonReply({ data: { node: node(isString(ref) ? ref : "notes/a.md") } });
-    });
+    failFirstRootRead();
 
     const rendered = render(
       <NoteTab {...props()} tab={tab()} anchor="^effort-1" infoPaneOpen={false} />,

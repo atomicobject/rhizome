@@ -2,14 +2,6 @@ import type { ValidationDiagnostic } from "../../api/types";
 import { isStringArray } from "../../api/parse";
 import { humanizeName } from "../../lib/labels";
 
-const CHECK_LABELS = new Map([
-  ["broken_links", "Broken links"],
-  ["ontology", "Ontology"],
-  ["code_frontmatter", "Code frontmatter"],
-  ["code_anchors", "Code anchors"],
-  ["identifiers", "Identifiers"],
-]);
-
 /** What each check looks for, from the checks themselves (pkg/validate). */
 const CHECK_HELP = new Map([
   ["ontology", "Checks the schema, and each typed note against it."],
@@ -46,7 +38,6 @@ const ISSUE_LABELS = new Map([
   ["unquoted_number", "Number without quotes"],
   ["type_ambiguous", "Ambiguous type"],
   ["missing_required_field", "Missing required field"],
-  ["required_field_missing", "Missing required field"],
   ["field_shape_mismatch", "Field shape mismatch"],
   ["field_type_mismatch", "Field type mismatch"],
   ["broken_note_link", "Broken note link"],
@@ -131,7 +122,6 @@ const ISSUE_HELP = new Map<string, IssueHelp>([
     },
   ],
   ["missing_required_field", REQUIRED_FIELD_HELP],
-  ["required_field_missing", REQUIRED_FIELD_HELP],
   [
     "inverse_mismatch",
     {
@@ -142,7 +132,7 @@ const ISSUE_HELP = new Map<string, IssueHelp>([
 ]);
 
 export function checkLabel(check: string) {
-  return CHECK_LABELS.get(check) ?? humanizeName(check);
+  return humanizeName(check);
 }
 
 export function checkHelp(check: string): string | undefined {

@@ -27,7 +27,6 @@ type Props = {
   operationTarget?: string;
   /** Stage a setField op with the new ISO date or RFC3339 datetime string. */
   onStage?: (next: string) => boolean | void;
-  /** Optional aria-label override. */
   ariaLabel?: string;
   /** Capture the source and field witness when a draft first changes. */
   onDraft?: (

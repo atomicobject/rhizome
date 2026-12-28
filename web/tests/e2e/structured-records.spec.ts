@@ -24,7 +24,7 @@ async function recordRef(request: APIRequestContext, root: string, id: string) {
 test("reads owned YAML records as first-class records in both appearances and widths", async ({
   page,
   context,
-}, testInfo) => {
+}) => {
   const ref = await recordRef(page.request, "nativeService", "booking");
   await page.setViewportSize({ width: 1280, height: 1000 });
   await page.goto(buildNoteWebHref(ref));
@@ -102,10 +102,6 @@ test("reads owned YAML records as first-class records in both appearances and wi
           .locator(".ontology-pane__main")
           .evaluate((element) => element.scrollWidth <= element.clientWidth),
       ).toBe(true);
-      await page.screenshot({
-        path: testInfo.outputPath(`yaml-record-${width}-${appearance}.png`),
-        fullPage: true,
-      });
     }
   }
 

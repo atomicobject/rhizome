@@ -1,7 +1,5 @@
 import { packComponents } from "./ontologyPacking";
 
-export { packComponents } from "./ontologyPacking";
-
 import ELK from "elkjs/lib/elk.bundled.js";
 import type { ElkExtendedEdge, ElkPoint } from "elkjs/lib/elk-api";
 

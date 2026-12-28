@@ -31,6 +31,26 @@ const invocation = (id: string) => ({
   generation: "g1",
 });
 
+const fetchGeneration = async () => ({ generation: "g1" });
+
+function attachWindows(frames: ExperienceFrames) {
+  const windows = new Map<number, { target: Window; sent: unknown[] }>();
+  frames.subscribe(() => {
+    for (const view of frames.views()) {
+      if (windows.has(view.id)) continue;
+      const element = document.createElement("iframe");
+      document.body.append(element);
+      const target = element.contentWindow!;
+      const sent: unknown[] = [];
+      vi.spyOn(target, "postMessage").mockImplementation((value) => sent.push(value));
+      windows.set(view.id, { target, sent });
+      frames.attach(view.id, target);
+    }
+  });
+
+  return windows;
+}
+
 it("destroys a repository frame whose invocation is in flight when trust is revoked", async () => {
   vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
   let finish!: (value: ReturnType<typeof invocation>) => void;
@@ -55,7 +75,7 @@ it("destroys a repository frame whose invocation is in flight when trust is revo
     .mockReturnValueOnce(pending)
     .mockRejectedValue(refused);
 
-  const frames = new ExperienceFrames({ fetchInvocation, fetchGeneration: async () => "g1" });
+  const frames = new ExperienceFrames({ fetchInvocation, fetchGeneration });
   const windows = new Map<string, { target: Window; sent: unknown[] }>();
   frames.subscribe(() => {
     for (const view of frames.views()) {
@@ -141,20 +161,8 @@ it("keeps and retries a bundled experience frame when a repository panel is refu
     });
   });
 
-  const frames = new ExperienceFrames({ fetchInvocation, fetchGeneration: async () => "g1" });
-  const windows = new Map<number, { target: Window; sent: unknown[] }>();
-  frames.subscribe(() => {
-    for (const view of frames.views()) {
-      if (windows.has(view.id)) continue;
-      const element = document.createElement("iframe");
-      document.body.append(element);
-      const target = element.contentWindow!;
-      const sent: unknown[] = [];
-      vi.spyOn(target, "postMessage").mockImplementation((value) => sent.push(value));
-      windows.set(view.id, { target, sent });
-      frames.attach(view.id, target);
-    }
-  });
+  const frames = new ExperienceFrames({ fetchInvocation, fetchGeneration });
+  const windows = attachWindows(frames);
 
   const bundledShowing = {
     ...showing("group.briefing"),
@@ -231,20 +239,8 @@ it("does not abort an in-flight navigation on a confirmed bundled frame or retry
     });
   });
 
-  const frames = new ExperienceFrames({ fetchInvocation, fetchGeneration: async () => "g1" });
-  const windows = new Map<number, { target: Window; sent: unknown[] }>();
-  frames.subscribe(() => {
-    for (const view of frames.views()) {
-      if (windows.has(view.id)) continue;
-      const element = document.createElement("iframe");
-      document.body.append(element);
-      const target = element.contentWindow!;
-      const sent: unknown[] = [];
-      vi.spyOn(target, "postMessage").mockImplementation((value) => sent.push(value));
-      windows.set(view.id, { target, sent });
-      frames.attach(view.id, target);
-    }
-  });
+  const frames = new ExperienceFrames({ fetchInvocation, fetchGeneration });
+  const windows = attachWindows(frames);
 
   // 1. Confirm bundled frame first.
   frames.show(

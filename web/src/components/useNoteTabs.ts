@@ -99,10 +99,6 @@ export type OpenMode = "activate" | "beside";
 /** `replace` takes the open note's own tab and history entry, as when moving through its records. */
 export type TabOpenMode = OpenMode | "replace";
 
-export function openModeFor(event: { metaKey: boolean; ctrlKey: boolean }): OpenMode {
-  return event.metaKey || event.ctrlKey ? "beside" : "activate";
-}
-
 export type NoteTabsApi = {
   hydrated: boolean;
   tabs: Tab[];

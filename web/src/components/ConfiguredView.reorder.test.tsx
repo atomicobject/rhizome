@@ -215,20 +215,7 @@ describe("manual ordering", () => {
 
   it("places a board card within its column", async () => {
     const onStageOps = vi.fn(async () => {});
-
-    const board = rankedExecution({
-      variant: "kanban",
-      card: configuredCardLayout,
-      board: {
-        columnField: "frontmatter.spec-status",
-        editable: true,
-        columns: [
-          { key: "draft", value: "draft", label: "Draft", count: 3, rowStart: 0, rowEnd: 3 },
-        ],
-      },
-    });
-
-    render(<ConfiguredViewBoard {...props(board, onStageOps)} />);
+    render(<ConfiguredViewBoard {...props(draftBoard(), onStageOps)} />);
     const transfer = fakeDataTransfer();
 
     fireEvent.dragStart(rowOf("Charlie"), { dataTransfer: transfer });
@@ -455,20 +442,7 @@ describe("manual ordering", () => {
 
   it("moves a board card within its column with Alt+ArrowDown", async () => {
     const onStageOps = vi.fn(async () => {});
-
-    const board = rankedExecution({
-      variant: "kanban",
-      card: configuredCardLayout,
-      board: {
-        columnField: "frontmatter.spec-status",
-        editable: true,
-        columns: [
-          { key: "draft", value: "draft", label: "Draft", count: 3, rowStart: 0, rowEnd: 3 },
-        ],
-      },
-    });
-
-    render(<ConfiguredViewBoard {...props(board, onStageOps)} />);
+    render(<ConfiguredViewBoard {...props(draftBoard(), onStageOps)} />);
     fireEvent.keyDown(rowTitle("Alpha"), { key: "ArrowDown", altKey: true });
 
     await waitFor(() =>

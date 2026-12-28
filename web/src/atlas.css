@@ -262,12 +262,6 @@
   text-overflow: ellipsis;
   white-space: nowrap;
 }
-.ontology-node__badge {
-  font-weight: 500;
-}
-.ontology-node__count {
-  font-variant-numeric: tabular-nums;
-}
 .ontology-node__issues {
   color: var(--warning-ink);
   font-weight: 600;

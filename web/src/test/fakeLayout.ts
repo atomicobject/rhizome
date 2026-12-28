@@ -1,5 +1,7 @@
 import { afterEach, beforeEach } from "vitest";
 
+import { restoreProperty } from "./restoreProperty";
+
 /**
  * jsdom never lays out or measures anything: it has no ResizeObserver, and
  * every element reports `offsetWidth`/`offsetHeight` of 0. Libraries that
@@ -50,13 +52,7 @@ function installOffsetSize(dimension: "width" | "height"): () => void {
     },
   });
 
-  return () => {
-    if (original) {
-      Object.defineProperty(HTMLElement.prototype, property, original);
-    } else {
-      Reflect.deleteProperty(HTMLElement.prototype, property);
-    }
-  };
+  return () => restoreProperty(HTMLElement.prototype, property, original);
 }
 
 /**
@@ -76,13 +72,7 @@ function installFakeDOMMatrix(): () => void {
     value: FakeDOMMatrixReadOnly,
   });
 
-  return () => {
-    if (original) {
-      Object.defineProperty(window, "DOMMatrixReadOnly", original);
-    } else {
-      Reflect.deleteProperty(window, "DOMMatrixReadOnly");
-    }
-  };
+  return () => restoreProperty(window, "DOMMatrixReadOnly", original);
 }
 
 /**
@@ -98,13 +88,7 @@ function installFakeGetBBox(): () => void {
     value: () => new DOMRect(0, 0, 0, 0),
   });
 
-  return () => {
-    if (original) {
-      Object.defineProperty(SVGElement.prototype, "getBBox", original);
-    } else {
-      Reflect.deleteProperty(SVGElement.prototype, "getBBox");
-    }
-  };
+  return () => restoreProperty(SVGElement.prototype, "getBBox", original);
 }
 
 export function installFakeLayout(): () => void {

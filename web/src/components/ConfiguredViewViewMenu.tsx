@@ -54,6 +54,15 @@ type Props = {
   pinned: boolean;
 };
 
+function capabilityForSelector(capabilities: ViewFieldCapability[], selector: string | undefined) {
+  return capabilities.find(
+    (capability) =>
+      capability.key === selector ||
+      capability.canonicalField === selector ||
+      (selector !== undefined && capability.sourceKeys?.includes(selector)),
+  );
+}
+
 /**
  * The View popover (SPEC-0126 US3): grouping, sort, row density, columns,
  * reset, Save view, and Edit, one click behind the header's Display button.
@@ -110,34 +119,15 @@ export function ConfiguredViewViewMenu({
   const groupField = state.group?.field ?? executedGroupField ?? "";
 
   // A view may group by a selector, such as frontmatter.status, whose control shows under its canonical key.
-  const groupOption =
-    displayCapabilities.find(
-      (capability) =>
-        capability.key === groupField ||
-        capability.canonicalField === groupField ||
-        capability.sourceKeys?.includes(groupField),
-    )?.key ?? groupField;
+  const groupOption = capabilityForSelector(displayCapabilities, groupField)?.key ?? groupField;
 
   const sortable = displayCapabilities.filter((capability) => capability.sortable !== false);
   const sortKey = sort[0];
 
-  const sortOption =
-    sortable.find(
-      (capability) =>
-        capability.key === sortKey?.field ||
-        capability.canonicalField === sortKey?.field ||
-        (sortKey !== undefined && capability.sourceKeys?.includes(sortKey.field)),
-    )?.key ??
-    sortKey?.field ??
-    "";
+  const sortOption = capabilityForSelector(sortable, sortKey?.field)?.key ?? sortKey?.field ?? "";
 
   const sortLabel = (field: string) => {
-    const capability = sortable.find(
-      (candidate) =>
-        candidate.key === field ||
-        candidate.canonicalField === field ||
-        candidate.sourceKeys?.includes(field),
-    );
+    const capability = capabilityForSelector(sortable, field);
 
     return capability ? capabilityLabel(capability) : field;
   };

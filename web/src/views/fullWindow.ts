@@ -5,16 +5,13 @@
 // it, and opening another tab returns to the normal window until Back.
 import { FULL_WINDOW_MESSAGE, type HostMessage } from "../lib/customViewMessages";
 import { notifyLocationChange, useLocationSnapshot } from "../components/locationStore";
-import { NOTES_ROOT_PATH } from "../components/notesRoute";
+import { isNotesPath } from "../components/notesRoute";
 
 /** The Notes URL query key; view params may not use it. */
 export const FULL_WINDOW_PARAM = "full";
 
 /** Every frame a custom view runs in: single views, experience frames, and sidebar panels. */
 const VIEW_FRAMES = "iframe.custom-view-frame, iframe.experience-frame, iframe.panel-frame";
-
-const isNotesPath = (pathname: string) =>
-  pathname === NOTES_ROOT_PATH || pathname.startsWith(`${NOTES_ROOT_PATH}/`);
 
 export function isFullWindow(pathname: string, search: string) {
   return isNotesPath(pathname) && new URLSearchParams(search).get(FULL_WINDOW_PARAM) === "1";

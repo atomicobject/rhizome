@@ -166,17 +166,6 @@ export function useViewLayout(
     repeatedFields,
     /** The reader's column set; empty while they keep the view's. Save writes it. */
     chosenFields: chosen,
-    /** Forgets the column choices once the saved columns come from the view file. */
-    resetColumns: () => {
-      if (preferences.store)
-        void preferences.store
-          .patch({ unset: ["native.columns", "native.reshown"] })
-          .catch(() => {});
-      else {
-        setChosenFields([]);
-        setReshown([]);
-      }
-    },
     density,
     densityChoice,
     boardDensityChoice,

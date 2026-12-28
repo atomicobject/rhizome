@@ -254,8 +254,8 @@ it("lists the types one type links with, and its links among its own notes", () 
   expect(typeLinks("Area", pairs)).toMatchObject({
     own: 2,
     others: [
-      { type: "Story", links: 5, relation: true, plainLinks: 1 },
-      { type: "Bug", links: 1, relation: true, plainLinks: 0 },
+      { type: "Story", links: 5, plainLinks: 1 },
+      { type: "Bug", links: 1, plainLinks: 0 },
     ],
   });
   expect(typeLinks("Glossary", pairs)).toEqual({ own: 0, others: [] });

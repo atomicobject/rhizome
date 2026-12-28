@@ -108,7 +108,7 @@ export function rowTitle(row: ViewTableRow, field: string, id: string) {
 }
 
 /** One value of a row, or null for a blank one, so the title can run on over it. */
-function cellContent(props: Props, cell: TableColumnCell, index: number): ReactNode {
+function cellContent(props: Props, cell: TableColumnCell): ReactNode {
   const { row, capabilities, issueCounts, onOpenIssues, onOpenRow, onStageOps } = props;
   const { column, capability } = cell;
   const value = fieldValue(row, column.field);
@@ -149,7 +149,6 @@ function cellContent(props: Props, cell: TableColumnCell, index: number): ReactN
       vaultKey={props.vaultKey}
       row={row}
       field={column.field}
-      columnIndex={index + 1}
       capability={capability}
       editSession={props.editSession}
       changedFields={props.changedFields}
@@ -255,14 +254,14 @@ export const ConfiguredViewTableRow = memo(function ConfiguredViewTableRow(props
         />
       }
     >
-      {columnCells.map((cell, index) => {
+      {columnCells.map((cell) => {
         const { column } = cell;
 
         // An interface's rows name their implementing type by its schema label.
         const content =
           column.field === "resolvedType"
             ? typeLabel(row.resolvedType) || null
-            : cellContent(props, cell, index);
+            : cellContent(props, cell);
 
         if (content === null) return null;
 

@@ -1,6 +1,7 @@
-import { act, cleanup, fireEvent, screen, waitFor } from "@testing-library/react";
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { act, fireEvent, screen, waitFor } from "@testing-library/react";
+import { beforeEach, describe, expect, it, vi } from "vitest";
 
+import { withFakeDialog } from "../test/fakeDialog";
 import { withFakeFetch } from "../test/fakeFetch";
 import { renderWithQueryClient } from "../test/renderWithQueryClient";
 import { FinderQuickOpen, useFinderNoteRequests } from "./FinderQuickOpen";
@@ -29,26 +30,9 @@ function sendFind() {
 
 describe("FinderQuickOpen", () => {
   const http = withFakeFetch();
-  const proto = HTMLDialogElement.prototype;
-
-  const original = {
-    showModal: Object.getOwnPropertyDescriptor(proto, "showModal"),
-    close: Object.getOwnPropertyDescriptor(proto, "close"),
-  };
+  withFakeDialog();
 
   beforeEach(() => {
-    for (const [name, open] of [
-      ["showModal", true],
-      ["close", false],
-    ] as const) {
-      Object.defineProperty(proto, name, {
-        configurable: true,
-        value(this: HTMLDialogElement) {
-          this.open = open;
-        },
-      });
-    }
-
     window.history.replaceState({}, "", "/notes");
     http.json("GET", "/api/v1/ontology/summary", {
       types: [{ name: "Spec", label: "Specification" }],
@@ -76,16 +60,6 @@ describe("FinderQuickOpen", () => {
         },
       ],
     });
-  });
-
-  afterEach(() => {
-    // Unmount while the dialog stand-ins are still installed.
-    cleanup();
-
-    for (const [name, descriptor] of Object.entries(original)) {
-      if (descriptor) Object.defineProperty(proto, name, descriptor);
-      else Reflect.deleteProperty(proto, name);
-    }
   });
 
   it("opens on the platform shortcut without printing, and from the desktop find command", async () => {

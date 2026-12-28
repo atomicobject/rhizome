@@ -224,7 +224,7 @@ export function nodesByTurn(nodes: AgentSubagentNode[], sessionID: string) {
 }
 
 /** The session's own turn ending; a CLI's own subagent's turn end carries its turn id too. */
-function isTurnEnd(event: AgentEvent) {
+export function endsTurn(event: AgentEvent) {
   return (
     !event.result?.parentItemId &&
     (event.type === "turn-completed" ||
@@ -241,7 +241,7 @@ function closedInEvents(sessionID: string, events: AgentEvent[]) {
     const requestID = event.result?.requestId;
     const phase = event.result?.phase;
 
-    if (isTurnEnd(event) && event.result?.turnId) ended.add(event.result.turnId);
+    if (endsTurn(event) && event.result?.turnId) ended.add(event.result.turnId);
 
     if (!requestID) continue;
 

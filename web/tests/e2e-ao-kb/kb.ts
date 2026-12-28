@@ -25,6 +25,9 @@ export const record = (
   params: Record<string, string> = {},
 ) => `/notes?${query({ note: notePath, presentation: `ao-kb.${view}`, ...params })}`;
 
+// The Knowledge experience's one frame, on screen (SPEC-0136 R2).
+export const traceFrame = (page: Page) => page.frameLocator("iframe.experience-frame[data-shown]");
+
 /** The content area's frame; the sidebar's panel has a frame of its own. */
 export const content = (page: Page) => page.frameLocator("main iframe:not(.panel-frame)").first();
 
@@ -49,6 +52,21 @@ export async function copyRequest(page: Page, within: Locator) {
   await expect(request.getByText("Copied.", { exact: true })).toBeVisible();
 
   return page.evaluate(() => navigator.clipboard.readText());
+}
+
+/** The text of every GraphQL query the page and its frames send. */
+export function graphqlQueries(page: Page, endpoint = "/api/v1/graphql") {
+  const queries: string[] = [];
+
+  page.on("request", (request) => {
+    if (request.method() !== "POST" || !request.url().includes(endpoint)) return;
+
+    const body: { query?: string } | null = request.postDataJSON();
+
+    queries.push(body?.query ?? "");
+  });
+
+  return queries;
 }
 
 // A KB need not hold these optional AO files; the pages read them, the server answers 400 for a

@@ -139,7 +139,3 @@ export function takeExperiences(): Record<string, ExperienceStats> {
     ]),
   );
 }
-
-export function resetExperienceMetrics() {
-  windows = new Map();
-}

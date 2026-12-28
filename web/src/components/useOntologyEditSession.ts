@@ -629,10 +629,7 @@ function useOntologyEditSessionState(vaultKey: string | null) {
         setRestoredVaultKey(vaultKey);
       });
 
-    actionChainRef.current = restored.then(
-      () => undefined,
-      () => undefined,
-    );
+    actionChainRef.current = settled(restored);
 
     return () => {
       cancelled = true;
@@ -957,10 +954,7 @@ function useOntologyEditSessionState(vaultKey: string | null) {
       })
       .finally(finishOperation);
 
-    actionChainRef.current = pending.then(
-      () => undefined,
-      () => undefined,
-    );
+    actionChainRef.current = settled(pending);
 
     return pending;
   }, [beginOperation, finishOperation, reconcile]);
@@ -1072,10 +1066,7 @@ function useOntologyEditSessionState(vaultKey: string | null) {
         finishOperation();
       });
 
-    actionChainRef.current = pending.then(
-      () => undefined,
-      () => undefined,
-    );
+    actionChainRef.current = settled(pending);
 
     return pending;
   }, [
@@ -1128,10 +1119,7 @@ function useOntologyEditSessionState(vaultKey: string | null) {
         finishOperation();
       });
 
-    actionChainRef.current = pending.then(
-      () => undefined,
-      () => undefined,
-    );
+    actionChainRef.current = settled(pending);
 
     return pending;
   }, [applySession, beginOperation, finishOperation]);
@@ -1192,11 +1180,9 @@ function useOntologyEditSessionState(vaultKey: string | null) {
       discard,
       startEditing,
       stopEditing,
-      setSession: applySession,
     }),
     [
       allWarnings,
-      applySession,
       busy,
       commit,
       discard,
@@ -1230,6 +1216,13 @@ function isPendingClick(op: OntologyEditOp) {
 const NO_WORKSPACES: NodeWorkspace[] = [];
 
 const DISCARD_IN_FLIGHT = "Discard was in progress, so the latest edit was not staged.";
+
+function settled<T>(operation: Promise<T>): Promise<void> {
+  return operation.then(
+    () => undefined,
+    () => undefined,
+  );
+}
 
 function describeOps(ops: OntologyEditOp[]) {
   const fields = [...new Set(ops.flatMap((op) => (op.field ? [op.field] : [])))];

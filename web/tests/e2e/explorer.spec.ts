@@ -1,6 +1,6 @@
 import { expect, test } from "./fixtures";
 
-test("root folder containment and folder focus", async ({ page }, testInfo) => {
+test("root folder containment and folder focus", async ({ page }) => {
   await page.goto("/explorer");
   await expect(page.locator('[data-graph-ready="true"]')).toBeVisible();
   await expect(page.locator(".graph-type-legend input")).toHaveCount(0);
@@ -26,12 +26,12 @@ test("root folder containment and folder focus", async ({ page }, testInfo) => {
   );
   await expect(page.getByText("Part of the graph is hidden")).toHaveCount(0);
 
-  const initialSrc = page
+  const src = page
     .locator(".explorer-rail__body > .tree-list > .tree-item > .tree-row")
     .filter({ hasText: /^src$/ });
 
-  if ((await initialSrc.getAttribute("aria-expanded")) === "true") {
-    await initialSrc.click();
+  if ((await src.getAttribute("aria-expanded")) === "true") {
+    await src.click();
     await expect(page.locator('[data-graph-ready="true"]')).toBeVisible();
   }
 
@@ -41,16 +41,8 @@ test("root folder containment and folder focus", async ({ page }, testInfo) => {
     Number(label?.match(/Graph of ([\d,]+)/)?.[1]?.replaceAll(",", ""));
 
   const initialNodes = nodeCount(before);
-  await page.screenshot({ path: testInfo.outputPath("explorer-root.png") });
-
-  const src = page
-    .locator(".explorer-rail__body > .tree-list > .tree-item > .tree-row")
-    .filter({ hasText: /^src$/ });
-
-  const started = performance.now();
   await src.click();
   await expect(page.locator('[data-graph-ready="true"]')).toBeVisible();
-  console.log(`Explorer folder click to ready: ${Math.round(performance.now() - started)} ms`);
   await expect
     .poll(async () =>
       nodeCount(await page.getByRole("img", { name: /^Graph of / }).getAttribute("aria-label")),

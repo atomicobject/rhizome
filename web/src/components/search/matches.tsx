@@ -35,7 +35,6 @@ export function Highlighted({ text, query }: { text: string; query: string }): R
 export function Excerpt({ parts, query }: { parts: ExcerptPart[]; query: string }) {
   return parts.map((part, index) =>
     part.code ? (
-      // oxlint-disable-next-line react/no-array-index-key -- parts have no identity beyond order
       <code key={index}>
         <Highlighted text={part.text} query={query} />
       </code>

@@ -239,8 +239,6 @@ export function useSkillAutocomplete({
       !event.shiftKey
     ) {
       const chosen = matches[clampedActive];
-
-      if (!chosen) return false;
       event.preventDefault();
       selectSkill(chosen);
 

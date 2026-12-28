@@ -29,11 +29,6 @@
   display: flex;
   flex-direction: column;
   min-height: 0;
-  /*
-   * Stretch to fill .ontology-detail even when the note content is short,
-   * so the sidebars and main column backgrounds reach the bottom of the
-   * available area. Split mode overrides flex-basis below.
-   */
   flex: 1 1 auto;
   height: 100%;
   background: var(--surface);
@@ -71,37 +66,6 @@
   background: var(--warning-soft);
   color: var(--warning-ink);
   border-color: var(--warning);
-}
-
-.ontology-icon-btn {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  width: 30px;
-  height: 30px;
-  padding: 0;
-  border: none;
-  border-radius: var(--r);
-  background: transparent;
-  color: var(--text-faint);
-  cursor: pointer;
-  transition:
-    background 0.12s var(--ease),
-    color 0.12s var(--ease);
-}
-
-.ontology-icon-btn svg {
-  width: 18px;
-  height: 18px;
-}
-
-.ontology-icon-btn:hover {
-  background: var(--bg-tint);
-  color: var(--text);
-}
-
-.ontology-icon-btn.is-active {
-  color: var(--accent-ink);
 }
 
 .ontology-pane__body {

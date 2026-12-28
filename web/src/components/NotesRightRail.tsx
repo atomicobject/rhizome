@@ -35,8 +35,6 @@ function isRailTab(value: string | null): value is RailTab {
 }
 
 function readTab(): RailTab {
-  if (typeof window === "undefined") return "info";
-
   try {
     const stored = window.sessionStorage.getItem(RAIL_TAB_KEY);
 
@@ -47,8 +45,6 @@ function readTab(): RailTab {
 }
 
 function writeSessionValue(key: string, value: string): void {
-  if (typeof window === "undefined") return;
-
   try {
     window.sessionStorage.setItem(key, value);
     notifyDesktopViewState(key);
@@ -163,13 +159,11 @@ function useCurrentSection(
 
 function OutlineNode({
   section,
-  depth,
   current,
   expanded,
   onNavigate,
 }: {
   section: RenderedSection;
-  depth: number;
   current: string | null;
   /** Whether the sections under this one show at first. */
   expanded: boolean;
@@ -215,7 +209,6 @@ function OutlineNode({
             <OutlineNode
               key={child.id || `${section.id}-${index}`}
               section={child}
-              depth={depth + 1}
               current={current}
               expanded={false}
               onNavigate={onNavigate}
@@ -247,7 +240,6 @@ function OutlineBand({ context }: { context: NoteTabContext }) {
           <OutlineNode
             key={section.id || `root-${index}`}
             section={section}
-            depth={0}
             current={current}
             expanded={expanded}
             onNavigate={navigate}

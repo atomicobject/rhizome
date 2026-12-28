@@ -86,20 +86,7 @@ function groupTab(group: string) {
 }
 
 function renderGroup(group: string) {
-  const location = parseNotesLocation(`/notes/group/${encodeURIComponent(group)}`, "", "");
-
-  return renderWithQueryClient(
-    <HomeTab
-      summary={summary}
-      selection={location.selection}
-      selectedType={null}
-      location={location}
-      editSession={{ session: null, replaceOps: async () => undefined, vaultKey: "vault" }}
-      onOpenNote={vi.fn()}
-      onSelectCollection={vi.fn()}
-      onStageOps={async () => undefined}
-    />,
-  );
+  return renderWithQueryClient(groupTab(group));
 }
 
 describe("mounted collection defaults", () => {

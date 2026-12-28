@@ -4,6 +4,7 @@
 // the rest here. The host owns the note's identity and the controls, and
 // everything the frame supplies is untrusted display data.
 import { isString } from "../../api/parse";
+import { toViewport } from "./captureDocuments";
 import {
   type CaptureOwner,
   clearProposal,
@@ -13,10 +14,10 @@ import {
   relayout,
   setPicking,
   togglePick,
-  type ViewportRect,
 } from "./citeCapture";
 import { hasControlCharacters, LIMITS, parseCiteDescriptor } from "./citeDescriptor";
-import { type CaptureContent, type CiteSource, clip, squash } from "./citeTargets";
+import { clip } from "../../lib/labels";
+import { type CaptureContent, type CiteSource, squash } from "./citeTargets";
 
 /** How far the host trusts what a sandboxed note declares about its own elements. */
 export const NOTE_DECLARED = "page-declared, unverified";
@@ -178,18 +179,8 @@ export type CitingViewer = {
   targetRects: Map<string, FrameRect | null>;
 };
 
-function toViewport(
-  [left, top, width, height]: FrameRect,
-  frame: HTMLIFrameElement | null,
-): ViewportRect {
-  const box = frame?.getBoundingClientRect();
-
-  return {
-    left: left + (box?.left ?? 0) + (frame?.clientLeft ?? 0),
-    top: top + (box?.top ?? 0) + (frame?.clientTop ?? 0),
-    width,
-    height,
-  };
+function viewerRect([left, top, width, height]: FrameRect, frame: HTMLIFrameElement | null) {
+  return toViewport({ left, top, width, height }, frame);
 }
 
 /** Applies one capture message from a visible viewer to the window's capture state. */
@@ -202,7 +193,7 @@ export function receiveViewerCitation(citation: ViewerCitation, viewer: CitingVi
       else
         propose({
           owner,
-          rect: toViewport(citation.rect, frame),
+          rect: viewerRect(citation.rect, frame),
           valid,
           tooLong: citation.tooLong,
           candidate: { ...citation.quote, source },
@@ -218,8 +209,8 @@ export function receiveViewerCitation(citation: ViewerCitation, viewer: CitingVi
       const target = {
         owner,
         identity: key,
-        rect: toViewport(rect, frame),
-        measure: () => toViewport(targetRects.get(key) ?? rect, frame),
+        rect: viewerRect(rect, frame),
+        measure: () => viewerRect(targetRects.get(key) ?? rect, frame),
         valid: () => valid() && targetRects.get(key) !== null,
         candidate: { ...citation.content, source },
       };

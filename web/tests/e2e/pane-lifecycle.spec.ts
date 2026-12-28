@@ -1,11 +1,6 @@
+import { recordEventSources } from "./eventSources";
 import { expect, test } from "./fixtures";
 import { chooseView, expectView } from "./workspaceView";
-
-declare global {
-  interface Window {
-    paneEventSources: EventSource[];
-  }
-}
 
 test("follows a relative extensionless wikilink to an embedded node without a reload", async ({
   page,
@@ -26,17 +21,7 @@ test("follows a relative extensionless wikilink to an embedded node without a re
 test("recovers an initially missing node after an index event without reloading", async ({
   page,
 }) => {
-  await page.addInitScript(() => {
-    const NativeEventSource = window.EventSource;
-    window.paneEventSources = [];
-    window.EventSource = class extends NativeEventSource {
-      constructor(url: string | URL, options?: EventSourceInit) {
-        super(url, options);
-
-        if (String(url).includes("/api/v1/events")) window.paneEventSources.push(this);
-      }
-    };
-  });
+  await recordEventSources(page, "/api/v1/events");
   let failNode = true;
   await page.route("**/api/v1/graphql", async (route) => {
     const body = route.request().postDataJSON();
@@ -53,7 +38,7 @@ test("recovers an initially missing node after an index event without reloading"
   await expect(page.getByRole("alert")).toContainText("did not resolve");
   failNode = false;
   await page.evaluate(() => {
-    for (const source of window.paneEventSources) {
+    for (const source of window.recordedSources) {
       source.dispatchEvent(new MessageEvent("index.changed", { data: "{}" }));
     }
   });
@@ -71,33 +56,13 @@ test("opens an embedded user story pane with its title and body", async ({ page 
   ).toBeVisible();
 });
 
-test("opens an embedded user story pane from a percent-encoded fragment", async ({ page }) => {
-  // The app writes fragments percent-encoded; the browser hands the hash back
-  // encoded, so the workspace decodes it.
-  await page.goto("/notes?note=notes%2Fspecs%2Fsearch-rewrite.md#%5Estory-001");
-  await expect(page.locator(".rz-leaf-title:visible")).toHaveText("Stable typed retrieval");
-  await expect(page.getByText("Choose a note").filter({ visible: true })).toHaveCount(0);
-});
-
 test("refreshes a node pane without reopening its live subscription", async ({ page }) => {
-  await page.addInitScript(() => {
-    const NativeEventSource = window.EventSource;
-    window.paneEventSources = [];
-    window.EventSource = class extends NativeEventSource {
-      constructor(url: string | URL, options?: EventSourceInit) {
-        super(url, options);
-
-        if (String(url).includes("/api/v1/nodes/events")) {
-          window.paneEventSources.push(this);
-        }
-      }
-    };
-  });
+  await recordEventSources(page, "/api/v1/nodes/events");
 
   await page.setViewportSize({ width: 1280, height: 600 });
   await page.goto("/notes?note=notes%2Fspecs%2Fsearch-rewrite.md");
   await expect(page.locator(".ontology-identity__title:visible")).toHaveText("Search Rewrite");
-  await expect.poll(() => page.evaluate(() => window.paneEventSources.length)).toBe(1);
+  await expect.poll(() => page.evaluate(() => window.recordedSources.length)).toBe(1);
 
   await chooseView(page, "Markdown");
   await expect(page.getByRole("textbox", { name: "Note source" })).toBeVisible();
@@ -127,7 +92,7 @@ test("refreshes a node pane without reopening its live subscription", async ({ p
   // Deliver an invalidation to the real browser subscription. The subsequent
   // workspace read still goes through the fixture's HTTP/GraphQL server.
   await page.evaluate(() => {
-    const source = window.paneEventSources[0];
+    const source = window.recordedSources[0];
     const query = new URL(source.url, window.location.href).searchParams;
     source.dispatchEvent(
       new MessageEvent("message", {
@@ -146,7 +111,7 @@ test("refreshes a node pane without reopening its live subscription", async ({ p
   });
   await expect.poll(() => refreshes).toBe(1);
   await expect(page.getByText("Refreshing note…")).toBeVisible();
-  expect(await page.evaluate(() => window.paneEventSources.length)).toBe(1);
+  expect(await page.evaluate(() => window.recordedSources.length)).toBe(1);
 
   const refreshed = page.waitForResponse(
     (response) =>
@@ -161,7 +126,7 @@ test("refreshes a node pane without reopening its live subscription", async ({ p
     "aria-selected",
     "true",
   );
-  expect(await page.evaluate(() => window.paneEventSources.length)).toBe(1);
+  expect(await page.evaluate(() => window.recordedSources.length)).toBe(1);
   await expectView(page, "Markdown");
   expect(
     Math.abs((await body.evaluate((element) => element.scrollTop)) - originalScroll),

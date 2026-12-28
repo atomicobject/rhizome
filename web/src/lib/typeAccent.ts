@@ -5,8 +5,6 @@ import { queryKeys } from "../api/queryKeys";
 import type { OntologySummaryResponse } from "../api/types";
 import { typeColor } from "./typePalette";
 
-export { NEUTRAL_TYPE_COLOR } from "./typePalette";
-
 // The palette rule lives in typePalette.ts, which the view kit re-exports, so
 // the app and bundled views give a type the same hue.
 const summary = () =>

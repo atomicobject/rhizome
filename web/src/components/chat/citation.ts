@@ -1,5 +1,5 @@
 // Citations: quotes, picked elements and files a person attaches to a chat draft
-// (docs/design/chat-citations.md). Capture code calls `attachToChat`; the chat
+// (docs/design/chat-citations.md). Capture code calls `attachCitations`; the chat
 // receiver checks each item, numbers it, and shows it in the composer. Nothing
 // is sent until the person sends the message.
 import {
@@ -45,11 +45,6 @@ export const CITATION_LIMITS = {
   /** Browser budget for data behind an inspected element. */
   inspectionBytes: 16 * 1024,
 } as const;
-
-/** Adds captures to the draft on screen, opening Chat when needed. */
-export function attachToChat(candidates: CitationCandidate[]) {
-  window.dispatchEvent(new CustomEvent(ATTACH_CITATIONS_EVENT, { detail: candidates }));
-}
 
 const encoder = new TextEncoder();
 

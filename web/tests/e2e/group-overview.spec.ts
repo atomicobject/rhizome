@@ -4,17 +4,6 @@ import { chooseView, expectView } from "./workspaceView";
 
 test.use({ timezoneId: "America/Detroit", locale: "en-US" });
 
-// Synthetic groups from fixtures/group-views:
-// - E2E Planning: the Work items interface over Story and Bug, the
-//   hierarchical Areas type that work items link to, and Releases that link to
-//   work items, plus links out to E2E Contacts. A contact links back to a work
-//   item, and a story names a contact in its body. One bug misses a required
-//   field, so the group has an issue; Billing holds a risk-toned health value;
-//   two areas leave the KEY lead field empty. The work stage enum declares
-//   stages, and its warning-toned Blocked value is in the active stage.
-// - E2E Contacts: one root.
-// - E2E Library: two roots with no links.
-
 test("group Overview lists its types beside the map, opens each in the leaf, and switches to the matrix", async ({
   page,
 }) => {

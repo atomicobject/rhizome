@@ -445,7 +445,6 @@ describe("ConfiguredView states and controls", () => {
 
     expect(screen.queryByRole("columnheader", { name: "Detail note" })).toBeNull();
     openViewOptions();
-    openViewOptions();
     const columns = screen.getByRole("group", { name: "Visible columns" });
     expect(
       within(columns)
@@ -633,7 +632,6 @@ describe("ConfiguredView states and controls", () => {
     expect(onRefresh).toHaveBeenCalledTimes(1);
 
     openViewOptions();
-    openViewOptions();
     const columns = screen.getByRole("group", { name: "Visible columns" });
     fireEvent.click(within(columns).getByLabelText("Status"));
     expect(screen.queryByRole("columnheader", { name: "Status" })).toBeNull();
@@ -713,7 +711,6 @@ describe("ConfiguredView states and controls", () => {
       group: { field: "" },
     });
 
-    openViewOptions();
     openViewOptions();
     const columns = screen.getByRole("group", { name: "Visible columns" });
     fireEvent.click(within(columns).getByLabelText("Status"));

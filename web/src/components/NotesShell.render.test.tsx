@@ -154,9 +154,6 @@ describe("NotesShell render boundaries", () => {
 
     const collapseRenders = alphaRenders() - switchRenders;
     const totalParses = parses();
-    console.info(
-      `[render-count] inactive tab: switch renders=${switchRenders} collapse renders=${collapseRenders}; markdown parses=${totalParses}`,
-    );
 
     expect(switchRenders).toBe(0);
     expect(switchParses).toBe(0);

@@ -78,9 +78,6 @@
 }
 
 /* ---- The record ---- */
-.record-page .rz-leaf-body {
-  --note-measure: 660px;
-}
 
 /* A section of a record is a part of it, not a chapter. */
 .record-page__body .body-section__title {
@@ -113,6 +110,7 @@
 }
 
 .record-page .rz-leaf-body {
+  --note-measure: 660px;
   max-width: 740px;
   padding: 26px 40px 60px;
 }

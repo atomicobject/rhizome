@@ -3,6 +3,7 @@ import { useMemo } from "react";
 
 import { queryKeys } from "../api/queryKeys";
 import { getTasksReport, getTasksState, type TaskItem, type TasksLiveState } from "../api/tasks";
+import { clip } from "../lib/labels";
 import type { DesktopTaskItem, DesktopTasks } from "./desktopHost";
 
 // Rhizome Desktop badges its Dock icon and notifies for task items that need
@@ -27,12 +28,6 @@ function needsPerson(item: TaskItem, now: number): item is NeedsPerson {
   return item.state === "due" || item.state === "ready" || item.state === "needs-attention";
 }
 
-function shorten(text: string): string {
-  const chars = [...text];
-
-  return chars.length > TEXT_LIMIT ? `${chars.slice(0, TEXT_LIMIT - 1).join("")}…` : text;
-}
-
 export function desktopTasks(
   state: TasksLiveState,
   names: ReadonlyMap<string, string>,
@@ -45,9 +40,9 @@ export function desktopTasks(
     items: items.slice(0, ITEM_LIMIT).map((item) => ({
       id: item.id,
       task: item.task,
-      name: shorten(names.get(item.task) ?? "") || undefined,
+      name: clip(names.get(item.task) ?? "", TEXT_LIMIT) || undefined,
       state: item.state,
-      text: shorten(item.summary || item.reason || ""),
+      text: clip(item.summary || item.reason || "", TEXT_LIMIT),
     })),
   };
 }

@@ -2,11 +2,8 @@ import { readFile, rename, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { isJsonObject, isString } from "../../src/api/parse";
 import { expect, type APIRequestContext, type Page, test } from "./fixtures";
+import { bundledFrame, customFrame as frame, openGroup } from "./groupViewHelpers";
 import { chooseView, openRecord, openViewOptions, recordTitle, rowsChoice } from "./workspaceView";
-
-const frame = (page: Page) => page.frameLocator("iframe.custom-view-frame:not([data-incoming])");
-
-const bundledFrame = (page: Page) => page.frameLocator("iframe.experience-frame[data-shown]");
 
 const rows = (page: Page) => page.locator(".configured-view__row");
 
@@ -62,14 +59,6 @@ async function preferenceWrite(page: Page, action: () => Promise<void>) {
   await action();
   const response = await saved;
   expect(response.ok(), await response.text()).toBe(true);
-}
-
-async function openGroup(page: Page, name: string) {
-  await page
-    .getByRole("region", { name: "Collections" })
-    .getByRole("button", { name, exact: true })
-    .click();
-  await expect(page.getByRole("heading", { name, exact: true })).toBeVisible();
 }
 
 test("table and cards keep explicit collapse through query changes, content saves, and reload", async ({

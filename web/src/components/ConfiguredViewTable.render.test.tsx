@@ -116,10 +116,6 @@ describe("ConfiguredViewTable render boundaries", () => {
     view.rerender(table(staged));
     const parentRenders = rowRenders();
 
-    console.info(
-      `[render-count] 200-row table: select renders=${selectRenders} rows, parent re-render=${parentRenders} rows`,
-    );
-
     // Each row reads for itself whether it is the open one.
     expect(selectRenders).toBe(0);
     expect(parentRenders).toBe(0);

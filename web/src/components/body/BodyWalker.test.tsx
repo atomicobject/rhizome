@@ -87,13 +87,7 @@ function makeWorkspace(): NodeWorkspace {
     ref: storyRef,
     notePath,
     parentId: "node|story",
-    status: {
-      dirty: false,
-      validation: { issueCount: 0 },
-      freshness: {},
-      session: {},
-      hasWarnings: false,
-    },
+    status: emptyStatus(),
     capabilities: emptyCaps(),
     field: {
       name: "status",
@@ -112,13 +106,7 @@ function makeWorkspace(): NodeWorkspace {
     ref: storyRef,
     notePath,
     parentId: "node|story",
-    status: {
-      dirty: false,
-      validation: { issueCount: 0 },
-      freshness: {},
-      session: {},
-      hasWarnings: false,
-    },
+    status: emptyStatus(),
     capabilities: emptyCaps(),
     field: {
       name: "id",
@@ -136,13 +124,7 @@ function makeWorkspace(): NodeWorkspace {
     ref: storyRef,
     notePath,
     parentId: "node|story",
-    status: {
-      dirty: false,
-      validation: { issueCount: 0 },
-      freshness: {},
-      session: {},
-      hasWarnings: false,
-    },
+    status: emptyStatus(),
     capabilities: emptyCaps(),
     field: {
       name: "locator",
@@ -159,13 +141,7 @@ function makeWorkspace(): NodeWorkspace {
     kind: "embedded",
     ref: storyRef,
     notePath,
-    status: {
-      dirty: false,
-      validation: { issueCount: 0 },
-      freshness: {},
-      session: {},
-      hasWarnings: false,
-    },
+    status: emptyStatus(),
     capabilities: emptyCaps(),
     body: storyBody,
     data: {
@@ -181,13 +157,7 @@ function makeWorkspace(): NodeWorkspace {
     kind: "note",
     ref: acRef,
     notePath,
-    status: {
-      dirty: false,
-      validation: { issueCount: 0 },
-      freshness: {},
-      session: {},
-      hasWarnings: false,
-    },
+    status: emptyStatus(),
     capabilities: emptyCaps(),
     body: acBody,
     data: {
@@ -202,13 +172,7 @@ function makeWorkspace(): NodeWorkspace {
     ref: acRef,
     notePath,
     parentId: "node|ac",
-    status: {
-      dirty: false,
-      validation: { issueCount: 0 },
-      freshness: {},
-      session: {},
-      hasWarnings: false,
-    },
+    status: emptyStatus(),
     capabilities: emptyCaps(),
     field: {
       name: "status",
@@ -246,13 +210,7 @@ function makeWorkspace(): NodeWorkspace {
       relations: true,
     },
     capabilities: emptyCaps(),
-    status: {
-      dirty: false,
-      validation: { issueCount: 0 },
-      freshness: {},
-      session: {},
-      hasWarnings: false,
-    },
+    status: emptyStatus(),
     version: "v1",
     sourceRevision: {
       notePath,
@@ -265,6 +223,16 @@ function makeWorkspace(): NodeWorkspace {
 afterEach(() => {
   vi.useRealTimers();
 });
+
+function emptyStatus() {
+  return {
+    dirty: false,
+    validation: { issueCount: 0 },
+    freshness: {},
+    session: {},
+    hasWarnings: false,
+  };
+}
 
 function emptyCaps() {
   return {
@@ -348,7 +316,6 @@ describe("BodyWalker", () => {
     expect(screen.queryByText("status")).not.toBeInTheDocument();
     expect(screen.queryByText("locator")).not.toBeInTheDocument();
 
-    // Narrative renders
     expect(screen.getByText("A short narrative block.")).toBeInTheDocument();
 
     // INLINE child section recurses

@@ -6,7 +6,7 @@ import { expect, test } from "./fixtures";
 
 test("indents each schema hierarchy level and lets the active branch collapse", async ({
   page,
-}, testInfo) => {
+}) => {
   await page.route("**/api/v1/ontology/summary", async (route) => {
     await route.fulfill({
       contentType: "application/json",
@@ -78,7 +78,6 @@ test("indents each schema hierarchy level and lets the active branch collapse", 
 
   expect(workspaceBox.x).toBeGreaterThan(effortBox.x);
   expect(materialBox.x).toBeGreaterThan(workspaceBox.x);
-  await page.screenshot({ path: testInfo.outputPath("sidebar-hierarchy-expanded.png") });
 
   await collections.getByRole("button", { name: "Collapse Delivery" }).click();
   await expect(materials).toHaveCount(0);

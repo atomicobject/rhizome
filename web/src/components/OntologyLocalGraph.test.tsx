@@ -1,8 +1,9 @@
-import { act, cleanup, render, screen } from "@testing-library/react";
+import { cleanup, render, screen } from "@testing-library/react";
 import Sigma from "sigma";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { NodeWorkspace, WorkspaceNode } from "../api/types";
 import { installFakeWebGL } from "../test/fakeWebGL";
+import { clickNode, isSigma } from "../test/sigma";
 import { OntologyLocalGraph } from "./OntologyLocalGraph";
 
 const SPEC_ID = "node|specs/demo/spec.md||";
@@ -11,10 +12,6 @@ const PLAN_ID = "node|specs/demo/plan.md||";
 
 const VALIDATION_ID =
   "node|specs/demo/spec.md#^validation|^validation|specs/demo/spec.md#^validation";
-
-function isSigma(value: unknown): value is Sigma {
-  return value instanceof Sigma;
-}
 
 function noteNode(id: string, notePath: string, title: string): WorkspaceNode {
   return {
@@ -143,20 +140,6 @@ function linkedWorkspace(): NodeWorkspace {
  */
 function renderers(onSpy: { mock: { contexts: unknown[] } }): Sigma[] {
   return Array.from(new Set(onSpy.mock.contexts)).filter(isSigma);
-}
-
-function clickNode(sigma: Sigma, node: string, original = new MouseEvent("click")) {
-  const event = {
-    x: 0,
-    y: 0,
-    sigmaDefaultPrevented: false,
-    preventSigmaDefault: () => undefined,
-    original,
-  };
-
-  act(() => {
-    sigma.emit("clickNode", { node, event, preventSigmaDefault: () => undefined });
-  });
 }
 
 describe("OntologyLocalGraph", () => {

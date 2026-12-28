@@ -8,7 +8,7 @@ import { useEffect } from "react";
 
 import { getPublicEventsUrl } from "../api/client";
 import { openReconnectingEventSource } from "../api/eventStream";
-import { isCallable, isString } from "../api/parse";
+import { isString } from "../api/parse";
 import { isValidationSnapshotQuery, queryKeys } from "../api/queryKeys";
 import { recordReconnect } from "../diagnostics/clientMetrics";
 import { trackRefresh } from "../diagnostics/refreshChurn";
@@ -183,12 +183,6 @@ export function VaultInvalidationBridge() {
     const stop = openReconnectingEventSource(getPublicEventsUrl(), (source, reconnected) => {
       // Also after a hidden page gave its stream up, which is no error.
       if (reconnected) dispatch({ type: "streamFailed" });
-
-      if (!isCallable(source.addEventListener)) {
-        source.close();
-
-        return;
-      }
 
       source.addEventListener("open", () => dispatch({ type: "streamOpened" }));
       // Every error, including one the browser retries by itself, means events may be lost.

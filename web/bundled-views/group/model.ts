@@ -48,8 +48,6 @@ export type MemberPlan = {
   description: string;
   count: number;
   issueCount: number;
-  /** Some of its implementors belong to an earlier member, which `count` counts again. */
-  overlaps: boolean;
   /** The concrete types this member stands for that no earlier member claimed. */
   concreteTypes: readonly string[];
   /** Rail names that resolve to this member: its own and nested names adding no types. */
@@ -117,7 +115,6 @@ export type Member = Omit<MemberPlan, "covers"> & {
   /** The member's whole profile, for its other field roles; null when it has none. */
   profile: TypeProfile | null;
   links: readonly MemberLink[];
-  companionDocs: readonly string[];
   /** Loaded records, at most `RECORD_CAP` per concrete type. */
   records: readonly GroupRecord[];
   /** Some concrete type had more records than were read. */
@@ -189,7 +186,6 @@ export function planMembers(group: DisplayGroup): MemberPlan[] {
         description: node.description ?? "",
         count: node.count,
         issueCount: node.issueCount,
-        overlaps: fresh.length < types.length,
         concreteTypes: fresh,
         covers: [node.name],
       };
@@ -448,7 +444,6 @@ function buildMember(
     description: plan.description,
     count: plan.count,
     issueCount: plan.issueCount,
-    overlaps: plan.overlaps,
     concreteTypes: plan.concreteTypes,
     fields,
     summaryField,
@@ -458,7 +453,6 @@ function buildMember(
     keyTextFields: profile?.keyTextFields ?? [],
     profile: profile ?? null,
     links,
-    companionDocs: companionPaths(docs),
     records: pages.flatMap((page) =>
       page.records.map((record) => {
         const field = input.docs[record.type]?.summaryField;

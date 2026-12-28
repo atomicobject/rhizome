@@ -20,7 +20,7 @@ import { subscribeVaultEvents } from "../query/vaultEvents";
 import { frameCitation } from "./citations/frameCitation";
 import { useViewHeaderSlots } from "./ConfiguredViewHeader";
 import { useLocationSnapshot } from "./locationStore";
-import { NOTES_ROOT_PATH, type ProblemsTarget } from "./notesRoute";
+import { isNotesPath, type ProblemsTarget } from "./notesRoute";
 import type { OpenMode } from "./useNoteTabs";
 
 import { customViewHref, type OpenNodeOptions, type ViewContext } from "../views/context";
@@ -57,9 +57,6 @@ type Props = {
   onSelectCollection?: (name: string) => void;
   onOpenSearch?: (search: OpenSearchRequest) => void;
 };
-
-const isNotesPath = (pathname: string) =>
-  pathname === NOTES_ROOT_PATH || pathname.startsWith(`${NOTES_ROOT_PATH}/`);
 
 /** The longest a loading view stays hidden behind the one it replaces. */
 const SWAP_LIMIT_MS = 1000;

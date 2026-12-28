@@ -23,7 +23,6 @@ import { useMemo, type ReactNode } from "react";
 
 import { isString } from "./api.ts";
 import { lower } from "./briefing-parts.tsx";
-import "./components.tsx";
 import { linkGraph, spineChoices, type LinkGraph } from "./graph.ts";
 import {
   MissingGroup,

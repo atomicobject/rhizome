@@ -204,7 +204,7 @@ describe("useViewState", () => {
     expect(window.localStorage.length).toBe(0);
   });
 
-  it("resets column choices atomically and follows later authored columns", async () => {
+  it("follows later authored columns after clearing both column choices", async () => {
     const definition = view("meetings");
     const initialProps = { columns: [{ field: "title" }, { field: "status" }] };
 
@@ -217,7 +217,11 @@ describe("useViewState", () => {
     act(() => result.current.toggleColumn("status"));
     await waitFor(() => expect(result.current.preferences.pending).toBe(false));
     expect(result.current.visibleFields).toEqual(["title"]);
-    act(() => result.current.resetColumns());
+    await act(async () => {
+      await result.current.preferences.store?.patch({
+        unset: ["native.columns", "native.reshown"],
+      });
+    });
     await waitFor(() => expect(result.current.preferences.pending).toBe(false));
     rerender({ columns: [{ field: "title" }, { field: "owner" }] });
     expect(result.current.visibleFields).toEqual(["title", "owner"]);
@@ -263,7 +267,7 @@ describe("useViewState", () => {
     });
     expect(result.current.layout.visibleFields).toEqual(["title"]);
     expect(result.current.density[0]).toBe("one-line");
-    act(() => result.current.layout.resetColumns());
+    act(() => result.current.layout.toggleColumn("status"));
     expect(result.current.layout.visibleFields).toEqual(["title", "status"]);
     expect(server.writes).toEqual([]);
     expect(window.localStorage.length).toBe(0);

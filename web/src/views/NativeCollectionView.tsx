@@ -60,9 +60,7 @@ function UnopenedLink({
 }
 
 /** Query overrides naming fields or presets the view may no longer offer. */
-const FIELD_KEYS = ["filters", "filterPreset", "sort", "group", "columnField", "laneField"].map(
-  (field) => `native.${field}`,
-);
+const FIELD_KEYS = DURABLE_QUERY_FIELDS.map((field) => `native.${field}`);
 
 /**
  * Remembered overrides checked against the fields the view offers (SPEC-0114).

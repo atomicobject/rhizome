@@ -17,7 +17,6 @@ type PageRequest = NonNullable<ViewExecuteRequest["page"]>;
  * loaded rows stay on screen.
  */
 export function growingWindow(
-  enabled: boolean,
   state: ViewExecuteRequest,
   pageInfo: ViewExecuteResponse["pageInfo"] | undefined,
   loading: boolean,
@@ -25,12 +24,12 @@ export function growingWindow(
 ) {
   const first = pageInfo?.first ?? state.page?.first ?? 25;
   const offset = pageInfo?.offset ?? state.page?.offset ?? 0;
-  const loadingMore = enabled && loading && Boolean(pageInfo) && (state.page?.first ?? 0) > first;
+  const loadingMore = loading && Boolean(pageInfo) && (state.page?.first ?? 0) > first;
 
   // ponytail: refetches the whole window from offset 0; switch to offset pages
   // merged client-side if large windows get slow. Not virtualized either.
   const loadMore =
-    enabled && pageInfo?.hasMore && !loading
+    pageInfo?.hasMore && !loading
       ? () => onPage({ offset: 0, first: offset + first + PAGE_STEP })
       : undefined;
 

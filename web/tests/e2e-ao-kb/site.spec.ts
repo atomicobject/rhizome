@@ -2,6 +2,7 @@ import { readFile, rename, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { expect, test, type Page } from "@playwright/test";
 
+import { h1, openLeaf } from "./area-fixtures";
 import { area, consoleErrors, content as frame, leaf, list, record, row, tab } from "./kb";
 
 // The Knowledge site (SPEC-0135 R9) on the legacy fixture (testdata/ao-kb-legacy, AO schema 5),
@@ -11,13 +12,6 @@ import { area, consoleErrors, content as frame, leaf, list, record, row, tab } f
 /** A list says how many it holds; it draws the first 40. */
 const listed = (page: Page, count: string) =>
   expect(frame(page).getByRole("status").filter({ hasText: count })).toHaveText(count);
-
-const h1 = (page: Page, name: string) =>
-  frame(page).getByRole("heading", { name, exact: true, level: 1 });
-
-/** Opens the record beside a list on its own page. */
-const openLeaf = (page: Page) =>
-  leaf(page).getByRole("link", { name: "Open", exact: true }).click();
 
 for (const source of ["artifacts/plans/service-plan.md", "sources/documents/schedule-memo.md"]) {
   test(`an HTML link from ${source} opens the boarding section`, async ({ page }) => {

@@ -8,7 +8,7 @@ import type { NoteTarget } from "../lib/noteTarget";
 import type { NodeRef, ViewCatalogEntry } from "../api/types";
 import {
   buildNotesLocation,
-  NOTES_ROOT_PATH,
+  isNotesPath,
   normalizeNotePath,
   parseNotesLocation,
   type NotesLocation,
@@ -203,10 +203,6 @@ function withPendingScroll(tabs: Tab[], pending: ReadonlyMap<string, PendingScro
   });
 }
 
-function isNotesRoute(pathname: string): boolean {
-  return pathname === NOTES_ROOT_PATH || pathname.startsWith(`${NOTES_ROOT_PATH}/`);
-}
-
 /** Home's own location follows the address while the address shows Home or a note under it. */
 function homeFor(
   home: HomeLocation,
@@ -317,7 +313,7 @@ export function initialState(
     tabs,
     url: null,
     location,
-    notesRoute: isNotesRoute(url.pathname),
+    notesRoute: isNotesPath(url.pathname),
     desktop,
     changesAvailable,
     home: initialHome(location),
@@ -389,15 +385,7 @@ function syncNote(state: State, prev: NotesLocation | null, out: Command[]): Sta
     ...location,
     presentation: location.presentation ?? null,
     viewParams: location.viewParams ?? null,
-    nodeRef: location.nodeKind
-      ? {
-          notePath: location.note,
-          kind: location.nodeKind,
-          nodeId: location.nodeId ?? undefined,
-          fragment: location.fragment ?? undefined,
-          structuralFingerprint: location.structural ?? undefined,
-        }
-      : undefined,
+    nodeRef: ref,
   });
 
   return commitIfChanged(state, tabs, out);
@@ -505,7 +493,7 @@ function followAddress(state: State, prev: NotesLocation | null, out: Command[])
 function locate(state: State, { url, changesAvailable }: Route): State {
   if (urlKey(url) === state.url) return { ...state, changesAvailable };
   const location = parseUrl(url);
-  const notesRoute = isNotesRoute(url.pathname);
+  const notesRoute = isNotesPath(url.pathname);
 
   return {
     ...state,
@@ -530,15 +518,7 @@ function applyRoute(state: State, route: Route, out: Command[]): State {
 // ---- The vault name ----
 
 function storedHomeFor(stored: NotesLocation | null): HomeLocation | null {
-  if (
-    !stored ||
-    stored.note ||
-    stored.search != null ||
-    stored.view ||
-    collectionForSelection(stored.selection)
-  ) {
-    return null;
-  }
+  if (!stored || !isHomeLocation(stored)) return null;
 
   return {
     selection: stored.selection,

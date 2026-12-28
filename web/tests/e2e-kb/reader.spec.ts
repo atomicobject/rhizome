@@ -1,14 +1,10 @@
 import { expect, test, type Page } from "@playwright/test";
-import { HOME, area, content, leaf, overflows, row, tab } from "./kb";
+import { HOME, area, content, graphqlQueries, leaf, overflows, row, tab } from "./kb";
 
 test("Home browses filed and unfiled topics without fetching the visual outline or decision details", async ({
   page,
 }) => {
-  const reads: string[] = [];
-  page.on("request", (request) => {
-    if (request.url().includes("/graphql") && request.method() === "POST")
-      reads.push(request.postDataJSON().query);
-  });
+  const reads = graphqlQueries(page, "/graphql");
   await page.goto(HOME);
   const view = content(page);
   const sidebar = page.getByRole("navigation", { name: "Knowledge Base", exact: true });
@@ -19,6 +15,7 @@ test("Home browses filed and unfiled topics without fetching the visual outline 
   await expect(row(page, "Order Intake")).toContainText(
     "Intake pipeline across web UI and MCP server",
   );
+  expect(reads).not.toContain("");
   expect(reads.some((q) => q.includes("area(first:"))).toBe(true);
   expect(reads.join(" ")).not.toMatch(/groupCounts|\bcontent\b|\bnodes\s*\(|\bkbItem\b/);
   const firstReads = reads.length;

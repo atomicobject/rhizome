@@ -3,11 +3,8 @@ import type {
   NoteWorkspaceGroup,
   RenderedFile,
   RenderedSection,
-  StructuralNode,
-  StructuralView,
   WorkspaceNode,
   WorkspaceRelationGroupsView,
-  WorkspaceStructuralTabView,
 } from "../api/types";
 import { isContentNode } from "../api/types";
 
@@ -78,51 +75,6 @@ function renderedSectionFromNode(
   };
 }
 
-function structuralNodeFromWorkspaceNode(
-  id: string,
-  nodes: Map<string, WorkspaceNode>,
-): StructuralNode | null {
-  const node = nodes.get(id);
-
-  if (!node || !isContentNode(node)) return null;
-  const data = node.data;
-  const binding = data.binding;
-  const hasChildren = (node.childIds || []).length > 0;
-
-  const locator =
-    data.locator ||
-    (node.kind === "note" ? "FILE" : node.kind === "embedded" ? "EMBEDDED" : "SECTION");
-
-  const content =
-    node.kind === "note" && locator === "FILE" && hasChildren ? "" : data.markdown || "";
-
-  return {
-    nodeId: node.ref.nodeId || node.ref.notePath,
-    fragment: data.fragment || node.ref.fragment,
-    title: data.title || "",
-    typeName: binding?.typeName || data.resolvedType,
-    locator,
-    notePath: node.notePath,
-    parentNodeId: node.parentId,
-    fieldName: binding?.fieldName,
-    fieldPath: binding?.fieldPath,
-    fieldList: binding?.fieldList,
-    sectionDisplay: binding?.sectionDisplay,
-    level: data.level,
-    content,
-    properties: binding?.properties,
-    identifierField: binding?.identifierField,
-    previewTemplate: binding?.previewTemplate,
-    preview: binding?.previewTemplate,
-    collapsed: binding?.collapsed,
-    children: (node.childIds || []).flatMap((childID: string) => {
-      const child = structuralNodeFromWorkspaceNode(childID, nodes);
-
-      return child ? [child] : [];
-    }),
-  };
-}
-
 export function selectWorkspaceRenderedSections(
   workspace: NodeWorkspace | null,
   rendered: RenderedFile | null,
@@ -140,43 +92,6 @@ export function selectWorkspaceRenderedSections(
 
     return section ? [section] : [];
   });
-}
-
-export function selectWorkspaceStructuralView(
-  workspace: NodeWorkspace | null,
-): StructuralView | null {
-  if (workspace?.content?.structural) {
-    return workspace.content.structural;
-  }
-
-  const outline = workspace?.views?.structuralOutline;
-
-  if (!workspace?.nodes?.length || !outline?.rootId) {
-    return workspace?.content?.structural || null;
-  }
-
-  const nodes = nodeMap(workspace);
-  const root = structuralNodeFromWorkspaceNode(outline.rootId, nodes);
-
-  if (!root) {
-    return workspace?.content?.structural || null;
-  }
-
-  return {
-    root,
-    defaultView: outline.defaultView,
-    tabs: (outline.tabs || []).map((tab: WorkspaceStructuralTabView) => ({
-      key: tab.key,
-      label: tab.label,
-      fieldName: tab.fieldName,
-      count: tab.count,
-      nodes: (tab.nodeIds || []).flatMap((id: string) => {
-        const node = structuralNodeFromWorkspaceNode(id, nodes);
-
-        return node ? [node] : [];
-      }),
-    })),
-  };
 }
 
 export function selectWorkspaceRelationGroups(
@@ -207,6 +122,3 @@ export function selectWorkspaceRelationGroups(
 
   return root?.groups || workspace?.relations || [];
 }
-
-// Re-exported for legacy callers — content nodes are now the canonical shape
-// for anything that previously branched on note/section/embedded.

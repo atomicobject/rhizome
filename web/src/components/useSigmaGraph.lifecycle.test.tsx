@@ -4,6 +4,7 @@ import Sigma from "sigma";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { GraphEdge, GraphNode } from "../api/types";
 import { installFakeWebGL } from "../test/fakeWebGL";
+import { clickNode, isSigma } from "../test/sigma";
 import * as layouts from "./graphLayout";
 import type { GraphViewNode } from "./graphViewShared";
 import { useSigmaGraph } from "./useSigmaGraph";
@@ -65,24 +66,6 @@ function Harness({
       {hover && <div data-testid="graph-hover">{hover.label}</div>}
     </>
   );
-}
-
-function isSigma(value: unknown): value is Sigma {
-  return value instanceof Sigma;
-}
-
-function clickNode(sigma: Sigma, node: string, original = new MouseEvent("click")) {
-  const event = {
-    x: 0,
-    y: 0,
-    sigmaDefaultPrevented: false,
-    preventSigmaDefault: () => undefined,
-    original,
-  };
-
-  act(() => {
-    sigma.emit("clickNode", { node, event, preventSigmaDefault: () => undefined });
-  });
 }
 
 describe("useSigmaGraph renderer lifecycle", () => {

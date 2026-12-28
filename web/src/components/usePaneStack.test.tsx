@@ -7,20 +7,16 @@ import { describe, expect, it } from "vitest";
 import { publicWorkspaceRef } from "../api/client";
 import { nodeWorkspaceFromPublicGraphQL } from "../api/nodeWorkspaceAdapter";
 import { isJsonObject, isString } from "../api/parse";
-import type {
-  PublicGraphQLResult,
-  PublicNode,
-  PublicNodeDetailData,
-} from "../api/publicGraphQLTypes";
+import type { PublicGraphQLResult, PublicNodeDetailData } from "../api/publicGraphQLTypes";
 import type { NodeEvent, NodeRef, NodeWorkspace, OntologyEditSessionResponse } from "../api/types";
 import {
   decodeJSONBody,
   type FakeFetchRequest,
   deferredReply,
-  graphQLRequestBody,
   jsonReply,
   withFakeFetch,
 } from "../test/fakeFetch";
+import { publicNode, requestedRef } from "../test/publicNode";
 import { withFakeEventSource } from "../test/fakeEventSource";
 import { withOtherPage } from "../test/otherPage";
 import { advanceVaultIndexRevision } from "../query/vaultIndexRevision";
@@ -29,54 +25,12 @@ import { targetRefForNode, usePaneStack } from "./usePaneStack";
 
 type NodeDetailReply = PublicGraphQLResult<PublicNodeDetailData>;
 
-/**
- * Build the public GraphQL node the server would answer with for `ref`,
- * which is the workspace locator the client sends: `path`, `path#fragment`,
- * or `path#node:<nodeId>`.
- */
-function publicNode(ref: string): PublicNode {
-  const hash = ref.indexOf("#");
-  const notePath = hash >= 0 ? ref.slice(0, hash) : ref;
-  const suffix = hash >= 0 ? ref.slice(hash + 1) : "";
-  const nodeId = suffix.startsWith("node:") ? suffix.slice("node:".length) : "";
-  const fragment = nodeId ? "" : suffix;
-  const kind = nodeId ? "EMBEDDED" : fragment ? "SECTION" : "NOTE";
-
-  return {
-    ref: {
-      ref,
-      kind,
-      notePath,
-      path: notePath,
-      fragment: fragment || null,
-      nodeId: nodeId || null,
-    },
-    nodeId: nodeId || `note:${notePath}`,
-    nodeKind: kind,
-    path: notePath,
-    title: notePath,
-    content: "",
-    locator: {
-      sourceLocator: ref,
-      status: "linkable",
-      exists: true,
-      requiresFix: false,
-    },
-  };
-}
-
 function nodeDetailReply(ref: string): NodeDetailReply {
   return { data: { node: publicNode(ref) } };
 }
 
 function workspaceFor(ref: string): NodeWorkspace {
   return nodeWorkspaceFromPublicGraphQL({ node: publicNode(ref) }, ref);
-}
-
-function requestedRef(request: FakeFetchRequest): string {
-  const ref = graphQLRequestBody(request).variables?.ref;
-
-  return isString(ref) ? ref : "";
 }
 
 type EditSessionRequestBody = { editSession?: { sessionId: string } };

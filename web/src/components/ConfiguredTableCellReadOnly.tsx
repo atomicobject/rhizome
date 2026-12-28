@@ -18,7 +18,6 @@ import { ConfiguredCellText, hasCellLinks } from "./ConfiguredCellText";
 export function renderReadOnlyCell(
   row: ViewTableRow,
   field: string,
-  columnIndex: number,
   valueOverride?: string,
   capability?: ViewFieldCapability,
   onOpenRelation?: (row: ViewTableRow, mode?: OpenMode) => void,

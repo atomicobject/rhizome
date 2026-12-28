@@ -16,6 +16,15 @@ export async function openGroup(page: Page, group: string) {
   await expect(page.getByRole("heading", { name: group, exact: true })).toBeVisible();
 }
 
+export async function chooseCollection(page: Page, group: string, name: string | RegExp) {
+  const collections = page.getByRole("region", { name: "Collections" });
+  await expect(collections.getByRole("button", { name: group, exact: true })).toBeVisible();
+  const expand = collections.getByRole("button", { name: `Expand ${group}`, exact: true });
+
+  if (await expand.count()) await expand.click();
+  await collections.getByRole("button", { name, exact: true }).click();
+}
+
 export async function feedbackScreenshot(page: Page, name: string) {
   const feedbackDir = process.env.RHIZOME_FEEDBACK_DIR;
 

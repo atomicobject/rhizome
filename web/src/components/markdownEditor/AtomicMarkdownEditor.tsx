@@ -58,8 +58,6 @@ const markdownListKeymap = Prec.highest(
   ]),
 );
 
-export type AtomicMarkdownEditorProps = MarkdownEditorProps;
-
 export function AtomicMarkdownEditor({
   value,
   onChange,
@@ -74,15 +72,14 @@ export function AtomicMarkdownEditor({
   documentId = "markdown",
   links,
   editorRef,
-}: AtomicMarkdownEditorProps) {
-  const readonly = readOnly;
+}: MarkdownEditorProps) {
   const rootRef = useRef<HTMLDivElement | null>(null);
   const viewRef = useRef<EditorView | null>(null);
   const composingRef = useRef(false);
   const [readOnlyCompartment] = useState(() => new Compartment());
   const [wikiLinksCompartment] = useState(() => new Compartment());
   const valueRef = useRef(value);
-  const readonlyRef = useRef(readonly);
+  const readonlyRef = useRef(readOnly);
   const applyingExternalValueRef = useRef(false);
 
   const callbacksRef = useRef({
@@ -245,14 +242,14 @@ export function AtomicMarkdownEditor({
   }, [value]);
 
   useEffect(() => {
-    readonlyRef.current = readonly;
+    readonlyRef.current = readOnly;
     const view = viewRef.current;
 
     if (!view) return;
     view.dispatch({
-      effects: readOnlyCompartment.reconfigure(readOnlyExtension(readonly)),
+      effects: readOnlyCompartment.reconfigure(readOnlyExtension(readOnly)),
     });
-  }, [readOnlyCompartment, readonly]);
+  }, [readOnlyCompartment, readOnly]);
 
   const previousResolverRef = useRef(links?.resolveWikiLink);
   useEffect(() => {
@@ -269,7 +266,7 @@ export function AtomicMarkdownEditor({
   const rootClassName = [
     "markdown-editor",
     "markdown-editor--atomic",
-    readonly ? "markdown-editor--readonly" : "",
+    readOnly ? "markdown-editor--readonly" : "",
     className ?? "",
   ]
     .filter(Boolean)

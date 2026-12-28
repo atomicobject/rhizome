@@ -48,13 +48,3 @@
   color: var(--text-faint);
   font-size: var(--fs-xs);
 }
-
-.gv-page .link-secondary {
-  color: var(--text-muted);
-  text-decoration: none;
-}
-.gv-page .link-secondary:is(:hover, :focus-visible) {
-  color: var(--text);
-  text-decoration: underline;
-  text-underline-offset: 2px;
-}

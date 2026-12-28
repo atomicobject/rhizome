@@ -12,6 +12,7 @@ import type {
   OntologyEditSessionResponse,
   OntologyEditSessionSnapshot,
 } from "../../api/types";
+import { editorDraftOwner } from "./draftStorage";
 
 export { clearPersistedEditorDrafts } from "./draftStorage";
 
@@ -26,33 +27,10 @@ export function editCommitSucceeded(session: OntologyEditSessionResponse) {
 
 const STORAGE_KEY_PREFIX = "rhizome:ontology-edit-session:";
 
-const TAB_ID_KEY = "rhizome:ontology-edit-session:tab-id";
-
 function storageKey(vaultKey: string | null): string | null {
-  if (typeof window === "undefined") {
-    return null;
-  }
+  const owner = editorDraftOwner(vaultKey);
 
-  if (!vaultKey) return null;
-  let tabID = "";
-
-  try {
-    tabID = window.sessionStorage.getItem(TAB_ID_KEY) || "";
-  } catch {
-    return null;
-  }
-
-  if (!tabID) {
-    tabID = isCallable(globalThis.crypto?.randomUUID) ? crypto.randomUUID() : `tab-${Date.now()}`;
-
-    try {
-      window.sessionStorage.setItem(TAB_ID_KEY, tabID);
-    } catch {
-      return null;
-    }
-  }
-
-  return `${STORAGE_KEY_PREFIX}${encodeURIComponent(vaultKey)}:${tabID}`;
+  return owner ? `${STORAGE_KEY_PREFIX}${encodeURIComponent(owner.vaultKey)}:${owner.tabID}` : null;
 }
 
 export function toSnapshot(
@@ -434,8 +412,6 @@ function isStoredSnapshot(v: unknown): v is StoredEditSnapshot {
 }
 
 export function readStoredSnapshot(vaultKey: string | null): StoredEditSnapshot | null {
-  if (typeof window === "undefined") return null;
-
   try {
     const key = storageKey(vaultKey);
 

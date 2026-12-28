@@ -14,7 +14,6 @@ it.each([false, true])(
           fields: { name: "Authored name" },
         }}
         field="name"
-        columnIndex={0}
         capability={
           editable
             ? {

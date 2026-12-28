@@ -1,5 +1,5 @@
 import { expect, test, type Page } from "@playwright/test";
-import { consoleErrors, content, leaf, list, row as rowOf } from "./kb";
+import { consoleErrors, content, graphqlQueries, leaf, list, row as rowOf } from "./kb";
 
 type BulkOptions = {
   count: number;
@@ -168,11 +168,7 @@ async function routeBulkAssertions(page: Page, options: BulkOptions) {
 test("lists show citation coverage without loading every claim body and still search prose", async ({
   page,
 }) => {
-  const reads: string[] = [];
-  page.on("request", (request) => {
-    if (request.url().includes("/graphql") && request.method() === "POST")
-      reads.push(request.postDataJSON().query);
-  });
+  const reads = graphqlQueries(page, "/graphql");
 
   const view = content(page);
   await page.goto(list("concept", { concept: "concepts/order-intake.md" }));
@@ -219,6 +215,7 @@ test("lists show citation coverage without loading every claim body and still se
 
   await expect(page).toHaveURL(/find=silently[+%](20)?dropped/);
   await expect(row).toContainText("Document only");
+  expect(reads).not.toContain("");
   expect(wholeListReads()).toMatch(/\bcontent\b/);
 });
 

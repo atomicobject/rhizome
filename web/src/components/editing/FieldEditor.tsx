@@ -142,22 +142,24 @@ export function FieldEditor({
   }, [operationTarget, vaultKey]);
 
   const stage = useCallback(
-    (next: OntologyEditFieldValue): boolean => {
+    (next: OntologyEditFieldValue) => {
       if (capability?.required && isEmptyFieldValue(next)) {
         setRequiredError(`${label} is required.`);
 
-        return false;
+        return;
       }
 
       setRequiredError("");
       const persisted = readDraft();
 
-      if (persisted?.legacy && !capturedExpectedRef.current) return false;
+      if (persisted?.legacy && !capturedExpectedRef.current) return;
 
       const stagedExpected = persisted?.legacy
         ? capturedExpectedRef.current
         : persisted?.expected || capturedExpectedRef.current || expected;
 
+      // FieldEditor clears the raw draft only after its parent accepts the
+      // transfer, so leaf controls must not clear it eagerly.
       const clearTransferredDraft = () => {
         const current = readDraft();
 
@@ -181,12 +183,8 @@ export function FieldEditor({
         if (result instanceof Promise) void result.then(clearTransferredDraft).catch(() => {});
         else clearTransferredDraft();
       } catch {
-        return false;
+        return;
       }
-
-      // FieldEditor clears the raw draft only after its parent accepts the
-      // transfer, so leaf controls must not clear it eagerly.
-      return false;
     },
     [capability?.required, expected, label, onStage, operationTarget, readDraft, vaultKey],
   );
@@ -260,9 +258,7 @@ export function FieldEditor({
               const nextValue = fieldValueFromScalar(next);
               const nextExpected = captureExpected(nextValue, true);
               writePersistedEditorDraft(vaultKey, operationTarget, next, nextExpected);
-
-              if (stage(fieldValueFromScalar(next)))
-                clearPersistedEditorDraft(vaultKey, operationTarget);
+              stage(nextValue);
             }}
             ariaLabel={label}
           />
@@ -280,9 +276,11 @@ export function FieldEditor({
             vaultKey={vaultKey}
             operationTarget={operationTarget}
             onDraft={captureExpected}
-            onStage={(next) =>
-              stage(next === "" ? { kind: "unset" } : { kind: "scalar", scalar: next })
-            }
+            onStage={(next) => {
+              stage(fieldValueFromScalar(next));
+
+              return false;
+            }}
             ariaLabel={label}
           />
         );
@@ -348,10 +346,7 @@ export function FieldEditor({
             present={node.field.present}
             vaultKey={vaultKey}
             operationTarget={operationTarget}
-            onStage={(next) => {
-              if (stage(fieldValueFromScalar(next)))
-                clearPersistedEditorDraft(vaultKey, operationTarget);
-            }}
+            onStage={(next) => stage(fieldValueFromScalar(next))}
             ariaLabel={label}
             onDraft={captureExpected}
           />

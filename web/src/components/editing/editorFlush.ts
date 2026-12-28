@@ -49,13 +49,8 @@ function registerEditorFlush(event: Event, pending: Promise<void>): void {
   // supplies this exact detail contract to every registered editor.
   const detail = (event as CustomEvent<EditorFlushDetail>).detail;
 
-  if (detail) {
-    detail.waitUntil(pending);
-
-    return;
-  }
-
-  void pending.catch(() => undefined);
+  if (detail) detail.waitUntil(pending);
+  else void pending.catch(() => undefined);
 }
 
 export function useCompositionAwareFlush({

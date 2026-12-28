@@ -30,7 +30,7 @@ type ViewPanel = ViewTarget["panel"];
 
 import { type PreferenceDefinition, useScopedViewPreference } from "../viewPreferences/hooks";
 import type { ViewPreferenceScope } from "../viewPreferences/types";
-import { decodeJson } from "../api/parse";
+import { decodeJson, isBoolean } from "../api/parse";
 import { DisclosureChevron } from "./DisclosureChevron";
 import { PanelResizeHandle } from "./PanelResizeHandle";
 import { clampWidth, type PanelRange } from "./shellPanes";
@@ -116,8 +116,6 @@ const HEIGHT = {
   defaultValue: null,
   validate: (value: unknown): value is number | null => value === null || isHeight(value),
 };
-
-const isBoolean = (value: unknown): value is boolean => typeof value === "boolean";
 
 const MINIMISED = { defaultValue: false, validate: isBoolean };
 

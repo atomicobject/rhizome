@@ -223,7 +223,6 @@ describe("the injected viewer bootstrap", () => {
 
     for (const element of doc.body.querySelectorAll("*")) element.checkVisibility = () => true;
 
-    // oxlint-disable-next-line no-new-func -- runs the exact script Go injects, with the frame's globals.
     const start = new Function(
       "window",
       "document",

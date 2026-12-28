@@ -63,7 +63,6 @@ test("quotes a sentence and picks a list item in a native note", async ({ page }
   await expect(tray(page)).toContainText("1 selected");
   // The click focuses the workspace; that must not outline the whole page.
   await expect(page.locator(".cite-outline")).toHaveCount(1);
-  await page.screenshot({ path: test.info().outputPath("native-note-pick.png") });
   await tray(page).getByRole("button", { name: "Attach" }).click();
   await expect(tray(page)).toBeHidden();
 
@@ -186,7 +185,6 @@ test("quotes and picks inside a sandboxed HTML note through its viewer", async (
 
   await selectWords(prototype.locator("#total"), "2 sales rows");
   await expect(cite(page)).toBeVisible();
-  await page.screenshot({ path: test.info().outputPath("html-note-cite.png") });
   await cite(page).click();
 
   await prototype.locator("body").evaluate((body) => {
@@ -242,7 +240,6 @@ test("quotes and picks inside a same-origin experience frame", async ({ page }) 
   await page.getByRole("button", { name: "Select for chat" }).click();
   await shown.getByRole("heading", { name: "Experience home" }).click();
   await expect(tray(page)).toContainText("Experience home");
-  await page.screenshot({ path: test.info().outputPath("experience-pick.png") });
   await tray(page).getByRole("button", { name: "Attach" }).click();
 
   expect(await citations.jsonValue()).toEqual([

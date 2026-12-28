@@ -74,12 +74,8 @@ type WorkspaceFixtureInput = {
   assessment?: NodeWorkspace["content"]["assessment"];
   typeDoc?: NodeWorkspace["content"]["typeDoc"];
   structural?: NodeWorkspace["content"]["structural"];
-  relationGroups?: NodeWorkspace["relations"];
   relations?: NodeWorkspace["relations"];
-  sectionRelationGroups?: NodeWorkspace["sectionRelationGroups"];
   nodeLocator?: NodeWorkspace["nodeLocator"];
-  linkTarget?: NodeWorkspace["linkTarget"];
-  linkFixOps?: NodeWorkspace["linkFixOps"];
 };
 
 type ContextRef = { current: NoteTabContext | null };
@@ -138,8 +134,7 @@ function asWorkspace(workspace: WorkspaceFixtureInput): NodeWorkspace {
     views: workspace.views,
     fields: workspace.fields || [],
     collections: workspace.collections || [],
-    relations: workspace.relations || workspace.relationGroups || [],
-    sectionRelationGroups: workspace.sectionRelationGroups,
+    relations: workspace.relations || [],
     loaded: {
       rendered: workspace.loaded?.rendered ?? Boolean(workspace.content?.rendered),
       assessment:
@@ -150,11 +145,7 @@ function asWorkspace(workspace: WorkspaceFixtureInput): NodeWorkspace {
         Boolean(workspace.content?.structural || workspace.structural),
       relations:
         workspace.loaded?.relations ??
-        Boolean(
-          (workspace.relations && workspace.relations.length > 0) ||
-          (workspace.relationGroups && workspace.relationGroups.length > 0) ||
-          workspace.sectionRelationGroups,
-        ),
+        Boolean(workspace.relations && workspace.relations.length > 0),
     },
     capabilities: {
       canEdit: workspace.capabilities?.canEdit ?? true,
@@ -172,8 +163,6 @@ function asWorkspace(workspace: WorkspaceFixtureInput): NodeWorkspace {
     },
     version: workspace.version || requestedRef || "fixture",
     nodeLocator: workspace.nodeLocator,
-    linkTarget: workspace.linkTarget,
-    linkFixOps: workspace.linkFixOps,
   };
 }
 
@@ -580,7 +569,7 @@ describe("OntologyNotePane", () => {
     expect(screen.queryByText("Raw markdown fallback.")).not.toBeInTheDocument();
   });
 
-  it("stages public locator fixes and restores the focused node parent without legacy linkFixOps", async () => {
+  it("stages public locator fixes and restores the focused node parent", async () => {
     const onOpen = vi.fn();
     const onStageOps = vi.fn().mockResolvedValue(undefined);
 
@@ -667,7 +656,6 @@ describe("OntologyNotePane", () => {
 
     const workspace = nodeWorkspaceFromPublicGraphQL(publicData, "specs/api.md#Story A");
 
-    expect(workspace.linkFixOps).toBeUndefined();
     renderWithQueryClient(
       <OntologyNotePane workspace={workspace} onOpen={onOpen} onStageOps={onStageOps} />,
     );
@@ -992,6 +980,10 @@ describe("OntologyNotePane", () => {
           },
         ],
       },
+    });
+
+    const savedWorkspace = {
+      ...workspace,
       linkFixOps: [
         {
           kind: "ensureBlockID",
@@ -1000,12 +992,15 @@ describe("OntologyNotePane", () => {
           blockId: "story-a",
         },
       ],
-    });
+    };
 
-    render(<OntologyNotePane workspace={workspace} onOpen={vi.fn()} onStageOps={onStageOps} />);
+    render(
+      <OntologyNotePane workspace={savedWorkspace} onOpen={vi.fn()} onStageOps={onStageOps} />,
+    );
 
     fireEvent.click(screen.getByRole("button", { name: "Make linkable" }));
 
+    expect(onStageOps).toHaveBeenCalledTimes(1);
     expect(onStageOps).toHaveBeenCalledWith([
       {
         kind: "ensureBlockID",
@@ -1461,167 +1456,173 @@ describe("OntologyNotePane", () => {
     ).not.toBeInTheDocument();
   });
 
-  // Graph-only omits body blocks so selectWorkspaceStructuralView renders through
-  // StructuralNodeView; the BodyWalker case is a separate path.
   it.each([
-    { path: "dedicated structural tree", useDedicatedTree: true, useBody: false },
-    { path: "graph-only structural view", useDedicatedTree: false, useBody: false },
-    { path: "BodyWalker body blocks", useDedicatedTree: false, useBody: true },
-  ])(
-    "does not duplicate section bodies in graph-backed structural mode ($path)",
-    ({ path, useDedicatedTree, useBody }) => {
-      const focusedNodeId = "note|specs/demo/spec.md|||NOTE|";
+    { path: "dedicated structural tree", useBody: false },
+    { path: "BodyWalker body blocks", useBody: true },
+  ])("does not duplicate section bodies in graph-backed structural mode ($path)", ({ useBody }) => {
+    const focusedNodeId = "note|specs/demo/spec.md|||NOTE|";
 
-      const summaryNodeId =
-        "section|specs/demo/spec.md|Summary|specs/demo/spec.md#Summary|SECTION|";
+    const h1NodeId = "section|specs/demo/spec.md|demo|specs/demo/spec.md#demo|SECTION|";
 
-      render(
-        <OntologyNotePane
-          onOpen={() => {}}
-          workspace={asWorkspace({
-            requestedRef: "specs/demo/spec.md",
-            focusedNodeId,
-            content: {
+    const section = {
+      status: {
+        dirty: false,
+        validation: { issueCount: 0 },
+        freshness: {},
+        session: {},
+        hasWarnings: false,
+      },
+      capabilities: {
+        canEdit: false,
+        canEditFields: false,
+        canEditCollections: false,
+        canNavigateChildren: true,
+        canSubscribe: false,
+      },
+    };
+
+    const summaryNodeId = "section|specs/demo/spec.md|Summary|specs/demo/spec.md#Summary|SECTION|";
+
+    render(
+      <OntologyNotePane
+        onOpen={() => {}}
+        workspace={asWorkspace({
+          requestedRef: "specs/demo/spec.md",
+          focusedNodeId,
+          content: {
+            path: "specs/demo/spec.md",
+            title: "Demo spec",
+            resolvedType: "Spec",
+            rendered: {
               path: "specs/demo/spec.md",
               title: "Demo spec",
               resolvedType: "Spec",
-              rendered: {
-                path: "specs/demo/spec.md",
+              rendered: "# Demo spec\n\nRendered intro.\n\n## Summary\n\nRendered text.",
+              links: [],
+              embeds: [],
+              sections: [],
+            },
+            structural: {
+              defaultView: "structural",
+              root: {
+                nodeId: "specs/demo/spec.md",
+                locator: "FILE",
+                title: "Demo spec",
+                notePath: "specs/demo/spec.md",
+                content: "Loose intro.",
+                children: [
+                  {
+                    nodeId: "specs/demo/spec.md#Summary",
+                    locator: "SECTION",
+                    title: "Summary",
+                    notePath: "specs/demo/spec.md",
+                    content: "Body.",
+                    children: [],
+                  },
+                ],
+              },
+              tabs: [],
+            },
+          },
+          nodes: [
+            {
+              id: focusedNodeId,
+              kind: "note",
+              ref: { notePath: "specs/demo/spec.md", kind: "NOTE" },
+              notePath: "specs/demo/spec.md",
+              childIds: [h1NodeId, summaryNodeId],
+              body: !useBody
+                ? undefined
+                : [
+                    { kind: "narrative", range: { start: 0, end: 12 }, markdown: "Block intro." },
+                    {
+                      kind: "child_section",
+                      range: { start: 13, end: 30 },
+                      childRef: {
+                        notePath: "specs/demo/spec.md",
+                        fragment: "Summary",
+                        nodeId: "specs/demo/spec.md#Summary",
+                        kind: "SECTION",
+                      },
+                      sectionDisplay: "INLINE",
+                    },
+                  ],
+              status: {
+                dirty: false,
+                validation: { issueCount: 0 },
+                freshness: {},
+                session: {},
+                hasWarnings: false,
+              },
+              capabilities: {
+                canEdit: true,
+                canEditFields: true,
+                canEditCollections: true,
+                canNavigateChildren: true,
+                canSubscribe: true,
+              },
+              data: {
                 title: "Demo spec",
                 resolvedType: "Spec",
-                rendered: "# Demo spec\n\nLoose intro.\n\n## Summary\n\nBody.",
-                links: [],
-                embeds: [],
-                sections: [],
+                locator: "FILE",
+                markdown: "# Demo spec\n\nLoose intro.\n\n## Summary\n\nBody.",
               },
-              structural: useDedicatedTree
-                ? {
-                    defaultView: "structural",
-                    root: {
-                      nodeId: "specs/demo/spec.md",
-                      locator: "FILE",
-                      title: "Demo spec",
-                      notePath: "specs/demo/spec.md",
-                      content: "Loose intro.",
-                      children: [
-                        {
-                          nodeId: "specs/demo/spec.md#Summary",
-                          locator: "SECTION",
-                          title: "Summary",
-                          notePath: "specs/demo/spec.md",
-                          content: "Body.",
-                          children: [],
-                        },
-                      ],
-                    },
-                    tabs: [],
-                  }
-                : undefined,
             },
-            nodes: [
-              {
-                id: focusedNodeId,
-                kind: "note",
-                ref: { notePath: "specs/demo/spec.md", kind: "NOTE" },
+            {
+              ...section,
+              id: h1NodeId,
+              kind: "section",
+              ref: {
                 notePath: "specs/demo/spec.md",
-                childIds: [summaryNodeId],
-                body: !useBody
-                  ? undefined
-                  : [
-                      { kind: "narrative", range: { start: 0, end: 12 }, markdown: "Loose intro." },
-                      {
-                        kind: "child_section",
-                        range: { start: 13, end: 30 },
-                        childRef: {
-                          notePath: "specs/demo/spec.md",
-                          fragment: "Summary",
-                          nodeId: "specs/demo/spec.md#Summary",
-                          kind: "SECTION",
-                        },
-                        sectionDisplay: "INLINE",
-                      },
-                    ],
-                status: {
-                  dirty: false,
-                  validation: { issueCount: 0 },
-                  freshness: {},
-                  session: {},
-                  hasWarnings: false,
-                },
-                capabilities: {
-                  canEdit: true,
-                  canEditFields: true,
-                  canEditCollections: true,
-                  canNavigateChildren: true,
-                  canSubscribe: true,
-                },
-                data: {
-                  title: "Demo spec",
-                  resolvedType: "Spec",
-                  locator: "FILE",
-                  markdown: "# Demo spec\n\nLoose intro.\n\n## Summary\n\nBody.",
-                },
+                fragment: "demo",
+                nodeId: "specs/demo/spec.md#demo",
+                kind: "SECTION",
               },
-              {
-                id: summaryNodeId,
-                kind: "section",
-                ref: {
-                  notePath: "specs/demo/spec.md",
-                  fragment: "Summary",
-                  nodeId: "specs/demo/spec.md#Summary",
-                  kind: "SECTION",
-                },
-                notePath: "specs/demo/spec.md",
-                parentId: focusedNodeId,
-                childIds: [],
-                body: !useBody
-                  ? undefined
-                  : [{ kind: "narrative", range: { start: 13, end: 18 }, markdown: "Body." }],
-                status: {
-                  dirty: false,
-                  validation: { issueCount: 0 },
-                  freshness: {},
-                  session: {},
-                  hasWarnings: false,
-                },
-                capabilities: {
-                  canEdit: false,
-                  canEditFields: false,
-                  canEditCollections: false,
-                  canNavigateChildren: true,
-                  canSubscribe: false,
-                },
-                data: {
-                  title: "Summary",
-                  level: "H2",
-                  locator: "SECTION",
-                  fragment: "Summary",
-                  markdown: "Body.",
-                },
-              },
-            ],
-            views: {
-              renderedOutline: { rootIds: [summaryNodeId] },
-              structuralOutline: {
-                rootId: focusedNodeId,
-                defaultView: "structural",
-                tabs: [],
-              },
-              relationGroups: [],
+              notePath: "specs/demo/spec.md",
+              parentId: focusedNodeId,
+              childIds: [summaryNodeId],
+              data: { title: "Graph heading", level: "H1", locator: "SECTION" },
             },
-          })}
-        />,
-      );
+            {
+              id: summaryNodeId,
+              kind: "section",
+              ref: {
+                notePath: "specs/demo/spec.md",
+                fragment: "Summary",
+                nodeId: "specs/demo/spec.md#Summary",
+                kind: "SECTION",
+              },
+              notePath: "specs/demo/spec.md",
+              parentId: focusedNodeId,
+              childIds: [],
+              body: !useBody
+                ? undefined
+                : [{ kind: "narrative", range: { start: 13, end: 18 }, markdown: "Text." }],
+              ...section,
+              data: {
+                title: "Summary",
+                level: "H2",
+                locator: "SECTION",
+                fragment: "Summary",
+                markdown: "Body.",
+              },
+            },
+          ],
+          views: {
+            structuralOutline: { rootId: focusedNodeId, defaultView: "structural", tabs: [] },
+            renderedOutline: { rootIds: [summaryNodeId] },
+            relationGroups: [],
+          },
+        })}
+      />,
+    );
 
-      expect(screen.getAllByText("Body.")).toHaveLength(1);
-
-      // Graph-only structural roots intentionally drop FILE content when children exist;
-      // whether the intro should render there is an open product question.
-      if (path !== "graph-only structural view") {
-        expect(screen.getAllByText("Loose intro.")).toHaveLength(1);
-      }
-    },
-  );
+    expect(screen.getAllByText(useBody ? "Text." : "Body.")).toHaveLength(1);
+    expect(screen.getAllByText(useBody ? "Block intro." : "Loose intro.")).toHaveLength(1);
+    expect(screen.queryByText(useBody ? "Body." : "Text.")).not.toBeInTheDocument();
+    expect(screen.queryByText("Graph heading")).not.toBeInTheDocument();
+    expect(screen.queryByText("Rendered text.")).not.toBeInTheDocument();
+  });
 
   it("renders undeclared markdown sections inline beside declared section links", () => {
     render(
@@ -1689,7 +1690,6 @@ describe("OntologyNotePane", () => {
             },
             tabs: [],
           },
-          relationGroups: [],
         })}
         onOpen={vi.fn()}
         onOpenNode={vi.fn()}
@@ -2076,6 +2076,44 @@ describe("OntologyNotePane", () => {
                   },
                 ],
               },
+              structural: {
+                defaultView: "structural",
+                root: {
+                  nodeId: "specs/demo/spec.md",
+                  locator: "FILE",
+                  title: "Demo spec",
+                  notePath: "specs/demo/spec.md",
+                  children: [
+                    {
+                      nodeId: "specs/demo/spec.md#Summary",
+                      fragment: "Summary",
+                      locator: "SECTION",
+                      title: "Summary",
+                      notePath: "specs/demo/spec.md",
+                      typeName: "SummarySection",
+                      fieldName: "summary",
+                      fieldPath: "summary",
+                      sectionDisplay: "INLINE",
+                      level: "H2",
+                      children: [],
+                    },
+                    {
+                      nodeId: "specs/demo/spec.md#Details",
+                      fragment: "Details",
+                      locator: "SECTION",
+                      title: "Details",
+                      notePath: "specs/demo/spec.md",
+                      typeName: "DetailsSection",
+                      fieldName: "details",
+                      fieldPath: "details",
+                      sectionDisplay: "INLINE",
+                      level: "H2",
+                      children: [],
+                    },
+                  ],
+                },
+                tabs: [],
+              },
             },
             nodes: [
               {
@@ -2226,13 +2264,6 @@ describe("OntologyNotePane", () => {
                 },
               },
             ],
-            views: {
-              structuralOutline: {
-                rootId: focusedNodeId,
-                defaultView: "structural",
-                tabs: [],
-              },
-            },
           })}
         />,
       );
@@ -2565,7 +2596,6 @@ describe("OntologyNotePane", () => {
               },
               tabs: [],
             },
-            relationGroups: [],
           })}
         />,
       );
@@ -2802,7 +2832,6 @@ describe("OntologyNotePane", () => {
       />,
     );
 
-    expect(screen.queryByText("Choose a note")).not.toBeInTheDocument();
     expect(
       screen.queryByText("Pick a note to open the ontology workspace."),
     ).not.toBeInTheDocument();

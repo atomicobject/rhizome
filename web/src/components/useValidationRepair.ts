@@ -170,6 +170,22 @@ export function useValidationRepair(generation: number | null, summaryFingerprin
     setChanged(true);
   }, [generation, pending, summaryFingerprint, review]);
 
+  function applyErrorDetails(cause: unknown) {
+    if (!(cause instanceof ApiError) || !isJsonObject(cause.details)) return;
+    // SAFETY: the typed repair error envelope mirrors the success fields checked below.
+    const details = cause.details as Partial<ValidationRepairApplyResponse>;
+
+    if (details.review?.id) setReview(details.review);
+
+    if (details.review && details.result) {
+      setResult({
+        review: details.review,
+        result: details.result,
+        execution: details.execution,
+      });
+    }
+  }
+
   const stage = async (actionIds: string[]) => {
     if (busy || review || !generation || !summaryFingerprint || actionIds.length === 0) return null;
     setExpansionRequest(null);
@@ -208,21 +224,7 @@ export function useValidationRepair(generation: number | null, summaryFingerprin
         return null;
       }
 
-      if (cause instanceof ApiError && isJsonObject(cause.details)) {
-        // SAFETY: the typed repair error envelope mirrors the success fields checked below.
-        const details = cause.details as Partial<ValidationRepairApplyResponse>;
-
-        if (details.review?.id) setReview(details.review);
-
-        if (details.review && details.result) {
-          setResult({
-            review: details.review,
-            result: details.result,
-            execution: details.execution,
-          });
-        }
-      }
-
+      applyErrorDetails(cause);
       setError(normalizeError(cause));
       throw cause;
     } finally {
@@ -252,21 +254,7 @@ export function useValidationRepair(generation: number | null, summaryFingerprin
 
       return next;
     } catch (cause) {
-      if (cause instanceof ApiError && isJsonObject(cause.details)) {
-        // SAFETY: the typed repair error envelope mirrors the success fields checked below.
-        const details = cause.details as Partial<ValidationRepairApplyResponse>;
-
-        if (details.review?.id) setReview(details.review);
-
-        if (details.review && details.result) {
-          setResult({
-            review: details.review,
-            result: details.result,
-            execution: details.execution,
-          });
-        }
-      }
-
+      applyErrorDetails(cause);
       setError(normalizeError(cause));
       throw cause;
     } finally {
@@ -302,7 +290,6 @@ export function useValidationRepair(generation: number | null, summaryFingerprin
         setError(new Error("The saved fix review could not be removed from this browser."));
       }
     },
-    clearError: () => setError(null),
   };
 }
 

@@ -44,7 +44,6 @@ describe("NotesTypeHome", () => {
     const props = { typeDetail: null, onOpenNote: vi.fn(), onRetry };
     const { rerender } = render(<NotesTypeHome {...props} loading />);
     expect(screen.getByText("Loading type…")).toBeVisible();
-    expect(screen.queryByText("No open problems.")).toBeNull();
     rerender(<NotesTypeHome {...props} unavailable="Type service failed" />);
     expect(screen.getByRole("alert")).toHaveTextContent("Type service failed");
     expect(screen.queryByText("No modified notes yet.")).toBeNull();

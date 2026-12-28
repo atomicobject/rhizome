@@ -9,7 +9,7 @@ import {
   citationsFromEvent,
 } from "./citation";
 
-/** What chat takes from one `attachToChat` dispatch. */
+/** What chat takes from one `attachCitations` dispatch. */
 const received = (init: CustomEventInit) => batch(init).candidates;
 
 const batch = (init: CustomEventInit) =>

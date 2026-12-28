@@ -118,7 +118,7 @@ export function showChatPane(focus = true) {
 }
 
 /**
- * Takes captured citations (`attachToChat`) into the draft on screen, opening
+ * Takes captured citations (`attachCitations`) into the draft on screen, opening
  * Chat when none shows. Focus stays where the person was working, and
  * nothing is sent.
  */

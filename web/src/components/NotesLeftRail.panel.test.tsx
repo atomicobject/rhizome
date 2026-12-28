@@ -130,7 +130,7 @@ describe("the sidebar panel", () => {
 
     const frames = new ExperienceFrames({
       fetchInvocation: () => new Promise(() => undefined),
-      fetchGeneration: async () => "g1",
+      fetchGeneration: async () => ({ generation: "g1" }),
     });
 
     const panelServices: PanelServices = {

@@ -203,7 +203,6 @@ export function NarrativeEditor({ block, kindOrdinal, node, context }: BodyRende
       setDraft(authoredMarkdown);
       clearPersistedEditorDraft(vaultKey, operationID);
       lastEmittedMarkdownRef.current = authoredMarkdown;
-      queuedRef.current = null;
     }
   }, [authoredMarkdown, cancelScheduledFlush, operationID, vaultKey]);
 

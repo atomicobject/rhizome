@@ -3,6 +3,7 @@
 // document and inside same-origin view frames, so nothing here assumes the
 // host's window: every check goes through the node's own document.
 import { isString } from "../../api/parse";
+import { clip } from "../../lib/labels";
 import type { CitationSource as CiteSource } from "../../api/types";
 import type { CitationCandidate } from "../chat/citation";
 
@@ -97,13 +98,6 @@ const elementOf = (node: Node | null): Element | null =>
   isElement(node) ? node : (node?.parentElement ?? null);
 
 export const squash = (value: string) => value.replace(/\s+/g, " ").trim();
-
-/** Cuts at a code point and marks the cut. */
-export function clip(value: string, max: number): string {
-  const characters = Array.from(value);
-
-  return characters.length > max ? `${characters.slice(0, max - 1).join("")}…` : value;
-}
 
 export const elementLabel = (text: string) => clip(squash(text) || "Selected item", LIMITS.label);
 

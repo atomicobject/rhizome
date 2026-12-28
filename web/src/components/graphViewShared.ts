@@ -34,7 +34,7 @@ export type HoverInfo = {
 };
 
 export type GraphScope = {
-  mode: "global" | "local" | "module";
+  mode: "global" | "local";
   label?: string;
 };
 
@@ -153,11 +153,6 @@ const NODE_ICONS = new Map<string, string>([
   ["code", CODE_ICON],
   ["module", svgDataUri(ICON_SVGS.module)],
 ]);
-
-/** Clusters share the type palette, so the graph never introduces new hues. */
-export function communityColor(id: string) {
-  return typeAccentColor(id);
-}
 
 export function nodeColor(
   node: GraphNode,

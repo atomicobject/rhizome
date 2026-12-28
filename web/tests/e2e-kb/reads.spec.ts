@@ -1,21 +1,6 @@
-import { type Page, expect, test } from "@playwright/test";
+import { expect, test } from "@playwright/test";
 
-import { HOME, area, consoleErrors, content, leaf, record, row, tab } from "./kb";
-
-/** The text of every GraphQL query the page and its frames send. */
-function graphqlQueries(page: Page) {
-  const queries: string[] = [];
-
-  page.on("request", (request) => {
-    if (request.method() !== "POST" || !request.url().includes("/api/v1/graphql")) return;
-
-    const body: { query?: string } | null = request.postDataJSON();
-
-    queries.push(body?.query ?? "");
-  });
-
-  return queries;
-}
+import { HOME, area, consoleErrors, content, graphqlQueries, leaf, record, row, tab } from "./kb";
 
 /** A whole-KB claim read that also selects bodies. */
 const readsClaimBodies = (query: string) =>
@@ -28,7 +13,7 @@ test("Curation opens on Gaps & drift from the model snapshot and a body-free dri
   const queries = graphqlQueries(page);
   const view = content(page);
 
-  await page.goto(area("curation"));
+  await page.goto(area("review"));
   await expect(view.getByRole("heading", { name: "Rule never checked 2" })).toBeVisible();
   // The drift read has settled once the answer counts it and its records are listed.
   await expect(view.getByText(/1 record is out of step/)).toBeVisible();

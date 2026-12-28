@@ -229,7 +229,7 @@ test("Standalone KB Home, Decisions, System, records, Curation, and Trace render
   await expect(row(page, "billing_tier")).toBeVisible();
 
   // 5. Curation: computed checks in plain words, with the code kept out of the page text.
-  await page.goto(area("curation"));
+  await page.goto(area("review"));
 
   const curation = page.locator("main").getByRole("tab", {
     name: /^(Inbox|Gaps & drift|Invariant coverage)/,

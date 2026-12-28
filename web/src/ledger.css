@@ -147,8 +147,6 @@
   min-height: 0;
   height: var(--ledger-height, 100%);
   overflow: hidden;
-  /* Its sticky heads and leaf stack among themselves, under the page header's menus. */
-  isolation: isolate;
   background: var(--sheet);
   color: var(--text);
   font: 400 var(--fs-base) / 20px var(--font-sans);

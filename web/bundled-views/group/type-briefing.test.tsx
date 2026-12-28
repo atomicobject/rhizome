@@ -10,8 +10,7 @@ import {
 import { isJsonObject } from "../../src/api/parse";
 import { jsonReply } from "../../src/test/fakeFetch";
 import { RECORD_CAP, type JsonObject } from "./api.ts";
-import { COLLECTION_DATA } from "./__fixtures__/collections";
-import { COLLECTION_DOCS } from "./__fixtures__/collections";
+import { COLLECTION_DATA, COLLECTION_DOCS } from "./__fixtures__/collections";
 import { PLANNING_GUIDE } from "./__fixtures__/groups.ts";
 import { VALIDATION_ENVELOPE } from "./__fixtures__/aggregate.ts";
 import {

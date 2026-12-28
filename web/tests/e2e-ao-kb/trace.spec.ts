@@ -1,6 +1,6 @@
 import { expect, test, type Page } from "@playwright/test";
 
-import { area, leaf, row, tab } from "./kb";
+import { area, leaf, row, tab, traceFrame as frame } from "./kb";
 
 const CLAIM = "assertions/clinic-patient-books-own-slot.md";
 
@@ -11,9 +11,6 @@ const CLAIM_TITLE = "Patients book their own slots";
 const SOURCE_TITLE = "Clinic operations sync";
 
 const url = (params: Record<string, string> = {}) => area("trace", { focus: CLAIM, ...params });
-
-// The Knowledge experience's one frame, on screen (SPEC-0136 R2).
-const frame = (page: Page) => page.frameLocator("iframe.experience-frame[data-shown]");
 
 async function openTrace(page: Page, params: Record<string, string> = {}) {
   await page.goto(url(params));

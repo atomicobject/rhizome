@@ -76,6 +76,22 @@ test("shows honest task blockers, All runs, delivery defaults, and scoped task c
 }) => {
   await page.setViewportSize({ width: 1360, height: 860 });
   const now = Date.now();
+
+  const session = {
+    id: "agt-task-docs-drift",
+    rootSessionId: "agt-task-docs-drift",
+    depth: 0,
+    role: "root",
+    title: "Docs drift check",
+    scheduledTaskId: "docs-drift",
+    harness: "claude",
+    permissionMode: "auto",
+    createdAt: new Date(now).toISOString(),
+    updatedAt: new Date(now).toISOString(),
+    readOnly: false,
+    turnRunning: false,
+  };
+
   const baseReport = reportFixture(now);
 
   let defaultLand: "" | "pr" | "in-place" = "pr";
@@ -182,20 +198,7 @@ test("shows honest task blockers, All runs, delivery defaults, and scoped task c
       if (pathname === "/api/tasks/chat/docs-drift" && request.method() === "POST") {
         return route.fulfill({
           json: {
-            session: {
-              id: "agt-task-docs-drift",
-              rootSessionId: "agt-task-docs-drift",
-              depth: 0,
-              role: "root",
-              title: "Docs drift check",
-              scheduledTaskId: "docs-drift",
-              harness: "claude",
-              permissionMode: "auto",
-              createdAt: new Date(now).toISOString(),
-              updatedAt: new Date(now).toISOString(),
-              readOnly: false,
-              turnRunning: false,
-            },
+            session,
             messages: [],
             events: [],
           },
@@ -217,20 +220,7 @@ test("shows honest task blockers, All runs, delivery defaults, and scoped task c
       return route.fulfill({
         status: 202,
         json: {
-          session: {
-            id: "agt-task-docs-drift",
-            rootSessionId: "agt-task-docs-drift",
-            depth: 0,
-            role: "root",
-            title: "Docs drift check",
-            scheduledTaskId: "docs-drift",
-            harness: "claude",
-            permissionMode: "auto",
-            createdAt: new Date(now).toISOString(),
-            updatedAt: new Date(now).toISOString(),
-            readOnly: false,
-            turnRunning: false,
-          },
+          session,
           events: [],
         },
       });

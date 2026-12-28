@@ -16,7 +16,7 @@ const keys = {
   viewOwn: ["my-view", "rows"],
   groups: kitQueryKeys.displayGroups(),
   typeDoc: kitQueryKeys.typeDoc("Spec"),
-  envelope: kitQueryKeys.validationEnvelope(),
+  envelope: queryKeys.validation(),
   summaries: queryKeys.validationScopeSummaries(4, [{ kind: "type", key: "Spec" }]),
 } satisfies Record<string, QueryKey>;
 

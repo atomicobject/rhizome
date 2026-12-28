@@ -78,7 +78,7 @@ function emptyCapabilities(): NodeCapabilities {
   };
 }
 
-function emptyStatus(): NodeStatus {
+export function emptyStatus(): NodeStatus {
   return {
     dirty: false,
     validation: { issueCount: 0 },
@@ -309,7 +309,6 @@ function renderedLinksAndEmbedsFromPublicWorkspace(node: PublicNode) {
 }
 
 function renderedSectionsFromPublicNode(node: PublicNode): RenderedSection[] {
-  if (nativeSourceFromPublicNode(node)) return [];
   const structure = node.workspace?.structure || [];
   const byRef = new Map<string, RenderedSection>();
   const roots: RenderedSection[] = [];

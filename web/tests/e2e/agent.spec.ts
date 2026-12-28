@@ -1,9 +1,7 @@
 import { expect, test } from "./fixtures";
 import { draftText } from "../draftField";
 
-test("runs an approval and interrupt journey against the fake harness", async ({
-  page,
-}, testInfo) => {
+test("runs an approval and interrupt journey against the fake harness", async ({ page }) => {
   await page.setViewportSize({ width: 1280, height: 560 });
   await page.goto("/agent");
   await expect(page.locator(".agent-thread__head")).toContainText("e2e-fake");
@@ -129,8 +127,6 @@ test("runs an approval and interrupt journey against the fake harness", async ({
   await page.getByRole("button", { name: "Stop" }).click();
   await expect(page.getByText(/^You stopped/)).toBeVisible();
   await expect(page.getByLabel("Message")).toBeEnabled();
-
-  await page.screenshot({ path: testInfo.outputPath("agent-baseline.png"), fullPage: true });
 });
 
 test("lists every chat with its last exchange, and opens one from the keyboard", async ({

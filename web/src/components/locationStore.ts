@@ -21,6 +21,12 @@ export function useLocationSnapshot() {
   };
 }
 
+export function navigate(url: string, replace = false) {
+  if (url === snapshot()) return;
+  window.history[replace ? "replaceState" : "pushState"]({}, "", url);
+  notifyLocationChange();
+}
+
 export function notifyLocationChange() {
   window.dispatchEvent(new PopStateEvent("popstate"));
 }

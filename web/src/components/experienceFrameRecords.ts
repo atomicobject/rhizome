@@ -146,41 +146,38 @@ export const nested = (a: string, b: string) =>
   a.startsWith(`${b}/`) ||
   b.startsWith(`${a}/`);
 
-export function changedFolder(data: string | undefined) {
+function eventPayload(data: string | undefined) {
   try {
     const payload: unknown = data ? JSON.parse(data) : null;
-    const inner = isJsonObject(payload) ? payload.data : null;
 
-    return isJsonObject(inner) && isString(inner.folder) ? inner.folder.replace(/\/+$/, "") : null;
+    return isJsonObject(payload) ? payload : null;
   } catch {
     return null;
   }
 }
 
-export function eventGeneration(data: string | undefined) {
-  try {
-    const payload: unknown = data ? JSON.parse(data) : null;
+export function changedFolder(data: string | undefined) {
+  const inner = eventPayload(data)?.data;
 
-    return isJsonObject(payload) && isString(payload.generation) ? payload.generation : undefined;
-  } catch {
-    return undefined;
-  }
+  return isJsonObject(inner) && isString(inner.folder) ? inner.folder.replace(/\/+$/, "") : null;
+}
+
+export function eventGeneration(data: string | undefined) {
+  const generation = eventPayload(data)?.generation;
+
+  return isString(generation) ? generation : undefined;
 }
 
 export function eventValidationGeneration(data: string | undefined) {
-  try {
-    const payload: unknown = data ? JSON.parse(data) : null;
+  const payload = eventPayload(data);
 
-    if (!isJsonObject(payload)) return undefined;
+  if (!payload) return undefined;
 
-    if (isString(payload.validationGeneration)) return payload.validationGeneration;
+  if (isString(payload.validationGeneration)) return payload.validationGeneration;
 
-    return isJsonObject(payload.data) && isString(payload.data.validationGeneration)
-      ? payload.data.validationGeneration
-      : undefined;
-  } catch {
-    return undefined;
-  }
+  return isJsonObject(payload.data) && isString(payload.data.validationGeneration)
+    ? payload.data.validationGeneration
+    : undefined;
 }
 
 /** Why a view could not open, and whether the server refused it because the repository is no longer trusted. */

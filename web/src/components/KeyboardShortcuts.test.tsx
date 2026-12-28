@@ -1,6 +1,7 @@
 import { act, fireEvent, render, screen } from "@testing-library/react";
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { describe, expect, it } from "vitest";
 
+import { withFakeDialog } from "../test/fakeDialog";
 import { KeyboardShortcuts } from "./KeyboardShortcuts";
 import { SectionSwitcher } from "./SectionSwitcher";
 
@@ -13,35 +14,7 @@ function shortcutsItem() {
 }
 
 describe("KeyboardShortcuts", () => {
-  const proto = HTMLDialogElement.prototype;
-
-  const original = {
-    showModal: Object.getOwnPropertyDescriptor(proto, "showModal"),
-    close: Object.getOwnPropertyDescriptor(proto, "close"),
-  };
-
-  beforeEach(() => {
-    // jsdom has no modal dialog support; this proves our handlers, not native focus trapping.
-    Object.defineProperty(proto, "showModal", {
-      configurable: true,
-      value(this: HTMLDialogElement) {
-        this.open = true;
-      },
-    });
-    Object.defineProperty(proto, "close", {
-      configurable: true,
-      value(this: HTMLDialogElement) {
-        this.open = false;
-      },
-    });
-  });
-
-  afterEach(() => {
-    for (const [name, descriptor] of Object.entries(original)) {
-      if (descriptor) Object.defineProperty(proto, name, descriptor);
-      else Reflect.deleteProperty(proto, name);
-    }
-  });
+  withFakeDialog();
 
   it("opens on ? outside text fields and from More", () => {
     render(

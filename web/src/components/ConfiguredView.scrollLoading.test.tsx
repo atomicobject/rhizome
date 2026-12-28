@@ -18,7 +18,7 @@ import {
   sheet,
 } from "./ConfiguredView.testFixtures";
 import { ViewTab } from "./ViewTab";
-import { viewStorageKey } from "./useViewState";
+import { viewStorageKey } from "../viewPreferences/native";
 
 const http = withFakeFetch();
 

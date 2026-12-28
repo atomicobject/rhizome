@@ -170,17 +170,15 @@ function update(change: (value: PaneState) => Partial<PaneState>) {
   for (const listener of listeners) listener();
 }
 
-const closeOverlay = () => {
+/** Closes the narrow/phone right-pane overlay without changing desktop's stored preference. */
+export const closePaneOverlay = () => {
   if (current().overlayOpen) update(() => ({ overlayOpen: false }));
 };
 
-/** Closes the narrow/phone right-pane overlay without changing desktop's stored preference. */
-export const closePaneOverlay = closeOverlay;
-
-const syncPaneBack = overlayBack(closeOverlay);
+const syncPaneBack = overlayBack(closePaneOverlay);
 
 // The overlay is a side sheet above the phone width and a full sheet below it.
-onPhoneChange(closeOverlay);
+onPhoneChange(closePaneOverlay);
 
 function subscribe(listener: () => void) {
   listeners.add(listener);
@@ -260,8 +258,7 @@ export function useShellPanes() {
   useEffect(() => {
     if (narrow === lastNarrow) return;
     lastNarrow = narrow;
-
-    if (current().overlayOpen) update(() => ({ overlayOpen: false }));
+    closePaneOverlay();
   }, [narrow]);
 
   const setPaneWidth = useCallback(

@@ -1,10 +1,5 @@
 import { lazy, Suspense, useMemo } from "react";
-import type {
-  NodeWorkspace,
-  NodeWorkspaceGraph,
-  StructuralNode,
-  ValidationHealth,
-} from "../../api/types";
+import type { NodeWorkspace, NodeWorkspaceGraph, StructuralNode } from "../../api/types";
 
 type OpenTarget = "current" | "stack" | "beside";
 
@@ -53,8 +48,6 @@ export function GraphPanel({
   onRetry: () => void;
   onOpen: (path: string, target?: OpenTarget) => void;
   onOpenNode: (node: StructuralNode) => void;
-  validationIssueCount?: number;
-  validationHealth?: ValidationHealth;
 }) {
   const localWorkspace = useMemo(() => graphWorkspace(workspace, graph), [graph, workspace]);
 

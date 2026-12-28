@@ -22,6 +22,7 @@ test("replays queued narrative typing and discards back to disk", async ({ page 
   });
   await page.goto("/notes?note=notes%2Fspecs%2Fsearch-rewrite.md#%5Estory-001");
   await expect(page.locator(".rz-leaf-title:visible")).toHaveText("Stable typed retrieval");
+  await expect(page.getByText("Choose a note").filter({ visible: true })).toHaveCount(0);
   await page.getByRole("button", { name: "Edit fields", exact: true }).click();
   const editor = page.getByRole("textbox", { name: "Narrative markdown" });
   await expect(editor).toBeVisible();

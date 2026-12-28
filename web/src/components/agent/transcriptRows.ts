@@ -10,6 +10,7 @@ import type {
 } from "../../api/types";
 import { sameContext } from "../chat/viewContext";
 import { blockIndex, isDelegation, type RequestOutcome } from "./subagentTimeline";
+import { endsTurn } from "./subagentTree";
 
 export type TranscriptRow =
   | { kind: "text"; key: string; text: string; message?: AgentMessage; streaming: boolean }
@@ -87,11 +88,6 @@ const isTextDelta = (event: AgentEvent) =>
 
 const isRetrying = (event: AgentEvent) =>
   event.type === "error" && event.result?.status === "retrying";
-
-/** Whether an event ends its turn; a CLI's own subagent's events never end the root's. */
-export const endsTurn = (event: AgentEvent) =>
-  !event.result?.parentItemId &&
-  (event.type === "turn-completed" || (event.type === "error" && !isRetrying(event)));
 
 /**
  * Streamed assistant text, with each message item as its own paragraph, so a

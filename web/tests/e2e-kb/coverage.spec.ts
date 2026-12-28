@@ -12,7 +12,7 @@ test("Curation shows Invariant coverage with dynamic surfaces, states, and harne
   await context.grantPermissions(["clipboard-read", "clipboard-write"]);
   const errors = consoleErrors(page);
 
-  await page.goto(area("curation"));
+  await page.goto(area("review"));
   const view = content(page);
 
   await tab(page, /^Invariant coverage/).click();
@@ -95,7 +95,7 @@ test("on a phone, a band whose name is cut short keeps the whole of its count", 
   page,
 }) => {
   await page.setViewportSize({ width: 390, height: 844 });
-  await page.goto(area("curation", { tab: "gaps" }));
+  await page.goto(area("review", { tab: "gaps" }));
   const bands = content(page).locator(".rz-band:visible");
 
   // Without this, a page that drew no count at all would pass.
@@ -122,7 +122,7 @@ test("on a phone, a band whose name is cut short keeps the whole of its count", 
 
 test("on a phone, the open page's tab is in view", async ({ page }) => {
   await page.setViewportSize({ width: 390, height: 844 });
-  await page.goto(area("curation", { tab: "coverage" }));
+  await page.goto(area("review", { tab: "coverage" }));
 
   await expect(page.getByRole("tab", { name: "Invariant coverage" })).toBeInViewport({ ratio: 1 });
 });

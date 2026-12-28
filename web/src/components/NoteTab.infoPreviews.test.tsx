@@ -1,10 +1,10 @@
-import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { act, fireEvent, render, screen, within } from "@testing-library/react";
-import type { PropsWithChildren } from "react";
+import { act, fireEvent, screen, within } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import type { NodePreview, NodeWorkspace } from "../api/types";
 import { withFakeFetch } from "../test/fakeFetch";
+import { advance, setHover } from "../test/hoverPreview";
+import { renderWithQueryClient } from "../test/renderWithQueryClient";
 import { NotesSidebarInfo } from "./NotesSidebarInfo";
 
 const preview: NodePreview = {
@@ -18,33 +18,11 @@ const preview: NodePreview = {
   hasIssues: false,
 };
 
-function setHover(enabled: boolean) {
-  Object.defineProperty(window, "matchMedia", {
-    configurable: true,
-    writable: true,
-    value: vi.fn().mockReturnValue({ matches: enabled }),
-  });
-}
-
 function renderSidebar(workspace: NodeWorkspace, onOpen = vi.fn()) {
-  const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
-
-  function Wrapper({ children }: PropsWithChildren) {
-    return <QueryClientProvider client={client}>{children}</QueryClientProvider>;
-  }
-
   return {
     onOpen,
-    ...render(<NotesSidebarInfo workspace={workspace} onOpen={onOpen} />, {
-      wrapper: Wrapper,
-    }),
+    ...renderWithQueryClient(<NotesSidebarInfo workspace={workspace} onOpen={onOpen} />),
   };
-}
-
-async function advance(ms: number) {
-  await act(async () => {
-    await vi.advanceTimersByTimeAsync(ms);
-  });
 }
 
 import {

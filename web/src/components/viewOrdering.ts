@@ -133,7 +133,7 @@ function compareValues(a: Value, b: Value, key: OrderKey) {
 }
 
 function compareText(a: string, b: string, key: OrderKey) {
-  if (isNumeric(key)) return Number(a) - Number(b);
+  if (isNumericKind(key.kind)) return Number(a) - Number(b);
   const left = key.indexed ? indexedSortText(a) : a;
   const right = key.indexed ? indexedSortText(b) : b;
 
@@ -434,10 +434,6 @@ function renumber(
 
     if (row) set(row, key, String(key.descending ? end + 1 - index : index + 1));
   }
-}
-
-function isNumeric(key: OrderKey) {
-  return isNumericKind(key.kind);
 }
 
 function isNumericKind(kind: OrderKey["kind"] | null) {

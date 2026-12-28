@@ -34,12 +34,10 @@ export type GenerationInspection = {
   conflict: boolean;
 };
 
-type GenerationStamp = {
-  generation?: string;
-  generationConflict?: boolean;
-  validationGeneration?: string;
-  validationGenerationConflict?: boolean;
-};
+type GenerationStamp = Pick<
+  ResponseFacts,
+  GenerationField | "generationConflict" | "validationGenerationConflict"
+>;
 
 const MAX_INSPECT_DEPTH = 2;
 
@@ -48,7 +46,7 @@ const MAX_INSPECT_CHILDREN = 32;
 const factsByData = new WeakMap<WeakKey, ResponseFacts>();
 
 // GraphQL data is always an object.
-function isData<T>(value: T): value is T & WeakKey {
+export function isData<T>(value: T): value is T & WeakKey {
   return typeof value === "object" && value !== null;
 }
 
@@ -154,14 +152,7 @@ function generationFromSource<TSource>(source: TSource): GenerationStamp {
 
   const direct = factsByData.get(source);
 
-  if (direct !== undefined) {
-    return {
-      generation: direct.generation,
-      generationConflict: direct.generationConflict,
-      validationGeneration: direct.validationGeneration,
-      validationGenerationConflict: direct.validationGenerationConflict,
-    };
-  }
+  if (direct !== undefined) return direct;
 
   if (
     isPlainObject(source) &&
@@ -175,8 +166,15 @@ function generationFromSource<TSource>(source: TSource): GenerationStamp {
     };
   }
 
+  return inspectedStamp(source) ?? {};
+}
+
+function inspectedStamp<TData>(source: TData): GenerationStamp | undefined {
   const gen = inspectGenerationField(source, "generation");
   const valGen = inspectGenerationField(source, "validationGeneration");
+
+  if (gen.value === undefined && !gen.conflict && valGen.value === undefined && !valGen.conflict)
+    return undefined;
 
   return {
     generation: gen.value,
@@ -307,34 +305,10 @@ export function shareResponse<TData>(previous: TData | undefined, next: TData): 
   const shared = replaceEqualDeep(previous, next);
 
   if (shared !== next && isData(shared)) {
-    const facts = factsOf(next);
+    const facts = factsOf(next) ?? inspectedStamp(next);
 
-    if (facts) {
-      factsByData.set(shared, facts);
-    } else {
-      const generation = inspectResponseGeneration(next);
-      const validationGeneration = inspectResponseValidationGeneration(next);
-
-      if (
-        generation.value !== undefined ||
-        generation.conflict ||
-        validationGeneration.value !== undefined ||
-        validationGeneration.conflict
-      ) {
-        const inherited: ResponseFacts = {};
-
-        if (generation.conflict) inherited.generationConflict = true;
-        else if (generation.value !== undefined) inherited.generation = generation.value;
-
-        if (validationGeneration.conflict) inherited.validationGenerationConflict = true;
-        else if (validationGeneration.value !== undefined)
-          inherited.validationGeneration = validationGeneration.value;
-
-        factsByData.set(shared, inherited);
-      } else {
-        factsByData.delete(shared);
-      }
-    }
+    if (facts) factsByData.set(shared, facts);
+    else factsByData.delete(shared);
   }
 
   return shared;

@@ -32,7 +32,6 @@ type ConfiguredTableCellContentProps = {
   vaultKey?: string | null;
   row: ViewTableRow;
   field: string;
-  columnIndex: number;
   capability: ViewFieldCapability | undefined;
   editSession?: OntologyEditSessionResponse | null;
   /** The row's staged fields, when the caller computed them for many rows at once. */
@@ -46,7 +45,6 @@ export function ConfiguredTableCellContent({
   vaultKey,
   row,
   field,
-  columnIndex,
   capability,
   editSession,
   changedFields: rowChangedFields,
@@ -61,7 +59,7 @@ export function ConfiguredTableCellContent({
   const dirty = cellHasChangedField(field, capability, changedFields);
 
   if (!edit || !onStageOps || row.readOnlyReason) {
-    return renderReadOnlyCell(row, field, columnIndex, undefined, capability, onOpenRelation);
+    return renderReadOnlyCell(row, field, undefined, capability, onOpenRelation);
   }
 
   const current = rawFieldValue(row, field);
@@ -125,7 +123,6 @@ export function ConfiguredTableCellContent({
           renderReadOnlyCell(
             withCandidateRelations(row, field, capability, candidates),
             field,
-            columnIndex,
             undefined,
             // A node edit is a relation even when the column reports no value kind.
             capability ? { ...capability, valueKind: "relation" } : capability,
@@ -143,7 +140,6 @@ export function ConfiguredTableCellContent({
         key={configuredTableRowKey(row)}
         row={row}
         field={field}
-        columnIndex={columnIndex}
         capability={capability}
         edit={edit}
         value={current}
@@ -156,7 +152,7 @@ export function ConfiguredTableCellContent({
     );
   }
 
-  return renderReadOnlyCell(row, field, columnIndex, undefined, capability, onOpenRelation);
+  return renderReadOnlyCell(row, field, undefined, capability, onOpenRelation);
 }
 
 export function configuredTableRowKey(row: ViewTableRow) {

@@ -240,7 +240,6 @@ describe("ConfiguredView cell editing", () => {
       onOpenIssues,
     });
     openViewOptions();
-    openViewOptions();
     fireEvent.click(screen.getByRole("checkbox", { name: "Issues" }));
 
     expect(rowTitle("Alpha Spec")).toBeVisible();
