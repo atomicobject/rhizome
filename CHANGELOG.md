@@ -49,6 +49,7 @@
 - Rhizome keeps links from C# comments to notes when you also configure PHP or another language. It now respects `code.csharp.scan` and `code.csharp.ignore`. If `csharp` is your only language block, Rhizome now looks for note links only in C# files by default, both when indexing and when updating links. Add other file patterns to `code.scan` to keep their links in scope.
 - In desktop Chat, **Check again** finds agents installed in a new login PATH directory or missed when the login shell failed at startup. You no longer need to restart the app.
 - The AO Knowledge index check now treats `#` in a filename such as `fees#2026.md` as part of the name. Previously it looked for a fragment and reported the note as missing.
+- `rzm validate fix` reports a conflict if adding a missing section would pull existing list items or deeper headings into it. Previously those items could disappear from their original field and make the new section look complete.
 - `rzm agent semantic-query` omits `parentNodeID` for whole-note matches. A match could previously list the note itself or one of its sections as its parent.
 - When two searches in the same runtime ask the same embedding provider about identical text at the same time, Rhizome sends the text once. Canceling one search leaves the other running.
 - App and agent searches no longer return results that match only an internal index ID or type. For example, searching for `anchor` could return unrelated functions.

@@ -92,19 +92,23 @@ func orderedSectionInsertOffset(snapshot *DocumentSnapshot, parent *NodeProjecti
 	if targetIndex < 0 {
 		return 0, fmt.Errorf("%w: section field %s not found on %s", errMissingField, targetName, parent.Ref.String())
 	}
+	target := parent.Type.Fields[targetIndex]
 	insertAt := -1
+	var next *ontoschema.Field
 	for _, field := range parent.Type.Fields[targetIndex+1:] {
 		if field == nil || field.Kind != ontoschema.FieldKindSection {
 			continue
 		}
 		for _, ref := range parent.Fields[field.Name].ChildRefs {
 			if ref.StartByte >= 0 && (insertAt < 0 || ref.StartByte < insertAt) {
-				insertAt = ref.StartByte
+				insertAt, next = ref.StartByte, field
 			}
 		}
 	}
-	if insertAt < 0 {
+	if next == nil {
 		insertAt = collectionInsertOffset(snapshot, parent, targetName)
+	} else if nextLevel := sectionLevelInt(next.SectionLevel); nextLevel == 0 || nextLevel > sectionLevelInt(target.SectionLevel) {
+		return 0, fmt.Errorf("%w: adding %q here would move content from %s into the new section", errUnsupportedTarget, target.SectionHeading, next.Name)
 	}
 	if insertAt < 0 || insertAt > len(snapshot.Content) {
 		return 0, fmt.Errorf("%w: invalid insertion point for section field %s", errCollectionDrift, targetName)

@@ -121,6 +121,54 @@ Draft.
 	require.False(t, second.Files[0].HasMaterialChange)
 }
 
+func TestEditSessionAddSectionFieldRefusesToAdoptExistingContent(t *testing.T) {
+	root := t.TempDir()
+	writeOntologyTestConfig(t, root)
+	writeOntologySchema(t, root, `
+type Leaf implements Section {}
+type Item implements Section @node(locator: EMBEDDED) {
+  done: Boolean @field(sourceKind: CHECKBOX)
+}
+type Requirements implements Section {
+  details: Leaf @contains(level: H3, heading: "Details", required: true)
+  items: [Item!] @contains(shape: CHECKBOX_ITEM)
+}
+type Spec @node(paths: ["specs/*.md"]) {
+  requirements: Requirements @contains(level: H2, heading: "Requirements")
+  goal: Leaf @contains(level: H2, heading: "Goal", required: true)
+  risks: [Leaf!] @contains(level: H3)
+}
+`)
+	schema, err := ontoschema.LoadSchema(root)
+	require.NoError(t, err)
+	vault := obsidian.VaultDefinition{Path: root}
+	reader := &obsidian.Note{}
+	ref := NodeRef{NotePath: "specs/one.md", Kind: NodeKindNote}
+	for _, tc := range []struct{ field, body string }{
+		{"requirements.details", "## Requirements\n\n- [ ] Review\n"},
+		{"goal", "### Risks\n\nCost.\n"},
+	} {
+		t.Run(tc.field, func(t *testing.T) {
+			content := "# One\n\n" + tc.body
+			writeOntologyNote(t, root, ref.NotePath, content)
+			session := NewEditSession(vault, reader, schema)
+			require.NoError(t, session.AddSectionField(ref, tc.field))
+			_, conflicts, err := session.PreviewCurrent(t.Context())
+			require.NoError(t, err)
+			require.Len(t, conflicts, 1)
+			require.Equal(t, ConflictKindUnsupportedTarget, conflicts[0].Kind)
+			require.Equal(t, tc.field, conflicts[0].Field)
+
+			result, err := session.Commit(t.Context())
+			require.NoError(t, err)
+			require.Equal(t, CommitOutcomeConflicted, result.Outcome)
+			saved, err := reader.GetContents(vault, ref.NotePath)
+			require.NoError(t, err)
+			require.Equal(t, content, saved)
+		})
+	}
+}
+
 func TestEditSessionAddSectionFieldConflictPreservesRefAndFieldPath(t *testing.T) {
 	root := t.TempDir()
 	writeOntologyTestConfig(t, root)
