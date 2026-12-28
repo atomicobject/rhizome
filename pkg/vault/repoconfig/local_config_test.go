@@ -773,7 +773,7 @@ func TestScopeConfigHash(t *testing.T) {
 			"javascript":         {LocalCodeConfig{JavaScript: block}, true},
 			"php":                {LocalCodeConfig{PHP: block}, true},
 			"csharp and scan":    {LocalCodeConfig{CSharp: block, Scan: []string{"src/**"}}, true},
-			"csharp":             {LocalCodeConfig{CSharp: block}, false},
+			"csharp":             {LocalCodeConfig{CSharp: block}, true},
 			"timeout":            {LocalCodeConfig{TSParseTimeout: time.Second}, false},
 			"scan":               {LocalCodeConfig{Scan: []string{"src/**"}}, false},
 			"disabled languages": {LocalCodeConfig{DisabledLanguages: []string{"go"}}, false},
