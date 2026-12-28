@@ -2,6 +2,7 @@
 
 ## [Unreleased]
 
+- Rhizome rejects a Codex session when the handshake omits or garbles the Codex version. Previously, the operating system version could enable features the client did not support.
 - The AO Knowledge index check now treats `#` in a filename such as `fees#2026.md` as part of the name. Previously it looked for a fragment and reported the note as missing.
 - `rzm agent semantic-query` omits `parentNodeID` for whole-note matches. A match could previously list the note itself or one of its sections as its parent.
 - The legacy assessment tracker now finds open assumptions on every page by reading the tag on each checkbox line. Previously it looked in the display title, which omits tags.

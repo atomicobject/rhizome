@@ -910,6 +910,65 @@ describe("AppShell", () => {
       expect(screen.queryByRole("complementary", { name: "Chat" })).toBeNull();
     });
 
+    it("rechecks a missing saved agent only in open Chat when Settings checks again", async () => {
+      const missing = settingsWith({
+        ...readyStatus,
+        installed: false,
+        loggedIn: false,
+        models: [],
+      });
+
+      http
+        .json("GET", "/api/agent/sessions", { sessions: [] })
+        .on("GET", "/api/agent/settings", ({ query }) =>
+          jsonReply(query.get("refresh") === "1" ? settingsWith(readyStatus) : missing),
+        );
+      const { queryClient } = render(<AppShell />);
+      await send({ command: "section", section: "ontology" });
+      await send({ command: "agent-recheck" });
+      expect(http.count("GET", "/api/agent/settings")).toBe(0);
+
+      await send({ command: "pane" });
+      const pane = await screen.findByRole("complementary", { name: "Chat" });
+      const notice = await within(pane).findByText(/Codex isn't installed/);
+      const skills = queryKeys.agent.skills("codex");
+      queryClient.setQueryData(skills, { harness: "codex", skills: [] });
+      await send({ command: "agent-recheck" });
+      await waitFor(() => expect(notice).not.toBeInTheDocument());
+      expect(within(pane).getByRole("button", { name: "GPT Standard · Medium" })).toBeVisible();
+      expect(
+        http.requests("GET", "/api/agent/settings").map((r) => r.query.get("refresh")),
+      ).toEqual([null, "1"]);
+      expect(queryClient.getQueryState(skills)?.isInvalidated).toBe(true);
+      expect(http.count("GET", "/api/agent/skills")).toBe(0);
+    });
+
+    it("keeps a switch turned off while an earlier Check Again is still probing", async () => {
+      const ready = settingsWith(readyStatus);
+      const probe = deferredReply<typeof ready>();
+      let current = ready;
+      http
+        .json("GET", "/api/agent/sessions", { sessions: [] })
+        .on("GET", "/api/agent/settings", ({ query }) =>
+          query.has("refresh") ? probe.promise : jsonReply(current),
+        );
+      const { queryClient } = render(<AppShell />);
+      await send({ command: "section", section: "ontology" });
+      await send({ command: "pane" });
+      const pane = await screen.findByRole("complementary", { name: "Chat" });
+      await within(pane).findByRole("button", { name: "GPT Standard · Medium" });
+
+      await send({ command: "agent-recheck" });
+      await waitFor(() => expect(http.count("GET", "/api/agent/settings")).toBe(2));
+      current = structuredClone(ready);
+      current.settings.harnesses.codex.disabled = true;
+      current.resolved = { reason: "none available" };
+      await send({ command: "agent-settings" });
+      probe.resolve(ready);
+      await waitFor(() => expect(queryClient.isMutating()).toBe(0));
+      expect(await within(pane).findByText(/Every coding agent is turned off/)).toBeVisible();
+    });
+
     it("reads the chat settings again when the app's Settings change them", async () => {
       const before = settingsWith(readyStatus);
       http
