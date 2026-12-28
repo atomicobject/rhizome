@@ -521,6 +521,61 @@ test('follow-ups sorts open commitments by the day they are owed, and keeps to t
   }
 });
 
+test('follow-ups reaches every commitment one bounded page at a time, and never calls an unproven page the end', async (t) => {
+  const claim = (kbId, owner, products, due) => ({ kbId, headline: kbId, status: 'open', due, ownerIds: [owner], products, ref: { notePath: 'model/f.yaml' }, owner: [{ name: owner, products }] });
+  const rows = [
+    ...Array.from({ length: 52 }, (_, i) => claim(`sam-${i + 1}`, 'act-sam', ['core'], '2026-12-20')), claim('sam-53', 'act-sam', ['core'], '2026-11-02'),
+    ...Array.from({ length: 50 }, (_, i) => claim(`side-${i + 1}`, 'act-ana', ['side'], '2026-12-01')), claim('ana-core', 'act-ana', ['core'], '2026-12-02'),
+  ];
+  // Pages and reports coverage as the engine does (newTypedRootCoverage), from the query it is sent.
+  let queries = [], report = (page) => page;
+  const rzm = { async ontologyQuery({ query }) {
+    queries.push(query);
+    const [first, offset] = ['first', 'offset'].map((name) => Number(new RegExp(`\\b${name}: (\\d+)`).exec(query)?.[1] ?? 0));
+    const owner = /field: "ownerIds", op: eq, value: "([^"]+)"/.exec(query)?.[1];
+    const matches = rows.filter((row) => !owner || row.ownerIds.includes(owner)), page = matches.slice(offset, offset + first);
+    const hasMore = matches.length > offset + first;
+    const kbClaim = report({ requestedFirst: first, returnedCount: page.length, offset, hasMore, nextOffset: hasMore ? offset + page.length : null, status: hasMore ? 'capped' : 'complete' });
+    return { ok: true, payload: { data: { kbClaim: page }, extensions: { warnings: [{ message: 'side/secret.md is stale' }], typedRoots: { kbClaim } } } };
+  } };
+  const root = vault(t);
+  const read = (input) => run(root, 'follow-ups.js', { today: '2026-12-09', ...input }, rzm);
+  const ids = (out) => [...out.overdue, ...out.upcoming, ...out.undated].map((row) => row.id);
+
+  const one = await read({ owner: 'act-sam' });
+  assert.deepEqual([ids(one).length, one.nextOffset, one.overdue], [50, 50, []]);
+  assert.match(one.gap, /^More follow-ups are left.*"offset": 50/);
+  const two = await read({ owner: 'act-sam', offset: one.nextOffset });
+  assert.deepEqual([two.overdue.map((row) => row.id), 'nextOffset' in JSON.parse(JSON.stringify(two)), two.gap], [['sam-53'], false, undefined]);
+  assert.equal(new Set([...ids(one), ...ids(two)]).size, 53);
+  assert.equal(queries.length, 2, 'one read per call');
+
+  // The first page can hold only another product's rows. That is not "nothing owed".
+  const none = await read({ owner: 'act-ana', kbProducts: ['core'] });
+  assert.deepEqual([ids(none), none.nextOffset], [[], 50]);
+  assert.match(none.gap, /even when this page lists none/);
+  assert.match(none.warnings.join(), /^1 index warnings withheld/);
+  assert.doesNotMatch(JSON.stringify(none), /side|act-ana/);
+  assert.deepEqual(ids(await read({ owner: 'act-ana', kbProducts: ['core'], offset: 50 })), ['ana-core']);
+
+  // A full page the engine could not look past: there is an offset to try, but no proof of more.
+  report = (page) => ({ ...page, hasMore: null, nextOffset: 50, status: 'unknown_page_bound' });
+  const unsure = await read({ owner: 'act-sam' });
+  assert.equal(unsure.nextOffset, 50);
+  assert.match(unsure.gap, /^More follow-ups may be left.*"offset": 50/);
+  // No offset that advances: narrowing is the only way on, and the page is still not the end.
+  for (const page of [{ hasMore: null, nextOffset: null, status: 'unknown_candidate_bound' }, { hasMore: null, nextOffset: 50, status: 'unknown_page_bound' }, undefined]) {
+    report = () => page;
+    const stuck = await read({ owner: 'act-sam', offset: 50 });
+    assert.equal(stuck.nextOffset, undefined);
+    assert.match(stuck.gap, /Narrow with "owner"/);
+  }
+
+  queries = [];
+  for (const offset of [-1, 1.5, '50', '0) { kbId } x: kbClaim(first: 5000', NaN]) await assert.rejects(read({ offset }), /offset must be a whole number/);
+  assert.equal(queries.length, 0);
+});
+
 test('areas.js shows no text of a client Area whose cited claim became restricted', async (t) => {
   const area = { path: 'areas/a.md', title: 'A', kbId: 'a', parent: null, concepts: [{ path: 'concepts/c.md' }], domains: [], products: [], summarizedAt: '2026-11-15T00:00:00Z', content: '## Summary\n\nThe secret cap is nine.\n\n## Findings\n\n- The secret cap ([[assertions/a-1]]).\n', findingsSection: { citedAssertions: [{ path: 'assertions/a-1.md' }] } };
   const read = async (audience, sensitivity) => {
