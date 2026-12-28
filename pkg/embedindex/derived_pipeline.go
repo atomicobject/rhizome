@@ -28,7 +28,7 @@ func (s *NoteSyncer) ComputeDerived(ctx context.Context, plan NotePlan, sink fun
 	opts = derivedPackerOptions(s.Provider, s.BatchSize, s.EmbeddingNode, opts)
 	pipeline := newNoteEmbeddingPipelineWithNode(ctx, s.Provider, s.EmbeddingNode, s.maxConcurrent(), s.EmbedGate, opts)
 	var incomplete []NoteDerivedResult
-	pipeline.stage.core.abandon = func(owners []*notePipelineOwner) {
+	pipeline.core.abandon = func(owners []*notePipelineOwner) {
 		for _, owner := range owners {
 			if slices.ContainsFunc(owner.missingVecs, func(vec embeddings.Embedding) bool { return len(vec) > 0 }) {
 				incomplete = append(incomplete, NoteDerivedResult{task: owner.prepared.task, prepared: owner.prepared, vectors: owner.missingVecs})
@@ -127,7 +127,7 @@ func (s *Syncer) ComputeDerived(ctx context.Context, plan SyncPlan, sink func(co
 		tasks[string(task.id)] = task
 	}
 	var incomplete []CodeDerivedResult
-	pipeline.stage.core.abandon = func(owners []*codePipelineOwner) {
+	pipeline.core.abandon = func(owners []*codePipelineOwner) {
 		for _, owner := range owners {
 			if len(owner.prepared.itemVec) > 0 || slices.ContainsFunc(owner.missingVecs, func(vec embeddings.Embedding) bool { return len(vec) > 0 }) {
 				incomplete = append(incomplete, CodeDerivedResult{task: tasks[string(owner.prepared.anchorID)], prepared: owner.prepared, vectors: owner.missingVecs})

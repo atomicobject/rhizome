@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"path/filepath"
+	"slices"
 	"sort"
 	"strings"
 	"time"
@@ -51,23 +52,8 @@ func (s *NoteSyncer) PlanPaths(ctx context.Context, paths []string) (NotePlan, e
 		return NotePlan{}, err
 	}
 
-	var noteTitles map[string]string
-	if s.NoteReader != nil {
-		noteTitles, err = observeNoteMetric(ctx, indexingperf.NoteplanLoadTitles, func() (map[string]string, error) {
-			titles := make(map[string]string, len(normalized))
-			for _, path := range normalized {
-				if title, ok := s.NoteReader.Title(path); ok {
-					titles[path] = title
-				}
-			}
-			return titles, nil
-		})
-		if err != nil {
-			return NotePlan{}, err
-		}
-	}
+	noteTitles := s.loadNoteTitles(ctx, normalized)
 
-	liveIDs := make([]embeddings.NoteID, 0, len(normalized))
 	deleteIDs := make([]embeddings.NoteID, 0)
 	infoByPath := make(map[string]embeddings.NoteFileInfo, len(normalized))
 	livePaths := make([]string, 0, len(normalized))
@@ -84,7 +70,6 @@ func (s *NoteSyncer) PlanPaths(ctx context.Context, paths []string) (NotePlan, e
 		}
 		sortNoteSections(sections)
 		infoByPath[path] = buildNoteFileInfo(noteID, path, sections, noteTitles)
-		liveIDs = append(liveIDs, noteID)
 		livePaths = append(livePaths, path)
 	}
 
@@ -94,24 +79,19 @@ func (s *NoteSyncer) PlanPaths(ctx context.Context, paths []string) (NotePlan, e
 	}
 	indexingperf.AddCount(ctx, indexingperf.NoteplanRawEligiblePaths, int64(len(rawPaths)))
 	indexingperf.AddCount(ctx, indexingperf.NoteplanRawSkippedPaths, int64(len(typedPaths)))
-	rawSet := stringSet(rawPaths)
 	if len(typedPaths) > 0 {
-		filteredIDs := liveIDs[:0]
-		filteredPaths := livePaths[:0]
-		for _, path := range livePaths {
-			if _, ok := rawSet[path]; !ok {
-				continue
-			}
-			filteredPaths = append(filteredPaths, path)
-			filteredIDs = append(filteredIDs, embeddings.NoteID(path))
-		}
-		livePaths = filteredPaths
-		liveIDs = filteredIDs
+		rawSet := stringSet(rawPaths)
+		livePaths = slices.DeleteFunc(livePaths, func(path string) bool {
+			_, eligible := rawSet[path]
+			return !eligible
+		})
 	}
+	liveIDs := make([]embeddings.NoteID, 0, len(normalized))
 
 	if len(infoByPath) > 0 {
 		infos := make([]embeddings.NoteFileInfo, 0, len(infoByPath))
 		for _, path := range livePaths {
+			liveIDs = append(liveIDs, embeddings.NoteID(path))
 			infos = append(infos, infoByPath[path])
 		}
 		if s.WriteQueue != nil {

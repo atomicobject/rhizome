@@ -244,7 +244,7 @@ func TestVoyageDirectRequestBytesAndHeadersUnchanged(t *testing.T) {
 	var header http.Header
 	var body string
 	var url string
-	p.httpClient = &http.Client{Transport: roundTripFunc(func(req *http.Request) (*http.Response, error) {
+	p.httpClient = &http.Client{Transport: roundTripperFunc(func(req *http.Request) (*http.Response, error) {
 		header, url = req.Header.Clone(), req.URL.String()
 		data, _ := io.ReadAll(req.Body)
 		body = string(data)

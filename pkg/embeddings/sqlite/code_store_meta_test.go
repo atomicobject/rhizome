@@ -179,9 +179,7 @@ func TestCodeValidateOrInitMetadata_HealsLegacyZeroDimRow(t *testing.T) {
 	require.Equal(t, 1, count, "validator must not wipe data when healing a legacy 0-dim row")
 }
 
-// A 0-dim first call followed by a known-dim second call must heal the row
-// in place. Provider/model values from the second call must be persisted as
-// the row's first concrete metadata (no destructive reset).
+// Changing the model and dimensions must reset stale code items.
 func TestValidateOrInitMetadata_RebuildsOnMismatch(t *testing.T) {
 	ctx := context.Background()
 	dbPath := filepath.Join(t.TempDir(), "codeemb.db")

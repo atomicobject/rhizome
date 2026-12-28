@@ -119,24 +119,17 @@ func (l *openAIRateLimiter) reserve(estimatedTokens int) time.Duration {
 		if l.snap.remainingRequests <= 0 {
 			resetAt := l.snap.updatedAt.Add(l.snap.resetRequests)
 			if now.Before(resetAt) {
-				delay = maxDuration(delay, resetAt.Sub(now))
+				delay = max(delay, resetAt.Sub(now))
 			}
 		} else {
 			interval := l.snap.resetRequests / time.Duration(l.snap.remainingRequests)
-			if interval < 0 {
-				interval = 0
-			}
 			if l.nextReqAt.IsZero() || l.nextReqAt.Before(now) {
 				l.nextReqAt = now
 			}
 			if l.nextReqAt.After(now) {
-				delay = maxDuration(delay, l.nextReqAt.Sub(now))
+				delay = max(delay, l.nextReqAt.Sub(now))
 			}
-			base := l.nextReqAt
-			if base.Before(now) {
-				base = now
-			}
-			l.nextReqAt = base.Add(interval)
+			l.nextReqAt = l.nextReqAt.Add(interval)
 			l.snap.remainingRequests--
 		}
 	}
@@ -149,7 +142,7 @@ func (l *openAIRateLimiter) reserve(estimatedTokens int) time.Duration {
 		if l.snap.remainingTokens <= 0 {
 			resetAt := l.snap.updatedAt.Add(l.snap.resetTokens)
 			if now.Before(resetAt) {
-				delay = maxDuration(delay, resetAt.Sub(now))
+				delay = max(delay, resetAt.Sub(now))
 			}
 		} else {
 			interval := time.Duration(int64(l.snap.resetTokens) * int64(estimatedTokens) / int64(l.snap.remainingTokens))
@@ -160,13 +153,9 @@ func (l *openAIRateLimiter) reserve(estimatedTokens int) time.Duration {
 				l.nextTokAt = now
 			}
 			if l.nextTokAt.After(now) {
-				delay = maxDuration(delay, l.nextTokAt.Sub(now))
+				delay = max(delay, l.nextTokAt.Sub(now))
 			}
-			base := l.nextTokAt
-			if base.Before(now) {
-				base = now
-			}
-			l.nextTokAt = base.Add(interval)
+			l.nextTokAt = l.nextTokAt.Add(interval)
 			l.snap.remainingTokens -= estimatedTokens
 		}
 	}
@@ -215,11 +204,4 @@ func headerDuration(h http.Header, key string) (time.Duration, bool) {
 		return time.Duration(secs) * time.Second, true
 	}
 	return 0, false
-}
-
-func maxDuration(a, b time.Duration) time.Duration {
-	if b > a {
-		return b
-	}
-	return a
 }

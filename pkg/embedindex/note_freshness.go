@@ -15,7 +15,7 @@ import (
 )
 
 func (s *NoteSyncer) MarkLastSync(ctx context.Context) error {
-	if err := s.markPendingSourceHighWater(ctx); err != nil {
+	if err := s.markPendingSourceHighWater(ctx, s.Index); err != nil {
 		return err
 	}
 	if generationCommitter, ok := s.Index.(interface {
@@ -26,28 +26,6 @@ func (s *NoteSyncer) MarkLastSync(ctx context.Context) error {
 		}
 	}
 	return s.Index.UpdateLastSync(ctx, time.Now())
-}
-
-func (s *NoteSyncer) recordPendingSourceHighWater(ts time.Time) {
-	if ts.IsZero() || ts.Unix() <= 0 {
-		return
-	}
-	s.freshnessMu.Lock()
-	defer s.freshnessMu.Unlock()
-	if s.pendingSourceHighWater.IsZero() || ts.After(s.pendingSourceHighWater) {
-		s.pendingSourceHighWater = ts
-	}
-}
-
-func (s *NoteSyncer) markPendingSourceHighWater(ctx context.Context) error {
-	s.freshnessMu.Lock()
-	ts := s.pendingSourceHighWater
-	s.pendingSourceHighWater = time.Time{}
-	s.freshnessMu.Unlock()
-	if ts.IsZero() || ts.Unix() <= 0 {
-		return nil
-	}
-	return s.Index.UpdateSourceHighWater(ctx, ts)
 }
 
 func (s *NoteSyncer) markPlanFreshness(ctx context.Context, plan NotePlan, updateLastSync bool) error {

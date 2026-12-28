@@ -78,7 +78,7 @@ func TestVoyageProviderSplitsTransientNetworkFailuresAfterFirstTimeout(t *testin
 	p.sleep = func(context.Context, time.Duration) error { return nil }
 	largeCalls := 0
 	p.httpClient = &http.Client{
-		Transport: roundTripFunc(func(req *http.Request) (*http.Response, error) {
+		Transport: roundTripperFunc(func(req *http.Request) (*http.Response, error) {
 			var payload struct {
 				Input []string `json:"input"`
 			}
@@ -122,7 +122,7 @@ func TestVoyageProviderBoundsRetryableHTTPStatuses(t *testing.T) {
 
 			var calls int32
 			p.httpClient = &http.Client{
-				Transport: roundTripFunc(func(req *http.Request) (*http.Response, error) {
+				Transport: roundTripperFunc(func(req *http.Request) (*http.Response, error) {
 					atomic.AddInt32(&calls, 1)
 					return &http.Response{
 						StatusCode: status,
@@ -152,7 +152,7 @@ func TestVoyageProviderHonorsRetryAfterWithinBudget(t *testing.T) {
 		return nil
 	}
 	var calls int
-	p.httpClient = &http.Client{Transport: roundTripFunc(func(req *http.Request) (*http.Response, error) {
+	p.httpClient = &http.Client{Transport: roundTripperFunc(func(req *http.Request) (*http.Response, error) {
 		if err := req.Context().Err(); err != nil {
 			return nil, err
 		}
@@ -187,7 +187,7 @@ func TestVoyageProviderRejectsRetryAfterBeyondRecoveryBudget(t *testing.T) {
 		return nil
 	}
 	var calls int
-	p.httpClient = &http.Client{Transport: roundTripFunc(func(req *http.Request) (*http.Response, error) {
+	p.httpClient = &http.Client{Transport: roundTripperFunc(func(req *http.Request) (*http.Response, error) {
 		calls++
 		return &http.Response{
 			StatusCode: http.StatusTooManyRequests,
@@ -215,7 +215,7 @@ func TestVoyageProviderUsesJitteredExponentialStatusBackoff(t *testing.T) {
 		return nil
 	}
 	var calls int
-	p.httpClient = &http.Client{Transport: roundTripFunc(func(req *http.Request) (*http.Response, error) {
+	p.httpClient = &http.Client{Transport: roundTripperFunc(func(req *http.Request) (*http.Response, error) {
 		calls++
 		if calls < 3 {
 			return &http.Response{
@@ -243,7 +243,7 @@ func TestVoyageProviderRetryAfterSleepHonorsCancellation(t *testing.T) {
 		close(sleepStarted)
 		return sleepWithContext(ctx, delay)
 	}
-	p.httpClient = &http.Client{Transport: roundTripFunc(func(req *http.Request) (*http.Response, error) {
+	p.httpClient = &http.Client{Transport: roundTripperFunc(func(req *http.Request) (*http.Response, error) {
 		return &http.Response{
 			StatusCode: http.StatusTooManyRequests,
 			Header:     http.Header{"Retry-After": []string{"30"}},
@@ -286,7 +286,7 @@ func TestVoyageProviderSharesOverallRecoveryBudgetAcrossSplits(t *testing.T) {
 		return budgetCtx, cancel
 	}
 	var calls int
-	p.httpClient = &http.Client{Transport: roundTripFunc(func(req *http.Request) (*http.Response, error) {
+	p.httpClient = &http.Client{Transport: roundTripperFunc(func(req *http.Request) (*http.Response, error) {
 		if err := req.Context().Err(); err != nil {
 			return nil, err
 		}
@@ -309,12 +309,6 @@ func TestVoyageProviderSharesOverallRecoveryBudgetAcrossSplits(t *testing.T) {
 	require.Contains(t, err.Error(), "voyage logical batch recovery budget exhausted")
 	require.Equal(t, 1, budgetContexts)
 	require.Equal(t, 3, calls)
-}
-
-type roundTripFunc func(*http.Request) (*http.Response, error)
-
-func (f roundTripFunc) RoundTrip(req *http.Request) (*http.Response, error) {
-	return f(req)
 }
 
 func voyageEmbeddingResponse(texts []string) *http.Response {
@@ -347,7 +341,7 @@ func TestVoyageTransportFailureDoesNotReportResponseOrRetry(t *testing.T) {
 	require.NoError(t, err)
 	p := provider.(*voyageProvider)
 	calls := 0
-	p.httpClient = &http.Client{Transport: roundTripFunc(func(*http.Request) (*http.Response, error) {
+	p.httpClient = &http.Client{Transport: roundTripperFunc(func(*http.Request) (*http.Response, error) {
 		calls++
 		return nil, io.EOF
 	})}
@@ -389,7 +383,7 @@ func TestVoyageDoesNotWaitWhenNoConnectionIsPossible(t *testing.T) {
 			p := provider.(*voyageProvider)
 			calls, sleeps := 0, 0
 			p.sleep = func(context.Context, time.Duration) error { sleeps++; return nil }
-			p.httpClient = &http.Client{Transport: roundTripFunc(func(*http.Request) (*http.Response, error) {
+			p.httpClient = &http.Client{Transport: roundTripperFunc(func(*http.Request) (*http.Response, error) {
 				calls++
 				return nil, tc.err
 			})}

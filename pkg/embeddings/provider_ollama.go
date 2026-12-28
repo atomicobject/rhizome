@@ -9,9 +9,7 @@ import (
 	"fmt"
 	"io"
 	"net/http"
-	"net/url"
 	"runtime"
-	"strings"
 	"sync"
 
 	"github.com/atomicobject/rhizome/pkg/indexingperf"
@@ -54,9 +52,6 @@ func NewOllamaProvider(cfg ProviderConfig) (Provider, error) {
 		if cpus := runtime.GOMAXPROCS(0); cpus > maxConc {
 			maxConc = cpus
 		}
-	}
-	if maxConc < 1 {
-		maxConc = 1
 	}
 	if maxConc > ollamaHardMaxConcurrency {
 		maxConc = ollamaHardMaxConcurrency
@@ -149,127 +144,9 @@ func (p *ollamaProvider) embedBatch(ctx context.Context, texts []string) ([]Embe
 
 	var results []Embedding
 
-	if isLegacyOllamaEmbeddingsEndpoint(p.endpoint) {
-		out := make([]Embedding, len(texts))
-		for i, text := range texts {
-			vec, err := p.embedLegacyPrompt(ctx, text)
-			if err != nil {
-				return nil, err
-			}
-			out[i] = vec
-		}
-		results = out
-	} else {
-		payload := map[string]any{
-			"model": p.model,
-			"input": texts,
-		}
-		body, err := json.Marshal(payload)
-		if err != nil {
-			return nil, err
-		}
-
-		req, err := http.NewRequestWithContext(ctx, http.MethodPost, p.endpoint, bytes.NewReader(body))
-		if err != nil {
-			return nil, err
-		}
-		req.Header.Set("Content-Type", "application/json")
-
-		resp, err := doWithRetryProvider(p.httpClient, req, "ollama")
-		if err != nil {
-			return nil, err
-		}
-		defer resp.Body.Close()
-
-		if resp.StatusCode >= 300 {
-			msg, _ := io.ReadAll(io.LimitReader(resp.Body, 2048))
-			return nil, inputErrorForStatus(resp.StatusCode, fmt.Errorf("ollama embeddings status %d: %s", resp.StatusCode, string(msg)))
-		}
-
-		bodyBytes, err := io.ReadAll(resp.Body)
-		if err != nil {
-			return nil, err
-		}
-
-		var parsed struct {
-			// New /api/embed endpoint returns array of embeddings
-			Embeddings [][]float32 `json:"embeddings"`
-			// Old /api/embeddings endpoint returns single embedding (fallback)
-			Embedding []float32 `json:"embedding"`
-			// OpenAI-compatible /v1/embeddings returns data array
-			Data []struct {
-				Embedding []float64 `json:"embedding"`
-			} `json:"data"`
-			// Error message (some Ollama responses return 200 + error)
-			Error string `json:"error"`
-		}
-		if err := json.Unmarshal(bodyBytes, &parsed); err != nil {
-			return nil, err
-		}
-		if parsed.Error != "" {
-			return nil, fmt.Errorf("ollama embeddings error: %s", parsed.Error)
-		}
-
-		// Handle both batch response (embeddings) and single response (embedding)
-		if len(parsed.Embeddings) > 0 {
-			// Batch response from /api/embed
-			if len(parsed.Embeddings) != len(texts) {
-				return nil, fmt.Errorf("embedding count mismatch: want %d got %d", len(texts), len(parsed.Embeddings))
-			}
-			results = make([]Embedding, len(parsed.Embeddings))
-			for i, emb := range parsed.Embeddings {
-				results[i] = Embedding(emb)
-			}
-		} else if len(parsed.Embedding) > 0 {
-			// Single response from /api/embeddings (legacy fallback)
-			if len(texts) != 1 {
-				return nil, fmt.Errorf("legacy endpoint returned single embedding for %d texts", len(texts))
-			}
-			results = []Embedding{Embedding(parsed.Embedding)}
-		} else if len(parsed.Data) > 0 {
-			if len(parsed.Data) != len(texts) {
-				return nil, fmt.Errorf("embedding count mismatch: want %d got %d", len(texts), len(parsed.Data))
-			}
-			results = make([]Embedding, len(parsed.Data))
-			for i, item := range parsed.Data {
-				results[i] = float64ToEmbedding(item.Embedding)
-			}
-		} else {
-			snippet := string(bodyBytes)
-			if len(snippet) > 1024 {
-				snippet = snippet[:1024] + "..."
-			}
-			return nil, fmt.Errorf("no embeddings in response (model=%s endpoint=%s): %s", p.model, p.endpoint, snippet)
-		}
-	}
-
-	// Update dimensions on first successful response
-	if len(results) > 0 && len(results[0]) > 0 {
-		p.mu.Lock()
-		if p.dims == 0 {
-			p.dims = len(results[0])
-		}
-		p.mu.Unlock()
-	}
-
-	return results, nil
-}
-
-func float64ToEmbedding(values []float64) Embedding {
-	if len(values) == 0 {
-		return nil
-	}
-	out := make(Embedding, len(values))
-	for i, v := range values {
-		out[i] = float32(v)
-	}
-	return out
-}
-
-func (p *ollamaProvider) embedLegacyPrompt(ctx context.Context, text string) (Embedding, error) {
 	payload := map[string]any{
-		"model":  p.model,
-		"prompt": text,
+		"model": p.model,
+		"input": texts,
 	}
 	body, err := json.Marshal(payload)
 	if err != nil {
@@ -299,8 +176,16 @@ func (p *ollamaProvider) embedLegacyPrompt(ctx context.Context, text string) (Em
 	}
 
 	var parsed struct {
+		// New /api/embed endpoint returns array of embeddings
+		Embeddings [][]float32 `json:"embeddings"`
+		// Old /api/embeddings endpoint returns single embedding (fallback)
 		Embedding []float32 `json:"embedding"`
-		Error     string    `json:"error"`
+		// OpenAI-compatible /v1/embeddings returns data array
+		Data []struct {
+			Embedding []float64 `json:"embedding"`
+		} `json:"data"`
+		// Error message (some Ollama responses return 200 + error)
+		Error string `json:"error"`
 	}
 	if err := json.Unmarshal(bodyBytes, &parsed); err != nil {
 		return nil, err
@@ -308,20 +193,58 @@ func (p *ollamaProvider) embedLegacyPrompt(ctx context.Context, text string) (Em
 	if parsed.Error != "" {
 		return nil, fmt.Errorf("ollama embeddings error: %s", parsed.Error)
 	}
-	if len(parsed.Embedding) == 0 {
+
+	// Handle both batch response (embeddings) and single response (embedding)
+	if len(parsed.Embeddings) > 0 {
+		// Batch response from /api/embed
+		if len(parsed.Embeddings) != len(texts) {
+			return nil, fmt.Errorf("embedding count mismatch: want %d got %d", len(texts), len(parsed.Embeddings))
+		}
+		results = make([]Embedding, len(parsed.Embeddings))
+		for i, emb := range parsed.Embeddings {
+			results[i] = Embedding(emb)
+		}
+	} else if len(parsed.Embedding) > 0 {
+		// Single response from /api/embeddings (legacy fallback)
+		if len(texts) != 1 {
+			return nil, fmt.Errorf("legacy endpoint returned single embedding for %d texts", len(texts))
+		}
+		results = []Embedding{Embedding(parsed.Embedding)}
+	} else if len(parsed.Data) > 0 {
+		if len(parsed.Data) != len(texts) {
+			return nil, fmt.Errorf("embedding count mismatch: want %d got %d", len(texts), len(parsed.Data))
+		}
+		results = make([]Embedding, len(parsed.Data))
+		for i, item := range parsed.Data {
+			results[i] = float64ToEmbedding(item.Embedding)
+		}
+	} else {
 		snippet := string(bodyBytes)
 		if len(snippet) > 1024 {
 			snippet = snippet[:1024] + "..."
 		}
 		return nil, fmt.Errorf("no embeddings in response (model=%s endpoint=%s): %s", p.model, p.endpoint, snippet)
 	}
-	return Embedding(parsed.Embedding), nil
+
+	// Update dimensions on first successful response
+	if len(results) > 0 && len(results[0]) > 0 {
+		p.mu.Lock()
+		if p.dims == 0 {
+			p.dims = len(results[0])
+		}
+		p.mu.Unlock()
+	}
+
+	return results, nil
 }
 
-func isLegacyOllamaEmbeddingsEndpoint(endpoint string) bool {
-	u, err := url.Parse(endpoint)
-	if err != nil {
-		return strings.HasSuffix(endpoint, "/api/embeddings")
+func float64ToEmbedding(values []float64) Embedding {
+	if len(values) == 0 {
+		return nil
 	}
-	return strings.HasSuffix(u.Path, "/api/embeddings")
+	out := make(Embedding, len(values))
+	for i, v := range values {
+		out[i] = float32(v)
+	}
+	return out
 }

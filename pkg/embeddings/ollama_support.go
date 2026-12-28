@@ -28,17 +28,9 @@ func EnsureOllamaForConfig(ctx context.Context, cfg Config, out io.Writer) error
 func FormatOllamaEnsureError(err error, model string) string {
 	switch {
 	case errors.Is(err, ErrOllamaNotInstalled):
-		hint := OllamaInstallHint()
-		if hint != "" {
-			return fmt.Sprintf("Ollama is configured but not installed. %s", hint)
-		}
-		return "Ollama is configured but not installed."
+		return fmt.Sprintf("Ollama is configured but not installed. %s", OllamaInstallHint())
 	case errors.Is(err, ErrOllamaNotRunning):
-		hint := OllamaInstallHint()
-		if hint != "" {
-			return fmt.Sprintf("Ollama is configured but not running. Start it (\"ollama serve\") and retry. %s", hint)
-		}
-		return "Ollama is configured but not running. Start it (\"ollama serve\") and retry."
+		return fmt.Sprintf("Ollama is configured but not running. Start it (\"ollama serve\") and retry. %s", OllamaInstallHint())
 	case errors.Is(err, ErrOllamaModelMissing):
 		if strings.TrimSpace(model) != "" {
 			return fmt.Sprintf("Ollama model %q is missing. Run \"ollama pull %s\" and retry.", model, model)

@@ -152,7 +152,8 @@ func (s *NoteStore) SyncNoteChunksBatch(ctx context.Context, items []embeddings.
 				indexingperf.ObserveLatency(ctx, indexingperf.NoteembSyncNoteChunksUpsertRows, time.Since(upsertRowsStarted))
 
 				deleteStarted := time.Now()
-				if err := deleteNoteChunkRowsNotInTx(ctx, tx, rowID, item.KeepIndices); err != nil {
+				stmt, args := deleteNoteChunkRowsNotInSQL(rowID, item.KeepIndices)
+				if _, err := tx.ExecContext(ctx, stmt, args...); err != nil {
 					indexingperf.ObserveLatency(ctx, indexingperf.NoteembSyncNoteChunksDeleteStale, time.Since(deleteStarted))
 					return err
 				}
@@ -236,42 +237,23 @@ func (s *NoteStore) DeleteChunksNotIn(ctx context.Context, id embeddings.NoteID,
 			}
 			return err
 		}
-		return deleteNoteChunkRowsNotInDB(ctx, db, rowID, indices)
+		stmt, args := deleteNoteChunkRowsNotInSQL(rowID, indices)
+		_, err := execWithRetry(ctx, db, stmt, args...)
+		return err
 	})
 }
 
-func deleteNoteChunkRowsNotInDB(ctx context.Context, db *sql.DB, rowID int64, indices []int) error {
-	if len(indices) == 0 {
-		_, err := execWithRetry(ctx, db, `DELETE FROM `+tableChunkEmbeddings+` WHERE note_row_id = ?`, rowID)
-		return err
+func deleteNoteChunkRowsNotInSQL(rowID int64, indices []int) (string, []any) {
+	stmt := `DELETE FROM ` + tableChunkEmbeddings + ` WHERE note_row_id = ?`
+	args := make([]any, 1, len(indices)+1)
+	args[0] = rowID
+	if len(indices) > 0 {
+		stmt += ` AND chunk_index NOT IN (` + makePlaceholders(len(indices)) + `)`
+		for _, idx := range indices {
+			args = append(args, idx)
+		}
 	}
-	holders := make([]string, len(indices))
-	args := make([]any, 0, len(indices)+1)
-	args = append(args, rowID)
-	for i, idx := range indices {
-		holders[i] = "?"
-		args = append(args, idx)
-	}
-	stmt := fmt.Sprintf(`DELETE FROM %s WHERE note_row_id = ? AND chunk_index NOT IN (%s)`, tableChunkEmbeddings, strings.Join(holders, ","))
-	_, err := execWithRetry(ctx, db, stmt, args...)
-	return err
-}
-
-func deleteNoteChunkRowsNotInTx(ctx context.Context, tx *sql.Tx, rowID int64, indices []int) error {
-	if len(indices) == 0 {
-		_, err := tx.ExecContext(ctx, `DELETE FROM `+tableChunkEmbeddings+` WHERE note_row_id = ?`, rowID)
-		return err
-	}
-	holders := make([]string, len(indices))
-	args := make([]any, 0, len(indices)+1)
-	args = append(args, rowID)
-	for i, idx := range indices {
-		holders[i] = "?"
-		args = append(args, idx)
-	}
-	stmt := fmt.Sprintf(`DELETE FROM %s WHERE note_row_id = ? AND chunk_index NOT IN (%s)`, tableChunkEmbeddings, strings.Join(holders, ","))
-	_, err := tx.ExecContext(ctx, stmt, args...)
-	return err
+	return stmt, args
 }
 
 // SyncNoteChunks upserts note chunks and removes stale chunk rows in one write path.
@@ -416,14 +398,8 @@ func bulkUpsertNoteChunkRowsTx(ctx context.Context, tx *sql.Tx, rowID int64, row
 		args := make([]any, 0, len(batch)*9)
 		valueSQL := make([]string, 0, len(batch))
 		for _, r := range batch {
-			if len(r.vec) == 0 {
-				continue
-			}
 			valueSQL = append(valueSQL, "(?, ?, ?, ?, ?, ?, ?, ?, ?)")
 			args = append(args, rowID, r.index, r.breadcrumb, r.heading, r.hash, embedToBytes(r.vec), r.norm, len(r.vec), now)
-		}
-		if len(valueSQL) == 0 {
-			continue
 		}
 		stmt := fmt.Sprintf(`
 			INSERT INTO %s (note_row_id, chunk_index, breadcrumb, heading, content_hash, embedding, norm, dimensions, created_at)

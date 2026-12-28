@@ -23,13 +23,13 @@ func TestSummarizeFrontmatterPriority(t *testing.T) {
 	tagsIdx := strings.Index(result, "tags=")
 
 	if summaryIdx == -1 {
-		t.Error("summary not found in result")
+		t.Errorf("summary not found in result: %s", result)
 	}
 	if descIdx == -1 {
-		t.Error("description not found in result")
+		t.Errorf("description not found in result: %s", result)
 	}
 	if tagsIdx == -1 {
-		t.Error("tags not found in result")
+		t.Errorf("tags not found in result: %s", result)
 	}
 
 	// Check priority order: summary < description < tags < others
@@ -50,8 +50,6 @@ func TestSummarizeFrontmatterPriority(t *testing.T) {
 	if strings.Contains(result, "status=") {
 		t.Errorf("unblessed key status should not be included: %s", result)
 	}
-
-	t.Logf("Result: %s", result)
 }
 
 func TestSummarizeFrontmatterCaseInsensitive(t *testing.T) {
@@ -75,8 +73,6 @@ func TestSummarizeFrontmatterCaseInsensitive(t *testing.T) {
 	if !strings.Contains(result, "tags=foo,bar") {
 		t.Errorf("mixed-case Tags key should be found: %s", result)
 	}
-
-	t.Logf("Result: %s", result)
 }
 
 func TestSummarizeFrontmatterStableOutput(t *testing.T) {

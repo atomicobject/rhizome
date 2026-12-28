@@ -85,12 +85,7 @@ func (p *embedPipelineCore[K, Prepared, Owner, Job]) run() (runErr error) {
 		if timer == nil {
 			return
 		}
-		if !timer.Stop() {
-			select {
-			case <-timer.C:
-			default:
-			}
-		}
+		timer.Stop()
 		timer = nil
 		timerCh = nil
 	}
@@ -105,11 +100,7 @@ func (p *embedPipelineCore[K, Prepared, Owner, Job]) run() (runErr error) {
 		if len(pending) == 0 {
 			return 0
 		}
-		age := time.Since(pending[0].enqueuedAt)
-		if age < 0 {
-			return 0
-		}
-		return age
+		return time.Since(pending[0].enqueuedAt)
 	}
 	decision := func(draining bool) adaptiveDispatchDecision {
 		return adaptiveDispatch(adaptiveDispatchInput{
@@ -134,12 +125,6 @@ func (p *embedPipelineCore[K, Prepared, Owner, Job]) run() (runErr error) {
 		return dec
 	}
 	takeBatch := func(limit int) []queuedEmbedJob[Owner, Job] {
-		if len(pending) == 0 {
-			return nil
-		}
-		if limit <= 0 || limit > p.opts.MaxTexts {
-			limit = p.opts.MaxTexts
-		}
 		n := 0
 		bytes := 0
 		for n < len(pending) && n < limit {
@@ -149,10 +134,6 @@ func (p *embedPipelineCore[K, Prepared, Owner, Job]) run() (runErr error) {
 			}
 			bytes = nextBytes
 			n++
-		}
-		if n == 0 {
-			n = 1
-			bytes = pending[0].job.pipelineBytes()
 		}
 		out := append([]queuedEmbedJob[Owner, Job](nil), pending[:n]...)
 		clear(pending[:n])
@@ -165,9 +146,6 @@ func (p *embedPipelineCore[K, Prepared, Owner, Job]) run() (runErr error) {
 		return out
 	}
 	dispatchBatch := func(jobs []queuedEmbedJob[Owner, Job], dec adaptiveDispatchDecision) {
-		if len(jobs) == 0 {
-			return
-		}
 		useSharedNode := p.sharedNode != nil
 		if dec.Warmup {
 			adaptiveWarmups++
@@ -190,9 +168,6 @@ func (p *embedPipelineCore[K, Prepared, Owner, Job]) run() (runErr error) {
 				batchTexts = append(batchTexts, job.pipelineText())
 				totalBytes += job.pipelineBytes()
 				age := callStarted.Sub(qjob.enqueuedAt)
-				if age < 0 {
-					age = 0
-				}
 				indexingperf.ObserveLatency(p.ctx, indexingperf.EmbedQueueAge, age)
 				if age > oldestAge {
 					oldestAge = age
@@ -263,7 +238,6 @@ func (p *embedPipelineCore[K, Prepared, Owner, Job]) run() (runErr error) {
 		if p.ctx.Err() != nil {
 			return
 		}
-		draining := force
 		for active < p.maxConcurrent && len(pending) > 0 {
 			if !force && !readyForImmediateDispatch() {
 				return
@@ -271,11 +245,8 @@ func (p *embedPipelineCore[K, Prepared, Owner, Job]) run() (runErr error) {
 			// IMPORTANT: force means "drain now", not "ignore provider limits".
 			// It is used at barriers/close to avoid stranded work while still
 			// respecting MaxTexts/MaxBytes and maxConcurrent.
-			dec := prepareDispatchDecision(draining)
+			dec := prepareDispatchDecision(force)
 			dispatchBatch(takeBatch(dec.BatchTexts), dec)
-			if !draining {
-				force = false
-			}
 		}
 	}
 	// Finalizers share the provider concurrency bound. A full set blocks the
@@ -383,11 +354,7 @@ func (p *embedPipelineCore[K, Prepared, Owner, Job]) run() (runErr error) {
 		case len(pending) > 0 && active < p.maxConcurrent && !readyForImmediateDispatch():
 			waitMetric = indexingperf.NodeEmbedPackWait
 		}
-
-		select {
-		case <-p.ctx.Done():
-			return p.ctx.Err()
-		case prepared, ok := <-preparedInput:
+		recordWait := func() {
 			if waitMetric != "" {
 				indexingperf.ObserveLatency(p.ctx, waitMetric, time.Since(waitStarted))
 				if waitMetric == "node.embed.pack_wait" {
@@ -395,6 +362,13 @@ func (p *embedPipelineCore[K, Prepared, Owner, Job]) run() (runErr error) {
 				}
 				indexingperf.ObserveLatency(p.ctx, indexingperf.ProviderDispatchIdle, time.Since(waitStarted))
 			}
+		}
+
+		select {
+		case <-p.ctx.Done():
+			return p.ctx.Err()
+		case prepared, ok := <-preparedInput:
+			recordWait()
 			if !ok {
 				preparedOpen = false
 				stopTimer()
@@ -405,13 +379,7 @@ func (p *embedPipelineCore[K, Prepared, Owner, Job]) run() (runErr error) {
 			startTimer()
 			dispatchReady(false)
 		case res := <-p.resultCh:
-			if waitMetric != "" {
-				indexingperf.ObserveLatency(p.ctx, waitMetric, time.Since(waitStarted))
-				if waitMetric == "node.embed.pack_wait" {
-					indexingperf.ObserveLatency(p.ctx, indexingperf.NodeEmbedFreeSlotsUnderMintexts, time.Since(waitStarted))
-				}
-				indexingperf.ObserveLatency(p.ctx, indexingperf.ProviderDispatchIdle, time.Since(waitStarted))
-			}
+			recordWait()
 			active--
 			updateSlotBucket(time.Now())
 			if p.sharedNode == nil {
@@ -446,13 +414,7 @@ func (p *embedPipelineCore[K, Prepared, Owner, Job]) run() (runErr error) {
 				startTimer()
 			}
 		case <-timerCh:
-			if waitMetric != "" {
-				indexingperf.ObserveLatency(p.ctx, waitMetric, time.Since(waitStarted))
-				if waitMetric == "node.embed.pack_wait" {
-					indexingperf.ObserveLatency(p.ctx, indexingperf.NodeEmbedFreeSlotsUnderMintexts, time.Since(waitStarted))
-				}
-				indexingperf.ObserveLatency(p.ctx, indexingperf.ProviderDispatchIdle, time.Since(waitStarted))
-			}
+			recordWait()
 			stopTimer()
 			dispatchReady(true)
 			if len(pending) > 0 {

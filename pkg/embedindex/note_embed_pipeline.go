@@ -16,9 +16,6 @@ type notePreparedTask struct {
 }
 
 func (t *notePreparedTask) pipelineProviderCalls() int {
-	if t == nil {
-		return 0
-	}
 	return t.missingProviderCalls
 }
 
@@ -43,19 +40,13 @@ func (o *notePipelineOwner) pipelineReadyAt() time.Time { return o.prepared.read
 func (o *notePipelineOwner) pipelinePending() int       { return o.pending }
 func (o *notePipelineOwner) pipelineSetPending(n int)   { o.pending = n }
 func (o *notePipelineOwner) pipelineDoneCalls() int {
-	if o == nil || o.prepared == nil {
-		return 0
-	}
 	return o.prepared.missingProviderCalls
 }
 
-type noteEmbeddingPipeline struct {
-	preparedCh chan *notePreparedTask
-	stage      *preparedEmbedStage[embeddings.NoteID, *notePreparedTask, *notePipelineOwner, notePipelineJob]
-}
+type noteEmbeddingPipeline = preparedEmbedStage[embeddings.NoteID, *notePreparedTask, *notePipelineOwner, notePipelineJob]
 
 func newNoteEmbeddingPipelineWithNode(ctx context.Context, provider embeddings.Provider, sharedNode *SharedEmbeddingNode, maxConcurrent int, globalSem chan struct{}, opts EmbedPackerOptions) *noteEmbeddingPipeline {
-	stage := newPreparedEmbedStage(
+	return newPreparedEmbedStage(
 		ctx,
 		provider,
 		sharedNode,
@@ -86,14 +77,6 @@ func newNoteEmbeddingPipelineWithNode(ctx context.Context, provider embeddings.P
 			return nil
 		},
 	)
-	return &noteEmbeddingPipeline{preparedCh: stage.preparedCh, stage: stage}
-}
-
-func (p *noteEmbeddingPipeline) run(finalize func(*notePipelineOwner) error) error {
-	if p == nil || p.stage == nil {
-		return nil
-	}
-	return p.stage.run(finalize)
 }
 
 func (s *NoteSyncer) processTasksPipelined(ctx context.Context, plan NotePlan, intelWriter intelEmbeddingSubmitter) error {

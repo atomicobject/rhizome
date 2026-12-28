@@ -39,7 +39,7 @@ func TestNoteMetadataBatchReleasesQueuedSubmitterOnFailureOrCancellation(t *test
 			var releaseOnce sync.Once
 			release := func() { releaseOnce.Do(func() { close(index.release) }) }
 			syncer := NoteSyncer{Index: index}
-			submit, finish := syncer.planMetadataWrites(ctx, cancel, make(chan error, 1))
+			submit, finish := syncer.planMetadataWrites(ctx, func(error) { cancel() })
 			defer func() { cancel(); release(); finish() }()
 			first := make(chan error, 1)
 			go func() { first <- submit(embeddings.NoteFileInfo{ID: "first"}) }()

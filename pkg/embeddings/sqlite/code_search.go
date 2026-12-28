@@ -76,7 +76,7 @@ func (s *CodeStore) SearchChunksByVectorFiltered(ctx context.Context, query embe
 			clauses = append(clauses, "lower(c.granularity) IN ("+strings.Join(parts, ",")+")")
 		}
 	}
-	if gen, ok, err := s.currentVisibleGeneration(ctx); err != nil {
+	if gen, ok, err := s.VisibleGeneration(ctx); err != nil {
 		return nil, 0, err
 	} else if ok {
 		clauses = append(clauses, "i.sync_generation = ?")
@@ -164,7 +164,7 @@ func (s *CodeStore) SearchItemsByVector(ctx context.Context, query embeddings.Em
                 JOIN intel_code_anchors a ON a.id = i.anchor_row_id
                 WHERE e.dimensions = ?`
 	args := []any{queryBlob, queryDims}
-	if gen, ok, err := s.currentVisibleGeneration(ctx); err != nil {
+	if gen, ok, err := s.VisibleGeneration(ctx); err != nil {
 		return nil, 0, err
 	} else if ok {
 		base += ` AND i.sync_generation = ?`
@@ -223,7 +223,7 @@ func (s *CodeStore) SearchChunksByText(ctx context.Context, query string, k int)
                 JOIN ` + tableItems + ` i ON i.anchor_row_id = a.id
                 WHERE ` + tableChunkFTS + ` MATCH ?`
 	args := []any{ftsQuery}
-	if gen, ok, err := s.currentVisibleGeneration(ctx); err != nil {
+	if gen, ok, err := s.VisibleGeneration(ctx); err != nil {
 		return nil, err
 	} else if ok {
 		stmt += ` AND i.sync_generation = ?`

@@ -1,8 +1,6 @@
 package embedindex
 
 import (
-	"crypto/sha256"
-	"encoding/hex"
 	"encoding/json"
 	"fmt"
 	codeanchor "github.com/atomicobject/rhizome/pkg/anchors"
@@ -143,7 +141,7 @@ func (c ontologyNodeChunker) collect(out *OntologyNodeChunkSet, projection *onto
 
 	sig := EmbeddingSchemaSignature(c.Schema, node.TypeName, parentType, parentField)
 	sourceParts := ontology.NodeBodyParts(projection, c.MaxBodyBytes)
-	sourceHash := hashString(strings.Join(sourceParts, "\n\n---\n\n"))
+	sourceHash := embeddings.HashText(strings.Join(sourceParts, "\n\n---\n\n"))
 	if len(sourceParts) == 0 {
 		sourceParts = []string{""}
 	}
@@ -204,7 +202,7 @@ func (c ontologyNodeChunker) appendChunk(out *OntologyNodeChunkSet, node readmod
 		TypeName:                 node.TypeName,
 		NodeKind:                 node.NodeKind,
 		EmbeddingSchemaSignature: schemaSig,
-		NodeStructureFingerprint: firstNonEmpty(node.StructuralFingerprint, hashString(node.NodeRefJSON)),
+		NodeStructureFingerprint: firstNonEmpty(node.StructuralFingerprint, embeddings.HashText(node.NodeRefJSON)),
 		SourceContentHash:        sourceHash,
 		ChunkTextHash:            textHash,
 		ChunkGranularity:         granularity,
@@ -254,13 +252,10 @@ func EmbeddingSchemaSignature(schema *ontoschema.Schema, typeName, parentType, p
 		"parentField":   strings.TrimSpace(parentField),
 	}
 	data, _ := json.Marshal(payload)
-	return hashString(string(data))
+	return embeddings.HashText(string(data))
 }
 
 func schemaTypeSignature(schema *ontoschema.Schema, typeName string) any {
-	if schema == nil {
-		return nil
-	}
 	if ontoschema.IsFallbackNoteTypeName(typeName) {
 		return map[string]any{
 			"name":  ontoschema.FallbackNoteTypeName,
@@ -351,25 +346,8 @@ func ontologyNodeBreadcrumb(node readmodel.NodeRow) string {
 	return strings.Join(nonEmptyStrings(node.NotePath, node.TypeName, node.Title), " > ")
 }
 
-func hashString(s string) string {
-	sum := sha256.Sum256([]byte(s))
-	return hex.EncodeToString(sum[:])
-}
-
 func uniqueSortedNonEmpty(values []string) []string {
-	seen := map[string]struct{}{}
-	out := make([]string, 0, len(values))
-	for _, value := range values {
-		value = strings.TrimSpace(value)
-		if value == "" {
-			continue
-		}
-		if _, ok := seen[value]; ok {
-			continue
-		}
-		seen[value] = struct{}{}
-		out = append(out, value)
-	}
+	out := dedupeNonEmptyStrings(values)
 	sort.Strings(out)
 	return out
 }

@@ -14,18 +14,18 @@ import (
 	"github.com/atomicobject/rhizome/pkg/indexingperf"
 )
 
-func (s *engine) embeddingFromBlob(blob []byte, dims int) (embeddings.Embedding, bool, error) {
+func (s *engine) embeddingFromBlob(blob []byte, dims int) (embeddings.Embedding, bool) {
 	emb := bytesToEmbed(blob)
 	if dims > 0 && len(emb) != dims {
-		return nil, false, nil
+		return nil, false
 	}
 	if expected := s.Dimensions(); expected > 0 && len(emb) != expected {
-		return nil, false, nil
+		return nil, false
 	}
 	if s.Dimensions() == 0 && len(emb) > 0 {
 		s.runtime.Dimensions.Store(int64(len(emb)))
 	}
-	return emb, true, nil
+	return emb, true
 }
 func (s *engine) EmbeddingByHash(ctx context.Context, hash string) (embeddings.Embedding, bool, error) {
 	if strings.TrimSpace(hash) == "" {
@@ -39,7 +39,8 @@ func (s *engine) EmbeddingByHash(ctx context.Context, hash string) (embeddings.E
 		}
 		return nil, false, err
 	}
-	return s.embeddingFromBlob(blob, dims)
+	emb, ok := s.embeddingFromBlob(blob, dims)
+	return emb, ok, nil
 }
 func (s *engine) EmbeddingByHashes(ctx context.Context, hashes []string) (map[string]embeddings.Embedding, error) {
 	unique := dedupeStrings(hashes)
@@ -61,12 +62,7 @@ func (s *engine) EmbeddingByHashes(ctx context.Context, hashes []string) (map[st
 				rows.Close()
 				return nil, err
 			}
-			v, ok, err := s.embeddingFromBlob(blob, dims)
-			if err != nil {
-				rows.Close()
-				return nil, err
-			}
-			if ok {
+			if v, ok := s.embeddingFromBlob(blob, dims); ok {
 				out[h] = v
 			}
 		}

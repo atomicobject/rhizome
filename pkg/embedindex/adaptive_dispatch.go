@@ -73,12 +73,6 @@ func adaptiveDispatch(in adaptiveDispatchInput) adaptiveDispatchDecision {
 		batchTexts = min(batchTexts, max(1, in.Pending))
 	}
 
-	if threshold < 1 {
-		threshold = 1
-	}
-	if batchTexts < 1 {
-		batchTexts = 1
-	}
 	return adaptiveDispatchDecision{
 		Ready:      in.Pending >= threshold,
 		Threshold:  threshold,
@@ -91,9 +85,6 @@ func adaptiveFloorFor(opts EmbedPackerOptions) int {
 	floor := opts.AdaptiveMinTexts
 	if floor <= 0 {
 		floor = FullScanAdaptivePackerFloor
-	}
-	if floor < 1 {
-		floor = 1
 	}
 	if opts.MaxTexts > 0 && floor > opts.MaxTexts {
 		floor = opts.MaxTexts
@@ -123,11 +114,5 @@ func adaptiveWarmupBudget(maxConcurrent int) int {
 }
 
 func ceilDiv(a, b int) int {
-	if b <= 0 {
-		return a
-	}
-	if a <= 0 {
-		return 0
-	}
 	return (a + b - 1) / b
 }

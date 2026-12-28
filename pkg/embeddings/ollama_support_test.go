@@ -26,7 +26,6 @@ func TestOllamaEndpointIsLocal(t *testing.T) {
 	}
 
 	for _, tc := range cases {
-		tc := tc
 		t.Run(tc.name, func(t *testing.T) {
 			if got := OllamaEndpointIsLocal(tc.endpoint); got != tc.want {
 				t.Fatalf("OllamaEndpointIsLocal(%q) = %v, want %v", tc.endpoint, got, tc.want)
@@ -52,7 +51,6 @@ func TestNormalizeOllamaEndpoint(t *testing.T) {
 	}
 
 	for _, tc := range cases {
-		tc := tc
 		t.Run(tc.name, func(t *testing.T) {
 			require.Equal(t, tc.want, NormalizeOllamaEndpoint(tc.endpoint))
 		})

@@ -252,9 +252,6 @@ func buildCodeWriteIntents(
 			vecs:     missingVecs,
 		})
 		for i, input := range prepared.missingInputs {
-			if i >= len(missingVecs) {
-				break
-			}
 			chunkID := codeanchor.IntelChunkID(string(prepared.anchorID), input.Index, input.Granularity)
 			intelEmbeddings[chunkID] = missingVecs[i]
 		}
@@ -306,9 +303,6 @@ func buildNoteWriteIntents(
 		allChunks = append(allChunks, task.payload.embedChunks...)
 		allVecs = append(allVecs, missingVecs...)
 		for i, chunk := range task.payload.embedChunks {
-			if i >= len(missingVecs) {
-				break
-			}
 			if chunk.Index >= 0 && chunk.Index < len(task.payload.sections) {
 				secID := task.payload.sections[chunk.Index].SectionID
 				chunkID := codeanchor.IntelChunkID(secID, 0, "section")

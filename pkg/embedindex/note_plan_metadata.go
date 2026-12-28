@@ -11,7 +11,7 @@ import (
 	"github.com/atomicobject/rhizome/pkg/indexingperf"
 )
 
-func (s *NoteSyncer) planMetadataWrites(ctx context.Context, cancel context.CancelFunc, errCh chan<- error) (submit func(embeddings.NoteFileInfo) error, finish func()) {
+func (s *NoteSyncer) planMetadataWrites(ctx context.Context, fail func(error)) (submit func(embeddings.NoteFileInfo) error, finish func()) {
 	type metaWrite struct {
 		info embeddings.NoteFileInfo
 		done chan error
@@ -51,11 +51,7 @@ func (s *NoteSyncer) planMetadataWrites(ctx context.Context, cancel context.Canc
 				case item, ok := <-metaCh:
 					if !ok {
 						if err := flush(); err != nil {
-							select {
-							case errCh <- err:
-							default:
-							}
-							cancel()
+							fail(err)
 						}
 						return
 					}
@@ -63,21 +59,13 @@ func (s *NoteSyncer) planMetadataWrites(ctx context.Context, cancel context.Canc
 					pending = append(pending, item.done)
 					if len(batch) >= 200 {
 						if err := flush(); err != nil {
-							select {
-							case errCh <- err:
-							default:
-							}
-							cancel()
+							fail(err)
 							return
 						}
 					}
 				case <-ticker.C:
 					if err := flush(); err != nil {
-						select {
-						case errCh <- err:
-						default:
-						}
-						cancel()
+						fail(err)
 						return
 					}
 				}

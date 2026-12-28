@@ -2,6 +2,7 @@ package embeddings
 
 import (
 	"context"
+	"fmt"
 	"sync"
 )
 
@@ -104,7 +105,6 @@ func (b *BatchExecutor) Execute(ctx context.Context, texts []string, fn BatchFun
 	var wg sync.WaitGroup
 
 	for _, br := range batches {
-		br := br // capture
 		wg.Add(1)
 		go func() {
 			defer wg.Done()
@@ -166,41 +166,12 @@ func (b *BatchExecutor) executeSequentialDynamic(ctx context.Context, texts []st
 			return nil, err
 		}
 		if len(vecs) != len(batch) {
-			return nil, errBatchSizeMismatch(len(batch), len(vecs))
+			return nil, fmt.Errorf("embedding count mismatch: want %d got %d", len(batch), len(vecs))
 		}
 		copy(results[start:end], vecs)
 		start = end
 	}
 	return results, nil
-}
-
-func errBatchSizeMismatch(want, got int) error {
-	return &batchSizeMismatchError{want: want, got: got}
-}
-
-type batchSizeMismatchError struct {
-	want, got int
-}
-
-func (e *batchSizeMismatchError) Error() string {
-	return "embedding count mismatch: want " + itoa(e.want) + " got " + itoa(e.got)
-}
-
-func itoa(n int) string {
-	if n == 0 {
-		return "0"
-	}
-	if n < 0 {
-		return "-" + itoa(-n)
-	}
-	var buf [20]byte
-	i := len(buf)
-	for n > 0 {
-		i--
-		buf[i] = byte('0' + n%10)
-		n /= 10
-	}
-	return string(buf[i:])
 }
 
 // batchRange represents a slice of texts [start, end).

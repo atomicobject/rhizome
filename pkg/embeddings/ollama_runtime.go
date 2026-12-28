@@ -150,9 +150,6 @@ func parseOllamaList(out string) []string {
 			continue
 		}
 		fields := strings.Fields(line)
-		if len(fields) == 0 {
-			continue
-		}
 		models = append(models, fields[0])
 	}
 	return models

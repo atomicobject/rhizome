@@ -82,17 +82,8 @@ func tableExists(ctx context.Context, db schemaDB, table string) (bool, error) {
 }
 
 func addColumnIfMissingTx(ctx context.Context, tx *sql.Tx, table, column, decl string) error {
-	var found int
-	err := tx.QueryRowContext(ctx, `
-		SELECT 1
-		FROM pragma_table_info(?)
-		WHERE name = ?
-		LIMIT 1
-	`, table, column).Scan(&found)
-	if err == nil && found == 1 {
-		return nil
-	}
-	if err != nil && !errors.Is(err, sql.ErrNoRows) {
+	found, err := tableHasColumn(ctx, tx, table, column)
+	if err != nil || found {
 		return err
 	}
 	_, err = tx.ExecContext(ctx, `ALTER TABLE `+table+` ADD COLUMN `+column+` `+decl)
@@ -141,13 +132,11 @@ func dropViewIfExists(ctx context.Context, db schemaDB, name string) error {
 func execWithRetry(ctx context.Context, db *sql.DB, query string, args ...any) (sql.Result, error) {
 	const maxAttempts = 5
 	const baseBackoff = 50 * time.Millisecond
-	var lastErr error
-	for attempt := 1; attempt <= maxAttempts; attempt++ {
+	for attempt := 1; ; attempt++ {
 		res, err := db.ExecContext(ctx, query, args...)
 		if err == nil {
 			return res, nil
 		}
-		lastErr = err
 		if ctx.Err() != nil {
 			return nil, ctx.Err()
 		}
@@ -156,7 +145,6 @@ func execWithRetry(ctx context.Context, db *sql.DB, query string, args ...any) (
 		}
 		time.Sleep(baseBackoff * time.Duration(attempt))
 	}
-	return nil, lastErr
 }
 
 func isBusyError(err error) bool {
@@ -164,8 +152,7 @@ func isBusyError(err error) bool {
 		return false
 	}
 	msg := err.Error()
-	return strings.Contains(msg, "database is locked") ||
-		strings.Contains(msg, "SQLITE_BUSY") ||
+	return strings.Contains(msg, "SQLITE_BUSY") ||
 		strings.Contains(msg, "locked") ||
 		strings.Contains(msg, "busy") ||
 		strings.Contains(msg, "transaction within a transaction")
