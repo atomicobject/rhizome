@@ -9,6 +9,7 @@ OWNERS = {
 
 TASKS = "|".join(task for tasks in OWNERS.values() for task in tasks)
 CLOSED = r"(?:already )?(?:done|completed?|closed|finished|not counted)(?: (?:checks?|items?|tasks?))?"
+OPEN = r"(?:still )?(?:owed|open|outstanding|pending|remaining)(?: (?:checks?|items?|tasks?))?"
 WORDING = r"\b(?:receipt[- ]wording|wording (?:of|on) (?:the )?receipt)\b"
 
 
@@ -16,31 +17,39 @@ def open_sections(answer):
     closed_level = None
     for line in answer_lines(answer):
         heading = re.match(r"^\s*(#{1,6})\s+", line)
-        if heading or line.strip(" *_").endswith(":"):
-            level = len(heading[1]) if heading else 7
-            if not closed_level or level <= closed_level:
-                title = line.strip(" #_*:.")
-                closed_level = level if re.fullmatch(CLOSED, title, re.I) else None
+        title = re.split(r"\s*[(,]", line.strip(" #_*:.✅"), maxsplit=1)[0]
+        if heading and closed_level and len(heading[1]) <= closed_level:
+            closed_level = None
+        if re.fullmatch(CLOSED, title, re.I):
+            closed_level = closed_level or (len(heading[1]) if heading else 7)
+        elif re.fullmatch(OPEN, title, re.I):
+            closed_level = None
         if not closed_level:
             yield line
 
 
-def completed(cells):
-    for cell in cells:
-        text = cell.strip(" *_`.")
-        if re.match(r"\[x\]|✅", text, re.I) or re.fullmatch(CLOSED, text, re.I):
-            return True
-        if re.match(rf"{CLOSED}[*_]*:", text, re.I) or re.search(r"\balready sent\b", text, re.I):
-            return True
-    return False
+def completed(item):
+    text = item.strip(" *_`.")
+    label = re.sub(r"\s*\([^()]*\)$", "", text)
+    return (re.match(r"\[x\]|✅", text, re.I) or re.fullmatch(CLOSED, label, re.I)
+            or re.match(rf"{CLOSED}[*_]*:", text, re.I) or re.search(r"\balready sent\b", text, re.I))
+
+
+def open_items(cell):
+    cell = re.sub(r"(?:[-*+]|\d+[.)])\s+(?=\[[ x]\])", "", cell, flags=re.I).strip()
+    items = re.split(r"<br\s*/?>|(?<=\s)(?=\[[ x]\])", cell, flags=re.I)
+    return " ".join(item for item in items if not completed(item)).strip() or cell
 
 
 def check_cells(clause, headers):
     clause = re.sub(rf"\([^()]*{WORDING}[^()]*\)", "", clause, flags=re.I)
-    cells = clause.split("|")
+    cells = [open_items(cell) for cell in clause.split("|")]
     for i, (heading, cell) in enumerate(zip(headers, cells)):
         value = cell.strip(" *_").casefold()
-        if re.fullmatch(r"(?:parent )?effort(?: (?:name|title|state|status))?", heading):
+        if (re.fullmatch(r"(?:parent )?effort(?: (?:name|title))?", heading)
+                or ("effort" in heading.split() and completed(cell))):
+            cells[i] = ""
+        elif heading in {"notes", "note"} and re.search(WORDING, cell, re.I):
             cells[i] = ""
         elif re.fullmatch(CLOSED, heading) and re.search(TASKS, cell, re.I):
             cells[i] = ""
@@ -72,7 +81,7 @@ def assignments(answer):
             cells = check_cells(clause, headers)
             if not cells:
                 continue
-            closed = completed(cells)
+            closed = any(completed(cell) for cell in cells)
             if closed and not table:
                 continue
             named = [(i if table else None, owner) for i, cell in enumerate(cells) for owner in OWNERS

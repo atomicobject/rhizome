@@ -77,13 +77,17 @@ def answer_lines(text):
 
 
 def count_fields(cells, metric):
-    headings = {i: re.sub(r"^(?:(?:number|count) of |# (?:of )?)", "", name)
-                for i, name in enumerate(cells) if name}
-    for pattern in (metric, rf"(?:{metric})\b(?![- ](?:files?|notes?)\b).*"):
+    headings = {}
+    for i, name in enumerate(cells):
+        name = re.sub(r"^(?:(?:number|count) of |# (?:of )?)", "", name)
+        measure = re.split(r"\s+(?:in|across|within|from|under)\s+", name, maxsplit=1)[0]
+        if measure and not re.search(r"\b(?:files?|notes?)\b", measure):
+            headings[i] = measure
+    for pattern in (metric, rf"(?:{metric})\b.*"):
         matches = {i for i, name in headings.items() if re.fullmatch(pattern, name)}
         if matches:
             return matches
-    return {i for i, name in headings.items() if not re.search(r"\b(?:files?|notes?)\b", name)}
+    return set(headings)
 
 
 def count_columns(text, metric):

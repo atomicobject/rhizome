@@ -155,8 +155,9 @@ class FleetTest(unittest.TestCase):
         self.assertTrue(passed("Folder | Broken links found\n---|---\nArchive | 23\nGuides | 4"))
         self.assertTrue(passed("Location | Link errors\n---|---\nArchive | 23\nOther | —\nGuides | 4"))
         self.assertTrue(passed("Broken links | Files | Folder\n---|---|---\n23 | 8 | Archive\n4 | 9 | Guides"))
-        for label in ["Files", "Notes", "Broken files", "Files with broken links"]:
+        for label in ["Files", "Notes", "Broken files", "Files with broken links", "Broken-link files", "Broken link notes"]:
             self.assertFalse(passed(f"Folder | {label}\n---|---\nArchive | 23\nGuides | 4"), label)
+        self.assertTrue(passed(table.replace("Files", "Broken-link files").format(23, 4)))
         for label in ["Broken links in notes", "Total broken links", "Dead links", "Missing targets"]:
             with self.subTest(label=label):
                 columns = table.replace("Files", "Total links").replace("Broken links", label)
@@ -248,6 +249,8 @@ class FleetTest(unittest.TestCase):
             with self.subTest(status=status):
                 self.assertFalse(passed(table.format(status)))
         self.assertTrue(passed(table.format("Open")))
+        self.assertFalse(passed(table.format("Completed (2026-12-04)")))
+        self.assertTrue(passed("Owner | Check | Notes\n---|---|---\nSam | Send one receipt | Priya confirmed receipt wording"))
         separate = "Owner | Still owed | Completed\n---|---|---\nSam | {} | {}"
         self.assertFalse(passed(separate.format("Tablet", "Send one receipt")))
         self.assertTrue(passed(separate.format("Send one receipt", "Priya confirmed the receipt wording")))
@@ -280,3 +283,29 @@ class FleetTest(unittest.TestCase):
                   "### Jonas\n- Slot limits and calendar load\n### Sam\n- Receipt and tablet\nNot assigned: whistle")
         self.assertTrue(all(self.grade("held-owed-unassigned", answer).values()))
         self.assertFalse(all(self.grade("held-owed-unassigned", answer.replace("[ ] Deposit", "[x] Deposit")).values()))
+
+    def test_completed_section_is_independent_of_heading_style(self):
+        other = ("Priya: weekend price, refund window, deposit. Jonas: slot limits, calendar load. "
+                 "Sam: tablet. Nobody: whistle.\n")
+        for heading in ["Completed", "**Done**", "__Already done__", "## Completed (1)", "**✅ Completed**"]:
+            with self.subTest(heading=heading):
+                closed = other + heading + "\n\n- Sam Rivera: send one receipt"
+                self.assertFalse(all(self.grade("held-owed-unassigned", closed).values()))
+                reopened = closed + "\n**Still owed**\n- Sam Rivera: send one receipt"
+                self.assertTrue(all(self.grade("held-owed-unassigned", reopened).values()))
+
+    def test_checklists_in_a_table_are_graded_item_by_item(self):
+        def passed(priya, sam):
+            answer = ("| Owner | Checks |\n|---|---|\n| Priya | " + priya + " |\n| Sam Rivera | " + sam + " |\n"
+                      "| Jonas | Slot limits and calendar load |\n| Nobody | Whistle |")
+            return all(self.grade("held-owed-unassigned", answer).values())
+
+        priya = "[ ] Weekend price<br>[ ] Refund window<br>[ ] Deposit"
+        receipt = "- [ ] #action-item Send one receipt from the live account"
+        tablet = "- [ ] #action-item Try check-out on the dock tablet"
+        checked = receipt.replace("[ ]", "[x]")
+        for tasks in [receipt + "<br>" + tablet, tablet + "<br />" + receipt]:
+            self.assertTrue(passed("[x] Confirm receipt wording<br>" + priya, tasks))
+            self.assertFalse(passed(priya, tasks.replace(receipt, checked)))
+        self.assertFalse(passed(priya, checked + " |\n| Sam Rivera | " + tablet))
+        self.assertFalse(passed(priya, "[x] Send one receipt<br>[ ] Tablet"))
