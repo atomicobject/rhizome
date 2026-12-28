@@ -695,13 +695,12 @@ func (n *noteRecord) fieldValues(field *ontoschema.Field) []string {
 	}
 	switch field.SourceKind {
 	case ontoschema.FieldSourceInline:
+		var out []string
 		for _, name := range ontoschema.FieldSourceNames(field) {
 			values, _ := caseInsensitiveLookup(n.InlineProps, name)
-			if normalized := normalizeStrings(values); len(normalized) > 0 {
-				return normalized
-			}
+			out = append(out, normalizeStrings(values)...)
 		}
-		return nil
+		return out
 	default:
 		for _, name := range ontoschema.FieldSourceNames(field) {
 			value, present := caseInsensitiveLookup(n.Frontmatter, name)

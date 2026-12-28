@@ -282,7 +282,7 @@ func projectionInlineProps(projection *ontology.NodeProjection) map[string][]str
 					continue
 				}
 				for existingKey := range out {
-					if strings.ToLower(strings.TrimSpace(existingKey)) == norm && !sectionSummaries[strings.ToLower(strings.TrimSpace(existingKey))] {
+					if strings.ToLower(strings.TrimSpace(existingKey)) == norm {
 						delete(out, existingKey)
 					}
 				}

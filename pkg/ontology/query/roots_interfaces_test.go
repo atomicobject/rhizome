@@ -344,13 +344,14 @@ type Initiative implements Tracked @node(paths: ["initiatives/*.md"]) {
   code: String @field
 }
 `, map[string]string{
-		"people/Nia.md":                 "# Nia\n",
-		"projects/Alpha Alias.md":       "---\nowner: null\nlead: '[[Nia]]'\ncode: '[[A]]'\n---\nproject-lead:: [[Missing]]\n",
-		"projects/Alpha Manager.md":     "---\nowner: '[[Nia]]'\ncode: '[[C]]'\n---\nmanager:: [[Nia]]\n",
-		"projects/Alpha Nested.md":      "---\ncode: '[[B]]'\nmeta:\n  owner: ['[[Missing]]', '[[Nia]]']\nsponsor: '[[Missing]]'\n---\n",
-		"projects/Alpha BodyOnly.md":    "---\ncode: '[[A]]'\nmeta:\n  owner: []\n---\nSee [[Nia]] in prose.\n",
-		"initiatives/Alpha Init.md":     "---\nlead: '[[Missing]]'\ncode: '[[A]]'\n---\n",
-		"initiatives/Alpha InitNone.md": "---\ncode: '[[A]]'\n---\n# No owner\n",
+		"people/Nia.md":                    "# Nia\n",
+		"projects/Alpha Alias.md":          "---\nowner: null\nlead: '[[Nia]]'\ncode: '[[A]]'\n---\nproject-lead:: [[Missing]]\n",
+		"projects/Alpha Manager.md":        "---\nowner: '[[Nia]]'\ncode: '[[C]]'\n---\nmanager:: [[Nia]]\n",
+		"projects/Alpha InlineFallback.md": "---\ncode: '[[D]]'\n---\nmanager:: [[]]\nproject-lead:: [[Missing]]\n",
+		"projects/Alpha Nested.md":         "---\ncode: '[[B]]'\nmeta:\n  owner: ['[[Missing]]', '[[Nia]]']\nsponsor: '[[Missing]]'\n---\n",
+		"projects/Alpha BodyOnly.md":       "---\ncode: '[[A]]'\nmeta:\n  owner: []\n---\nSee [[Nia]] in prose.\n",
+		"initiatives/Alpha Init.md":        "---\nlead: '[[Missing]]'\ncode: '[[A]]'\n---\n",
+		"initiatives/Alpha InitNone.md":    "---\ncode: '[[A]]'\n---\n# No owner\n",
 	})
 
 	prepared, errs := Prepare(env.execSchema, `{
@@ -379,9 +380,10 @@ type Initiative implements Tracked @node(paths: ["initiatives/*.md"]) {
 
 		aliasRow := map[string]any{"path": "projects/Alpha Alias.md"}
 		managerRow := map[string]any{"path": "projects/Alpha Manager.md"}
+		fallbackRow := map[string]any{"path": "projects/Alpha InlineFallback.md"}
 		ownerWant := []any{aliasRow, managerRow}
-		inlineWant := []any{aliasRow}
-		managerWant := []any{aliasRow, managerRow}
+		inlineWant := []any{aliasRow, fallbackRow}
+		managerWant := []any{aliasRow, managerRow, fallbackRow}
 		nestedWant := []any{map[string]any{"path": "projects/Alpha Nested.md"}}
 		interfaceWant := []any{
 			aliasRow,
