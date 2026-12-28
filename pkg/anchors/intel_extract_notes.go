@@ -2,7 +2,6 @@ package codeanchor
 
 import (
 	"path/filepath"
-	"strings"
 
 	"github.com/atomicobject/rhizome/pkg/markdownsyntax"
 	"github.com/atomicobject/rhizome/pkg/markdownsyntax/sectionparse"
@@ -13,16 +12,13 @@ import (
 // must supply their own section projection; this seam never treats their bytes
 // as Markdown.
 func extractMarkdownIntelDocSections(intelPath string, content string) ([]IntelDocSection, []IntelEdge, []IntelFTSRow) {
-	sections := flattenParsedSections(content, sectionparse.Parse(intelPath, content))
+	sections := flattenParsedSections(sectionparse.Parse(intelPath, content))
 
 	// Fallback: whole-file single section when no headings.
 	if len(sections) == 0 {
-		lines := strings.Split(content, "\n")
 		sections = append(sections, sec{
 			title:     filepath.Base(intelPath),
 			level:     1,
-			startLine: 1,
-			endLine:   len(lines),
 			startByte: 0,
 			endByte:   len(content),
 		})
@@ -34,12 +30,9 @@ func extractMarkdownIntelDocSections(intelPath string, content string) ([]IntelD
 		if s.endByte < s.startByte {
 			s.endByte = s.startByte
 		}
-		if s.endLine < s.startLine {
-			s.endLine = s.startLine
-		}
 		slug := markdownsyntax.HeadingSlug(s.title)
 		sectionID := intelDocSectionID(intelPath, slug, s.startByte)
-		body := substringBytes(content, s.startByte, s.endByte)
+		body := sectionparse.SubstringBytes(content, s.startByte, s.endByte)
 		outSections = append(outSections, IntelDocSection{
 			SectionID:    sectionID,
 			SourceNodeID: s.nodeID,
@@ -68,47 +61,20 @@ type sec struct {
 	nodeID    string
 	title     string
 	level     int
-	startLine int
-	endLine   int
 	startByte int
 	endByte   int
 }
 
-func flattenParsedSections(content string, nodes []*sectionparse.Node) []sec {
+func flattenParsedSections(nodes []*sectionparse.Node) []sec {
 	var out []sec
 	for _, node := range sectionparse.Flatten(nodes) {
 		out = append(out, sec{
 			title:     node.Title,
 			nodeID:    node.ID,
 			level:     node.Level,
-			startLine: lineNumberAtByte(content, node.StartByte),
-			endLine:   lineNumberAtByte(content, node.EndByte),
 			startByte: node.StartByte,
 			endByte:   node.EndByte,
 		})
 	}
 	return out
-}
-
-func lineNumberAtByte(content string, offset int) int {
-	if offset <= 0 {
-		return 1
-	}
-	if offset > len(content) {
-		offset = len(content)
-	}
-	return strings.Count(content[:offset], "\n") + 1
-}
-
-func substringBytes(s string, start, end int) string {
-	if start < 0 {
-		start = 0
-	}
-	if end > len(s) {
-		end = len(s)
-	}
-	if start >= end {
-		return ""
-	}
-	return s[start:end]
 }

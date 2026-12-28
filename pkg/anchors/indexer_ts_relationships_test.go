@@ -24,7 +24,7 @@ func indexTSRelationshipFixture(t *testing.T, idx *TSIndexer, root, rel string) 
 	path := filepath.Join(root, filepath.FromSlash(rel))
 	content, err := os.ReadFile(path)
 	require.NoError(t, err)
-	summary, err := idx.IndexFile(content, codeRefFromRoot(t, root, path))
+	summary, err := idx.IndexFile(content, codeRef(t, root, path))
 	require.NoError(t, err)
 	return summary
 }

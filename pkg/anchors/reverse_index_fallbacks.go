@@ -24,9 +24,6 @@ func uniqueReverseIndexFallbacks(fallbacks []ReverseIndexFallback) []ReverseInde
 	merged := make(map[string]*mergedFallback, len(fallbacks))
 	for _, fb := range fallbacks {
 		key := symbolRefKey(fb.Ref)
-		if key == "" {
-			continue
-		}
 		entry := merged[key]
 		if entry == nil {
 			entry = &mergedFallback{
@@ -66,9 +63,6 @@ func uniqueReverseIndexFallbacks(fallbacks []ReverseIndexFallback) []ReverseInde
 				}
 			}
 		}
-	}
-	if len(merged) == 0 {
-		return nil
 	}
 	keys := make([]string, 0, len(merged))
 	for key := range merged {
@@ -111,9 +105,6 @@ func (s *Service) lookupFallbackReferrerPaths(
 	var generalFallbacks []ReverseIndexFallback
 	for _, fb := range fallbacks {
 		key := symbolRefKey(fb.Ref)
-		if key == "" {
-			continue
-		}
 		if hasScopedStore && fb.BareOnly && strings.TrimSpace(fb.Ref.Pkg) == "" && fb.PathFilter == nil {
 			bareQueries = append(bareQueries, ScopedBareSymbolRefQuery{
 				Key:          key,
@@ -147,9 +138,6 @@ func (s *Service) lookupFallbackReferrerPaths(
 	fallbackByKey := make(map[string]ReverseIndexFallback, len(generalFallbacks))
 	for _, fb := range generalFallbacks {
 		key := symbolRefKey(fb.Ref)
-		if key == "" {
-			continue
-		}
 		fallbackRefs = append(fallbackRefs, fb.Ref)
 		fallbackByKey[key] = fb
 	}

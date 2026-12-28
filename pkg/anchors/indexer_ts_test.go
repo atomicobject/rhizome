@@ -11,15 +11,6 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
-func codeRefFromRoot(t *testing.T, root, absPath string) paths.CodePathRef {
-	t.Helper()
-	rootPaths, err := paths.NewVaultPaths(root)
-	require.NoError(t, err)
-	rel, err := rootPaths.RelCodeStrict(absPath)
-	require.NoError(t, err)
-	return paths.CodePathRef{Rel: rel, Abs: paths.ResolveSymlinks(absPath)}
-}
-
 func requireTSCallContains(t *testing.T, calls []CallSite, callee SymbolRef) {
 	t.Helper()
 	for _, cs := range calls {
@@ -55,7 +46,7 @@ func TestTSIndexer_AcceptsTypeScriptJavaScriptModuleFormats(t *testing.T) {
 			require.NoError(t, os.MkdirAll(filepath.Dir(path), 0o755))
 			require.NoError(t, os.WriteFile(path, []byte(tt.content), 0o644))
 
-			summary, err := idx.IndexFile([]byte(tt.content), codeRefFromRoot(t, root, path))
+			summary, err := idx.IndexFile([]byte(tt.content), codeRef(t, root, path))
 			require.NoError(t, err)
 			require.Equal(t, ParseOK, summary.ParseStatus)
 			require.NotEmpty(t, summary.Symbols)
@@ -85,7 +76,7 @@ export function App() { return <SomeComponent />; }
 	appContent, err := os.ReadFile(appPath)
 	require.NoError(t, err)
 
-	summary, err := idx.IndexFile(appContent, codeRefFromRoot(t, root, appPath))
+	summary, err := idx.IndexFile(appContent, codeRef(t, root, appPath))
 	require.NoError(t, err)
 
 	require.NotEmpty(t, summary.Calls, "expected JSX usage to produce call-sites; got none")
@@ -118,7 +109,7 @@ export const Wrapped = memo(() => <div />);
 	content, err := os.ReadFile(path)
 	require.NoError(t, err)
 
-	summary, err := idx.IndexFile(content, codeRefFromRoot(t, root, path))
+	summary, err := idx.IndexFile(content, codeRef(t, root, path))
 	require.NoError(t, err)
 
 	found := false
@@ -150,7 +141,7 @@ export function run() {}
 	content, err := os.ReadFile(path)
 	require.NoError(t, err)
 
-	summary, err := idx.IndexFile(content, codeRefFromRoot(t, root, path))
+	summary, err := idx.IndexFile(content, codeRef(t, root, path))
 	require.NoError(t, err)
 	require.Equal(t, ParseOK, summary.ParseStatus)
 	require.Contains(t, summary.PackageDoc, "File-level docs for Doc.ts")
@@ -175,7 +166,7 @@ export function run() {}
 	content, err := os.ReadFile(path)
 	require.NoError(t, err)
 
-	summary, err := idx.IndexFile(content, codeRefFromRoot(t, root, path))
+	summary, err := idx.IndexFile(content, codeRef(t, root, path))
 	require.NoError(t, err)
 	require.Contains(t, summary.PackageDoc, "Header comment line 1")
 }
@@ -205,7 +196,7 @@ export function App() { return <SomeComponent />; }
 	appContent, err := os.ReadFile(appPath)
 	require.NoError(t, err)
 
-	summary, err := idx.IndexFile(appContent, codeRefFromRoot(t, root, appPath))
+	summary, err := idx.IndexFile(appContent, codeRef(t, root, appPath))
 	require.NoError(t, err)
 
 	found := false
@@ -238,7 +229,7 @@ Foo();
 
 	defContent, err := os.ReadFile(defPath)
 	require.NoError(t, err)
-	defSummary, err := idx.IndexFile(defContent, codeRefFromRoot(t, root, defPath))
+	defSummary, err := idx.IndexFile(defContent, codeRef(t, root, defPath))
 	require.NoError(t, err)
 
 	pkg := "@polyglot/tsapp/src/Foo"
@@ -260,7 +251,7 @@ Foo();
 
 	useContent, err := os.ReadFile(usePath)
 	require.NoError(t, err)
-	useSummary, err := idx.IndexFile(useContent, codeRefFromRoot(t, root, usePath))
+	useSummary, err := idx.IndexFile(useContent, codeRef(t, root, usePath))
 	require.NoError(t, err)
 
 	foundCall := false
@@ -293,7 +284,7 @@ new Thing();
 
 	defContent, err := os.ReadFile(defPath)
 	require.NoError(t, err)
-	defSummary, err := idx.IndexFile(defContent, codeRefFromRoot(t, root, defPath))
+	defSummary, err := idx.IndexFile(defContent, codeRef(t, root, defPath))
 	require.NoError(t, err)
 
 	pkg := "@polyglot/tsapp/src/Thing"
@@ -315,7 +306,7 @@ new Thing();
 
 	useContent, err := os.ReadFile(usePath)
 	require.NoError(t, err)
-	useSummary, err := idx.IndexFile(useContent, codeRefFromRoot(t, root, usePath))
+	useSummary, err := idx.IndexFile(useContent, codeRef(t, root, usePath))
 	require.NoError(t, err)
 
 	foundNew := false
@@ -350,7 +341,7 @@ export function run() { new User(); }
 	appContent, err := os.ReadFile(appPath)
 	require.NoError(t, err)
 
-	summary, err := idx.IndexFile(appContent, codeRefFromRoot(t, root, appPath))
+	summary, err := idx.IndexFile(appContent, codeRef(t, root, appPath))
 	require.NoError(t, err)
 
 	found := false
@@ -392,7 +383,7 @@ export function App() {
 	appContent, err := os.ReadFile(appPath)
 	require.NoError(t, err)
 
-	summary, err := idx.IndexFile(appContent, codeRefFromRoot(t, root, appPath))
+	summary, err := idx.IndexFile(appContent, codeRef(t, root, appPath))
 	require.NoError(t, err)
 
 	// Should have import edges for local imports (Button, helpers), but not for npm packages (react).
@@ -456,7 +447,7 @@ import { other } from "@types/node";                 // npm @types - should be i
 	appContent, err := os.ReadFile(appPath)
 	require.NoError(t, err)
 
-	summary, err := idx.IndexFile(appContent, codeRefFromRoot(t, root, appPath))
+	summary, err := idx.IndexFile(appContent, codeRef(t, root, appPath))
 	require.NoError(t, err)
 
 	// Should have exactly 1 import edge (for the alias import that resolved to dialog.tsx).
@@ -501,7 +492,7 @@ export const findUsers = (query: string): User[] => {
 	serviceContent, err := os.ReadFile(servicePath)
 	require.NoError(t, err)
 
-	summary, err := idx.IndexFile(serviceContent, codeRefFromRoot(t, root, servicePath))
+	summary, err := idx.IndexFile(serviceContent, codeRef(t, root, servicePath))
 	require.NoError(t, err)
 
 	// Should have type refs for User in parameter types and return types.
@@ -551,7 +542,7 @@ export function fetchUser(id: string): ApiResponse<User> {
 	serviceContent, err := os.ReadFile(servicePath)
 	require.NoError(t, err)
 
-	summary, err := idx.IndexFile(serviceContent, codeRefFromRoot(t, root, servicePath))
+	summary, err := idx.IndexFile(serviceContent, codeRef(t, root, servicePath))
 	require.NoError(t, err)
 
 	// Should have type refs for both ApiResponse and User in generic types.
@@ -599,7 +590,7 @@ export function App() {
 	content, err := os.ReadFile(appPath)
 	require.NoError(t, err)
 
-	summary, err := idx.IndexFile(content, codeRefFromRoot(t, root, appPath))
+	summary, err := idx.IndexFile(content, codeRef(t, root, appPath))
 	require.NoError(t, err)
 
 	requireTSCallContains(t, summary.Calls, SymbolRef{Lang: LangTS, Pkg: "@polyglot/tsapp/src/api", Name: "maybeRun"})
@@ -633,7 +624,7 @@ export function readStageFlag() {
 	content, err := os.ReadFile(usePath)
 	require.NoError(t, err)
 
-	summary, err := idx.IndexFile(content, codeRefFromRoot(t, root, usePath))
+	summary, err := idx.IndexFile(content, codeRef(t, root, usePath))
 	require.NoError(t, err)
 
 	require.Contains(t, summary.MemberRefs, MemberRef{
@@ -682,7 +673,7 @@ export function readScene() {
 	content, err := os.ReadFile(statePath)
 	require.NoError(t, err)
 
-	summary, err := idx.IndexFile(content, codeRefFromRoot(t, root, statePath))
+	summary, err := idx.IndexFile(content, codeRef(t, root, statePath))
 	require.NoError(t, err)
 
 	modelPkg := "@polyglot/tsapp/src/models/Scene"
@@ -728,7 +719,7 @@ export interface StageWorker extends Runnable {}
 	content, err := os.ReadFile(path)
 	require.NoError(t, err)
 
-	summary, err := idx.IndexFile(content, codeRefFromRoot(t, root, path))
+	summary, err := idx.IndexFile(content, codeRef(t, root, path))
 	require.NoError(t, err)
 
 	require.Contains(t, summary.Supers, SuperEdge{
@@ -776,7 +767,7 @@ export function run() {
 	idx := NewTSIndexerWithRoot(root)
 	indexContent, err := os.ReadFile(indexPath)
 	require.NoError(t, err)
-	indexSummary, err := idx.IndexFile(indexContent, codeRefFromRoot(t, root, indexPath))
+	indexSummary, err := idx.IndexFile(indexContent, codeRef(t, root, indexPath))
 	require.NoError(t, err)
 	require.Len(t, indexSummary.Imports, 3, "expected re-exported modules to count as imports; got %+v", indexSummary.Imports)
 	reExportSignatures := map[string]string{}
@@ -790,7 +781,7 @@ export function run() {
 
 	appContent, err := os.ReadFile(appPath)
 	require.NoError(t, err)
-	appSummary, err := idx.IndexFile(appContent, codeRefFromRoot(t, root, appPath))
+	appSummary, err := idx.IndexFile(appContent, codeRef(t, root, appPath))
 	require.NoError(t, err)
 
 	requireTSCallContains(t, appSummary.Calls, SymbolRef{Lang: LangTS, Pkg: "@polyglot/tsapp/src/lib/stories", Name: "detail"})
@@ -818,7 +809,7 @@ export function useSceneMusic() {
 	content, err := os.ReadFile(path)
 	require.NoError(t, err)
 
-	summary, err := idx.IndexFile(content, codeRefFromRoot(t, root, path))
+	summary, err := idx.IndexFile(content, codeRef(t, root, path))
 	require.NoError(t, err)
 
 	rows := BuildSymbolRefRows("tsapp/src/hooks.ts", summary)
@@ -860,7 +851,7 @@ export class UserService {
 	serviceContent, err := os.ReadFile(servicePath)
 	require.NoError(t, err)
 
-	summary, err := idx.IndexFile(serviceContent, codeRefFromRoot(t, root, servicePath))
+	summary, err := idx.IndexFile(serviceContent, codeRef(t, root, servicePath))
 	require.NoError(t, err)
 
 	// Should have type refs for User in class method parameters and return types.
@@ -914,7 +905,7 @@ export function processOrder(order: Models.Order): void {
 	serviceContent, err := os.ReadFile(servicePath)
 	require.NoError(t, err)
 
-	summary, err := idx.IndexFile(serviceContent, codeRefFromRoot(t, root, servicePath))
+	summary, err := idx.IndexFile(serviceContent, codeRef(t, root, servicePath))
 	require.NoError(t, err)
 
 	// Should have type refs for User and Order via namespace import.
@@ -960,7 +951,7 @@ export const StoriesApi = {
 	content, err := os.ReadFile(path)
 	require.NoError(t, err)
 
-	summary, err := idx.IndexFile(content, codeRefFromRoot(t, root, path))
+	summary, err := idx.IndexFile(content, codeRef(t, root, path))
 	require.NoError(t, err)
 
 	names := make(map[string]bool)
@@ -995,7 +986,7 @@ export function RenderHarness() {
 }
 `
 		require.NoError(t, os.WriteFile(path, []byte(src), 0o644))
-		summary, err := idx.IndexFile([]byte(src), codeRefFromRoot(t, root, path))
+		summary, err := idx.IndexFile([]byte(src), codeRef(t, root, path))
 		require.NoError(t, err)
 		require.Equal(t, ParseRecovered, summary.ParseStatus)
 		requireTSRelationshipSymbol(t, summary, "@polyglot/tsapp/src/MockTest.test.RenderHarness")
@@ -1018,7 +1009,7 @@ export function RenderHarness() {
 }
 `
 		require.NoError(t, os.WriteFile(path, []byte(src), 0o644))
-		summary, err := idx.IndexFile([]byte(src), codeRefFromRoot(t, root, path))
+		summary, err := idx.IndexFile([]byte(src), codeRef(t, root, path))
 		require.NoError(t, err)
 		require.Equal(t, ParseRecovered, summary.ParseStatus)
 		requireTSRelationshipSymbol(t, summary, "@polyglot/tsapp/src/Panel.Panel")
@@ -1032,7 +1023,7 @@ export function RenderHarness() {
 }
 `
 		require.NoError(t, os.WriteFile(tsPath, []byte(tsSrc), 0o644))
-		tsSummary, err := idx.IndexFile([]byte(tsSrc), codeRefFromRoot(t, root, tsPath))
+		tsSummary, err := idx.IndexFile([]byte(tsSrc), codeRef(t, root, tsPath))
 		require.NoError(t, err)
 		require.Equal(t, ParseRecovered, tsSummary.ParseStatus)
 		requireTSRelationshipSymbol(t, tsSummary, "@polyglot/tsapp/src/modeling.ConceptSummary")
@@ -1047,7 +1038,7 @@ export function RenderHarness() {
 }
 `
 		require.NoError(t, os.WriteFile(tsxPath, []byte(tsxSrc), 0o644))
-		tsxSummary, err := idx.IndexFile([]byte(tsxSrc), codeRefFromRoot(t, root, tsxPath))
+		tsxSummary, err := idx.IndexFile([]byte(tsxSrc), codeRef(t, root, tsxPath))
 		require.NoError(t, err)
 		require.Equal(t, ParseRecovered, tsxSummary.ParseStatus)
 		requireTSRelationshipSymbol(t, tsxSummary, "@polyglot/tsapp/src/Directory.Directory")
@@ -1065,7 +1056,7 @@ export function RenderHarness() {
 }
 `
 		require.NoError(t, os.WriteFile(path, []byte(src), 0o644))
-		summary, err := idx.IndexFile([]byte(src), codeRefFromRoot(t, root, path))
+		summary, err := idx.IndexFile([]byte(src), codeRef(t, root, path))
 		require.NoError(t, err)
 		require.Equal(t, ParseRecovered, summary.ParseStatus)
 		requireTSRelationshipSymbol(t, summary, "@polyglot/tsapp/src/readNodes.batchRefs")
@@ -1081,7 +1072,7 @@ export function RenderHarness() {
 }
 `
 		require.NoError(t, os.WriteFile(path, []byte(src), 0o644))
-		summary, err := idx.IndexFile([]byte(src), codeRefFromRoot(t, root, path))
+		summary, err := idx.IndexFile([]byte(src), codeRef(t, root, path))
 		require.NoError(t, err)
 		require.Equal(t, ParseRecovered, summary.ParseStatus)
 		requireTSRelationshipSymbol(t, summary, "@polyglot/tsapp/src/DynamicDep.DynamicDep")
@@ -1133,7 +1124,7 @@ export function RenderHarness() {
 			t.Run(tc.name, func(t *testing.T) {
 				path := filepath.Join(root, "tsapp", "src", tc.file)
 				require.NoError(t, os.WriteFile(path, []byte(tc.src), 0o644))
-				summary, err := idx.IndexFile([]byte(tc.src), codeRefFromRoot(t, root, path))
+				summary, err := idx.IndexFile([]byte(tc.src), codeRef(t, root, path))
 				require.NoError(t, err)
 				require.Equal(t, ParseRecovered, summary.ParseStatus)
 				foundDep := false
@@ -1154,7 +1145,7 @@ export function RenderHarness() {
   return <h3>Current & active</h3>;
 `
 		require.NoError(t, os.WriteFile(brokenPath, []byte(brokenSrc), 0o644))
-		summary, err := idx.IndexFile([]byte(brokenSrc), codeRefFromRoot(t, root, brokenPath))
+		summary, err := idx.IndexFile([]byte(brokenSrc), codeRef(t, root, brokenPath))
 		require.NoError(t, err)
 		require.Equal(t, ParseErrored, summary.ParseStatus)
 	})

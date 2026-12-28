@@ -81,11 +81,9 @@ func (r *tsModuleResolver) resolve(importerDir, specifier string) (string, bool)
 		if configMatch == tsConfigMatchAmbiguous {
 			return "", false
 		}
-		if len(candidates) > 0 {
-			for _, candidate := range candidates {
-				if result, ok = r.resolveFile(candidate); ok {
-					break
-				}
+		for _, candidate := range candidates {
+			if result, ok = r.resolveFile(candidate); ok {
+				break
 			}
 		}
 		if !ok {

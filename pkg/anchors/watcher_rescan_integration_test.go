@@ -1,5 +1,4 @@
 //go:build cgo && integration
-// +build cgo,integration
 
 // Package codeanchor_test contains integration tests for the codeanchor package.
 // These tests require CGO for SQLite support.
@@ -65,7 +64,6 @@ code-anchors:
 		store,
 		[]codeanchor.LanguageIndexer{codeanchor.NewGoIndexer()},
 		codeanchor.WithBasePath(root),
-		codeanchor.WithoutWarmCache(),
 	)
 
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)

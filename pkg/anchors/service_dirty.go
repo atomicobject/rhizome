@@ -7,7 +7,9 @@ func (s *Service) HasDirtyAnchors() bool {
 	return s.dirtyOverflow || len(s.dirtyAnchors) > 0
 }
 
-func (s *Service) dirtyIDsSnapshot() (overflow bool, ids []int64) {
+// DirtyAnchorIDsSnapshot returns the currently dirty anchor IDs without clearing them.
+// Overflow indicates a broad exact recompute is safer than incremental replay.
+func (s *Service) DirtyAnchorIDsSnapshot() (overflow bool, ids []int64) {
 	s.dirtyMu.Lock()
 	defer s.dirtyMu.Unlock()
 	if s.dirtyOverflow {
@@ -21,12 +23,6 @@ func (s *Service) dirtyIDsSnapshot() (overflow bool, ids []int64) {
 		ids = append(ids, id)
 	}
 	return false, ids
-}
-
-// DirtyAnchorIDsSnapshot returns the currently dirty anchor IDs without clearing them.
-// Overflow indicates a broad exact recompute is safer than incremental replay.
-func (s *Service) DirtyAnchorIDsSnapshot() (overflow bool, ids []int64) {
-	return s.dirtyIDsSnapshot()
 }
 
 func (s *Service) markAnchorsDirty(ids []int64) {

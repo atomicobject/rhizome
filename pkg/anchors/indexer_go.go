@@ -10,6 +10,7 @@ import (
 	"go/format"
 	"go/parser"
 	"go/token"
+	"go/types"
 	"os"
 	"path"
 	"path/filepath"
@@ -101,13 +102,13 @@ func (g *GoIndexer) IndexFile(content []byte, ref paths.CodePathRef) (FileSummar
 				case *ast.StructType:
 					kind = SymStruct
 					// Extract struct embeddings (for baseClass: anchors).
-					summary.Supers = append(summary.Supers, extractGoStructEmbeddings(t, typeFQN, importPath, imports)...)
+					summary.Supers = append(summary.Supers, extractGoEmbeddings(t.Fields, typeFQN, importPath, imports)...)
 					// Extract struct fields as symbols.
 					summary.Symbols = append(summary.Symbols, extractGoStructFields(t, fset, content, ts.Name.Name, importPath, filePath)...)
 				case *ast.InterfaceType:
 					kind = SymInterface
 					// Extract interface embeddings (for baseClass: anchors).
-					summary.Supers = append(summary.Supers, extractGoInterfaceEmbeddings(t, typeFQN, importPath, imports)...)
+					summary.Supers = append(summary.Supers, extractGoEmbeddings(t.Methods, typeFQN, importPath, imports)...)
 				}
 				sym := Symbol{
 					Lang: LangGo,
@@ -497,7 +498,7 @@ func collectGoLocalTypeNames(f *ast.File) map[string]struct{} {
 
 func resolveGoCallExpr(fun ast.Expr, currentImportPath string, imports map[string]string, localTypes map[string]struct{}) (SymbolRef, bool) {
 	// Unwrap generic instantiations: foo[T](), pkg.Foo[T](), foo[T, U]().
-	fun = unwrapGoGenericCallee(fun)
+	fun = unwrapGoGeneric(fun)
 
 	switch f := fun.(type) {
 	case *ast.Ident:
@@ -505,7 +506,7 @@ func resolveGoCallExpr(fun ast.Expr, currentImportPath string, imports map[strin
 		if f.Name == "" {
 			return SymbolRef{}, false
 		}
-		if goPredeclaredCalls[f.Name] {
+		if isGoPredeclaredCall(f.Name) {
 			return SymbolRef{}, false
 		}
 		return SymbolRef{Lang: LangGo, Pkg: currentImportPath, Name: f.Name}, true
@@ -534,7 +535,7 @@ func resolveGoCallExpr(fun ast.Expr, currentImportPath string, imports map[strin
 }
 
 func resolveGoTypeExpr(expr ast.Expr, currentImportPath string, imports map[string]string) (SymbolRef, bool) {
-	expr = unwrapGoGenericType(expr)
+	expr = unwrapGoGeneric(expr)
 	// Unwrap pointer types: *T -> T, *pkg.T -> pkg.T
 	if star, ok := expr.(*ast.StarExpr); ok {
 		expr = star.X
@@ -560,68 +561,22 @@ func resolveGoTypeExpr(expr ast.Expr, currentImportPath string, imports map[stri
 	}
 }
 
-var goPredeclaredCalls = map[string]bool{
-	// Built-in functions.
-	"append":  true,
-	"cap":     true,
-	"clear":   true,
-	"close":   true,
-	"complex": true,
-	"copy":    true,
-	"delete":  true,
-	"imag":    true,
-	"len":     true,
-	"make":    true,
-	"max":     true,
-	"min":     true,
-	"new":     true,
-	"panic":   true,
-	"print":   true,
-	"println": true,
-	"real":    true,
-	"recover": true,
-	// Predeclared types used as conversions.
-	"any":        true,
-	"bool":       true,
-	"byte":       true,
-	"comparable": true,
-	"complex64":  true,
-	"complex128": true,
-	"error":      true,
-	"float32":    true,
-	"float64":    true,
-	"int":        true,
-	"int8":       true,
-	"int16":      true,
-	"int32":      true,
-	"int64":      true,
-	"rune":       true,
-	"string":     true,
-	"uint":       true,
-	"uint8":      true,
-	"uint16":     true,
-	"uint32":     true,
-	"uint64":     true,
-	"uintptr":    true,
-}
-
-func unwrapGoGenericCallee(expr ast.Expr) ast.Expr {
-	switch e := expr.(type) {
-	case *ast.IndexExpr:
-		return unwrapGoGenericCallee(e.X)
-	case *ast.IndexListExpr:
-		return unwrapGoGenericCallee(e.X)
+// isGoPredeclaredCall reports whether name is a built-in function or a predeclared type used as a conversion.
+func isGoPredeclaredCall(name string) bool {
+	switch types.Universe.Lookup(name).(type) {
+	case *types.Builtin, *types.TypeName:
+		return true
 	default:
-		return expr
+		return false
 	}
 }
 
-func unwrapGoGenericType(expr ast.Expr) ast.Expr {
+func unwrapGoGeneric(expr ast.Expr) ast.Expr {
 	switch e := expr.(type) {
 	case *ast.IndexExpr:
-		return unwrapGoGenericType(e.X)
+		return unwrapGoGeneric(e.X)
 	case *ast.IndexListExpr:
-		return unwrapGoGenericType(e.X)
+		return unwrapGoGeneric(e.X)
 	default:
 		return expr
 	}
@@ -635,50 +590,19 @@ func receiverTypeName(recv *ast.FieldList) string {
 	return typeNameFromExpr(recv.List[0].Type)
 }
 
-// extractGoInterfaceEmbeddings returns SuperEdge entries for embedded interfaces.
+// extractGoEmbeddings returns SuperEdge entries for types embedded in a struct or interface.
 // e.g., type Writer interface { io.Writer } -> SuperEdge{ChildFQN: "pkg.Writer", ParentFQN: "io.Writer"}
-func extractGoInterfaceEmbeddings(iface *ast.InterfaceType, typeFQN, importPath string, imports map[string]string) []SuperEdge {
-	if iface == nil || iface.Methods == nil {
-		return nil
-	}
-	var edges []SuperEdge
-	for _, field := range iface.Methods.List {
-		if field == nil {
-			continue
-		}
-		// Embedded interfaces have no names (anonymous field).
-		if len(field.Names) > 0 {
-			continue
-		}
-		// Resolve the embedded type.
-		ref, ok := resolveGoTypeExpr(field.Type, importPath, imports)
-		if !ok || ref.Name == "" {
-			continue
-		}
-		parentFQN := ref.Name
-		if ref.Pkg != "" {
-			parentFQN = ref.Pkg + "." + ref.Name
-		}
-		edges = append(edges, SuperEdge{
-			ChildFQN:  typeFQN,
-			ParentFQN: parentFQN,
-		})
-	}
-	return edges
-}
-
-// extractGoStructEmbeddings returns SuperEdge entries for embedded structs.
 // e.g., type Service struct { *BaseService } -> SuperEdge{ChildFQN: "pkg.Service", ParentFQN: "pkg.BaseService"}
-func extractGoStructEmbeddings(st *ast.StructType, typeFQN, importPath string, imports map[string]string) []SuperEdge {
-	if st == nil || st.Fields == nil {
+func extractGoEmbeddings(fields *ast.FieldList, typeFQN, importPath string, imports map[string]string) []SuperEdge {
+	if fields == nil {
 		return nil
 	}
 	var edges []SuperEdge
-	for _, field := range st.Fields.List {
+	for _, field := range fields.List {
 		if field == nil {
 			continue
 		}
-		// Embedded structs have no names (anonymous field).
+		// Embedded types have no names (anonymous field).
 		if len(field.Names) > 0 {
 			continue
 		}

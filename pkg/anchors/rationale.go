@@ -98,7 +98,7 @@ func ExtractRationale(sourceBytes []byte, path string, lang Lang, symbols []Symb
 		symbolFQN := findEnclosingSymbol(sorted, startLine)
 
 		id := rationaleID(path, startLine)
-		fp := rationaleFingerprint(content)
+		fp := sha256Hex(content)
 
 		result = append(result, Rationale{
 			ID:          id,
@@ -183,10 +183,4 @@ func findEnclosingSymbol(symbols []Symbol, line int64) string {
 func rationaleID(path string, startLine int64) string {
 	h := sha256.Sum256([]byte(path + ":" + strconv.FormatInt(startLine, 10)))
 	return fmt.Sprintf("%x", h[:8]) // 16 hex chars
-}
-
-// rationaleFingerprint returns a SHA256 hex fingerprint of the content.
-func rationaleFingerprint(content string) string {
-	h := sha256.Sum256([]byte(content))
-	return fmt.Sprintf("%x", h[:])
 }

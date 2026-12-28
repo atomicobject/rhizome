@@ -201,7 +201,9 @@ func (s *Service) SupportedLangs() []Lang {
 // TailIndex returns the configured path tail index (if any).
 func (s *Service) TailIndex() *PathTailIndex { return s.tailIdx }
 
-func normalizeSymbol(ref SymbolRef) string {
+// NormalizeSymbolRef returns the language-aware fully qualified identity for a
+// symbol reference. PHP members use Class::member; namespace symbols use `\`.
+func NormalizeSymbolRef(ref SymbolRef) string {
 	if ref.Pkg == "" {
 		return ref.Name
 	}
@@ -217,28 +219,12 @@ func normalizeSymbol(ref SymbolRef) string {
 	return fmt.Sprintf("%s.%s", ref.Pkg, ref.Name)
 }
 
-func normalizeTypeSymbol(ref SymbolRef) string {
-	if ref.Pkg == "" {
-		return ref.Name
-	}
-	if ref.Lang == LangPhp {
-		return ref.Pkg + `\` + ref.Name
-	}
-	return normalizeSymbol(ref)
-}
-
 func symbolRefKey(ref SymbolRef) string {
 	key := fmt.Sprintf("%s|%s|%s", strings.ToLower(string(ref.Lang)), ref.Pkg, ref.Name)
 	if ref.Lang == LangPhp {
 		return fmt.Sprintf("%s|%t", key, ref.Member)
 	}
 	return key
-}
-
-// NormalizeSymbolRef returns the language-aware fully qualified identity for a
-// symbol reference. PHP members use Class::member; namespace symbols use `\`.
-func NormalizeSymbolRef(ref SymbolRef) string {
-	return normalizeSymbol(ref)
 }
 
 func hashBytes(b []byte) string {
@@ -260,7 +246,8 @@ func matchArgs(filters map[string]string, args map[string]string) bool {
 	return true
 }
 
-func splitFQN(fqn string) (pkg string, name string) {
+// SplitFQN splits a trimmed name at its last dot. Bare names have no package.
+func SplitFQN(fqn string) (pkg string, name string) {
 	fqn = strings.TrimSpace(fqn)
 	if fqn == "" {
 		return "", ""
@@ -271,10 +258,6 @@ func splitFQN(fqn string) (pkg string, name string) {
 	return "", fqn
 }
 
-// normalizePath resolves symlinks and cleans the path for consistent storage.
-// If symlink resolution fails, returns the cleaned absolute path.
-// Always returns forward slashes for consistent cross-platform database lookups.
-// Deprecated: Use paths.ResolveSymlinks directly for new code.
 // ReverseString reverses a string character-by-character (rune-safe).
 // Used for suffix matching via reversed FQN index.
 func ReverseString(s string) string {

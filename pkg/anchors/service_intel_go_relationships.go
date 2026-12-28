@@ -33,11 +33,7 @@ type goPackageRelationshipStateStore interface {
 
 // RebuildGoPackageRelationshipsForPaths publishes exact relationships derived
 // from complete persisted Go package snapshots containing the supplied paths.
-func (s *Service) RebuildGoPackageRelationshipsForPaths(ctx context.Context, filePaths []string) error {
-	return s.rebuildGoPackageRelationships(ctx, filePaths)
-}
-
-func (s *Service) rebuildGoPackageRelationships(ctx context.Context, sourcePaths []string) (returnErr error) {
+func (s *Service) RebuildGoPackageRelationshipsForPaths(ctx context.Context, sourcePaths []string) (returnErr error) {
 	end := indexingperf.StartSpan(ctx, "rebuild_go_package_relationships")
 	defer func() { end(returnErr) }()
 	if ctx == nil {

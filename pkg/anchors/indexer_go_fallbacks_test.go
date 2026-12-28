@@ -105,41 +105,18 @@ func TestGoIndexer_ReverseIndexFallbacks_ScopesPackagesAndPreservesAllMethodName
 // to verify the ModuleDefsByPaths fallback path matches the SQL fast path.
 type refOnlyStore struct {
 	codeanchor.Store
-	refs interface {
-		ReplaceIntelSymbolRefsForPathsBatch(ctx context.Context, batches map[string][]codeanchor.SymbolRefRow) error
-		ReplaceIntelImportRefsForPathsBatch(ctx context.Context, batches map[string][]codeanchor.ImportRefRow) error
-		ReplaceIntelModuleDefsForPathsBatch(ctx context.Context, batches map[string][]codeanchor.ModuleDefRow) error
-		SymbolRefsByPaths(ctx context.Context, paths []string) (map[string][]codeanchor.SymbolRefRow, error)
-		ImportRefsByPaths(ctx context.Context, paths []string) (map[string][]codeanchor.ImportRefRow, error)
-		ModuleDefsByPaths(ctx context.Context, paths []string) (map[string][]codeanchor.ModuleDefRow, error)
-		ReferrerPathsBySymbolRefs(ctx context.Context, refs []codeanchor.SymbolRef) (map[string][]string, error)
-		ReferrerPathsByModules(ctx context.Context, modules []string) (map[string][]string, error)
-	}
+	refStore
 }
 
-func (r *refOnlyStore) ReplaceIntelSymbolRefsForPathsBatch(ctx context.Context, b map[string][]codeanchor.SymbolRefRow) error {
-	return r.refs.ReplaceIntelSymbolRefsForPathsBatch(ctx, b)
-}
-func (r *refOnlyStore) ReplaceIntelImportRefsForPathsBatch(ctx context.Context, b map[string][]codeanchor.ImportRefRow) error {
-	return r.refs.ReplaceIntelImportRefsForPathsBatch(ctx, b)
-}
-func (r *refOnlyStore) ReplaceIntelModuleDefsForPathsBatch(ctx context.Context, b map[string][]codeanchor.ModuleDefRow) error {
-	return r.refs.ReplaceIntelModuleDefsForPathsBatch(ctx, b)
-}
-func (r *refOnlyStore) SymbolRefsByPaths(ctx context.Context, p []string) (map[string][]codeanchor.SymbolRefRow, error) {
-	return r.refs.SymbolRefsByPaths(ctx, p)
-}
-func (r *refOnlyStore) ImportRefsByPaths(ctx context.Context, p []string) (map[string][]codeanchor.ImportRefRow, error) {
-	return r.refs.ImportRefsByPaths(ctx, p)
-}
-func (r *refOnlyStore) ModuleDefsByPaths(ctx context.Context, p []string) (map[string][]codeanchor.ModuleDefRow, error) {
-	return r.refs.ModuleDefsByPaths(ctx, p)
-}
-func (r *refOnlyStore) ReferrerPathsBySymbolRefs(ctx context.Context, refs []codeanchor.SymbolRef) (map[string][]string, error) {
-	return r.refs.ReferrerPathsBySymbolRefs(ctx, refs)
-}
-func (r *refOnlyStore) ReferrerPathsByModules(ctx context.Context, m []string) (map[string][]string, error) {
-	return r.refs.ReferrerPathsByModules(ctx, m)
+type refStore interface {
+	ReplaceIntelSymbolRefsForPathsBatch(ctx context.Context, batches map[string][]codeanchor.SymbolRefRow) error
+	ReplaceIntelImportRefsForPathsBatch(ctx context.Context, batches map[string][]codeanchor.ImportRefRow) error
+	ReplaceIntelModuleDefsForPathsBatch(ctx context.Context, batches map[string][]codeanchor.ModuleDefRow) error
+	SymbolRefsByPaths(ctx context.Context, paths []string) (map[string][]codeanchor.SymbolRefRow, error)
+	ImportRefsByPaths(ctx context.Context, paths []string) (map[string][]codeanchor.ImportRefRow, error)
+	ModuleDefsByPaths(ctx context.Context, paths []string) (map[string][]codeanchor.ModuleDefRow, error)
+	ReferrerPathsBySymbolRefs(ctx context.Context, refs []codeanchor.SymbolRef) (map[string][]string, error)
+	ReferrerPathsByModules(ctx context.Context, modules []string) (map[string][]string, error)
 }
 
 func TestService_PlanCallEdgeRebuild_GoMethodScopesBareFallbacksAndPreservesValidCallers(t *testing.T) {
@@ -198,7 +175,6 @@ func UseEmbedded(w *Wrapper) { w.Run() }
 		[]codeanchor.LanguageIndexer{codeanchor.NewGoIndexer()},
 		codeanchor.WithBasePath(root),
 		codeanchor.WithWriteAccess(),
-		codeanchor.WithoutWarmCache(),
 	)
 
 	for rel, content := range files {
@@ -276,11 +252,10 @@ func UseEmbedded(w *Wrapper) { w.Run() }
 	// SymbolRefsByPaths, producing the exact same plan (including excluding qualified
 	// calls to other packages and other-package bare callers).
 	fallbackSvc := codeanchor.NewServiceWithOptions(
-		&refOnlyStore{Store: store, refs: store},
+		&refOnlyStore{Store: store, refStore: store},
 		[]codeanchor.LanguageIndexer{codeanchor.NewGoIndexer()},
 		codeanchor.WithBasePath(root),
 		codeanchor.WithWriteAccess(),
-		codeanchor.WithoutWarmCache(),
 	)
 	fallbackPlan, err := fallbackSvc.PlanCallEdgeRebuildForDefDeltas(ctx, []string{"pkgA/service.go"}, methodDelta)
 	require.NoError(t, err)

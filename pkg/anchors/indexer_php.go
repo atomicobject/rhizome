@@ -34,7 +34,6 @@ type PHPIndexer struct {
 type phpImportContext map[string]string
 
 type phpClassContext struct {
-	fqn           string
 	propertyTypes map[string]SymbolRef
 }
 
@@ -115,8 +114,7 @@ func (idx *PHPIndexer) IndexFile(content []byte, ref paths.CodePathRef) (FileSum
 
 		case "namespace_use_declaration":
 			// use Vendor\Package\Class[ as Alias];
-			phpCollectUseImports(node, src, &imports)
-			phpCollectUseImportBindings(node, src, importCtx)
+			phpCollectUseImports(node, src, &imports, importCtx)
 
 		case "include_expression", "require_expression",
 			"include_once_expression", "require_once_expression":
@@ -148,15 +146,11 @@ func (idx *PHPIndexer) IndexFile(content []byte, ref paths.CodePathRef) (FileSum
 				DocComment: doc,
 				Signature:  phpSignature(kind, name),
 			}
-			sym.StartLine = int64(node.StartPosition().Row) + 1
-			sym.EndLine = int64(node.EndPosition().Row) + 1
-			sym.StartByte = int64(node.StartByte())
-			sym.EndByte = int64(node.EndByte())
+			sym.StartByte, sym.EndByte, sym.StartLine, sym.EndLine = nodeSpan(node)
 			symbols = append(symbols, sym)
 			annotations = append(annotations, phpCollectAttributes(node, src, fqn, namespace, importCtx)...)
 			supers = append(supers, phpCollectSupers(node, src, fqn, namespace, importCtx)...)
 			nextClassCtx := &phpClassContext{
-				fqn:           fqn,
 				propertyTypes: phpCollectClassPropertyTypes(node, src, namespace, importCtx),
 			}
 			// walk body
@@ -180,16 +174,13 @@ func (idx *PHPIndexer) IndexFile(content []byte, ref paths.CodePathRef) (FileSum
 				Name: name, Pkg: namespace, FQN: fqn, DocComment: doc,
 				Signature: "interface " + name,
 			}
-			sym.StartLine = int64(node.StartPosition().Row) + 1
-			sym.EndLine = int64(node.EndPosition().Row) + 1
-			sym.StartByte = int64(node.StartByte())
-			sym.EndByte = int64(node.EndByte())
+			sym.StartByte, sym.EndByte, sym.StartLine, sym.EndLine = nodeSpan(node)
 			symbols = append(symbols, sym)
 			annotations = append(annotations, phpCollectAttributes(node, src, fqn, namespace, importCtx)...)
 			supers = append(supers, phpCollectSupers(node, src, fqn, namespace, importCtx)...)
 			if body := node.ChildByFieldName("body"); body != nil {
 				for i := uint(0); i < body.NamedChildCount(); i++ {
-					walkNode(body.NamedChild(i), fqn, &phpClassContext{fqn: fqn, propertyTypes: map[string]SymbolRef{}})
+					walkNode(body.NamedChild(i), fqn, &phpClassContext{propertyTypes: map[string]SymbolRef{}})
 				}
 			}
 			return
@@ -207,10 +198,7 @@ func (idx *PHPIndexer) IndexFile(content []byte, ref paths.CodePathRef) (FileSum
 				Name: name, Pkg: namespace, FQN: fqn, DocComment: doc,
 				Signature: "enum " + name,
 			}
-			sym.StartLine = int64(node.StartPosition().Row) + 1
-			sym.EndLine = int64(node.EndPosition().Row) + 1
-			sym.StartByte = int64(node.StartByte())
-			sym.EndByte = int64(node.EndByte())
+			sym.StartByte, sym.EndByte, sym.StartLine, sym.EndLine = nodeSpan(node)
 			symbols = append(symbols, sym)
 			annotations = append(annotations, phpCollectAttributes(node, src, fqn, namespace, importCtx)...)
 			symbols = append(symbols, phpCollectEnumCases(node, src, fqn, filePath)...)
@@ -238,10 +226,7 @@ func (idx *PHPIndexer) IndexFile(content []byte, ref paths.CodePathRef) (FileSum
 				Name: name, Pkg: pkg, FQN: fqn, DocComment: doc,
 				Signature: "function " + name,
 			}
-			sym.StartLine = int64(node.StartPosition().Row) + 1
-			sym.EndLine = int64(node.EndPosition().Row) + 1
-			sym.StartByte = int64(node.StartByte())
-			sym.EndByte = int64(node.EndByte())
+			sym.StartByte, sym.EndByte, sym.StartLine, sym.EndLine = nodeSpan(node)
 			symbols = append(symbols, sym)
 			annotations = append(annotations, phpCollectAttributes(node, src, fqn, namespace, importCtx)...)
 			typeRefs = append(typeRefs, phpCollectSignatureTypeRefs(node, src, fqn, filePath, namespace, importCtx)...)
@@ -265,10 +250,7 @@ func (idx *PHPIndexer) IndexFile(content []byte, ref paths.CodePathRef) (FileSum
 									Name: name, Pkg: ownerFQN,
 									FQN: ownerFQN + "::$" + name,
 								}
-								sym.StartLine = int64(node.StartPosition().Row) + 1
-								sym.EndLine = int64(node.EndPosition().Row) + 1
-								sym.StartByte = int64(node.StartByte())
-								sym.EndByte = int64(node.EndByte())
+								sym.StartByte, sym.EndByte, sym.StartLine, sym.EndLine = nodeSpan(node)
 								symbols = append(symbols, sym)
 							}
 						}
@@ -295,10 +277,7 @@ func (idx *PHPIndexer) IndexFile(content []byte, ref paths.CodePathRef) (FileSum
 				Name: name, Pkg: pkg, FQN: fqn, DocComment: doc,
 				Signature: "function " + name,
 			}
-			sym.StartLine = int64(node.StartPosition().Row) + 1
-			sym.EndLine = int64(node.EndPosition().Row) + 1
-			sym.StartByte = int64(node.StartByte())
-			sym.EndByte = int64(node.EndByte())
+			sym.StartByte, sym.EndByte, sym.StartLine, sym.EndLine = nodeSpan(node)
 			symbols = append(symbols, sym)
 			annotations = append(annotations, phpCollectAttributes(node, src, fqn, namespace, importCtx)...)
 			typeRefs = append(typeRefs, phpCollectSignatureTypeRefs(node, src, fqn, filePath, namespace, importCtx)...)
@@ -336,7 +315,6 @@ func (idx *PHPIndexer) IndexFile(content []byte, ref paths.CodePathRef) (FileSum
 	return FileSummary{
 		FilePath:    filePath,
 		Lang:        LangPhp,
-		Hash:        "",
 		Symbols:     symbols,
 		Supers:      supers,
 		Annotations: annotations,
@@ -398,15 +376,11 @@ func phpCollectCalls(node *sitter.Node, src []byte, ownerFQN, filePath, namespac
 			name := phpNodeText(nameNode, src)
 			if name != "" {
 				// Member=true: the callee is a class member (method/static), so
-				// normalizeSymbol joins Pkg and Name with `::`, matching the FQN
+				// NormalizeSymbolRef joins Pkg and Name with `::`, matching the FQN
 				// the indexer stored for the method (e.g. Acme\Theme\Foo::bar).
 				ref := SymbolRef{Lang: LangPhp, Name: name, Member: true}
 				if receiver, ok := phpResolveCallReceiver(node, src, namespace, imports, classCtx, localTypes); ok {
-					ref.Pkg = receiver.Pkg
-					if receiver.Pkg != "" {
-						ref.Pkg += `\`
-					}
-					ref.Pkg += receiver.Name
+					ref.Pkg = phpTypeRefFQN(receiver)
 				}
 				*calls = append(*calls, CallSite{
 					File:         filePath,
@@ -526,13 +500,9 @@ func phpMemberRefFromScopedAccess(node *sitter.Node, src []byte, namespace strin
 		if name == "" || name == "class" {
 			return SymbolRef{}, false
 		}
-		pkg := scope.Pkg
-		if pkg != "" {
-			pkg += `\`
-		}
-		pkg += scope.Name
+		pkg := phpTypeRefFQN(scope)
 		// Scoped access (Foo::CONST, Foo::$prop, Foo::method) is a class member;
-		// normalizeSymbol must join with `::` to match the stored method/property FQN.
+		// NormalizeSymbolRef must join with `::` to match the stored method/property FQN.
 		return SymbolRef{Lang: LangPhp, Pkg: pkg, Name: name, Member: true}, true
 	}
 	scope, ok := phpResolveTypeNode(scopeNode, src, namespace, imports)
@@ -544,11 +514,7 @@ func phpMemberRefFromScopedAccess(node *sitter.Node, src []byte, namespace strin
 	if name == "" || name == "class" {
 		return SymbolRef{}, false
 	}
-	pkg := scope.Pkg
-	if pkg != "" {
-		pkg += `\`
-	}
-	pkg += scope.Name
+	pkg := phpTypeRefFQN(scope)
 	return SymbolRef{Lang: LangPhp, Pkg: pkg, Name: name, Member: true}, true
 }
 
@@ -654,53 +620,9 @@ func phpExtractIncludePath(node *sitter.Node, src []byte) (string, bool) {
 //	use Vendor\Package\Class;
 //	use Vendor\Package\{ClassA, ClassB};
 //	use Vendor\Package\Class as Alias;
-func phpCollectUseImports(node *sitter.Node, src []byte, imports *[]ImportEdge) {
-	// Look for a leading qualified prefix (only present in grouped form: use Vendor\Pkg\{A, B};).
-	// In flat form (use Vendor\Pkg\A;), the full name is inside namespace_use_clause itself.
-	var prefix string
-	for i := uint(0); i < node.NamedChildCount(); i++ {
-		ch := node.NamedChild(i)
-		if ch.Kind() == "namespace_name" && i+1 < node.NamedChildCount() {
-			// Heuristic: namespace_name appears as a prefix only when followed by a use_group.
-			next := node.NamedChild(i + 1)
-			if next != nil && next.Kind() == "namespace_use_group" {
-				prefix = phpNodeText(ch, src)
-				break
-			}
-		}
-	}
-	var visit func(n *sitter.Node)
-	visit = func(n *sitter.Node) {
-		if n == nil {
-			return
-		}
-		if n.Kind() == "namespace_use_clause" {
-			// The first child is the qualified module name.
-			var mod string
-			for i := uint(0); i < n.NamedChildCount(); i++ {
-				ch := n.NamedChild(i)
-				if ch.Kind() == "qualified_name" || ch.Kind() == "name" || ch.Kind() == "namespace_name" {
-					mod = phpNodeText(ch, src)
-					break
-				}
-			}
-			if mod != "" {
-				if prefix != "" {
-					mod = prefix + `\` + mod
-				}
-				*imports = append(*imports, ImportEdge{Module: mod})
-			}
-			return
-		}
-		for i := uint(0); i < n.NamedChildCount(); i++ {
-			visit(n.NamedChild(i))
-		}
-	}
-	visit(node)
-}
-
-func phpCollectUseImportBindings(node *sitter.Node, src []byte, imports phpImportContext) {
+func phpCollectUseImports(node *sitter.Node, src []byte, edges *[]ImportEdge, imports phpImportContext) {
 	for _, binding := range phpUseBindings(node, src) {
+		*edges = append(*edges, ImportEdge{Module: binding.module})
 		alias := binding.alias
 		if alias == "" {
 			alias = phpBaseName(binding.module)
@@ -896,10 +818,7 @@ func phpCollectEnumCases(node *sitter.Node, src []byte, enumFQN, filePath string
 					Name: name, Pkg: enumFQN,
 					FQN: enumFQN + "::" + name,
 				}
-				sym.StartLine = int64(n.StartPosition().Row) + 1
-				sym.EndLine = int64(n.EndPosition().Row) + 1
-				sym.StartByte = int64(n.StartByte())
-				sym.EndByte = int64(n.EndByte())
+				sym.StartByte, sym.EndByte, sym.StartLine, sym.EndLine = nodeSpan(n)
 				out = append(out, sym)
 			}
 			return

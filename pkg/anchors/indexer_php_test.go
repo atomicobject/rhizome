@@ -1,5 +1,4 @@
 //go:build cgo
-// +build cgo
 
 package codeanchor
 
@@ -8,18 +7,8 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/atomicobject/rhizome/pkg/paths"
 	"github.com/stretchr/testify/require"
 )
-
-func phpCodeRef(t *testing.T, root, absPath string) paths.CodePathRef {
-	t.Helper()
-	rootPaths, err := paths.NewVaultPaths(root)
-	require.NoError(t, err)
-	rel, err := rootPaths.RelCodeStrict(absPath)
-	require.NoError(t, err)
-	return paths.CodePathRef{Rel: rel, Abs: paths.ResolveSymlinks(absPath)}
-}
 
 // TestPHPIndexer_NamespacedClassAndMethod covers FQN for namespaced classes and methods.
 func TestPHPIndexer_NamespacedClassAndMethod(t *testing.T) {
@@ -42,7 +31,7 @@ class Invoice {
 	require.NotNil(t, idx)
 
 	absPath := filepath.Join(root, "php", "Invoice.php")
-	summary, err := idx.IndexFile(content, phpCodeRef(t, root, absPath))
+	summary, err := idx.IndexFile(content, codeRef(t, root, absPath))
 	require.NoError(t, err)
 	require.Equal(t, LangPhp, summary.Lang)
 	require.Equal(t, ParseOK, summary.ParseStatus)
@@ -97,7 +86,7 @@ greet("World");
 	root := t.TempDir()
 	idx := NewPHPIndexer()
 	absPath := filepath.Join(root, "php", "global.php")
-	summary, err := idx.IndexFile(content, phpCodeRef(t, root, absPath))
+	summary, err := idx.IndexFile(content, codeRef(t, root, absPath))
 	require.NoError(t, err)
 
 	require.Len(t, summary.Symbols, 1)
@@ -125,7 +114,7 @@ interface Notifier {
 	root := t.TempDir()
 	idx := NewPHPIndexer()
 	absPath := filepath.Join(root, "php", "Notifier.php")
-	summary, err := idx.IndexFile(content, phpCodeRef(t, root, absPath))
+	summary, err := idx.IndexFile(content, codeRef(t, root, absPath))
 	require.NoError(t, err)
 
 	var iface *Symbol
@@ -155,7 +144,7 @@ trait Loggable {
 	root := t.TempDir()
 	idx := NewPHPIndexer()
 	absPath := filepath.Join(root, "php", "Loggable.php")
-	summary, err := idx.IndexFile(content, phpCodeRef(t, root, absPath))
+	summary, err := idx.IndexFile(content, codeRef(t, root, absPath))
 	require.NoError(t, err)
 
 	var trait *Symbol
@@ -190,7 +179,7 @@ class Worker {
 	root := t.TempDir()
 	idx := NewPHPIndexer()
 	absPath := filepath.Join(root, "php", "Worker.php")
-	summary, err := idx.IndexFile(content, phpCodeRef(t, root, absPath))
+	summary, err := idx.IndexFile(content, codeRef(t, root, absPath))
 	require.NoError(t, err)
 
 	var modules []string
@@ -233,7 +222,7 @@ function dummy() {}
 	root := t.TempDir()
 	idx := NewPHPIndexer()
 	absPath := filepath.Join(root, "php", "boot.php")
-	summary, err := idx.IndexFile(content, phpCodeRef(t, root, absPath))
+	summary, err := idx.IndexFile(content, codeRef(t, root, absPath))
 	require.NoError(t, err)
 
 	var modules []string
@@ -262,7 +251,7 @@ function doWork() {
 	root := t.TempDir()
 	idx := NewPHPIndexer()
 	absPath := filepath.Join(root, "php", "work.php")
-	summary, err := idx.IndexFile(content, phpCodeRef(t, root, absPath))
+	summary, err := idx.IndexFile(content, codeRef(t, root, absPath))
 	require.NoError(t, err)
 
 	var foundHelper, foundQualified bool
@@ -297,7 +286,7 @@ class Worker {
 	root := t.TempDir()
 	idx := NewPHPIndexer()
 	absPath := filepath.Join(root, "php", "DocWorker.php")
-	summary, err := idx.IndexFile(content, phpCodeRef(t, root, absPath))
+	summary, err := idx.IndexFile(content, codeRef(t, root, absPath))
 	require.NoError(t, err)
 
 	var classDoc, methodDoc string
@@ -326,7 +315,7 @@ class LegacyHelper {
 	root := t.TempDir()
 	idx := NewPHPIndexer()
 	absPath := filepath.Join(root, "php", "Legacy.php")
-	summary, err := idx.IndexFile(content, phpCodeRef(t, root, absPath))
+	summary, err := idx.IndexFile(content, codeRef(t, root, absPath))
 	require.NoError(t, err)
 
 	var cls *Symbol
@@ -356,7 +345,7 @@ class Other {
 	root := t.TempDir()
 	idx := NewPHPIndexer()
 	absPath := filepath.Join(root, "php", "broken.php")
-	summary, err := idx.IndexFile(content, phpCodeRef(t, root, absPath))
+	summary, err := idx.IndexFile(content, codeRef(t, root, absPath))
 	require.NoError(t, err)
 	require.Equal(t, ParseErrored, summary.ParseStatus)
 	// Best effort: we should still pick up at least one symbol despite parse errors.
@@ -379,7 +368,7 @@ class Caller {
 	root := t.TempDir()
 	idx := NewPHPIndexer()
 	absPath := filepath.Join(root, "php", "Caller.php")
-	summary, err := idx.IndexFile(content, phpCodeRef(t, root, absPath))
+	summary, err := idx.IndexFile(content, codeRef(t, root, absPath))
 	require.NoError(t, err)
 
 	var foundInfo, foundGo bool
@@ -408,7 +397,7 @@ function bootstrap() {
 	root := t.TempDir()
 	idx := NewPHPIndexer()
 	absPath := filepath.Join(root, "php", "hooks.php")
-	summary, err := idx.IndexFile(content, phpCodeRef(t, root, absPath))
+	summary, err := idx.IndexFile(content, codeRef(t, root, absPath))
 	require.NoError(t, err)
 
 	var foundOuter, foundHandler bool
@@ -441,7 +430,7 @@ function bootstrap() {
 	root := t.TempDir()
 	idx := NewPHPIndexer()
 	absPath := filepath.Join(root, "php", "hooks_qualified.php")
-	summary, err := idx.IndexFile(content, phpCodeRef(t, root, absPath))
+	summary, err := idx.IndexFile(content, codeRef(t, root, absPath))
 	require.NoError(t, err)
 
 	var found bool
@@ -468,7 +457,7 @@ function fmt() {
 	root := t.TempDir()
 	idx := NewPHPIndexer()
 	absPath := filepath.Join(root, "php", "printf.php")
-	summary, err := idx.IndexFile(content, phpCodeRef(t, root, absPath))
+	summary, err := idx.IndexFile(content, codeRef(t, root, absPath))
 	require.NoError(t, err)
 
 	for _, c := range summary.Calls {
@@ -511,7 +500,7 @@ class Container {
 	root := t.TempDir()
 	idx := NewPHPIndexer()
 	absPath := filepath.Join(root, "php", "Container.php")
-	summary, err := idx.IndexFile(content, phpCodeRef(t, root, absPath))
+	summary, err := idx.IndexFile(content, codeRef(t, root, absPath))
 	require.NoError(t, err)
 
 	want := map[string]bool{
@@ -546,7 +535,7 @@ function bootstrap($handler) {
 	root := t.TempDir()
 	idx := NewPHPIndexer()
 	absPath := filepath.Join(root, "php", "hooks_var.php")
-	summary, err := idx.IndexFile(content, phpCodeRef(t, root, absPath))
+	summary, err := idx.IndexFile(content, codeRef(t, root, absPath))
 	require.NoError(t, err)
 
 	for _, c := range summary.Calls {
@@ -578,7 +567,7 @@ function my_title_filter($title) { return $title; }
 	root := t.TempDir()
 	idx := NewPHPIndexer()
 	absPath := filepath.Join(root, "php", "default-filters-style.php")
-	summary, err := idx.IndexFile(content, phpCodeRef(t, root, absPath))
+	summary, err := idx.IndexFile(content, codeRef(t, root, absPath))
 	require.NoError(t, err)
 
 	var foundAddAction, foundAddFilter, foundInitHandler, foundTitleFilter bool
@@ -637,7 +626,7 @@ add_action('init', 'my_handler');
 	root := t.TempDir()
 	idx := NewPHPIndexer()
 	absPath := filepath.Join(root, "php", "namespaced-bootstrap.php")
-	summary, err := idx.IndexFile(content, phpCodeRef(t, root, absPath))
+	summary, err := idx.IndexFile(content, codeRef(t, root, absPath))
 	require.NoError(t, err)
 
 	var foundAddAction, foundHandler bool
@@ -672,7 +661,7 @@ add_filter('the_title', 'top_handler');
 	root := t.TempDir()
 	idx := NewPHPIndexer()
 	absPath := filepath.Join(root, "php", "mixed-scope.php")
-	summary, err := idx.IndexFile(content, phpCodeRef(t, root, absPath))
+	summary, err := idx.IndexFile(content, codeRef(t, root, absPath))
 	require.NoError(t, err)
 
 	barCount, innerAddActionCount, innerHandlerCount := 0, 0, 0
@@ -717,7 +706,7 @@ class Bag {
 	root := t.TempDir()
 	idx := NewPHPIndexer()
 	absPath := filepath.Join(root, "php", "Bag.php")
-	summary, err := idx.IndexFile(content, phpCodeRef(t, root, absPath))
+	summary, err := idx.IndexFile(content, codeRef(t, root, absPath))
 	require.NoError(t, err)
 
 	var nameField, countField *Symbol
@@ -770,7 +759,7 @@ enum TaskStatus: string {
 	root := t.TempDir()
 	idx := NewPHPIndexer()
 	absPath := filepath.Join(root, "php", "TaskController.php")
-	summary, err := idx.IndexFile(content, phpCodeRef(t, root, absPath))
+	summary, err := idx.IndexFile(content, codeRef(t, root, absPath))
 	require.NoError(t, err)
 
 	require.Contains(t, phpSymbolFQNs(summary.Symbols), "App\\Http\\TaskController")
@@ -852,7 +841,7 @@ class Worker {
 	root := t.TempDir()
 	idx := NewPHPIndexer()
 	absPath := filepath.Join(root, "php", "Worker.php")
-	summary, err := idx.IndexFile(content, phpCodeRef(t, root, absPath))
+	summary, err := idx.IndexFile(content, codeRef(t, root, absPath))
 	require.NoError(t, err)
 
 	require.Contains(t, summary.Calls, CallSite{

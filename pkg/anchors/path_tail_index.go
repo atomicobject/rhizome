@@ -71,9 +71,7 @@ func (p *PathTailIndex) Add(absPath string) {
 	defer p.mu.Unlock()
 
 	// Re-add: remove old keys first so we don't leak.
-	if old := p.pathToTails[absPath]; len(old) > 0 {
-		p.removeLocked(absPath)
-	}
+	p.removeLocked(absPath)
 
 	tails := buildPathTailKeys(absPath, p.maxSegments)
 	if len(tails) == 0 {
@@ -241,9 +239,7 @@ func buildPathTailKeys(absPath string, maxSegments int) []string {
 	for segs := 1; segs <= n; segs++ {
 		start := len(filtered) - segs
 		key := strings.Join(filtered[start:], "/")
-		if key != "" {
-			out = append(out, key)
-		}
+		out = append(out, key)
 	}
 	return out
 }
@@ -258,9 +254,6 @@ func normalizeTailKey(tail string) string {
 	tail = strings.TrimPrefix(tail, "/")
 	// Drop extension from the last segment.
 	segs := strings.Split(tail, "/")
-	if len(segs) == 0 {
-		return ""
-	}
 	last := segs[len(segs)-1]
 	last = strings.TrimSuffix(last, filepath.Ext(last))
 	segs[len(segs)-1] = last

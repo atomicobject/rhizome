@@ -4,8 +4,10 @@ package codeanchor
 
 import (
 	"bytes"
+	"maps"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 
 	sitter "github.com/tree-sitter/go-tree-sitter"
@@ -24,7 +26,7 @@ func mergeCSImportContexts(local, global csImportContext) csImportContext {
 		importedTypes: make(map[string]SymbolRef, len(global.importedTypes)+len(local.importedTypes)),
 	}
 	seenNS := make(map[string]struct{}, len(local.namespaces)+len(global.namespaces))
-	for _, ns := range global.namespaces {
+	for _, ns := range slices.Concat(global.namespaces, local.namespaces) {
 		ns = strings.TrimSpace(ns)
 		if ns == "" {
 			continue
@@ -35,29 +37,10 @@ func mergeCSImportContexts(local, global csImportContext) csImportContext {
 		seenNS[ns] = struct{}{}
 		out.namespaces = append(out.namespaces, ns)
 	}
-	for _, ns := range local.namespaces {
-		ns = strings.TrimSpace(ns)
-		if ns == "" {
-			continue
-		}
-		if _, ok := seenNS[ns]; ok {
-			continue
-		}
-		seenNS[ns] = struct{}{}
-		out.namespaces = append(out.namespaces, ns)
-	}
-	for k, v := range global.aliases {
-		out.aliases[k] = v
-	}
-	for k, v := range local.aliases {
-		out.aliases[k] = v
-	}
-	for k, v := range global.importedTypes {
-		out.importedTypes[k] = v
-	}
-	for k, v := range local.importedTypes {
-		out.importedTypes[k] = v
-	}
+	maps.Copy(out.aliases, global.aliases)
+	maps.Copy(out.aliases, local.aliases)
+	maps.Copy(out.importedTypes, global.importedTypes)
+	maps.Copy(out.importedTypes, local.importedTypes)
 	return out
 }
 
@@ -190,13 +173,13 @@ func (c *CSharpIndexer) applyUsingDirective(ctx *csImportContext, raw string, in
 		return
 	}
 	if alias != "" {
-		if ref, ok := c.resolveTypeRef(target, csImportContext{}, "", ""); ok {
+		if ref, ok := c.resolveTypeChain(target, csImportContext{}, "", ""); ok {
 			ctx.aliases[alias] = ref
 		}
 		return
 	}
 	if staticImport {
-		if ref, ok := c.resolveTypeRef(target, csImportContext{}, "", ""); ok {
+		if ref, ok := c.resolveTypeChain(target, csImportContext{}, "", ""); ok {
 			ctx.importedTypes[ref.Name] = ref
 		}
 		return
@@ -216,9 +199,6 @@ func (c *CSharpIndexer) resolveTypeChain(raw string, imports csImportContext, na
 		return c.resolveSingleType(raw, imports, namespace, fallback)
 	}
 	parts := strings.Split(raw, ".")
-	if len(parts) == 0 {
-		return SymbolRef{}, false
-	}
 	if ref, ok := imports.aliases[parts[0]]; ok {
 		return nestCSharpType(ref, parts[1:]), true
 	}
@@ -226,12 +206,8 @@ func (c *CSharpIndexer) resolveTypeChain(raw string, imports csImportContext, na
 		return nestCSharpType(ref, parts[1:]), true
 	}
 	if len(parts) <= 2 {
-		for _, ns := range preferredCSharpNamespaces(imports.namespaces) {
-			ns = strings.TrimSpace(ns)
-			if ns == "" {
-				continue
-			}
-			return nestCSharpType(SymbolRef{Lang: LangCs, Pkg: ns, Name: parts[0]}, parts[1:]), true
+		if preferred := preferredCSharpNamespaces(imports.namespaces); len(preferred) > 0 {
+			return nestCSharpType(SymbolRef{Lang: LangCs, Pkg: preferred[0], Name: parts[0]}, parts[1:]), true
 		}
 		if namespace != "" {
 			return nestCSharpType(SymbolRef{Lang: LangCs, Pkg: namespace, Name: parts[0]}, parts[1:]), true
@@ -240,7 +216,7 @@ func (c *CSharpIndexer) resolveTypeChain(raw string, imports csImportContext, na
 			return nestCSharpType(SymbolRef{Lang: LangCs, Pkg: fallback, Name: parts[0]}, parts[1:]), true
 		}
 	}
-	pkg, name := splitFQN(raw)
+	pkg, name := SplitFQN(raw)
 	if name == "" || isCSharpBuiltinType(name) {
 		return SymbolRef{}, false
 	}
@@ -255,25 +231,23 @@ func (c *CSharpIndexer) resolveSingleType(raw string, imports csImportContext, n
 	if raw == "" || isCSharpBuiltinType(raw) {
 		return SymbolRef{}, false
 	}
-	if ref, ok := imports.aliases[raw]; ok {
-		return ref, true
+	return imports.resolveBareType(raw, namespace, fallback), true
+}
+
+func (ctx csImportContext) resolveBareType(name, namespace, fallback string) SymbolRef {
+	if ref, ok := ctx.aliases[name]; ok {
+		return ref
 	}
-	if ref, ok := imports.importedTypes[raw]; ok {
-		return ref, true
+	if ref, ok := ctx.importedTypes[name]; ok {
+		return ref
 	}
-	for _, ns := range preferredCSharpNamespaces(imports.namespaces) {
-		if ns == "" {
-			continue
-		}
-		return SymbolRef{Lang: LangCs, Pkg: ns, Name: raw}, true
+	if preferred := preferredCSharpNamespaces(ctx.namespaces); len(preferred) > 0 {
+		return SymbolRef{Lang: LangCs, Pkg: preferred[0], Name: name}
 	}
 	if namespace != "" {
-		return SymbolRef{Lang: LangCs, Pkg: namespace, Name: raw}, true
+		return SymbolRef{Lang: LangCs, Pkg: namespace, Name: name}
 	}
-	if fallback != "" {
-		return SymbolRef{Lang: LangCs, Pkg: fallback, Name: raw}, true
-	}
-	return SymbolRef{Lang: LangCs, Name: raw}, true
+	return SymbolRef{Lang: LangCs, Pkg: fallback, Name: name}
 }
 
 func (c *CSharpIndexer) preferLocalTypeDeclarations(root *sitter.Node, content []byte, namespace, fallback string, imports csImportContext) csImportContext {
@@ -293,7 +267,7 @@ func (c *CSharpIndexer) preferLocalTypeDeclarations(root *sitter.Node, content [
 			name := nodeText(node.ChildByFieldName("name"), content)
 			if name != "" {
 				ref := SymbolRef{Lang: LangCs, Pkg: c.currentPkg(namespace, fallback, stack), Name: name}
-				if prior, exists := locals[name]; exists && normalizeSymbol(prior) != normalizeSymbol(ref) {
+				if prior, exists := locals[name]; exists && NormalizeSymbolRef(prior) != NormalizeSymbolRef(ref) {
 					delete(locals, name)
 					ambiguous[name] = struct{}{}
 				} else if _, conflict := ambiguous[name]; !conflict {
@@ -369,69 +343,45 @@ func (c *CSharpIndexer) memberRefsFromAccess(n *sitter.Node, content []byte, imp
 	var refs []MemberRef
 	seen := make(map[string]struct{})
 	for i := len(parts) - 1; i >= 1; i-- {
-		typeRefs := c.resolveMemberChainTypePrefixes(strings.Join(parts[:i], "."), imports, namespace, fallback)
-		if len(typeRefs) == 0 {
+		typeRef, ok := c.resolveMemberChainType(strings.Join(parts[:i], "."), imports, namespace, fallback)
+		if !ok {
 			continue
 		}
 		name := strings.TrimSpace(parts[i])
 		if name == "" {
 			continue
 		}
-		for _, typeRef := range typeRefs {
-			ref := MemberRef{
-				File:     filePath,
-				OwnerFQN: ownerFQN,
-				Sym: SymbolRef{
-					Lang: LangCs,
-					Pkg:  joinPkgStrings(typeRef.Pkg, typeRef.Name),
-					Name: name,
-				},
-			}
-			key := normalizeSymbol(ref.Sym)
-			if key == "" {
-				continue
-			}
-			if _, ok := seen[key]; ok {
-				continue
-			}
-			seen[key] = struct{}{}
-			refs = append(refs, ref)
+		ref := MemberRef{
+			File:     filePath,
+			OwnerFQN: ownerFQN,
+			Sym: SymbolRef{
+				Lang: LangCs,
+				Pkg:  joinPkgStrings(typeRef.Pkg, typeRef.Name),
+				Name: name,
+			},
 		}
+		key := NormalizeSymbolRef(ref.Sym)
+		if key == "" {
+			continue
+		}
+		if _, ok := seen[key]; ok {
+			continue
+		}
+		seen[key] = struct{}{}
+		refs = append(refs, ref)
 	}
 	return refs
 }
 
-func (c *CSharpIndexer) resolveMemberChainTypePrefixes(raw string, imports csImportContext, namespace, fallback string) []SymbolRef {
-	raw = c.normalizeTypeText(raw)
-	if raw == "" || isCSharpBuiltinType(raw) {
-		return nil
+func (c *CSharpIndexer) resolveMemberChainType(raw string, imports csImportContext, namespace, fallback string) (SymbolRef, bool) {
+	normalized := c.normalizeTypeText(raw)
+	if normalized == "" || isCSharpBuiltinType(normalized) {
+		return SymbolRef{}, false
 	}
-	if strings.Contains(raw, ".") {
-		if ref, ok := c.resolveTypeChain(raw, imports, namespace, fallback); ok {
-			return []SymbolRef{ref}
-		}
-		return nil
+	if strings.Contains(normalized, ".") {
+		return c.resolveTypeChain(normalized, imports, namespace, fallback)
 	}
-	if ref, ok := imports.aliases[raw]; ok {
-		return []SymbolRef{ref}
-	}
-	if ref, ok := imports.importedTypes[raw]; ok {
-		return []SymbolRef{ref}
-	}
-	for _, ns := range preferredCSharpNamespaces(imports.namespaces) {
-		ns = strings.TrimSpace(ns)
-		if ns == "" {
-			continue
-		}
-		return []SymbolRef{{Lang: LangCs, Pkg: ns, Name: raw}}
-	}
-	if namespace != "" {
-		return []SymbolRef{{Lang: LangCs, Pkg: namespace, Name: raw}}
-	}
-	if fallback != "" {
-		return []SymbolRef{{Lang: LangCs, Pkg: fallback, Name: raw}}
-	}
-	return []SymbolRef{{Lang: LangCs, Name: raw}}
+	return imports.resolveBareType(normalized, namespace, fallback), true
 }
 
 func preferredCSharpNamespaces(namespaces []string) []string {

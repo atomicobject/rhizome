@@ -113,21 +113,6 @@ func shouldUsePythonFallbackOnly(lang Lang, pkg, name string) bool {
 	return lang == LangPy && strings.TrimSpace(name) != "" && strings.TrimSpace(pkg) == ""
 }
 
-func suffixMetricLangSuffix(lang Lang) string {
-	switch lang {
-	case LangGo:
-		return "go"
-	case LangPy:
-		return "py"
-	case LangCs:
-		return "cs"
-	case LangTS:
-		return "ts"
-	default:
-		return strings.ToLower(string(lang))
-	}
-}
-
 func addCallEdgeCacheEntries(ctx context.Context, metric indexingperf.MetricName, entries int) {
 	if entries > 0 {
 		indexingperf.AddCount(ctx, metric, int64(entries))
@@ -160,7 +145,7 @@ func addCallEdgeSuffixCandidateLang(ctx context.Context, lang Lang, entries int)
 	if entries <= 0 {
 		return
 	}
-	indexingperf.AddCount(ctx, indexingperf.CallEdgeSuffixLanguage.Select(suffixMetricLangSuffix(lang)), int64(entries))
+	indexingperf.AddCount(ctx, indexingperf.CallEdgeSuffixLanguage.Select(strings.ToLower(string(lang))), int64(entries))
 }
 
 func addCallEdgeSuffixCandidateKind(ctx context.Context, kind string, entries int) {
@@ -247,7 +232,7 @@ func qualifiedPackageSuffixes(parts []string, sep string, policy callEdgeSuffixP
 }
 
 func callEdgeSuffixKeysForSeed(lang Lang, fqn string) []string {
-	pkg, name := splitFQN(fqn)
+	pkg, name := SplitFQN(fqn)
 	pkg = strings.TrimSpace(pkg)
 	name = strings.TrimSpace(name)
 	if pkg == "" || name == "" {
@@ -262,9 +247,9 @@ func callEdgeSuffixKeysForSeed(lang Lang, fqn string) []string {
 
 	keys := make([]string, 0, len(pkgSuffixes))
 	seen := make(map[string]struct{}, len(pkgSuffixes))
-	fullFQN := normalizeSymbol(SymbolRef{Lang: lang, Pkg: pkg, Name: name})
+	fullFQN := NormalizeSymbolRef(SymbolRef{Lang: lang, Pkg: pkg, Name: name})
 	for _, suffixPkg := range pkgSuffixes {
-		key := normalizeSymbol(SymbolRef{Lang: lang, Pkg: suffixPkg, Name: name})
+		key := NormalizeSymbolRef(SymbolRef{Lang: lang, Pkg: suffixPkg, Name: name})
 		if key == "" || key == fullFQN || key == name {
 			continue
 		}
@@ -389,6 +374,29 @@ func (s *Service) buildCallEdgeRebuildCache(ctx context.Context, items []callEdg
 	pyCallerDirsByName := make(map[string]map[string]struct{})
 	pyUnqualifiedFQNSkipped := 0
 
+	addCandidate := func(ref SymbolRef, suffixKindByLang map[Lang]map[string]struct{}) {
+		fqn := NormalizeSymbolRef(ref)
+		if fqn == "" {
+			return
+		}
+		add := func(byLang map[Lang]map[string]struct{}) {
+			if byLang[ref.Lang] == nil {
+				byLang[ref.Lang] = make(map[string]struct{})
+			}
+			byLang[ref.Lang][fqn] = struct{}{}
+		}
+		add(exactCandidatesByLang)
+		switch {
+		case strings.TrimSpace(ref.Pkg) == "":
+			addCallEdgeSuffixSkip(ctx, "bare_name")
+		case !suffixEligibleSymbolRef(ref.Lang, ref.Pkg, ref.Name):
+			addCallEdgeSuffixSkip(ctx, "unqualified_pkg")
+		default:
+			add(suffixCandidatesByLang)
+			add(suffixKindByLang)
+		}
+	}
+
 	for _, item := range items {
 		summary, anchors, ok := callEdgeSummaryFromSources(item, sources)
 		if !ok {
@@ -455,29 +463,7 @@ func (s *Service) buildCallEdgeRebuildCache(ctx context.Context, items []callEdg
 					continue
 				}
 			}
-			fqn := normalizeSymbol(SymbolRef{Lang: callLang, Pkg: call.CalleeSymbol.Pkg, Name: name, Member: call.CalleeSymbol.Member})
-			if fqn == "" {
-				continue
-			}
-			if exactCandidatesByLang[callLang] == nil {
-				exactCandidatesByLang[callLang] = make(map[string]struct{})
-			}
-			exactCandidatesByLang[callLang][fqn] = struct{}{}
-			switch {
-			case strings.TrimSpace(call.CalleeSymbol.Pkg) == "":
-				addCallEdgeSuffixSkip(ctx, "bare_name")
-			case !suffixEligibleSymbolRef(callLang, call.CalleeSymbol.Pkg, name):
-				addCallEdgeSuffixSkip(ctx, "unqualified_pkg")
-			default:
-				if suffixCandidatesByLang[callLang] == nil {
-					suffixCandidatesByLang[callLang] = make(map[string]struct{})
-				}
-				if suffixCallCandidatesByLang[callLang] == nil {
-					suffixCallCandidatesByLang[callLang] = make(map[string]struct{})
-				}
-				suffixCandidatesByLang[callLang][fqn] = struct{}{}
-				suffixCallCandidatesByLang[callLang][fqn] = struct{}{}
-			}
+			addCandidate(SymbolRef{Lang: callLang, Pkg: call.CalleeSymbol.Pkg, Name: name, Member: call.CalleeSymbol.Member}, suffixCallCandidatesByLang)
 		}
 
 		for _, tr := range summary.TypeRefs {
@@ -489,29 +475,7 @@ func (s *Service) buildCallEdgeRebuildCache(ctx context.Context, items []callEdg
 			if typeLang == "" {
 				typeLang = item.lang
 			}
-			fqn := normalizeSymbol(SymbolRef{Lang: typeLang, Pkg: tr.TypeSym.Pkg, Name: name})
-			if fqn == "" {
-				continue
-			}
-			if exactCandidatesByLang[typeLang] == nil {
-				exactCandidatesByLang[typeLang] = make(map[string]struct{})
-			}
-			exactCandidatesByLang[typeLang][fqn] = struct{}{}
-			switch {
-			case strings.TrimSpace(tr.TypeSym.Pkg) == "":
-				addCallEdgeSuffixSkip(ctx, "bare_name")
-			case !suffixEligibleSymbolRef(typeLang, tr.TypeSym.Pkg, name):
-				addCallEdgeSuffixSkip(ctx, "unqualified_pkg")
-			default:
-				if suffixCandidatesByLang[typeLang] == nil {
-					suffixCandidatesByLang[typeLang] = make(map[string]struct{})
-				}
-				if suffixTypeRefCandidatesByLang[typeLang] == nil {
-					suffixTypeRefCandidatesByLang[typeLang] = make(map[string]struct{})
-				}
-				suffixCandidatesByLang[typeLang][fqn] = struct{}{}
-				suffixTypeRefCandidatesByLang[typeLang][fqn] = struct{}{}
-			}
+			addCandidate(SymbolRef{Lang: typeLang, Pkg: tr.TypeSym.Pkg, Name: name}, suffixTypeRefCandidatesByLang)
 		}
 
 		for _, mr := range summary.MemberRefs {
@@ -524,30 +488,8 @@ func (s *Service) buildCallEdgeRebuildCache(ctx context.Context, items []callEdg
 				memberLang = item.lang
 			}
 			// MemberRefs reference class members by definition; Member=true makes
-			// normalizeSymbol use `::` so PHP method/static FQNs match the stored form.
-			fqn := normalizeSymbol(SymbolRef{Lang: memberLang, Pkg: mr.Sym.Pkg, Name: name, Member: true})
-			if fqn == "" {
-				continue
-			}
-			if exactCandidatesByLang[memberLang] == nil {
-				exactCandidatesByLang[memberLang] = make(map[string]struct{})
-			}
-			exactCandidatesByLang[memberLang][fqn] = struct{}{}
-			switch {
-			case strings.TrimSpace(mr.Sym.Pkg) == "":
-				addCallEdgeSuffixSkip(ctx, "bare_name")
-			case !suffixEligibleSymbolRef(memberLang, mr.Sym.Pkg, name):
-				addCallEdgeSuffixSkip(ctx, "unqualified_pkg")
-			default:
-				if suffixCandidatesByLang[memberLang] == nil {
-					suffixCandidatesByLang[memberLang] = make(map[string]struct{})
-				}
-				if suffixMemberCandidatesByLang[memberLang] == nil {
-					suffixMemberCandidatesByLang[memberLang] = make(map[string]struct{})
-				}
-				suffixCandidatesByLang[memberLang][fqn] = struct{}{}
-				suffixMemberCandidatesByLang[memberLang][fqn] = struct{}{}
-			}
+			// NormalizeSymbolRef use `::` so PHP method/static FQNs match the stored form.
+			addCandidate(SymbolRef{Lang: memberLang, Pkg: mr.Sym.Pkg, Name: name, Member: true}, suffixMemberCandidatesByLang)
 		}
 
 		for _, imp := range summary.Imports {
@@ -597,25 +539,13 @@ func (s *Service) buildCallEdgeRebuildCache(ctx context.Context, items []callEdg
 	}
 
 	totalFQNLookupStarted := time.Now()
+	var lookupFQNs func(context.Context, string, []string) (map[string][]string, error)
 	if exactResolver != nil {
-		for lang, fqnSet := range exactCandidatesByLang {
-			if len(fqnSet) == 0 {
-				continue
-			}
-			fqns := make([]string, 0, len(fqnSet))
-			for fqn := range fqnSet {
-				fqns = append(fqns, fqn)
-			}
-			sort.Strings(fqns)
-			idsByFQN, err := exactResolver.IntelAnchorIDsByExactFQNsAndLang(ctx, string(lang), fqns)
-			if err != nil {
-				continue
-			}
-			for fqn, ids := range idsByFQN {
-				cache.targetIDsByLangFQN[callEdgeCacheLangFQNKey(lang, fqn)] = append([]string(nil), ids...)
-			}
-		}
+		lookupFQNs = exactResolver.IntelAnchorIDsByExactFQNsAndLang
 	} else if resolver != nil {
+		lookupFQNs = resolver.IntelAnchorIDsByFQNsAndLang
+	}
+	if lookupFQNs != nil {
 		for lang, fqnSet := range exactCandidatesByLang {
 			if len(fqnSet) == 0 {
 				continue
@@ -625,7 +555,7 @@ func (s *Service) buildCallEdgeRebuildCache(ctx context.Context, items []callEdg
 				fqns = append(fqns, fqn)
 			}
 			sort.Strings(fqns)
-			idsByFQN, err := resolver.IntelAnchorIDsByFQNsAndLang(ctx, string(lang), fqns)
+			idsByFQN, err := lookupFQNs(ctx, string(lang), fqns)
 			if err != nil {
 				continue
 			}
@@ -844,7 +774,6 @@ func (s *Service) buildCallEdgesFromStoredRefsWithCache(ctx context.Context, ite
 	goMethodTargetsByKey := make(map[string][]string)
 	pyFallbackTargetsByKey := make(map[string][]string)
 	normalizedFQNKeys := make(map[string]string)
-	importKeys := make(map[string]string)
 
 	normalizedFQNKey := func(lang Lang, pkg, name string, member bool) string {
 		memberTag := "0"
@@ -856,19 +785,10 @@ func (s *Service) buildCallEdgesFromStoredRefsWithCache(ctx context.Context, ite
 			return cached
 		}
 		key := ""
-		if fqn := normalizeSymbol(SymbolRef{Lang: lang, Pkg: pkg, Name: name, Member: member}); fqn != "" {
+		if fqn := NormalizeSymbolRef(SymbolRef{Lang: lang, Pkg: pkg, Name: name, Member: member}); fqn != "" {
 			key = callEdgeCacheLangFQNKey(lang, fqn)
 		}
 		normalizedFQNKeys[rawKey] = key
-		return key
-	}
-	importKey := func(lang Lang, module string) string {
-		rawKey := strings.ToLower(string(lang)) + "|" + module
-		if cached, ok := importKeys[rawKey]; ok {
-			return cached
-		}
-		key := callEdgeCacheImportKey(lang, module)
-		importKeys[rawKey] = key
 		return key
 	}
 
@@ -971,7 +891,7 @@ func (s *Service) buildCallEdgesFromStoredRefsWithCache(ctx context.Context, ite
 		if module == "" {
 			continue
 		}
-		targetID := lookupImportTarget(importKey(item.lang, module))
+		targetID := lookupImportTarget(callEdgeCacheImportKey(item.lang, module))
 		if targetID == "" || targetID == moduleID {
 			continue
 		}
@@ -1154,14 +1074,12 @@ func (s *Service) buildCallEdgesFromStoredRefs(ctx context.Context, item callEdg
 	symRefs := sources.symbolRefsByPath[item.path]
 	impRefs := sources.importRefsByPath[item.path]
 	modDefs := sources.moduleDefsByPath[item.path]
-	anchors := []IntelAnchor(nil)
 	hasAuthoritativeInputs := false
 	runtimeSrc, hasRuntimeSource := sources.runtimeByPath[item.path]
 	if hasRuntimeSource {
 		symRefs = runtimeSrc.SymbolRefs
 		impRefs = runtimeSrc.ImportRefs
 		modDefs = runtimeSrc.ModuleDefs
-		anchors = runtimeSrc.IntelAnchors
 		hasAuthoritativeInputs = runtimeSrc.HasRebuildInputs
 	}
 	if len(symRefs) == 0 && len(impRefs) == 0 && len(modDefs) == 0 && !hasAuthoritativeInputs {
@@ -1188,22 +1106,9 @@ func (s *Service) buildCallEdgesFromStoredRefs(ctx context.Context, item callEdg
 		indexingperf.AddCount(ctx, indexingperf.CalledgeStoredPaths, 1)
 	}
 	intelPath := string(paths.NormalizeCode(item.path))
-	if len(anchors) == 0 {
-		anchors = append([]IntelAnchor(nil), sources.anchorsByPath[intelPath]...)
-	}
 	summary := summaryFromRefs(item.lang, intelPath, symRefs, impRefs, modDefs)
-	if sources.cache != nil {
-		buildStarted := time.Now()
-		edges := s.buildCallEdgesFromStoredRefsWithCache(ctx, item, summary, sources.cache)
-		indexingperf.ObserveLatency(ctx, indexingperf.CalledgeEdgeBuild, time.Since(buildStarted))
-		return edges, false, nil
-	}
 	buildStarted := time.Now()
-	var edges []IntelEdge
-	edges = append(edges, s.buildIntelCallEdges(ctx, item.lang, intelPath, summary, anchors)...)
-	edges = append(edges, s.buildIntelImportEdges(ctx, item.lang, intelPath, summary, anchors)...)
-	edges = append(edges, s.buildIntelTypeRefEdges(ctx, item.lang, intelPath, summary, anchors)...)
-	edges = append(edges, s.buildIntelMemberRefEdges(ctx, item.lang, intelPath, summary, anchors)...)
+	edges := s.buildCallEdgesFromStoredRefsWithCache(ctx, item, summary, sources.cache)
 	indexingperf.ObserveLatency(ctx, indexingperf.CalledgeEdgeBuild, time.Since(buildStarted))
 	return edges, false, nil
 }

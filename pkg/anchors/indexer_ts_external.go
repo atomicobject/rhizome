@@ -100,6 +100,9 @@ func appendTSCJSBindingRefs(root *sitter.Node, content []byte, currentPkg string
 	byLocal := make(map[string]tsExternalBinding)
 	for _, binding := range bindings {
 		if strings.HasPrefix(string(binding.kind), "cjs_") && binding.local != "" {
+			if binding.imported == "" {
+				binding.imported = binding.local
+			}
 			byLocal[binding.local] = binding
 		}
 	}
@@ -108,22 +111,14 @@ func appendTSCJSBindingRefs(root *sitter.Node, content []byte, currentPkg string
 		if !ok || call.CalleeSymbol.Pkg != currentPkg {
 			continue
 		}
-		name := binding.imported
-		if name == "" {
-			name = binding.local
-		}
-		summary.Calls = append(summary.Calls, CallSite{File: call.File, OwnerFQN: call.OwnerFQN, CalleeSymbol: SymbolRef{Lang: LangTS, Pkg: binding.module, Name: name}})
+		summary.Calls = append(summary.Calls, CallSite{File: call.File, OwnerFQN: call.OwnerFQN, CalleeSymbol: SymbolRef{Lang: LangTS, Pkg: binding.module, Name: binding.imported}})
 	}
 	for _, typeRef := range append([]TypeRef(nil), summary.TypeRefs...) {
 		binding, ok := byLocal[typeRef.TypeSym.Name]
 		if !ok || typeRef.TypeSym.Pkg != currentPkg {
 			continue
 		}
-		name := binding.imported
-		if name == "" {
-			name = binding.local
-		}
-		summary.TypeRefs = append(summary.TypeRefs, TypeRef{File: typeRef.File, OwnerFQN: typeRef.OwnerFQN, TypeSym: SymbolRef{Lang: LangTS, Pkg: binding.module, Name: name}})
+		summary.TypeRefs = append(summary.TypeRefs, TypeRef{File: typeRef.File, OwnerFQN: typeRef.OwnerFQN, TypeSym: SymbolRef{Lang: LangTS, Pkg: binding.module, Name: binding.imported}})
 	}
 	var walk func(*sitter.Node)
 	walk = func(node *sitter.Node) {
@@ -134,9 +129,6 @@ func appendTSCJSBindingRefs(root *sitter.Node, content []byte, currentPkg string
 			callee := node.ChildByFieldName("function")
 			if node.Kind() == "new_expression" {
 				callee = node.ChildByFieldName("constructor")
-				if callee == nil {
-					callee = node.ChildByFieldName("function")
-				}
 			}
 			callee = tsUnwrapExpr(callee)
 			if callee != nil && callee.Kind() == "member_expression" {

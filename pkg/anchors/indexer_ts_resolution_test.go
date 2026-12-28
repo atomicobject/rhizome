@@ -281,7 +281,7 @@ func TestTSIndexer_WorkspacePackageImportPreservesSourceFQN(t *testing.T) {
 	appContent := []byte(`import { createDb } from "@acme/db"; export const db = createDb();`)
 	writeTSResolverFixture(t, root, "apps/api/src/main.ts", string(appContent))
 
-	summary, err := NewTSIndexerWithRoot(root).IndexFile(appContent, codeRefFromRoot(t, root, appPath))
+	summary, err := NewTSIndexerWithRoot(root).IndexFile(appContent, codeRef(t, root, appPath))
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -1,5 +1,4 @@
 //go:build cgo
-// +build cgo
 
 package codeanchor
 
@@ -10,18 +9,8 @@ import (
 	"path/filepath"
 	"testing"
 
-	"github.com/atomicobject/rhizome/pkg/paths"
 	"github.com/stretchr/testify/require"
 )
-
-func csCodeRef(t *testing.T, root, absPath string) paths.CodePathRef {
-	t.Helper()
-	rootPaths, err := paths.NewVaultPaths(root)
-	require.NoError(t, err)
-	rel, err := rootPaths.RelCodeStrict(absPath)
-	require.NoError(t, err)
-	return paths.CodePathRef{Rel: rel, Abs: paths.ResolveSymlinks(absPath)}
-}
 
 func TestCSharpIndexer_SymbolsCallsAndSupers(t *testing.T) {
 	t.Parallel()
@@ -43,7 +32,7 @@ namespace Foo.Bar {
 	require.NotNil(t, idx)
 
 	absPath := filepath.Join(root, "csharp", "SyncClient.cs")
-	summary, err := idx.IndexFile(content, csCodeRef(t, root, absPath))
+	summary, err := idx.IndexFile(content, codeRef(t, root, absPath))
 	require.NoError(t, err)
 	t.Logf("symbols=%v calls=%v supers=%v annotations=%v", summary.Symbols, summary.Calls, summary.Supers, summary.Annotations)
 
@@ -97,7 +86,7 @@ namespace Polyglot.Todo.Worker {
 	prevWriter := log.Writer()
 	log.SetOutput(&buf)
 	defer log.SetOutput(prevWriter)
-	summary, err := idx.IndexFile(content, csCodeRef(t, root, absPath))
+	summary, err := idx.IndexFile(content, codeRef(t, root, absPath))
 	require.NoError(t, err)
 	require.Equal(t, ParseOK, summary.ParseStatus)
 	require.NotContains(t, buf.String(), "[csharp index]")
@@ -129,7 +118,7 @@ public class WorkItem {
 	require.NotNil(t, idx)
 
 	absPath := filepath.Join(root, "csharp", "WorkItem.cs")
-	summary, err := idx.IndexFile(content, csCodeRef(t, root, absPath))
+	summary, err := idx.IndexFile(content, codeRef(t, root, absPath))
 	require.NoError(t, err)
 	require.Equal(t, ParseOK, summary.ParseStatus)
 	require.Contains(t, summary.Symbols, Symbol{
@@ -199,7 +188,7 @@ public class Worker {
 	require.NotNil(t, idx)
 
 	absPath := filepath.Join(root, "csharp", "Worker.cs")
-	summary, err := idx.IndexFile(content, csCodeRef(t, root, absPath))
+	summary, err := idx.IndexFile(content, codeRef(t, root, absPath))
 	require.NoError(t, err)
 	require.Equal(t, ParseOK, summary.ParseStatus)
 	require.Len(t, summary.Symbols, 2)
@@ -250,7 +239,7 @@ public class Worker {
 	require.NotNil(t, idx)
 
 	absPath := filepath.Join(root, "csharp", "Worker.cs")
-	summary, err := idx.IndexFile(content, csCodeRef(t, root, absPath))
+	summary, err := idx.IndexFile(content, codeRef(t, root, absPath))
 	require.NoError(t, err)
 	require.Equal(t, ParseRecovered, summary.ParseStatus)
 	require.Len(t, summary.Symbols, 6)
@@ -296,7 +285,7 @@ public class Worker {
 	require.NotNil(t, idx)
 
 	absPath := filepath.Join(root, "csharp", "Worker.cs")
-	summary, err := idx.IndexFile(content, csCodeRef(t, root, absPath))
+	summary, err := idx.IndexFile(content, codeRef(t, root, absPath))
 	require.NoError(t, err)
 	require.Equal(t, ParseRecovered, summary.ParseStatus)
 	require.Len(t, summary.Symbols, 2)
@@ -333,7 +322,7 @@ public class Request {
 	require.NotNil(t, idx)
 
 	absPath := filepath.Join(root, "csharp", "Worker.cs")
-	summary, err := idx.IndexFile(content, csCodeRef(t, root, absPath))
+	summary, err := idx.IndexFile(content, codeRef(t, root, absPath))
 	require.NoError(t, err)
 	require.Equal(t, ParseRecovered, summary.ParseStatus)
 	require.Contains(t, summary.Calls, CallSite{
@@ -381,7 +370,7 @@ public class Worker {
 	require.NotNil(t, idx)
 
 	absPath := filepath.Join(root, "csharp", "Worker.cs")
-	summary, err := idx.IndexFile(content, csCodeRef(t, root, absPath))
+	summary, err := idx.IndexFile(content, codeRef(t, root, absPath))
 	require.NoError(t, err)
 	require.Equal(t, ParseRecovered, summary.ParseStatus)
 	require.Contains(t, summary.Calls, CallSite{
@@ -431,7 +420,7 @@ public class Worker : BaseWorker, IDisposable {
 	idx := NewCSharpIndexerWithRoot(root)
 
 	absPath := filepath.Join(root, "csharp", "Worker.cs")
-	summary, err := idx.IndexFile(content, csCodeRef(t, root, absPath))
+	summary, err := idx.IndexFile(content, codeRef(t, root, absPath))
 	require.NoError(t, err)
 	require.Equal(t, ParseOK, summary.ParseStatus)
 
@@ -502,7 +491,7 @@ public class Worker {
 	idx := NewCSharpIndexerWithRoot(root)
 
 	absPath := filepath.Join(root, "csharp", "Worker.cs")
-	summary, err := idx.IndexFile(content, csCodeRef(t, root, absPath))
+	summary, err := idx.IndexFile(content, codeRef(t, root, absPath))
 	require.NoError(t, err)
 	require.Equal(t, ParseOK, summary.ParseStatus)
 
@@ -537,7 +526,7 @@ public class UserHandler {
 	idx := NewCSharpIndexerWithRoot(root)
 
 	absPath := filepath.Join(root, "csharp", "UserHandler.cs")
-	summary, err := idx.IndexFile(content, csCodeRef(t, root, absPath))
+	summary, err := idx.IndexFile(content, codeRef(t, root, absPath))
 	require.NoError(t, err)
 	require.Equal(t, ParseOK, summary.ParseStatus)
 	require.Contains(t, summary.Imports, ImportEdge{Module: "Polyglot.Todo.Models"})
@@ -572,7 +561,7 @@ public class UserHandler {
 	idx := NewCSharpIndexerWithRoot(root)
 
 	absPath := filepath.Join(root, "csharp", "UserHandler.cs")
-	summary, err := idx.IndexFile(content, csCodeRef(t, root, absPath))
+	summary, err := idx.IndexFile(content, codeRef(t, root, absPath))
 	require.NoError(t, err)
 	require.Equal(t, ParseOK, summary.ParseStatus)
 
@@ -620,7 +609,7 @@ public class TypedWorker {
 `)
 	root := t.TempDir()
 	idx := NewCSharpIndexerWithRoot(root)
-	summary, err := idx.IndexFile(content, csCodeRef(t, root, filepath.Join(root, "csharp", "TypedWorker.cs")))
+	summary, err := idx.IndexFile(content, codeRef(t, root, filepath.Join(root, "csharp", "TypedWorker.cs")))
 	require.NoError(t, err)
 
 	want := CallSite{
@@ -666,7 +655,7 @@ public class Worker {
 	idx := NewCSharpIndexerWithRoot(root)
 
 	absPath := filepath.Join(root, "csharp", "Worker.cs")
-	summary, err := idx.IndexFile(content, csCodeRef(t, root, absPath))
+	summary, err := idx.IndexFile(content, codeRef(t, root, absPath))
 	require.NoError(t, err)
 	require.Equal(t, ParseOK, summary.ParseStatus)
 
@@ -699,7 +688,7 @@ public partial class Snapshot {
 	idx := NewCSharpIndexerWithRoot(root)
 
 	absPath := filepath.Join(root, "csharp", "Snapshot.Designer.cs")
-	summary, err := idx.IndexFile(content, csCodeRef(t, root, absPath))
+	summary, err := idx.IndexFile(content, codeRef(t, root, absPath))
 	require.NoError(t, err)
 	require.Equal(t, ParseOK, summary.ParseStatus)
 	require.Contains(t, summary.Symbols, Symbol{
@@ -748,7 +737,7 @@ public class Worker {
 	idx := NewCSharpIndexerWithRoot(root)
 
 	absPath := filepath.Join(root, "csharp", "Worker.cs")
-	summary, err := idx.IndexFile(content, csCodeRef(t, root, absPath))
+	summary, err := idx.IndexFile(content, codeRef(t, root, absPath))
 	require.NoError(t, err)
 	require.Equal(t, ParseOK, summary.ParseStatus)
 	require.Contains(t, summary.MemberRefs, MemberRef{
@@ -778,7 +767,7 @@ public class Worker {
 	idx := NewCSharpIndexerWithRoot(root)
 
 	absPath := filepath.Join(root, "csharp", "Worker.cs")
-	summary, err := idx.IndexFile(content, csCodeRef(t, root, absPath))
+	summary, err := idx.IndexFile(content, codeRef(t, root, absPath))
 	require.NoError(t, err)
 	require.Empty(t, summary.MemberRefs)
 }
@@ -802,7 +791,7 @@ public static class Worker {
 	idx := NewCSharpIndexerWithRoot(root)
 
 	absPath := filepath.Join(root, "csharp", "Worker.cs")
-	summary, err := idx.IndexFile(content, csCodeRef(t, root, absPath))
+	summary, err := idx.IndexFile(content, codeRef(t, root, absPath))
 	require.NoError(t, err)
 	require.Equal(t, []MemberRef{{
 		File:     "csharp/Worker.cs",
@@ -845,7 +834,7 @@ public class Worker {
 	idx := NewCSharpIndexerWithRoot(root)
 
 	absPath := filepath.Join(root, "Worker.cs")
-	summary, err := idx.IndexFile(content, csCodeRef(t, root, absPath))
+	summary, err := idx.IndexFile(content, codeRef(t, root, absPath))
 	require.NoError(t, err)
 	require.Contains(t, summary.TypeRefs, TypeRef{
 		File:     "Worker.cs",

@@ -363,19 +363,11 @@ type Task struct {
 
 func TestGoIndexer_ReverseIndexFallbacks_MethodNames(t *testing.T) {
 	t.Parallel()
-	idx := &GoIndexer{}
-	deltas := DefDeltas{
-		AddedSymbols: []SymbolRef{
-			{Lang: LangGo, Pkg: "github.com/example/project.Foo", Name: "Do"},
-			{Lang: LangGo, Pkg: "github.com/example/project", Name: "TopLevel"},
-		},
-	}
-	fallbacks := idx.ReverseIndexFallbacks(deltas)
-
-	var names []string
-	for _, fb := range fallbacks {
-		names = append(names, fb.Ref.Name)
-	}
-	require.Contains(t, names, "Do")
-	require.NotContains(t, names, "TopLevel")
+	var idx GoIndexer
+	got := idx.ReverseIndexFallbacks(DefDeltas{AddedSymbols: []SymbolRef{
+		{Lang: LangGo, Pkg: "github.com/example/project.Foo", Name: "Do"},
+		{Lang: LangGo, Pkg: "github.com/example/project", Name: "TopLevel"},
+	}})
+	require.Len(t, got, 1)
+	require.Equal(t, SymbolRef{Lang: LangGo, Name: "Do"}, got[0].Ref)
 }

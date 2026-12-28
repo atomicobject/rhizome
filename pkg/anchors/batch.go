@@ -86,7 +86,7 @@ func (s *Service) buildCodeIndexWork(ctx context.Context, lang Lang, ref paths.C
 	}
 	newHash := hashBytes(content)
 	batchIndexing := isBatchIndexing(ctx)
-	if !isForceReindex(ctx) {
+	if !IsForceReindex(ctx) {
 		hashCheckStarted := time.Now()
 		if prevHash, prevVersion, prevStatus, ok, _ := s.store.FileHash(ctx, relPath); ok && prevHash == newHash && prevVersion == IndexerVersion && prevStatus.TrustedForIndexing() {
 			indexingperf.ObserveLatency(ctx, indexingperf.CodeindexHashcheck, time.Since(hashCheckStarted))

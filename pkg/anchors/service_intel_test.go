@@ -3,14 +3,12 @@
 package codeanchor_test
 
 import (
-	"bytes"
 	"context"
 	"database/sql"
 	"errors"
 	"fmt"
 	"github.com/atomicobject/rhizome/internal/testkit"
 	"github.com/atomicobject/rhizome/pkg/testutil/sqlitefixture"
-	"log"
 	"os"
 	"path/filepath"
 	"sync/atomic"
@@ -592,12 +590,7 @@ func TestService_RebuildCallEdgesForPaths_UsesRuntimeRefsForTouchedPaths(t *test
 
 	svc.NoteRuntimeCodeIndexWorks([]codeanchor.CodeIndexWork{*work})
 	require.NoError(t, store.UpsertIntelCallEdgesForPath(ctx, string(paths.NormalizeCode(callerRel)), nil))
-	var logOutput bytes.Buffer
-	prevWriter := log.Writer()
-	log.SetOutput(&logOutput)
-	defer log.SetOutput(prevWriter)
 	require.NoError(t, svc.RebuildCallEdgesForPaths(ctx, []string{callerRel}))
-	require.NotContains(t, logOutput.String(), "RebuildCallEdgesForPaths:")
 
 	pathsByCallee, err := store.CallFilesByCallee(ctx, &codeanchor.SymbolRef{
 		Lang: codeanchor.LangPy,
@@ -1486,12 +1479,7 @@ func TestService_RebuildAllCallEdgesFromRefsWithoutReparse(t *testing.T) {
 	require.NoError(t, os.Remove(calleePath))
 	require.NoError(t, os.Remove(callerPath))
 
-	var logOutput bytes.Buffer
-	prevWriter := log.Writer()
-	log.SetOutput(&logOutput)
-	defer log.SetOutput(prevWriter)
 	require.NoError(t, svc.RebuildAllCallEdges(ctx))
-	require.NotContains(t, logOutput.String(), "RebuildAllCallEdges:")
 
 	pathsByCallee, err := store.CallFilesByCallee(ctx, &codeanchor.SymbolRef{
 		Lang: codeanchor.LangPy,

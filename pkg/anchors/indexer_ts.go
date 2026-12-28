@@ -17,6 +17,7 @@ import (
 	"strings"
 	"sync"
 	"unicode"
+	"unicode/utf8"
 
 	"github.com/atomicobject/rhizome/pkg/codefile"
 	"github.com/atomicobject/rhizome/pkg/paths"
@@ -249,15 +250,13 @@ func (t *TSIndexer) IndexFile(content []byte, ref paths.CodePathRef) (FileSummar
 		}
 
 		switch n.Kind() {
-		case "export_statement", "export_default_declaration":
+		case "export_statement":
 			if !inTopLevel {
 				break
 			}
-			if n.Kind() == "export_statement" {
-				summary.Symbols = append(summary.Symbols, t.extractTSReExportSymbols(n, content, currentPkg, filePath)...)
-				if !strings.HasPrefix(nodeText(n, content), "export default") {
-					break
-				}
+			summary.Symbols = append(summary.Symbols, t.extractTSReExportSymbols(n, content, currentPkg, filePath)...)
+			if !strings.HasPrefix(nodeText(n, content), "export default") {
+				break
 			}
 			// Default imports resolve to the file-base alias, independently of the
 			// declaration's name. The normal child walk retains declaration metadata.
@@ -465,7 +464,7 @@ func (t *TSIndexer) extractTopLevelObjectLiteralMethods(obj *sitter.Node, conten
 
 		switch child.Kind() {
 		case "pair":
-			name = tsObjectLiteralPropertyName(child.ChildByFieldName("key"), content)
+			name = tsStableBindingName(child.ChildByFieldName("key"), content)
 			fn = child.ChildByFieldName("value")
 			if fn == nil {
 				continue
@@ -481,7 +480,7 @@ func (t *TSIndexer) extractTopLevelObjectLiteralMethods(obj *sitter.Node, conten
 				continue
 			}
 		case "method_definition":
-			name = tsObjectLiteralPropertyName(child.ChildByFieldName("name"), content)
+			name = tsStableBindingName(child.ChildByFieldName("name"), content)
 			fn = child
 		default:
 			continue
@@ -505,28 +504,19 @@ func (t *TSIndexer) extractTopLevelObjectLiteralMethods(obj *sitter.Node, conten
 	return symbols, typeRefs
 }
 
-func tsObjectLiteralPropertyName(n *sitter.Node, content []byte) string {
+func tsStableBindingName(n *sitter.Node, content []byte) string {
 	if n == nil {
 		return ""
 	}
 	name := nodeText(n, content)
 	name = strings.Trim(name, `"'`)
-	if name == "" {
+	if !isTSStableName(name) {
 		return ""
-	}
-	for _, r := range name {
-		if !(unicode.IsLetter(r) || unicode.IsDigit(r) || r == '_' || r == '$') {
-			return ""
-		}
 	}
 	return name
 }
 
-func tsStableBindingName(n *sitter.Node, content []byte) string {
-	return tsObjectLiteralPropertyName(n, content)
-}
-
-func tsSpan(n *sitter.Node) (sb, eb, sl, el int64) {
+func nodeSpan(n *sitter.Node) (sb, eb, sl, el int64) {
 	if n == nil {
 		return 0, 0, 0, 0
 	}
@@ -643,11 +633,7 @@ func fillTSSymbolMeta(sym *Symbol, decl *sitter.Node, content []byte) {
 	if sym == nil || decl == nil {
 		return
 	}
-	sb, eb, sl, el := tsSpan(decl)
-	sym.StartByte = sb
-	sym.EndByte = eb
-	sym.StartLine = sl
-	sym.EndLine = el
+	sym.StartByte, sym.EndByte, sym.StartLine, sym.EndLine = nodeSpan(decl)
 
 	sym.Signature = tsSignature(content, int(decl.StartByte()), int(decl.EndByte()))
 	sym.DocComment = tsLeadingJSDoc(content, int(decl.StartByte()))
@@ -725,9 +711,6 @@ func (t *TSIndexer) callSitesFromCallExpr(n *sitter.Node, content []byte, curren
 
 func (t *TSIndexer) callSiteFromNewExpr(n *sitter.Node, content []byte, currentPkg string, imports tsImportBindings) *CallSite {
 	ctor := n.ChildByFieldName("constructor")
-	if ctor == nil {
-		ctor = n.ChildByFieldName("function")
-	}
 	if ctor == nil {
 		return nil
 	}
@@ -839,15 +822,6 @@ func (t *TSIndexer) extractFunctionTypeRefs(n *sitter.Node, content []byte, curr
 
 	// Extract from return type.
 	retType := n.ChildByFieldName("return_type")
-	if retType == nil {
-		for i := uint(0); i < n.NamedChildCount(); i++ {
-			child := n.NamedChild(i)
-			if child != nil && child.Kind() == "type_annotation" {
-				retType = child
-				break
-			}
-		}
-	}
 	if retType != nil {
 		t.appendTypeRefsFromNode(&out, seen, retType, content, currentPkg, ownerFQN, filePath, imports)
 	}
@@ -877,20 +851,12 @@ func (t *TSIndexer) appendTypeRefsFromNode(out *[]TypeRef, seen map[string]struc
 			for i := uint(0); i < argsNode.NamedChildCount(); i++ {
 				t.appendTypeRefsFromNode(out, seen, argsNode.NamedChild(i), content, currentPkg, ownerFQN, filePath, imports)
 			}
-			return
-		}
-		for i := uint(0); i < node.NamedChildCount(); i++ {
-			child := node.NamedChild(i)
-			if child == nil || child == node.ChildByFieldName("name") {
-				continue
-			}
-			t.appendTypeRefsFromNode(out, seen, child, content, currentPkg, ownerFQN, filePath, imports)
 		}
 		return
 	}
 
 	if ref, ok := t.resolveTSTypeSymbol(node, content, currentPkg, imports); ok {
-		fqn := normalizeSymbol(ref)
+		fqn := NormalizeSymbolRef(ref)
 		if fqn == "" {
 			return
 		}
@@ -1002,8 +968,6 @@ func tsShouldEmitMemberRef(n *sitter.Node) bool {
 		return parent.ChildByFieldName("constructor") != n && parent.ChildByFieldName("function") != n
 	case "member_expression":
 		return parent.ChildByFieldName("object") != n
-	case "optional_chain":
-		return parent.ChildByFieldName("expression") != n
 	case "jsx_member_expression":
 		return false
 	default:
@@ -1015,10 +979,6 @@ func tsUnwrapExpr(node *sitter.Node) *sitter.Node {
 	for node != nil {
 		switch node.Kind() {
 		case "optional_chain", "parenthesized_expression", "non_null_expression", "as_expression", "type_assertion", "satisfies_expression":
-			if expr := node.ChildByFieldName("expression"); expr != nil {
-				node = expr
-				continue
-			}
 			if node.NamedChildCount() > 0 {
 				node = node.NamedChild(0)
 				continue
@@ -1127,7 +1087,7 @@ func (t *TSIndexer) extractTSSupers(n *sitter.Node, content []byte, currentPkg, 
 		case "generic_type":
 			if nameNode := node.ChildByFieldName("name"); nameNode != nil {
 				if ref, ok := t.resolveTSTypeSymbol(nameNode, content, currentPkg, imports); ok {
-					parentFQN := normalizeSymbol(ref)
+					parentFQN := NormalizeSymbolRef(ref)
 					if parentFQN != "" {
 						if _, exists := seen[parentFQN]; !exists {
 							seen[parentFQN] = struct{}{}
@@ -1139,7 +1099,7 @@ func (t *TSIndexer) extractTSSupers(n *sitter.Node, content []byte, currentPkg, 
 			return
 		case "type_identifier", "nested_type_identifier", "identifier":
 			if ref, ok := t.resolveTSTypeSymbol(node, content, currentPkg, imports); ok {
-				parentFQN := normalizeSymbol(ref)
+				parentFQN := NormalizeSymbolRef(ref)
 				if parentFQN != "" {
 					if _, exists := seen[parentFQN]; !exists {
 						seen[parentFQN] = struct{}{}
@@ -1210,7 +1170,7 @@ func (t *TSIndexer) extractTSReExportSymbols(n *sitter.Node, content []byte, cur
 		symbol := Symbol{Lang: LangTS, Kind: SymField, File: filePath, Pkg: currentPkg, Name: name}
 		if targetLocal {
 			if ref, ok := t.resolveTSBarrelExport(target, importedName); ok {
-				symbol.Signature = "re-export from " + normalizeSymbol(ref)
+				symbol.Signature = "re-export from " + NormalizeSymbolRef(ref)
 			}
 		}
 		out = append(out, symbol)
@@ -1268,15 +1228,8 @@ func isJSXComponentName(name string) bool {
 	if name == "" {
 		return false
 	}
-	r, _ := utf8FirstRune(name)
+	r, _ := utf8.DecodeRuneInString(name)
 	return unicode.IsUpper(r)
-}
-
-func utf8FirstRune(s string) (rune, int) {
-	for _, r := range s {
-		return r, 1
-	}
-	return 0, 0
 }
 
 func trimStringLiteral(s string) string {
@@ -1300,10 +1253,6 @@ func (t *TSIndexer) modulePkgAndDefaultName(module, target string, local bool) (
 		return pkg, defaultName
 	}
 	// Unresolved bare modules keep their import specifier as pkg.
-	if !(strings.HasPrefix(module, ".") || strings.HasPrefix(module, "/")) {
-		return module, ""
-	}
-
 	return module, ""
 }
 

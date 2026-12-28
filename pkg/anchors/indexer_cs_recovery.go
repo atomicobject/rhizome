@@ -9,25 +9,6 @@ import (
 	sitter "github.com/tree-sitter/go-tree-sitter"
 )
 
-type transformedSourceMap struct {
-	lineOffsets []int64
-}
-
-func newIdentitySourceMap() transformedSourceMap {
-	return transformedSourceMap{}
-}
-
-func (m transformedSourceMap) OriginalLine(line int64) int64 {
-	if len(m.lineOffsets) == 0 || line <= 0 {
-		return line
-	}
-	idx := int(line - 1)
-	if idx < 0 || idx >= len(m.lineOffsets) {
-		return line
-	}
-	return line + m.lineOffsets[idx]
-}
-
 type byteSpan struct {
 	start int
 	end   int
@@ -166,9 +147,9 @@ type rewritePatch struct {
 	replacement string
 }
 
-func rewriteCollectionExpressions(content []byte, errorSpans []byteSpan) ([]byte, transformedSourceMap, bool) {
+func rewriteCollectionExpressions(content []byte, errorSpans []byteSpan) ([]byte, bool) {
 	if len(errorSpans) == 0 {
-		return content, newIdentitySourceMap(), false
+		return content, false
 	}
 	src := string(content)
 	var patches []rewritePatch
@@ -200,7 +181,7 @@ func rewriteCollectionExpressions(content []byte, errorSpans []byteSpan) ([]byte
 		i = end
 	}
 	if !changed {
-		return content, newIdentitySourceMap(), false
+		return content, false
 	}
 	var out strings.Builder
 	last := 0
@@ -210,10 +191,10 @@ func rewriteCollectionExpressions(content []byte, errorSpans []byteSpan) ([]byte
 		last = patch.end
 	}
 	out.WriteString(src[last:])
-	return []byte(out.String()), newIdentitySourceMap(), true
+	return []byte(out.String()), true
 }
 
-func mergeCSharpSummaries(primary, recovered FileSummary, mapper transformedSourceMap) FileSummary {
+func mergeCSharpSummaries(primary, recovered FileSummary) FileSummary {
 	out := primary
 	importSeen := make(map[string]struct{}, len(primary.Imports))
 	for _, imp := range out.Imports {
@@ -236,8 +217,6 @@ func mergeCSharpSummaries(primary, recovered FileSummary, mapper transformedSour
 		symSeen[csharpSymbolKey(sym)] = struct{}{}
 	}
 	for _, sym := range recovered.Symbols {
-		sym.StartLine = mapper.OriginalLine(sym.StartLine)
-		sym.EndLine = mapper.OriginalLine(sym.EndLine)
 		key := csharpSymbolKey(sym)
 		if _, ok := symSeen[key]; ok {
 			continue
