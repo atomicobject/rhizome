@@ -31,7 +31,7 @@ func TestExecute_ValidationSnapshotPerRequest(t *testing.T) {
 			{Check: "identifiers", Outcome: semdb.ValidationCheckOutcomeCompleted},
 		},
 		Diagnostics: []semdb.ValidationDiagnostic{
-			{IssueKey: "broken:1", Check: "broken_links", Code: "broken", AffectedNotePaths: []string{"a.md"}},
+			{IssueKey: "broken:1", Check: "broken_links", Code: "broken", AffectedNotePaths: []string{"notes/people/alice.md"}},
 		},
 	}
 	publishQueryValidationSnapshot(t, env.store, snapshot)
@@ -51,8 +51,9 @@ func TestExecute_ValidationSnapshotPerRequest(t *testing.T) {
 	prepared, errs := Prepare(env.execSchema, `{
 		validation { generation publishedGeneration issueCount selectedChecks }
 		clean: validation(scopeKind: "note", scopeKey: "b.md") { generation publishedGeneration issueCount checks { issueCount } }
-		links: validation(check: "broken-links", scopeKind: "note", scopeKey: "a.md") { generation publishedGeneration issueCount checks { issues { issueKey } } }
+		links: validation(check: "broken-links", scopeKind: "note", scopeKey: "notes/people/alice.md") { generation publishedGeneration issueCount checks { issues { issueKey } } }
 		again: validation { generation publishedGeneration issueCount selectedChecks }
+		person(first: 1) { issueCount }
 	}`)
 	require.Empty(t, errs)
 	for i, issueKey := range []string{"broken:1", "broken:2"} {
@@ -68,6 +69,7 @@ func TestExecute_ValidationSnapshotPerRequest(t *testing.T) {
 		want := int(first.Snapshot.Generation) + i
 		require.Equal(t, []any{want, want, want, want}, generations)
 		require.Equal(t, int32(i+1), store.reads.Load())
+		require.Equal(t, []any{map[string]any{"issueCount": 1}}, result.Data["person"])
 		require.Equal(t, result.Data["validation"], result.Data["again"])
 		require.Equal(t, []any{"broken_links", "identifiers"}, result.Data["validation"].(map[string]any)["selectedChecks"])
 		clean := result.Data["clean"].(map[string]any)
