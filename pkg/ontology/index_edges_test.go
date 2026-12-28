@@ -251,13 +251,16 @@ type ActionItem implements Section @node(locator: EMBEDDED) @source(shape: CHECK
   assignee:: [Idris](people/Idris.md)
 - [ ] Ordinary checkbox
   assignee:: [[people/Other]]
+- [ ] Two assignees #action-item
+  assignee:: [[people/Missing]]
+  assignee:: [[people/Other]]
 `)
 
 	schema, err := ontoschema.LoadSchema(root)
 	require.NoError(t, err)
 	result, err := buildIndexFromCanonicalSourcesForTest(t, t.Context(), obsidian.VaultDefinition{Path: root}, &obsidian.Note{}, schema, "notes-hash")
 	require.NoError(t, err)
-	require.Len(t, result.ValidationIssues, 2)
+	require.Len(t, result.ValidationIssues, 3)
 	for _, issue := range result.ValidationIssues {
 		require.Equal(t, "Outreach.md", issue.NotePath)
 		require.Equal(t, "ActionItem", issue.TypeName)
@@ -265,7 +268,9 @@ type ActionItem implements Section @node(locator: EMBEDDED) @source(shape: CHECK
 		require.NotEmpty(t, issue.NodeID)
 		require.NotEmpty(t, issue.NodeRef)
 	}
-	missing, wrong := result.ValidationIssues[0], result.ValidationIssues[1]
+	shape, missing, wrong := result.ValidationIssues[0], result.ValidationIssues[1], result.ValidationIssues[2]
+	require.Equal(t, "field_shape_mismatch", shape.Code)
+	require.Equal(t, 10, shape.Line)
 	require.Equal(t, "link_target_missing", missing.Code)
 	require.Equal(t, 2, missing.Line)
 	require.Equal(t, "[[people/Missing]]", missing.LinkTarget)
