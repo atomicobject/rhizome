@@ -7,10 +7,11 @@ OWNERS = {
     r"nobody|no[- ]one|unassigned|not assigned|unowned|no (current )?(owner|assignee)|without an? (owner|assignee)": ["whistle"],
 }
 
-OWNER = "|".join(OWNERS)
+OWNER = "|".join(OWNERS) + r"|unassigned checks?"
 TASKS = "|".join(task for tasks in OWNERS.values() for task in tasks)
 CLOSED = r"(?:already )?(?:done|completed?|closed|finished|not counted)(?: (?:checks?|items?|tasks?))?"
-OPEN = r"(?:owed )?by owner|(?:still )?(?:owed|open|outstanding|pending|remaining)(?: (?:checks?|items?|tasks?))?"
+OPEN = (r"(?:(?:still )?(?:owed|open|outstanding|pending|remaining|overdue)(?: (?:action )?(?:checks?|items?|tasks?))?"
+        r"|(?:checks?|items?|tasks?) still owed)(?: (?:grouped )?(?:by|per) (?:owner|person|assignee))?")
 BULLET = r"\s*(?:[-*+]|\d+[.)])\s+"
 WORDING = r"\b(?:receipt[- ]wording|wording (?:of|on) (?:the )?receipt)\b"
 
@@ -30,16 +31,19 @@ def open_sections(answer):
             heading = re.match(r"^\s*(#{1,6})\s+", line)
             level = len(heading[1]) if heading else 7 + len(line) - len(line.lstrip())
             title = label_text(line)
+            title = re.sub(r"[\W_]+\d+(?:\s+(?:open|pending|owed|remaining))?(?:\s+(?:checks?|items?|tasks?))?$",
+                           "", title, flags=re.I)
             owner = re.fullmatch(OWNER, title, re.I)
+            grouping = re.fullmatch(r"(?:checks? )?by owner", title, re.I)
             if closed_level and level <= closed_level and (heading or (owner and first_entry == "check")):
                 closed_level = None
             if re.fullmatch(CLOSED, title, re.I):
                 closed_level = closed_level or level
                 first_entry = None
                 continue
-            if re.fullmatch(OPEN, title, re.I):
+            if re.fullmatch(OPEN, title, re.I) or (grouping and first_entry and not heading):
                 closed_level = None
-            if closed_level and first_entry is None and owner:
+            if closed_level and first_entry is None and (owner or grouping):
                 first_entry = "owner"
         if not closed_level:
             yield line

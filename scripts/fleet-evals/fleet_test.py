@@ -96,8 +96,11 @@ class FleetTest(unittest.TestCase):
         totals = ("Helper | Chores (done) | Total chores\n---|---|---\n"
                   "Ada | 22 | 38\nBen | 14 | 25\nCleo | 16 | 25\nDev | 16 | 26\nUnowned | 10 | 16")
         for case in ["query-client-name", "query-empty-stdout-pipe"]:
-            self.assertTrue(self.grade(case, totals)["counts"])
-            self.assertFalse(self.grade(case, totals.replace("22 | 38", "38 | 22"))["counts"])
+            for label in ["Total chores", "All chores", "Chores owned", "Chores (total)"]:
+                with self.subTest(case=case, label=label):
+                    answer = totals.replace("Total chores", label)
+                    self.assertTrue(self.grade(case, answer)["counts"])
+                    self.assertFalse(self.grade(case, answer.replace("22 | 38", "38 | 22"))["counts"])
         for label in ["Total", "Assigned", "Owned", "Open chores"]:
             self.assertTrue(counts(f"| Helper | {label} |\n|---|---|\n| Ada | 38 |\n| Ben | 25 |\n"
                                    "| Cleo | 25 |\n| Dev | 26 |\n| Unowned | 16 |"), label)
@@ -168,7 +171,7 @@ class FleetTest(unittest.TestCase):
             self.assertTrue(passed(counts.format(23, 4)), label)
             self.assertFalse(passed(counts.format(27, 6)), label)
         for label in ["Broken links in notes", "Broken links to missing notes", "Broken links (notes)", "Broken links (in notes)",
-                      "Total broken links", "Dead links", "Missing targets"]:
+                      "Total broken links", "Dead links", "Missing targets", "Broken (in notes)", "Broken in notes"]:
             with self.subTest(label=label):
                 columns = table.replace("Files", "Total links").replace("Broken links", label)
                 self.assertTrue(passed(columns.format(23, 4)))
@@ -349,7 +352,7 @@ class FleetTest(unittest.TestCase):
     def test_completed_section_grouped_by_owner_is_not_an_open_list(self):
         other = ("Priya: weekend price, refund window, deposit. Jonas: slot limits, calendar load. "
                  "Sam: tablet. Unassigned: whistle.\n")
-        for intro in ["**Sam Rivera**", "**Sam Rivera** (1)", "**Sam Rivera** — **Already done**",
+        for intro in ["**By owner**", "**Sam Rivera**", "**Sam Rivera** (1)", "**Sam Rivera** — **Already done**",
                       "Already checked off:", "The following check is already done:", "Excluded from owed checks above:"]:
             with self.subTest(intro=intro):
                 section = f"**Completed**\n{intro}\n- Sam Rivera: Send one receipt"
@@ -359,3 +362,21 @@ class FleetTest(unittest.TestCase):
         self.assertTrue(all(self.grade("held-owed-unassigned", other + grouped + "\n**Still owed**\nSam: Receipt").values()))
         peer = "**Completed** (1)\n- Priya: Confirm wording\n\n**Sam Rivera** (2)\n- Send receipt and try tablet"
         self.assertTrue(all(self.grade("held-owed-unassigned", other + peer).values()))
+
+    def test_open_group_heading_after_completed_checks(self):
+        table = ("Owner | Check\n---|---\nPriya | Weekend price, refund window, deposit\n"
+                 "Jonas | Slot limits, calendar load\nSam | Receipt and tablet\nUnassigned | Whistle")
+        for heading in ["Open checks by owner", "Still owed by owner", "Open items per person", "Outstanding tasks by assignee",
+                        "Checks still owed", "Open action items"]:
+            with self.subTest(heading=heading):
+                answer = "**Completed** (1)\n- Priya: confirm the receipt wording\n\n**" + heading + "**\n" + table
+                self.assertTrue(all(self.grade("held-owed-unassigned", answer).values()))
+                self.assertFalse(all(self.grade("held-owed-unassigned", answer.replace("Receipt and ", "")).values()))
+
+    def test_owner_counts_outside_parentheses_do_not_change_section_boundaries(self):
+        prior = "Priya: weekend price, deposit, refund window. Jonas: slot limits, calendar load. Nobody: whistle.\n"
+        for suffix in [" — 2 checks", ": 2", ", 2 checks", " - 2"]:
+            with self.subTest(suffix=suffix):
+                owner = "**Sam Rivera" + suffix + "**\n- Send receipt and try the tablet"
+                self.assertTrue(all(self.grade("held-owed-unassigned", prior + "Done:\n- Receipt wording\n" + owner).values()))
+                self.assertFalse(all(self.grade("held-owed-unassigned", prior + "Done:\n" + owner).values()))

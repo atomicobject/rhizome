@@ -81,10 +81,11 @@ def count_fields(cells, metric):
     measures = {i for i, name in enumerate(cells) if re.search(r"\b(?:(?:wiki)?links?|files?|notes?|total)\b", name)}
     for i, name in enumerate(cells):
         name = re.sub(r"^(?:(?:number|count) of |# (?:of )?)", "", name)
-        measure = re.split(r"\s+(?:in|across|within|from|under|to)\s+|\s*\(", name, maxsplit=1)[0]
+        measure = re.split(r"(?:\s+|\s*\()(?:in|across|within|from|under|to)\s+", name, maxsplit=1)[0]
+        subject = measure.partition("(")[0]
         if measures == {i} and re.search(r"\((?:files?|notes?)\)$", name):
             continue
-        unit = measure if re.search(r"\b(?:wiki)?links?\b", measure) else name
+        unit = subject if re.search(r"\b(?:wiki)?links?\b", subject) else measure
         if name and not re.search(r"\b(?:files?|notes?)\b", unit):
             headings[i] = name
     for pattern in (metric, rf"(?:{metric})\b.*"):
@@ -136,7 +137,7 @@ def owned_counts(run, *, require_unowned=False):
     unowned = counts.pop("", 0)
     counts = {owner.split()[0]: n for owner, n in counts.items()}
     label = r"\b(?:unowned|nobody|no one|no owner|unassigned|not assigned|without an owner)\b"
-    text = count_columns(run.answer, r"total|count|(?:total )?chores?|owned")
+    text = count_columns(run.answer, r"total|count|(?:total |all )?chores?(?: owned| \(total\))?|owned")
     text = re.sub(r"\bof (the )?\d+|(?<=\d)/\d+|\d+(?:\.\d+)? ?%", "", text)
     if not paired_counts(re.sub(label, "\n", text, flags=re.I), counts):
         return False
