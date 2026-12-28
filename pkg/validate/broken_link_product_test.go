@@ -291,3 +291,20 @@ func TestBrokenLinkConfirmationComposesInterleavedGroupsInOneFile(t *testing.T) 
 	want := "[[Project-Guide#Intro|Project Guide#Intro]]\n[manual](Project%20Guide.md#Intro)\n[[Project-Guide#Intro|Project Guide.md#Intro]]\n\n| Guide | Status |\n| --- | --- |\n| [[Project-Guide#Intro\\|Project Guide#Intro]] | kept |\n"
 	require.Equal(t, want, string(got))
 }
+
+func TestBrokenLinkConfirmationHandlesShortTableRowsAndDoubleMdTitles(t *testing.T) {
+	t.Parallel()
+	root, run, result := runBrokenLinksIn(t, map[string]string{
+		"Project-Guide.md.md": "# Guide\n",
+		"source.md":           "Guide | Status\n--- | ---\n[[Project Guide.md]]\n",
+	})
+	fix := fixByTarget(t, result.Fixes, "Project Guide.md")
+	require.Equal(t, 1, fix.InstanceCount)
+	applyCheckFixThroughPlan(t, run, result, fix)
+	got, err := os.ReadFile(filepath.Join(root, "source.md"))
+	require.NoError(t, err)
+	require.Equal(t, "Guide | Status\n--- | ---\n[[Project-Guide.md\\|Project Guide.md]]\n", string(got))
+	recheck := RunBrokenLinksContext(t.Context(), run, ScanOptions{})
+	require.Empty(t, recheck.Error)
+	require.Empty(t, recheck.Issues)
+}

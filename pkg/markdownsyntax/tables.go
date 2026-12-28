@@ -20,22 +20,57 @@ func TableSpans(content string) []Span {
 		row := strings.TrimSuffix(line, "\n")
 		body, depth := stripBlockquotePrefix(row)
 		switch {
-		case !strings.Contains(body, "|"):
-			inTable = false
-		case inTable && depth == tableDepth:
-			tables[len(tables)-1].End = offset + len(row)
-		case depth == prevDepth && strings.Contains(previous, "|") && tableDelimiter.MatchString(body):
+		case inTable:
+			if depth != tableDepth || endsPipeTable(body) {
+				inTable = false
+			} else {
+				tables[len(tables)-1].End = offset + len(row)
+			}
+		case depth == prevDepth && strings.Contains(body, "|") && strings.Contains(previous, "|") && tableDelimiter.MatchString(body):
 			tables = append(tables, linkSpan(offset-len(previous), offset+len(row)))
 			inTable = true
 			tableDepth = depth
-		default:
-			inTable = false
 		}
 		previous = line
 		prevDepth = depth
 		offset += len(line)
 	}
 	return tables
+}
+
+func endsPipeTable(body string) bool {
+	trimmed := strings.TrimSpace(body)
+	if trimmed == "" {
+		return true
+	}
+	if strings.HasPrefix(trimmed, "#") || strings.HasPrefix(trimmed, "```") || strings.HasPrefix(trimmed, "~~~") {
+		return true
+	}
+	if listItemStart.MatchString(trimmed) {
+		return true
+	}
+	return isThematicBreak(trimmed)
+}
+
+func isThematicBreak(trimmed string) bool {
+	if len(trimmed) < 3 {
+		return false
+	}
+	marker := trimmed[0]
+	if marker != '-' && marker != '*' && marker != '_' {
+		return false
+	}
+	count := 0
+	for i := 0; i < len(trimmed); i++ {
+		switch trimmed[i] {
+		case marker:
+			count++
+		case ' ', '\t':
+		default:
+			return false
+		}
+	}
+	return count >= 3
 }
 
 func stripBlockquotePrefix(line string) (string, int) {

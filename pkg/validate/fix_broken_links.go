@@ -242,7 +242,12 @@ func buildBrokenLinkFixesFromGroups(ctx context.Context, groups []brokenLinkGrou
 			continue
 		}
 		rewriteTarget := minimalBrokenLinkRewriteTarget(group.strong[0], allNotes)
-		wikiTarget := strings.TrimSuffix(rewriteTarget, ".md")
+		wikiTarget := rewriteTarget
+		if rewriteTarget == group.strong[0] {
+			if trimmed := strings.TrimSuffix(rewriteTarget, filepath.Ext(rewriteTarget)); trimmed != "" {
+				wikiTarget = trimmed
+			}
+		}
 		if group.key.target == rewriteTarget || group.key.target == wikiTarget {
 			actions = append(actions, buildBrokenLinkReviewAction(group, authoredTarget, issueKeys, candidateErr))
 			continue
