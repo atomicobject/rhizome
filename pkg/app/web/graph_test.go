@@ -9,6 +9,7 @@ import (
 	"github.com/atomicobject/rhizome/pkg/ontology/noderead"
 	"github.com/atomicobject/rhizome/pkg/vault/obsidian"
 	"github.com/stretchr/testify/require"
+	"net/http/httptest"
 	"os"
 	"path/filepath"
 	"testing"
@@ -123,6 +124,32 @@ func TestCollapseGraphCollapsesLargeModules(t *testing.T) {
 		}
 	}
 	require.True(t, foundCollapsedEdge)
+}
+
+func TestLocalGraphNoteRefMatchesPath(t *testing.T) {
+	server := httptest.NewServer(newFixtureServer(t, prepareWebFixtureVault(t), nil).Handler())
+	defer server.Close()
+
+	const path = "notes/task-flow.md"
+	for _, options := range []string{"", "&limit=2", "&limit=2&notesOnly=true"} {
+		t.Run("ref="+path+options, func(t *testing.T) {
+			var byPath, byRef graphpresentation.GraphResponse
+			getJSON(t, server.URL+"/api/v1/graphs/local?path="+path+options, &byPath)
+			getJSON(t, server.URL+"/api/v1/graphs/local?ref="+path+options, &byRef)
+
+			require.Equal(t, "note:"+path, byRef.CenterID)
+			requireGraphNode(t, byRef, byRef.CenterID, "note")
+			require.Equal(t, byPath, byRef)
+			require.NotEmpty(t, byRef.Edges)
+			if options != "" {
+				require.NotEmpty(t, byRef.OmittedNodeIDs)
+			}
+			for _, edge := range byRef.Edges {
+				require.NotEmpty(t, graphNodeByID(byRef.Nodes, edge.Source).ID)
+				require.NotEmpty(t, graphNodeByID(byRef.Nodes, edge.Target).ID)
+			}
+		})
+	}
 }
 
 func TestLocalGraphCenterIDMatchesTypedEmbeddedNodeRef(t *testing.T) {
