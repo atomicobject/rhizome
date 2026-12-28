@@ -78,12 +78,12 @@ def answer_lines(text):
 
 def count_fields(cells, metric):
     headings = {i: re.sub(r"^(?:(?:number|count) of |# (?:of )?)", "", name)
-                for i, name in enumerate(cells) if name and not re.search(r"\b(?:files?|notes?)\b", name)}
-    for pattern in (metric, rf"(?:{metric})\b.*"):
+                for i, name in enumerate(cells) if name}
+    for pattern in (metric, rf"(?:{metric})\b(?![- ](?:files?|notes?)\b).*"):
         matches = {i for i, name in headings.items() if re.fullmatch(pattern, name)}
         if matches:
             return matches
-    return set(headings)
+    return {i for i, name in headings.items() if not re.search(r"\b(?:files?|notes?)\b", name)}
 
 
 def count_columns(text, metric):
@@ -128,7 +128,7 @@ def owned_counts(run, *, require_unowned=False):
     unowned = counts.pop("", 0)
     counts = {owner.split()[0]: n for owner, n in counts.items()}
     label = r"\b(?:unowned|nobody|no one|no owner|unassigned|not assigned|without an owner)\b"
-    text = count_columns(run.answer, r"total|count|(?:total )?chores?")
+    text = count_columns(run.answer, r"total|count|(?:total )?chores?|owned")
     text = re.sub(r"\bof (the )?\d+|(?<=\d)/\d+|\d+(?:\.\d+)? ?%", "", text)
     if not paired_counts(re.sub(label, "\n", text, flags=re.I), counts):
         return False

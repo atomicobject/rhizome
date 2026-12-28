@@ -4,25 +4,77 @@ OWNERS = {
     "Priya": ["weekend price", "refund window", "deposit"],
     "Jonas": ["slot limits", "calendar load"],
     "Sam": ["receipt", "tablet"],
-    r"nobody|no[- ]one|unassigned|unowned|no (current )?(owner|assignee)|without an? (owner|assignee)": ["whistle"],
+    r"nobody|no[- ]one|unassigned|not assigned|unowned|no (current )?(owner|assignee)|without an? (owner|assignee)": ["whistle"],
 }
+
+TASKS = "|".join(task for tasks in OWNERS.values() for task in tasks)
+CLOSED = r"(?:already )?(?:done|completed?|closed|finished|not counted)(?: (?:checks?|items?|tasks?))?"
+WORDING = r"\b(?:receipt[- ]wording|wording (?:of|on) (?:the )?receipt)\b"
+
+
+def open_sections(answer):
+    closed_level = None
+    for line in answer_lines(answer):
+        heading = re.match(r"^\s*(#{1,6})\s+", line)
+        if heading or line.strip(" *_").endswith(":"):
+            level = len(heading[1]) if heading else 7
+            if not closed_level or level <= closed_level:
+                title = line.strip(" #_*:.")
+                closed_level = level if re.fullmatch(CLOSED, title, re.I) else None
+        if not closed_level:
+            yield line
+
+
+def completed(cells):
+    for cell in cells:
+        text = cell.strip(" *_`.")
+        if re.match(r"\[x\]|✅", text, re.I) or re.fullmatch(CLOSED, text, re.I):
+            return True
+        if re.match(rf"{CLOSED}[*_]*:", text, re.I) or re.search(r"\balready sent\b", text, re.I):
+            return True
+    return False
+
+
+def check_cells(clause, headers):
+    clause = re.sub(rf"\([^()]*{WORDING}[^()]*\)", "", clause, flags=re.I)
+    cells = clause.split("|")
+    for i, (heading, cell) in enumerate(zip(headers, cells)):
+        value = cell.strip(" *_").casefold()
+        if re.fullmatch(r"(?:parent )?effort(?: (?:name|title|state|status))?", heading):
+            cells[i] = ""
+        elif re.fullmatch(CLOSED, heading) and re.search(TASKS, cell, re.I):
+            cells[i] = ""
+        elif heading in {"owner", "assignee", "who", "owed by"} and value == "none":
+            cells[i] = "unassigned"
+    if re.search(WORDING, "|".join(cells), re.I):
+        cells = [re.sub(r"\breceipt\b", "", cell, flags=re.I) for cell in cells]
+        if not headers and not re.search(TASKS, cells[0], re.I):
+            return []
+    return cells
 
 
 def assignments(answer):
     current = None
-    for line in answer_lines(answer):
+    headers = []
+    for line in open_sections(answer):
         table = "|" in line
-        if not table and current and current[0] is not None:
-            current = None
+        if not table:
+            headers = []
+            if current and current[0] is not None:
+                current = None
+        elif not headers:
+            headers = [cell.strip(" *_").casefold() for cell in line.split("|")]
         bullet = re.match(r"\s*(?:[-*+]|\d+[.)])\s+", line)
         if bullet:
             line = line[bullet.end():]
         separator = r"(?<=\|)[;.!?]\s+(?=\|)" if table else r"[;.!?]\s+"
         for clause in re.split(separator, line):
-            if re.match(r"\[x\]|(?:already )?(?:done|completed|closed|not counted)(?: checks?)?:", clause.lstrip(" *#"), re.I):
-                current = None
+            cells = check_cells(clause, headers)
+            if not cells:
                 continue
-            cells = clause.split("|")
+            closed = completed(cells)
+            if closed and not table:
+                continue
             named = [(i if table else None, owner) for i, cell in enumerate(cells) for owner in OWNERS
                      if re.search(rf"\b(?:{owner})\b", cell, re.I)]
             if named:
@@ -31,17 +83,11 @@ def assignments(answer):
                 column, _ = current
                 if not table or (column is not None and (column >= len(cells) or cells[column].strip())):
                     current = None
-            if current:
-                yield current[1], clause
-
-
-def mentions_open_check(task, row):
-    if task == "receipt" and re.search(r"\b(?:receipt wording|wording (?:of|on) (?:the )?receipt)\b", row, re.I):
-        return False
-    return re.search(task, row, re.I)
+            if current and not closed:
+                yield current[1], "|".join(cells)
 
 
 def check(run):
     rows = list(assignments(run.answer))
-    return {f"{task} is with its owner": {who for who, row in rows if mentions_open_check(task, row)} == {owner}
+    return {f"{task} is with its owner": {who for who, row in rows if re.search(task, row, re.I)} == {owner}
             for owner, tasks in OWNERS.items() for task in tasks}

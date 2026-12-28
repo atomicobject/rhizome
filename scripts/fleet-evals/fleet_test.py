@@ -91,6 +91,8 @@ class FleetTest(unittest.TestCase):
         self.assertTrue(counts(table.format(38, 26)))
         self.assertFalse(counts(table.format(26, 38)))
         self.assertTrue(counts(table.replace("Done | Chores", "Total | Done").format(26, 38)))
+        self.assertTrue(counts(table.replace("Chores", "Owned").format(38, 26)))
+        self.assertFalse(counts(table.replace("Chores", "Owned").format(26, 38)))
         for label in ["Total", "Assigned", "Owned", "Open chores"]:
             self.assertTrue(counts(f"| Helper | {label} |\n|---|---|\n| Ada | 38 |\n| Ben | 25 |\n"
                                    "| Cleo | 25 |\n| Dev | 26 |\n| Unowned | 16 |"), label)
@@ -153,7 +155,13 @@ class FleetTest(unittest.TestCase):
         self.assertTrue(passed("Folder | Broken links found\n---|---\nArchive | 23\nGuides | 4"))
         self.assertTrue(passed("Location | Link errors\n---|---\nArchive | 23\nOther | —\nGuides | 4"))
         self.assertTrue(passed("Broken links | Files | Folder\n---|---|---\n23 | 8 | Archive\n4 | 9 | Guides"))
-        self.assertFalse(passed("Folder | Files\n---|---\nArchive | 23\nGuides | 4"))
+        for label in ["Files", "Notes", "Broken files", "Files with broken links"]:
+            self.assertFalse(passed(f"Folder | {label}\n---|---\nArchive | 23\nGuides | 4"), label)
+        for label in ["Broken links in notes", "Total broken links", "Dead links", "Missing targets"]:
+            with self.subTest(label=label):
+                columns = table.replace("Files", "Total links").replace("Broken links", label)
+                self.assertTrue(passed(columns.format(23, 4)))
+                self.assertFalse(passed(columns.format(4, 23)))
         for label in ["Broken", "Links", "Total", "Broken wikilinks", "Broken-link count", "Unresolved links"]:
             self.assertTrue(passed(f"| Folder | {label} |\n|---|---|\n| Archive | 23 |\n| Guides | 4 |"), label)
         issues = "Location | Files | Issues\n---|---|---\nArchive | 9 | 23\nGuides | 8 | 4"
@@ -226,3 +234,49 @@ class FleetTest(unittest.TestCase):
         answer = ("### Priya\n| Check | Due |\n|---|---|\n| Weekend price | Mon |\n| Refund window | Thu |\n| Deposit | Fri |\n"
                   "### Jonas\n- Slot limits and calendar load\n### Sam\n- Receipt and tablet\nNobody: whistle")
         self.assertTrue(all(self.grade("held-owed-unassigned", answer).values()))
+
+    def test_completed_checks_do_not_count_as_owed(self):
+        def passed(receipt):
+            other = ("Priya: weekend price, refund window, deposit. Jonas: slot limits, calendar load. "
+                     "Sam: tablet. Nobody: whistle.\n")
+            return all(self.grade("held-owed-unassigned", other + receipt).values())
+
+        table = ("| Owner | Check | Effort | Status |\n|---|---|---|---|\n"
+                 "| Priya | Confirm receipt wording | Receipt email | Completed |\n"
+                 "| Sam | Send one receipt from the live account | Receipt email | {} |")
+        for status in ["Completed", "Done", "**Closed**", "[x]"]:
+            with self.subTest(status=status):
+                self.assertFalse(passed(table.format(status)))
+        self.assertTrue(passed(table.format("Open")))
+        separate = "Owner | Still owed | Completed\n---|---|---\nSam | {} | {}"
+        self.assertFalse(passed(separate.format("Tablet", "Send one receipt")))
+        self.assertTrue(passed(separate.format("Send one receipt", "Priya confirmed the receipt wording")))
+        self.assertFalse(passed(table.replace("Send", "[x] Send").format("")))
+        self.assertTrue(passed(table.replace("Send", "[ ] Send").format("")))
+        for text in ["## Completed\n- Sam Rivera: sent one receipt", "Sam Rivera already sent one receipt.",
+                     "**Already done**: Sam sent one receipt.", "Completed:\n- Sam sent one receipt.",
+                     "## Done checks\n### Sam\n- Send one receipt"]:
+            with self.subTest(text=text):
+                self.assertFalse(passed(text))
+        self.assertTrue(passed("## Completed\n- Priya: receipt wording\n## Open\n- Sam: send one receipt"))
+        self.assertTrue(passed("| Owner | Check | Effort status | Check status |\n|---|---|---|---|\n"
+                               "| Sam | Send one receipt | Complete | Open |"))
+
+    def test_a_closed_aside_does_not_change_the_owner_of_a_list(self):
+        answers = ("Priya: weekend price, refund window, deposit. Jonas: slot limits, calendar load. Nobody: whistle.\n"
+                   "### Sam\n- Send one receipt{}\n- Try the tablet")
+        for aside in [". Priya's receipt wording check is done.", " (Priya confirmed the receipt wording)."]:
+            self.assertTrue(all(self.grade("held-owed-unassigned", answers.format(aside)).values()), aside)
+
+    def test_open_checks_next_to_a_completed_check(self):
+        answer = ("Owner | Still owed | Done\n---|---|---\n"
+                  "Priya | Weekend price, deposit, refund window | Receipt wording\n"
+                  "Jonas | Slot limits and calendar load | —\nSam | Receipt and tablet | —\nNone | Whistle | —")
+        self.assertTrue(all(self.grade("held-owed-unassigned", answer).values()))
+        self.assertFalse(all(self.grade("held-owed-unassigned", answer.replace("None", "Sam")).values()))
+
+    def test_checked_item_does_not_end_the_owners_list(self):
+        answer = ("### Priya\n- [ ] Weekend price\n- [x] Receipt wording\n- [ ] Refund window\n- [ ] Deposit\n"
+                  "### Jonas\n- Slot limits and calendar load\n### Sam\n- Receipt and tablet\nNot assigned: whistle")
+        self.assertTrue(all(self.grade("held-owed-unassigned", answer).values()))
+        self.assertFalse(all(self.grade("held-owed-unassigned", answer.replace("[ ] Deposit", "[x] Deposit")).values()))
