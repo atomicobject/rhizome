@@ -3,7 +3,6 @@ package store
 import (
 	"context"
 	"database/sql"
-	"errors"
 	"fmt"
 	"strings"
 )
@@ -16,9 +15,6 @@ func validateNoteProjectionStateSchemaTx(ctx context.Context, tx *sql.Tx) error 
 		WHERE type = 'table' AND name = 'note_projection_state'
 		LIMIT 1
 	`).Scan(&ddl); err != nil {
-		if errors.Is(err, sql.ErrNoRows) {
-			return intelSchemaDrift("missing required table note_projection_state")
-		}
 		return fmt.Errorf("load note projection state schema: %w", err)
 	}
 	normalized := strings.Join(strings.Fields(strings.ToLower(ddl)), "")
@@ -45,9 +41,6 @@ func validateNoteFormatIDSchemaTx(ctx context.Context, tx *sql.Tx) error {
 		WHERE type = 'table' AND name = 'notes'
 		LIMIT 1
 	`).Scan(&ddl); err != nil {
-		if errors.Is(err, sql.ErrNoRows) {
-			return intelSchemaDrift("missing required table notes")
-		}
 		return fmt.Errorf("load notes schema: %w", err)
 	}
 	normalized := strings.Join(strings.Fields(strings.ToLower(ddl)), "")

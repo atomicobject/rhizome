@@ -39,12 +39,16 @@ func (s *Store) GetMetadata(ctx context.Context, key string) (string, bool, erro
 func (s *Store) SetMetadata(ctx context.Context, key, value string) error {
 	ctx = indexingperf.WithOp(ctx, "intel.set_metadata")
 	return s.withWrite(ctx, func(ctx context.Context, db *sql.DB) error {
-		_, err := db.ExecContext(ctx, `
-			INSERT INTO index_metadata(key, value) VALUES (?, ?)
-			ON CONFLICT(key) DO UPDATE SET value = excluded.value
-		`, key, value)
-		return err
+		return setMetadata(ctx, db, key, value)
 	})
+}
+
+func setMetadata(ctx context.Context, db execer, key, value string) error {
+	_, err := db.ExecContext(ctx, `
+		INSERT INTO index_metadata(key, value) VALUES (?, ?)
+		ON CONFLICT(key) DO UPDATE SET value = excluded.value
+	`, key, value)
+	return err
 }
 
 // IndexerVersion returns the stored indexer version, if any.
@@ -153,11 +157,7 @@ func (s *Store) SetPackMetadata(ctx context.Context, pm codeanchor.PackMetadata)
 			if val == "" {
 				return nil
 			}
-			_, err := db.ExecContext(ctx, `
-				INSERT INTO index_metadata(key, value) VALUES (?, ?)
-				ON CONFLICT(key) DO UPDATE SET value = excluded.value
-			`, key, val)
-			return err
+			return setMetadata(ctx, db, key, val)
 		}
 		if err := set(MetaKeyConfigHash, pm.ConfigHash); err != nil {
 			return err

@@ -22,7 +22,6 @@ type OntologyReadinessPublication struct {
 type scopedReadinessContext struct {
 	Checkpoint            OntologyReadinessCheckpoint
 	VerifiedPaths         []string
-	FullRebuild           bool
 	ReconciliationMatches bool
 }
 
@@ -101,7 +100,6 @@ func publishOntologyReadinessTx(ctx context.Context, tx *sql.Tx, publication *On
 		return errors.New("ontology readiness publication requires current schema and metadata states")
 	}
 	if scoped != nil &&
-		!scoped.FullRebuild &&
 		scoped.Checkpoint.Valid &&
 		scoped.ReconciliationMatches &&
 		publication.ValidateScoped != nil &&

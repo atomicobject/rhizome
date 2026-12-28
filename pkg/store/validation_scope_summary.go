@@ -19,11 +19,7 @@ func (s *Store) GetValidationScopeSummaries(ctx context.Context, request Validat
 		return ValidationScopeSummaryResponse{}, err
 	}
 	defer func() { _ = tx.Rollback() }()
-	var exists int
-	if err := tx.QueryRowContext(ctx, `SELECT 1 FROM validation_generations WHERE generation = ?`, request.Generation).Scan(&exists); err != nil {
-		if err == sql.ErrNoRows {
-			return ValidationScopeSummaryResponse{}, ErrValidationGenerationExpired
-		}
+	if err := requireValidationGeneration(ctx, tx, request.Generation); err != nil {
 		return ValidationScopeSummaryResponse{}, err
 	}
 	if len(request.Scopes) == 0 {
@@ -67,8 +63,9 @@ func (s *Store) GetValidationScopeSummaries(ctx context.Context, request Validat
 	defer rows.Close()
 	summaries := make([]ValidationScopeSummary, 0, len(request.Scopes))
 	for rows.Next() {
+		var ordinal int
 		var summary ValidationScopeSummary
-		if err := rows.Scan(&exists, &summary.Scope.Kind, &summary.Scope.Key, &summary.IssueCount,
+		if err := rows.Scan(&ordinal, &summary.Scope.Kind, &summary.Scope.Key, &summary.IssueCount,
 			&summary.AffectedFileCount, &summary.AffectedNoteCount, &summary.RepairActionCount); err != nil {
 			return ValidationScopeSummaryResponse{}, err
 		}
@@ -103,11 +100,7 @@ func (s *Store) GetValidationScopeIssueCounts(ctx context.Context, request Valid
 		return nil, err
 	}
 	defer func() { _ = tx.Rollback() }()
-	var exists int
-	if err := tx.QueryRowContext(ctx, `SELECT 1 FROM validation_generations WHERE generation = ?`, request.Generation).Scan(&exists); err != nil {
-		if err == sql.ErrNoRows {
-			return nil, ErrValidationGenerationExpired
-		}
+	if err := requireValidationGeneration(ctx, tx, request.Generation); err != nil {
 		return nil, err
 	}
 	counts := make([]int, len(request.Scopes))
@@ -287,11 +280,7 @@ func (s *Store) GetValidationIssueGroups(ctx context.Context, request Validation
 		return ValidationIssueGroupResponse{}, err
 	}
 	defer func() { _ = tx.Rollback() }()
-	var exists int
-	if err := tx.QueryRowContext(ctx, `SELECT 1 FROM validation_generations WHERE generation = ?`, generation).Scan(&exists); err != nil {
-		if err == sql.ErrNoRows {
-			return ValidationIssueGroupResponse{}, ErrValidationGenerationExpired
-		}
+	if err := requireValidationGeneration(ctx, tx, generation); err != nil {
 		return ValidationIssueGroupResponse{}, err
 	}
 	filterWhere, filterArgs := validationDiagnosticFilterSQL(generation, normalized.Filter)

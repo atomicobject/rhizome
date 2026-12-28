@@ -1,6 +1,7 @@
 package store
 
 import (
+	"slices"
 	"strings"
 )
 
@@ -17,10 +18,10 @@ func unionSortedPaths(left, right []string) []string {
 		switch {
 		case i >= len(left):
 			out = append(out, right[j:]...)
-			return dedupeSortedPaths(out)
+			return slices.Compact(out)
 		case j >= len(right):
 			out = append(out, left[i:]...)
-			return dedupeSortedPaths(out)
+			return slices.Compact(out)
 		case left[i] == right[j]:
 			out = append(out, left[i])
 			i++
@@ -33,7 +34,7 @@ func unionSortedPaths(left, right []string) []string {
 			j++
 		}
 	}
-	return dedupeSortedPaths(out)
+	return slices.Compact(out)
 }
 
 func intersectSortedPaths(left, right []string) []string {
@@ -53,20 +54,6 @@ func intersectSortedPaths(left, right []string) []string {
 		default:
 			j++
 		}
-	}
-	return out
-}
-
-func dedupeSortedPaths(paths []string) []string {
-	if len(paths) < 2 {
-		return paths
-	}
-	out := paths[:1]
-	for _, path := range paths[1:] {
-		if path == out[len(out)-1] {
-			continue
-		}
-		out = append(out, path)
 	}
 	return out
 }

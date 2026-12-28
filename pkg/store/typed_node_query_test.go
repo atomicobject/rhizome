@@ -169,22 +169,6 @@ func TestOntologyNodesByTypePlan_SortByUpdatedAtBeforeLimit(t *testing.T) {
 	require.Equal(t, []string{"b.md", "a.md", "e.md", "d.md", "c.md"}, read(false, 10))
 }
 
-func explainPlanLines(t *testing.T, store *Store, query string, args []any) string {
-	t.Helper()
-	rows, err := store.db.QueryContext(context.Background(), "EXPLAIN QUERY PLAN "+query, args...)
-	require.NoError(t, err)
-	defer rows.Close()
-	var lines []string
-	for rows.Next() {
-		var id, parent, unused int
-		var detail string
-		require.NoError(t, rows.Scan(&id, &parent, &unused, &detail))
-		lines = append(lines, detail)
-	}
-	require.NoError(t, rows.Err())
-	return strings.Join(lines, "\n")
-}
-
 func TestOntologyNodesByTypePlan_SelectiveSortDrivesFromMatchingIDs(t *testing.T) {
 	t.Parallel()
 
@@ -257,7 +241,7 @@ func TestOntologyNodesByTypePlan_SelectiveSortDrivesFromMatchingIDs(t *testing.T
 
 	query, args, err := ontologyNodesByTypePlanSQL(plan)
 	require.NoError(t, err)
-	explain := explainPlanLines(t, store, query, args)
+	explain := explainQueryPlan(t, store, query, args)
 	t.Log(explain)
 	require.Contains(t, explain, "idx_ontology_node_field_values_norm")
 	require.Contains(t, explain, "SEARCH ontology_nodes USING INDEX sqlite_autoindex_ontology_nodes_1 (node_id=?)")
@@ -346,7 +330,7 @@ func TestOntologyNodesByTypePlan_MultiPredicateAndExactPathDriving(t *testing.T)
 	}
 	query, args, err := ontologyNodesByTypePlanSQL(exactPlan)
 	require.NoError(t, err)
-	explain := explainPlanLines(t, store, query, args)
+	explain := explainQueryPlan(t, store, query, args)
 	require.Contains(t, explain, "idx_ontology_nodes_note_path")
 	exactRows, err := store.OntologyNodesByTypePlan(ctx, exactPlan)
 	require.NoError(t, err)

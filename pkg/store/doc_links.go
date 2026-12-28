@@ -4,11 +4,9 @@ import (
 	"context"
 	"database/sql"
 	"slices"
-	"strings"
 
 	codeanchor "github.com/atomicobject/rhizome/pkg/anchors"
 	"github.com/atomicobject/rhizome/pkg/indexingperf"
-	"github.com/atomicobject/rhizome/pkg/paths"
 )
 
 func deleteDocLinksAndInputsBySrcPathTx(ctx context.Context, tx *sql.Tx, srcPath string) error {
@@ -28,17 +26,9 @@ func insertCodeLinkInputsTx(ctx context.Context, tx *sql.Tx, srcPath string, key
 	if srcPath == "" || len(keys) == 0 {
 		return nil
 	}
-	seen := make(map[string]struct{}, len(keys))
+	keys = normalizeUniqueLinkKeys(keys)
 	values := make([][]any, 0, len(keys))
-	for _, raw := range keys {
-		key := paths.LinkKey(strings.TrimSpace(raw))
-		if key == "" {
-			continue
-		}
-		if _, dup := seen[key]; dup {
-			continue
-		}
-		seen[key] = struct{}{}
+	for _, key := range keys {
 		values = append(values, []any{srcPath, key})
 	}
 	return execValuesBatch(ctx, tx, `INSERT OR IGNORE INTO code_link_inputs(src_path, lookup_key) VALUES`, values, 2, "")
@@ -67,30 +57,34 @@ func (s *Store) ReplaceDocLinksForPathsBatch(ctx context.Context, batches []code
 	}
 	ctx = indexingperf.WithOp(ctx, "intel.replace_doc_links")
 	return s.withWriteTx(ctx, func(tx *sql.Tx) error {
-		stmt, err := tx.PrepareContext(ctx, `
-			INSERT OR REPLACE INTO doc_links (src_type, src_path, src_id, dst_kind, dst_id, dst_path, lang, label, snippet, meta_json, updated_at)
-			VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-		`)
-		if err != nil {
+		return replaceDocLinksBatchesTx(ctx, tx, batches)
+	})
+}
+
+func replaceDocLinksBatchesTx(ctx context.Context, tx *sql.Tx, batches []codeanchor.DocLinksBatch) error {
+	stmt, err := tx.PrepareContext(ctx, `
+		INSERT OR REPLACE INTO doc_links (src_type, src_path, src_id, dst_kind, dst_id, dst_path, lang, label, snippet, meta_json, updated_at)
+		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+	`)
+	if err != nil {
+		return err
+	}
+	defer stmt.Close()
+
+	for _, batch := range batches {
+		if err := deleteDocLinksAndInputsBySrcPathTx(ctx, tx, batch.SrcPath); err != nil {
 			return err
 		}
-		defer stmt.Close()
-
-		for _, batch := range batches {
-			if err := deleteDocLinksAndInputsBySrcPathTx(ctx, tx, batch.SrcPath); err != nil {
-				return err
-			}
-			for _, l := range batch.Links {
-				if _, err := stmt.ExecContext(ctx, l.SrcType, l.SrcPath, l.SrcID, l.DstKind, l.DstID, l.DstPath, l.Lang, l.Label, l.Snippet, l.MetaJSON, l.UpdatedAt); err != nil {
-					return err
-				}
-			}
-			if err := insertCodeLinkInputsTx(ctx, tx, batch.SrcPath, batch.InputKeys); err != nil {
+		for _, l := range batch.Links {
+			if _, err := stmt.ExecContext(ctx, l.SrcType, l.SrcPath, l.SrcID, l.DstKind, l.DstID, l.DstPath, l.Lang, l.Label, l.Snippet, l.MetaJSON, l.UpdatedAt); err != nil {
 				return err
 			}
 		}
-		return nil
-	})
+		if err := insertCodeLinkInputsTx(ctx, tx, batch.SrcPath, batch.InputKeys); err != nil {
+			return err
+		}
+	}
+	return nil
 }
 
 // DocLinksForAnchor returns links pointing to an anchor.
@@ -144,19 +138,7 @@ func (s *Store) DocLinksForNotes(ctx context.Context, notePaths []string, limitP
 		limitPerNote = 10
 	}
 
-	seen := make(map[string]struct{}, len(notePaths))
-	normalized := make([]string, 0, len(notePaths))
-	for _, p := range notePaths {
-		p = normalizeNoteLookupPath(p)
-		if p == "" {
-			continue
-		}
-		if _, ok := seen[p]; ok {
-			continue
-		}
-		seen[p] = struct{}{}
-		normalized = append(normalized, p)
-	}
+	normalized := normalizeUniqueNotePaths(notePaths)
 	if len(normalized) == 0 {
 		return out, nil
 	}
@@ -226,19 +208,7 @@ func (s *Store) DocLinksForAnchors(ctx context.Context, anchorIDs []string, limi
 		limitPerAnchor = 10
 	}
 
-	seen := make(map[string]struct{}, len(anchorIDs))
-	normalized := make([]string, 0, len(anchorIDs))
-	for _, id := range anchorIDs {
-		id = strings.TrimSpace(id)
-		if id == "" {
-			continue
-		}
-		if _, ok := seen[id]; ok {
-			continue
-		}
-		seen[id] = struct{}{}
-		normalized = append(normalized, id)
-	}
+	normalized := dedupeNonEmptyStrings(anchorIDs)
 	if len(normalized) == 0 {
 		return out, nil
 	}

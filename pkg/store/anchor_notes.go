@@ -17,7 +17,7 @@ func (s *Store) UpsertNote(ctx context.Context, note codeanchor.Note) error {
 		if err != nil {
 			return err
 		}
-		return s.upsertAnchorsAndLinks(ctx, tx, noteID, note)
+		return s.upsertAnchorsAndLinks(ctx, tx, noteID, note, nil)
 	})
 }
 
@@ -34,7 +34,7 @@ func (s *Store) UpsertNoteWithCleanup(ctx context.Context, note codeanchor.Note,
 		if err := s.deleteAnchorsNotInLabelsTx(ctx, tx, noteID, keepLabels, &result.DeletedIDs); err != nil {
 			return err
 		}
-		return s.upsertAnchorsAndLinksWithTracking(ctx, tx, noteID, note, &result)
+		return s.upsertAnchorsAndLinks(ctx, tx, noteID, note, &result)
 	})
 	return result, err
 }
@@ -141,7 +141,7 @@ func (s *Store) UpsertNotesWithCleanupBatch(ctx context.Context, notes []codeanc
 				return err
 			}
 
-			note, err = claimAnchorLabelsTx(ctx, tx, noteID, note, &result)
+			note, _, err = claimAnchorLabelsTx(ctx, tx, noteID, note, &result)
 			if err != nil {
 				return err
 			}

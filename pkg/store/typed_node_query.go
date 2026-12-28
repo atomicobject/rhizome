@@ -2,7 +2,6 @@ package store
 
 import (
 	"context"
-	"database/sql"
 	"fmt"
 	"strings"
 
@@ -47,11 +46,7 @@ func (s *Store) OntologyNodesByTypePlan(ctx context.Context, plan readmodel.Node
 	return queryOntologyNodes(ctx, s.db, query, queryArgs)
 }
 
-type nodeRowQueryer interface {
-	QueryContext(ctx context.Context, query string, args ...any) (*sql.Rows, error)
-}
-
-func queryOntologyNodes(ctx context.Context, q nodeRowQueryer, query string, queryArgs []any) ([]readmodel.NodeRow, error) {
+func queryOntologyNodes(ctx context.Context, q noteMetadataQueryer, query string, queryArgs []any) ([]readmodel.NodeRow, error) {
 	rows, err := q.QueryContext(ctx, query, queryArgs...)
 	if err != nil {
 		return nil, err

@@ -322,29 +322,8 @@ func (r *ontologyViewPlanReader) FieldFillCounts(
 		if err := runBatch(textFields, "COUNT(DISTINCT f.node_id)", "trim(f.value_text) != '' AND f.source_presence != 'null' AND f.value_kind != 'object' AND f.value_kind != 'array'"); err != nil {
 			return nil, err
 		}
-		nTypeCond, nTypeArgs := typeNameConditionSQL("n", typeNames)
-		for _, rev := range reverse {
-			var cnt int
-			args := append(append([]any(nil), nTypeArgs...), rev.RelationName)
-			targetFilter := ""
-			if len(rev.TargetTypes) > 0 {
-				targetFilter = fmt.Sprintf(" AND EXISTS (SELECT 1 FROM ontology_note_types st WHERE st.note_path = e.src_path AND st.type_name IN (%s))", sqlPlaceholderList(len(rev.TargetTypes)))
-				args = append(args, sliceAny(rev.TargetTypes)...)
-			}
-			query := fmt.Sprintf(`
-				SELECT COUNT(*)
-				FROM ontology_nodes n
-				WHERE %s AND EXISTS (
-					SELECT 1 FROM ontology_edges e
-					WHERE e.dst_path = n.note_path AND e.dst_node_id = '' AND e.structural = 1 AND e.relation_name = ? AND e.src_node_id = ''%s
-				)
-			`, nTypeCond, targetFilter)
-			if err := r.tx.QueryRowContext(ctx, query, args...).Scan(&cnt); err != nil {
-				return nil, err
-			}
-			out[rev.Key] = cnt
-		}
-		return out, nil
+		nTypeCond, nTypeArgs := typeNameConditionSQL("ontology_nodes", typeNames)
+		return r.reverseFillCounts(ctx, "ontology_nodes", nTypeCond, nTypeArgs, reverse, out)
 	}
 
 	fromSQL, whereSQL, baseArgs, err := compileViewPlanFilter(plan, plan.Limit)
@@ -385,6 +364,16 @@ func (r *ontologyViewPlanReader) FieldFillCounts(
 	if err := runFilteredBatch(textFields, "trim(f.value_text) != '' AND f.source_presence != 'null' AND f.value_kind != 'object' AND f.value_kind != 'array'"); err != nil {
 		return nil, err
 	}
+	return r.reverseFillCounts(ctx, fromSQL, whereSQL, baseArgs, reverse, out)
+}
+
+func (r *ontologyViewPlanReader) reverseFillCounts(
+	ctx context.Context,
+	fromSQL, whereSQL string,
+	baseArgs []any,
+	reverse []readmodel.ViewReverseFillSpec,
+	out map[string]int,
+) (map[string]int, error) {
 	for _, rev := range reverse {
 		var cnt int
 		args := append(append([]any(nil), baseArgs...), rev.RelationName)
@@ -425,7 +414,7 @@ func lowerTrimSlice(values []string) []string {
 	return out
 }
 
-func scanStringIntMapTx(ctx context.Context, q nodeRowQueryer, query string, args []any, dst map[string]int) error {
+func scanStringIntMapTx(ctx context.Context, q noteMetadataQueryer, query string, args []any, dst map[string]int) error {
 	rows, err := q.QueryContext(ctx, query, args...)
 	if err != nil {
 		return err

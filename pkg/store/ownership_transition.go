@@ -149,8 +149,10 @@ func (s *Store) ApplyOwnershipTransitions(ctx context.Context, transitions []Own
 	if err != nil {
 		return OwnershipTransitionResult{}, err
 	}
-	result.AffectedAnchorIDs = sortedUniqueInt64(result.AffectedAnchorIDs)
-	result.TransitionedPaths = sortedUniqueStrings(result.TransitionedPaths)
+	slices.Sort(result.AffectedAnchorIDs)
+	result.AffectedAnchorIDs = slices.Compact(result.AffectedAnchorIDs)
+	slices.Sort(result.TransitionedPaths)
+	result.TransitionedPaths = slices.Compact(result.TransitionedPaths)
 	return result, nil
 }
 

@@ -18,42 +18,20 @@ func ontologyReadinessSnapshotTx(ctx context.Context, tx *sql.Tx, state Ontology
 			COALESCE(p.status, 'stale'), COALESCE(p.diagnostic_code, ''), COALESCE(p.diagnostic_detail, ''), COALESCE(p.updated_at, 0)
 		FROM notes n LEFT JOIN note_projection_state p ON p.note_id = n.id
 		WHERE n.indexed_at > 0 ORDER BY n.path
-	`, func(rows *sql.Rows) error {
-		var row NoteMetadataRow
-		if err := scanNoteMetadataRow(rows, &row); err != nil {
-			return err
-		}
-		snapshot.Metadata = append(snapshot.Metadata, row)
-		return nil
-	})
+	`, snapshot.scanMetadata)
 	if err != nil {
 		return OntologyReadinessSnapshot{}, err
 	}
 	err = queryOntologyReadinessRows(ctx, tx, `
 		SELECT note_path, input_fingerprint, schema_hash, resolved_type, updated_at FROM ontology_note_state
-	`, func(rows *sql.Rows) error {
-		var row OntologyNoteStateRow
-		if err := rows.Scan(&row.NotePath, &row.InputFingerprint, &row.SchemaHash, &row.ResolvedType, &row.UpdatedAt); err != nil {
-			return err
-		}
-		snapshot.NoteStates[row.NotePath] = row
-		return nil
-	})
+	`, snapshot.scanNoteState)
 	if err != nil {
 		return OntologyReadinessSnapshot{}, err
 	}
 	err = queryOntologyReadinessRows(ctx, tx, `
 		SELECT note_path, COALESCE(declared_type, ''), COALESCE(resolved_type, ''), assessment_json,
 			has_issues, type_ambiguous, schema_hash, updated_at FROM ontology_note_assessments
-	`, func(rows *sql.Rows) error {
-		var row OntologyNoteAssessmentRow
-		if err := rows.Scan(&row.NotePath, &row.DeclaredType, &row.ResolvedType, &row.AssessmentJSON,
-			&row.HasIssues, &row.TypeAmbiguous, &row.SchemaHash, &row.UpdatedAt); err != nil {
-			return err
-		}
-		snapshot.Assessments[row.NotePath] = row
-		return nil
-	})
+	`, snapshot.scanAssessment)
 	if err != nil {
 		return OntologyReadinessSnapshot{}, err
 	}
@@ -62,14 +40,7 @@ func ontologyReadinessSnapshotTx(ctx context.Context, tx *sql.Tx, state Ontology
 			parent_type_name, title, source_locator, fragment, block_id, display_label,
 			locator_status, start_byte, end_byte, structural_fingerprint, relocation_fingerprint, schema_hash, updated_at, record_identity_json
 		FROM ontology_nodes ORDER BY note_path, node_id
-	`, func(rows *sql.Rows) error {
-		var row readmodel.NodeRow
-		if err := scanOntologyNode(rows, &row); err != nil {
-			return err
-		}
-		snapshot.Nodes = append(snapshot.Nodes, row)
-		return nil
-	})
+	`, snapshot.scanNode)
 	if err != nil {
 		return OntologyReadinessSnapshot{}, err
 	}
@@ -103,4 +74,41 @@ func queryOntologyReadinessRows(ctx context.Context, tx *sql.Tx, query string, s
 		}
 	}
 	return rows.Err()
+}
+
+func (snapshot *OntologyReadinessSnapshot) scanMetadata(rows *sql.Rows) error {
+	var row NoteMetadataRow
+	if err := scanNoteMetadataRow(rows, &row); err != nil {
+		return err
+	}
+	snapshot.Metadata = append(snapshot.Metadata, row)
+	return nil
+}
+
+func (snapshot *OntologyReadinessSnapshot) scanNoteState(rows *sql.Rows) error {
+	var row OntologyNoteStateRow
+	if err := rows.Scan(&row.NotePath, &row.InputFingerprint, &row.SchemaHash, &row.ResolvedType, &row.UpdatedAt); err != nil {
+		return err
+	}
+	snapshot.NoteStates[row.NotePath] = row
+	return nil
+}
+
+func (snapshot *OntologyReadinessSnapshot) scanAssessment(rows *sql.Rows) error {
+	var row OntologyNoteAssessmentRow
+	if err := rows.Scan(&row.NotePath, &row.DeclaredType, &row.ResolvedType, &row.AssessmentJSON,
+		&row.HasIssues, &row.TypeAmbiguous, &row.SchemaHash, &row.UpdatedAt); err != nil {
+		return err
+	}
+	snapshot.Assessments[row.NotePath] = row
+	return nil
+}
+
+func (snapshot *OntologyReadinessSnapshot) scanNode(rows *sql.Rows) error {
+	var row readmodel.NodeRow
+	if err := scanOntologyNode(rows, &row); err != nil {
+		return err
+	}
+	snapshot.Nodes = append(snapshot.Nodes, row)
+	return nil
 }

@@ -133,7 +133,7 @@ func (s *Store) CallsFromFile(ctx context.Context, file string) ([]codeanchor.Ca
 		if err := rows.Scan(&ownerFQN, &lang, &fqn, &symbol); err != nil {
 			return nil, err
 		}
-		pkg, name := splitFQN(fqn)
+		pkg, name := codeanchor.SplitFQN(fqn)
 		if name == "" {
 			name = strings.TrimSpace(symbol)
 			pkg = ""

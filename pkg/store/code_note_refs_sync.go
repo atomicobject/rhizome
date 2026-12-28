@@ -103,29 +103,20 @@ func (s *Store) CodeRefFilesByPaths(ctx context.Context, rawPaths []string) (map
 	if len(normalized) == 0 {
 		return out, nil
 	}
-	for batch := range slices.Chunk(normalized, 400) {
-		holders, args := placeholders(batch)
-		rows, err := s.db.QueryContext(ctx, `
-			SELECT path, mtime, size, content_hash, indexer_version, updated_at
-			FROM code_ref_files
-			WHERE path IN (`+holders+`)
-		`, args...)
-		if err != nil {
-			return nil, err
+	err := queryPathBatches(ctx, s.db, normalized, `
+		SELECT path, mtime, size, content_hash, indexer_version, updated_at
+		FROM code_ref_files
+		WHERE path IN (%s)
+	`, func(rows *sql.Rows) error {
+		var r CodeRefFileRow
+		if err := rows.Scan(&r.Path, &r.Mtime, &r.Size, &r.ContentHash, &r.IndexerVersion, &r.UpdatedAt); err != nil {
+			return err
 		}
-		for rows.Next() {
-			var r CodeRefFileRow
-			if err := rows.Scan(&r.Path, &r.Mtime, &r.Size, &r.ContentHash, &r.IndexerVersion, &r.UpdatedAt); err != nil {
-				_ = rows.Close()
-				return nil, err
-			}
-			out[r.Path] = r
-		}
-		if err := rows.Err(); err != nil {
-			_ = rows.Close()
-			return nil, err
-		}
-		_ = rows.Close()
+		out[r.Path] = r
+		return nil
+	})
+	if err != nil {
+		return nil, err
 	}
 	return out, nil
 }
@@ -144,30 +135,21 @@ func (s *Store) CodeFileStatsByPaths(ctx context.Context, rawPaths []string) (ma
 	if len(normalized) == 0 {
 		return out, nil
 	}
-	for batch := range slices.Chunk(normalized, 400) {
-		holders, args := placeholders(batch)
-		rows, err := s.db.QueryContext(ctx, `
-			SELECT path, COALESCE(hash, ''), COALESCE(mtime, 0)
-			FROM files
-			WHERE path IN (`+holders+`)
-		`, args...)
-		if err != nil {
-			return nil, err
+	err := queryPathBatches(ctx, s.db, normalized, `
+		SELECT path, COALESCE(hash, ''), COALESCE(mtime, 0)
+		FROM files
+		WHERE path IN (%s)
+	`, func(rows *sql.Rows) error {
+		var p string
+		var stat CodeFileStat
+		if err := rows.Scan(&p, &stat.Hash, &stat.Mtime); err != nil {
+			return err
 		}
-		for rows.Next() {
-			var p string
-			var stat CodeFileStat
-			if err := rows.Scan(&p, &stat.Hash, &stat.Mtime); err != nil {
-				_ = rows.Close()
-				return nil, err
-			}
-			out[p] = stat
-		}
-		if err := rows.Err(); err != nil {
-			_ = rows.Close()
-			return nil, err
-		}
-		_ = rows.Close()
+		out[p] = stat
+		return nil
+	})
+	if err != nil {
+		return nil, err
 	}
 	return out, nil
 }
@@ -218,30 +200,14 @@ func (s *Store) SyncNonAnchorCodeRefBatch(
 		}
 
 		if len(docLinkBatches) > 0 {
-			linkStmt, err := tx.PrepareContext(ctx, `
-				INSERT OR REPLACE INTO doc_links (src_type, src_path, src_id, dst_kind, dst_id, dst_path, lang, label, snippet, meta_json, updated_at)
-				VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-			`)
-			if err != nil {
-				return err
-			}
-			defer linkStmt.Close()
+			normalizedBatches := make([]codeanchor.DocLinksBatch, 0, len(docLinkBatches))
 			for _, batch := range docLinkBatches {
-				srcPath := normalizeCodeLookupPath(batch.SrcPath)
-				if srcPath == "" {
-					continue
+				if batch.SrcPath = normalizeCodeLookupPath(batch.SrcPath); batch.SrcPath != "" {
+					normalizedBatches = append(normalizedBatches, batch)
 				}
-				if err := deleteDocLinksAndInputsBySrcPathTx(ctx, tx, srcPath); err != nil {
-					return err
-				}
-				for _, l := range batch.Links {
-					if _, err := linkStmt.ExecContext(ctx, l.SrcType, l.SrcPath, l.SrcID, l.DstKind, l.DstID, l.DstPath, l.Lang, l.Label, l.Snippet, l.MetaJSON, l.UpdatedAt); err != nil {
-						return err
-					}
-				}
-				if err := insertCodeLinkInputsTx(ctx, tx, srcPath, batch.InputKeys); err != nil {
-					return err
-				}
+			}
+			if err := replaceDocLinksBatchesTx(ctx, tx, normalizedBatches); err != nil {
+				return err
 			}
 		}
 

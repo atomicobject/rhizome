@@ -19,37 +19,25 @@ type existingNoteStampState struct {
 
 func loadExistingNoteStampStates(ctx context.Context, tx *sql.Tx, paths []string) (map[string]existingNoteStampState, error) {
 	out := make(map[string]existingNoteStampState, len(paths))
-	for start := 0; start < len(paths); start += sqliteValuesBatchMaxParams {
-		end := min(start+sqliteValuesBatchMaxParams, len(paths))
-		batch := paths[start:end]
-		holders := strings.TrimSuffix(strings.Repeat("?,", len(batch)), ",")
-		rows, err := tx.QueryContext(ctx, fmt.Sprintf(`
-			SELECT n.path, n.content_hash, n.format_id, n.indexer_version,
-			       ps.status, ps.provider_version, ps.projection_version, ps.source_content_hash
-			FROM notes n
-			JOIN note_projection_state ps ON ps.note_id = n.id
-			WHERE n.path IN (%s)
-		`, holders), sliceAny(batch)...)
-		if err != nil {
-			return nil, err
+	if err := queryPathBatches(ctx, tx, paths, `
+		SELECT n.path, n.content_hash, n.format_id, n.indexer_version,
+		       ps.status, ps.provider_version, ps.projection_version, ps.source_content_hash
+		FROM notes n
+		JOIN note_projection_state ps ON ps.note_id = n.id
+		WHERE n.path IN (%s)
+	`, func(rows *sql.Rows) error {
+		var path string
+		var st existingNoteStampState
+		if err := rows.Scan(
+			&path, &st.contentHash, &st.formatID, &st.indexerVersion,
+			&st.status, &st.providerVersion, &st.projectionVersion, &st.sourceContentHash,
+		); err != nil {
+			return err
 		}
-		for rows.Next() {
-			var path string
-			var st existingNoteStampState
-			if err := rows.Scan(
-				&path, &st.contentHash, &st.formatID, &st.indexerVersion,
-				&st.status, &st.providerVersion, &st.projectionVersion, &st.sourceContentHash,
-			); err != nil {
-				_ = rows.Close()
-				return nil, err
-			}
-			out[path] = st
-		}
-		if err := rows.Err(); err != nil {
-			_ = rows.Close()
-			return nil, err
-		}
-		_ = rows.Close()
+		out[path] = st
+		return nil
+	}); err != nil {
+		return nil, err
 	}
 	return out, nil
 }

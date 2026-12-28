@@ -11,30 +11,35 @@ import (
 	"github.com/mattn/go-sqlite3"
 )
 
-func dropVecTablesByPrefix(ctx context.Context, db *sql.DB, prefix string) error {
+type schemaExecutor interface {
+	execer
+	QueryContext(context.Context, string, ...any) (*sql.Rows, error)
+}
+
+func dropSchemaObjectsByPrefix(ctx context.Context, db schemaExecutor, kind, prefix string) error {
 	rows, err := db.QueryContext(ctx, `
 		SELECT name
 		FROM sqlite_master
-		WHERE type = 'table' AND name LIKE ?
-	`, prefix+"%")
+		WHERE type = ? AND name LIKE ?
+	`, kind, prefix+"%")
 	if err != nil {
 		return err
 	}
 	defer rows.Close()
 
-	var tables []string
+	var names []string
 	for rows.Next() {
 		var name string
 		if err := rows.Scan(&name); err != nil {
 			return err
 		}
-		tables = append(tables, name)
+		names = append(names, name)
 	}
 	if err := rows.Err(); err != nil {
 		return err
 	}
-	for _, name := range tables {
-		if _, err := db.ExecContext(ctx, `DROP TABLE IF EXISTS `+name); err != nil {
+	for _, name := range names {
+		if _, err := db.ExecContext(ctx, `DROP `+kind+` IF EXISTS `+name); err != nil {
 			return err
 		}
 	}
@@ -117,20 +122,24 @@ type queryRower interface {
 }
 
 func tableExistsQuery(ctx context.Context, q queryRower, table string) (bool, error) {
-	var name string
+	return schemaObjectExistsQuery(ctx, q, "table", table)
+}
+
+func schemaObjectExistsQuery(ctx context.Context, q queryRower, kind, name string) (bool, error) {
+	var found string
 	err := q.QueryRowContext(ctx, `
 		SELECT name
 		FROM sqlite_master
-		WHERE type='table' AND name=?
+		WHERE type=? AND name=?
 		LIMIT 1
-	`, table).Scan(&name)
+	`, kind, name).Scan(&found)
 	if errors.Is(err, sql.ErrNoRows) {
 		return false, nil
 	}
 	if err != nil {
 		return false, err
 	}
-	return name == table, nil
+	return found == name, nil
 }
 
 func tableHasColumnQuery(ctx context.Context, q queryRower, table, column string) (bool, error) {
@@ -151,20 +160,7 @@ func tableHasColumnQuery(ctx context.Context, q queryRower, table, column string
 }
 
 func indexExistsQuery(ctx context.Context, q queryRower, name string) (bool, error) {
-	var indexName string
-	err := q.QueryRowContext(ctx, `
-		SELECT name
-		FROM sqlite_master
-		WHERE type='index' AND name=?
-		LIMIT 1
-	`, name).Scan(&indexName)
-	if errors.Is(err, sql.ErrNoRows) {
-		return false, nil
-	}
-	if err != nil {
-		return false, err
-	}
-	return indexName == name, nil
+	return schemaObjectExistsQuery(ctx, q, "index", name)
 }
 
 func (s *Store) tableExists(ctx context.Context, table string) (bool, error) {

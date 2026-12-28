@@ -330,7 +330,7 @@ func TestGraphOntologyEndpointSelectors_DifferentialEdgeCases(t *testing.T) {
 
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
-			got, err := store.ontologyNodesByEndpointSelectors(ctx, tc.selectors, tc.limit)
+			got, err := ontologyNodesByEndpointSelectorsQuery(ctx, store.db, tc.selectors, tc.limit)
 			require.NoError(t, err)
 
 			tx, err := store.db.BeginTx(ctx, &sql.TxOptions{ReadOnly: true})
@@ -466,18 +466,18 @@ func TestGraphOntologyEndpointSelectors_ChunkedPathsAndLargeSingleFileRecords(t 
 	}
 	require.NoError(t, store.ReplaceOntologyNodes(ctx, notePaths, rows))
 
-	gotMulti, err := store.ontologyNodesByEndpointSelectors(ctx, multiSelectors, 0)
+	gotMulti, err := ontologyNodesByEndpointSelectorsQuery(ctx, store.db, multiSelectors, 0)
 	require.NoError(t, err)
 	require.Len(t, gotMulti, multiPathCount)
 	require.Equal(t, "notes/p-0000.md", gotMulti[0].NotePath)
 	require.Equal(t, fmt.Sprintf("notes/p-%04d.md", multiPathCount-1), gotMulti[multiPathCount-1].NotePath)
 
-	gotLimited, err := store.ontologyNodesByEndpointSelectors(ctx, multiSelectors, 10)
+	gotLimited, err := ontologyNodesByEndpointSelectorsQuery(ctx, store.db, multiSelectors, 10)
 	require.NoError(t, err)
 	require.Len(t, gotLimited, 10)
 	require.Equal(t, gotMulti[:10], gotLimited)
 
-	gotYAML, err := store.ontologyNodesByEndpointSelectors(ctx, yamlSelectors, 0)
+	gotYAML, err := ontologyNodesByEndpointSelectorsQuery(ctx, store.db, yamlSelectors, 0)
 	require.NoError(t, err)
 	require.Len(t, gotYAML, 200)
 	require.Equal(t, "h-yaml-0000", gotYAML[0].NodeID)
@@ -530,13 +530,13 @@ func TestGraphOntologyEndpointSelectors_UsesIndexedPlan(t *testing.T) {
 	loadSQL, idArgs := graphEndpointNodeLoadSQL(rowIDs)
 
 	checkPlans := func(phase string) {
-		scanPlan := explainPlanLines(t, store, scanSQL, args)
+		scanPlan := explainQueryPlan(t, store, scanSQL, args)
 		require.Contains(t, scanPlan, "SEARCH n USING INDEX", "%s: expected index seek on note_path:\n%s", phase, scanPlan)
 		require.NotContains(t, scanPlan, "SCAN n", "%s: unexpected full table scan:\n%s", phase, scanPlan)
 		require.NotContains(t, scanPlan, "MULTI-INDEX OR", "%s: unexpected MULTI-INDEX OR:\n%s", phase, scanPlan)
 		require.NotContains(t, scanPlan, "AUTOMATIC", "%s: unexpected automatic index:\n%s", phase, scanPlan)
 
-		loadPlan := explainPlanLines(t, store, loadSQL, idArgs)
+		loadPlan := explainQueryPlan(t, store, loadSQL, idArgs)
 		require.Contains(t, loadPlan, "SEARCH n USING INTEGER PRIMARY KEY (rowid=?)", "%s: expected primary key lookup:\n%s", phase, loadPlan)
 		require.NotContains(t, loadPlan, "SCAN n", "%s: unexpected table scan on rowid fetch:\n%s", phase, loadPlan)
 		require.NotContains(t, loadPlan, "AUTOMATIC", "%s: unexpected automatic index on rowid fetch:\n%s", phase, loadPlan)

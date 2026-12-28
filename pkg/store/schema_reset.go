@@ -314,7 +314,7 @@ func (s *Store) ResetDomain(ctx context.Context) error {
 				return err
 			}
 		}
-		if err := dropVecTablesByPrefix(ctx, db, intelVecTablePrefix); err != nil {
+		if err := dropSchemaObjectsByPrefix(ctx, db, "table", intelVecTablePrefix); err != nil {
 			return err
 		}
 		if _, err := db.ExecContext(ctx, `DELETE FROM rzm_migration_state WHERE domain = ?`, string(migration.DomainIntel)); err != nil {

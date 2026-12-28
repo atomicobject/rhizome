@@ -48,10 +48,5 @@ func intelBaselineStep23(ctx context.Context, db execer) error { // v23 -> v24
 		`CREATE INDEX IF NOT EXISTS idx_intel_module_defs_src ON intel_module_defs(src_path);`,
 		`CREATE INDEX IF NOT EXISTS idx_intel_module_defs_module ON intel_module_defs(lang, module, src_path);`,
 	}
-	for _, stmt := range stmts {
-		if _, err := db.ExecContext(ctx, stmt); err != nil {
-			return err
-		}
-	}
-	return nil
+	return execStatements(ctx, db, stmts)
 }

@@ -80,15 +80,15 @@ func TestSearchFiltersPathPrefixesAreLiteralAndAppliedBeforeLimit(t *testing.T) 
 	filters := EmbeddingSearchFilters{PathPrefixes: []string{prefix}}
 	vectorResults, _, err := store.SearchEmbeddings(ctx, embeddingstypes.Embedding{1, 0, 0, 0}, 10, filters)
 	require.NoError(t, err)
-	require.ElementsMatch(t, []string{"chunk-target-exact", "chunk-target-descendant"}, chunkIDs(vectorResults))
+	require.ElementsMatch(t, []string{"chunk-target-exact", "chunk-target-descendant"}, scoredChunkIDs(vectorResults))
 	require.Len(t, vectorResults, 2, "the eligible rows must be selected before the nearest-neighbor limit")
 	boundedVectors, _, err := store.SearchEmbeddings(ctx, embeddingstypes.Embedding{1, 0, 0, 0}, 1, filters)
 	require.NoError(t, err)
-	require.Equal(t, []string{"chunk-target-exact"}, chunkIDs(boundedVectors))
+	require.Equal(t, []string{"chunk-target-exact"}, scoredChunkIDs(boundedVectors))
 
 	scalarResults, _, err := store.searchEmbeddingsScalar(ctx, embeddingstypes.Embedding{1, 0, 0, 0}, 10, filters)
 	require.NoError(t, err)
-	require.ElementsMatch(t, []string{"chunk-target-exact", "chunk-target-descendant"}, chunkIDs(scalarResults))
+	require.ElementsMatch(t, []string{"chunk-target-exact", "chunk-target-descendant"}, scoredChunkIDs(scalarResults))
 
 	ftsResults, err := store.SearchIntelFTSFiltered(ctx, "needle", 10, IntelSearchFilters{PathPrefixes: []string{prefix}})
 	require.NoError(t, err)
@@ -132,7 +132,7 @@ func TestSearchEmbeddingsTestEligibilityPrecedesKNNWindow(t *testing.T) {
 			require.NotEqual(t, "chunk-near-34", unfiltered[0].ChunkID)
 			got, _, err := store.SearchEmbeddings(ctx, embeddingstypes.Embedding{1, 0, 0, 0}, 1, EmbeddingSearchFilters{TestsOnly: testsOnly, ExcludeTests: !testsOnly})
 			require.NoError(t, err)
-			require.Equal(t, []string{"chunk-near-34"}, chunkIDs(got))
+			require.Equal(t, []string{"chunk-near-34"}, scoredChunkIDs(got))
 		})
 	}
 }
@@ -217,10 +217,10 @@ func TestSearchFiltersTestEligibilityIsAppliedBeforeLimit(t *testing.T) {
 		t.Run(testCase.name, func(t *testing.T) {
 			vectorResults, _, searchErr := store.SearchEmbeddings(ctx, embeddingstypes.Embedding{1, 0, 0, 0}, len(fixtures), testCase.embedding)
 			require.NoError(t, searchErr)
-			require.ElementsMatch(t, testCase.expected, chunkIDs(vectorResults))
+			require.ElementsMatch(t, testCase.expected, scoredChunkIDs(vectorResults))
 			scalarResults, _, searchErr := store.searchEmbeddingsScalar(ctx, embeddingstypes.Embedding{1, 0, 0, 0}, len(fixtures), testCase.embedding)
 			require.NoError(t, searchErr)
-			require.ElementsMatch(t, testCase.expected, chunkIDs(scalarResults))
+			require.ElementsMatch(t, testCase.expected, scoredChunkIDs(scalarResults))
 			ftsResults, searchErr := store.SearchIntelFTSFiltered(ctx, "needle", len(fixtures), testCase.fts)
 			require.NoError(t, searchErr)
 			require.ElementsMatch(t, testCase.expectedFTS, intelSearchIDs(ftsResults))
@@ -311,19 +311,11 @@ func TestSearchEmbeddingsNoteTypeUsesOwningNoteForSectionsAndEmbeddedNodes(t *te
 
 	results, _, err := store.SearchEmbeddings(ctx, embeddingstypes.Embedding{1, 0, 0, 0}, 10, EmbeddingSearchFilters{NoteTypes: []string{"Project"}})
 	require.NoError(t, err)
-	require.ElementsMatch(t, []string{"chunk-project-section", "chunk-project-embedded"}, chunkIDs(results))
+	require.ElementsMatch(t, []string{"chunk-project-section", "chunk-project-embedded"}, scoredChunkIDs(results))
 
 	ftsResults, err := store.SearchIntelFTSFiltered(ctx, "needle", 10, IntelSearchFilters{NoteTypes: []string{"Project"}})
 	require.NoError(t, err)
 	require.Equal(t, []string{"section-project"}, intelSearchIDs(ftsResults))
-}
-
-func chunkIDs(results []ScoredChunk) []string {
-	ids := make([]string, 0, len(results))
-	for _, result := range results {
-		ids = append(ids, result.ChunkID)
-	}
-	return ids
 }
 
 func intelSearchIDs(results []IntelSearchRow) []string {

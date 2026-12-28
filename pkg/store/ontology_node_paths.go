@@ -2,6 +2,7 @@ package store
 
 import (
 	"context"
+	"database/sql"
 	"fmt"
 	"github.com/atomicobject/rhizome/pkg/ontology/readmodel"
 	"slices"
@@ -19,32 +20,23 @@ func ontologyNodesByPathsQuery(ctx context.Context, q sqlQueryer, notePaths []st
 		return nil, nil
 	}
 	var out []readmodel.NodeRow
-	for batch := range slices.Chunk(notePaths, 400) {
-		holders, args := placeholders(batch)
-		rows, err := q.QueryContext(ctx, fmt.Sprintf(`
-			SELECT node_id, note_path, node_ref_json, node_kind, type_name, parent_node_id,
-				parent_type_name, title, source_locator, fragment, block_id, display_label,
-				locator_status, start_byte, end_byte, structural_fingerprint, relocation_fingerprint, schema_hash, updated_at, record_identity_json
+	err := queryInBatches(ctx, q, notePaths, 400, func(holders string, args []any) (string, []any) {
+		return `
+			SELECT ` + ontologyNodeSelectColumns + `
 			FROM ontology_nodes
-			WHERE note_path IN (%s)
+			WHERE note_path IN (` + holders + `)
 			ORDER BY note_path, node_id
-		`, holders), args...)
-		if err != nil {
-			return nil, err
+		`, args
+	}, func(rows *sql.Rows) error {
+		var node readmodel.NodeRow
+		if err := scanOntologyNode(rows, &node); err != nil {
+			return err
 		}
-		for rows.Next() {
-			var node readmodel.NodeRow
-			if err := scanOntologyNode(rows, &node); err != nil {
-				rows.Close()
-				return nil, err
-			}
-			out = append(out, node)
-		}
-		if err := rows.Err(); err != nil {
-			rows.Close()
-			return nil, err
-		}
-		rows.Close()
+		out = append(out, node)
+		return nil
+	})
+	if err != nil {
+		return nil, err
 	}
 	return out, nil
 }
@@ -141,11 +133,7 @@ func (s *Store) OntologyNodesByNoteFragments(ctx context.Context, locators []str
 	return out, nil
 }
 
-type ontologyNodeScanner interface {
-	Scan(dest ...any) error
-}
-
-func scanOntologyNode(rows ontologyNodeScanner, node *readmodel.NodeRow) error {
+func scanOntologyNode(rows *sql.Rows, node *readmodel.NodeRow) error {
 	return rows.Scan(
 		&node.NodeID,
 		&node.NotePath,

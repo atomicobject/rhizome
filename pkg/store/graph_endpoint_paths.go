@@ -5,10 +5,6 @@ import "context"
 // Endpoint inventory needs no edge weights, confidence, or ordering. Keep these
 // source selections equivalent to graphDocEdgesReadmodelQuery, including code
 // evidence whose note endpoint belongs in a notes-only graph.
-func (s *Store) addGraphEndpointPaths(ctx context.Context, kinds map[string]string) error {
-	return addGraphEndpointPathsQuery(ctx, s.db, kinds)
-}
-
 func addGraphEndpointPathsQuery(ctx context.Context, q sqlQueryer, kinds map[string]string) error {
 	sources := []struct{ query, sourceKind, targetKind string }{
 		{`SELECT DISTINCT src_path, dst_path FROM graph_doc_edges

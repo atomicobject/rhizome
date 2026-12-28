@@ -33,60 +33,29 @@ func (s *Store) IntelModuleAnchorIDByPath(ctx context.Context, lang, path string
 // ModuleAnchorIDsByPaths returns module anchor IDs for a batch of paths.
 func (s *Store) ModuleAnchorIDsByPaths(ctx context.Context, paths []string) (map[string]string, error) {
 	result := make(map[string]string, len(paths))
-	seen := make(map[string]struct{}, len(paths))
-	var deduped []string
-	for _, p := range paths {
-		p = strings.TrimSpace(p)
-		if p == "" {
-			continue
-		}
-		if _, ok := seen[p]; ok {
-			continue
-		}
-		seen[p] = struct{}{}
-		deduped = append(deduped, p)
-	}
+	deduped := dedupeNonEmptyStrings(paths)
 	if len(deduped) == 0 {
 		return result, nil
 	}
-	const batchSize = 400
-	for start := 0; start < len(deduped); start += batchSize {
-		end := start + batchSize
-		if end > len(deduped) {
-			end = len(deduped)
-		}
-		batch := deduped[start:end]
-		holders := make([]string, len(batch))
-		args := make([]any, len(batch))
-		for i, p := range batch {
-			holders[i] = "?"
-			args[i] = p
-		}
-		query := fmt.Sprintf(`
+	err := queryInBatches(ctx, s.db, deduped, 400, func(holders string, batch []any) (string, []any) {
+		return `
 			SELECT path, anchor_id
 			FROM intel_code_anchors
-			WHERE lower(kind) = 'module' AND path IN (%s)
- ORDER BY path, lang, anchor_id
-		`, strings.Join(holders, ","))
-		rows, err := s.db.QueryContext(ctx, query, args...)
-		if err != nil {
-			return nil, err
+			WHERE lower(kind) = 'module' AND path IN (` + holders + `)
+			ORDER BY path, lang, anchor_id
+		`, batch
+	}, func(rows *sql.Rows) error {
+		var path, id string
+		if err := rows.Scan(&path, &id); err != nil {
+			return err
 		}
-		for rows.Next() {
-			var path, id string
-			if err := rows.Scan(&path, &id); err != nil {
-				_ = rows.Close()
-				return nil, err
-			}
-			if _, exists := result[path]; !exists {
-				result[path] = id
-			}
+		if _, exists := result[path]; !exists {
+			result[path] = id
 		}
-		if err := rows.Err(); err != nil {
-			_ = rows.Close()
-			return nil, err
-		}
-		_ = rows.Close()
+		return nil
+	})
+	if err != nil {
+		return nil, err
 	}
 	return result, nil
 }

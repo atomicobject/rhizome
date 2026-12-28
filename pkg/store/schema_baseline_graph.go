@@ -19,12 +19,7 @@ func intelBaselineStep09(ctx context.Context, db execer) error { // v9 -> v10
 		`CREATE INDEX IF NOT EXISTS idx_graph_doc_scores_authority ON graph_doc_scores(authority DESC);`,
 		`CREATE INDEX IF NOT EXISTS idx_graph_doc_scores_community ON graph_doc_scores(community);`,
 	}
-	for _, stmt := range stmts {
-		if _, err := db.ExecContext(ctx, stmt); err != nil {
-			return err
-		}
-	}
-	return nil
+	return execStatements(ctx, db, stmts)
 }
 
 func intelBaselineStep10(ctx context.Context, db execer) error { // v10 -> v11
@@ -39,12 +34,7 @@ func intelBaselineStep10(ctx context.Context, db execer) error { // v10 -> v11
 		`CREATE INDEX IF NOT EXISTS idx_graph_doc_edges_dst ON graph_doc_edges(dst_path);`,
 		`CREATE INDEX IF NOT EXISTS idx_graph_doc_edges_kind_src ON graph_doc_edges(kind, src_path);`,
 	}
-	for _, stmt := range stmts {
-		if _, err := db.ExecContext(ctx, stmt); err != nil {
-			return err
-		}
-	}
-	return nil
+	return execStatements(ctx, db, stmts)
 }
 
 func intelBaselineStep11(ctx context.Context, db execer) error { // v11 -> v12
@@ -56,12 +46,7 @@ func intelBaselineStep11(ctx context.Context, db execer) error { // v11 -> v12
 			) WITHOUT ROWID, STRICT;`,
 		`CREATE INDEX IF NOT EXISTS idx_graph_anchor_scores_rank ON graph_anchor_scores(pagerank DESC);`,
 	}
-	for _, stmt := range stmts {
-		if _, err := db.ExecContext(ctx, stmt); err != nil {
-			return err
-		}
-	}
-	return nil
+	return execStatements(ctx, db, stmts)
 }
 
 func intelBaselineStep14(ctx context.Context, db execer) error { // v14 -> v15
@@ -69,12 +54,7 @@ func intelBaselineStep14(ctx context.Context, db execer) error { // v14 -> v15
 		`CREATE INDEX IF NOT EXISTS idx_graph_doc_edges_kind_dst ON graph_doc_edges(kind, dst_path);`,
 		`CREATE INDEX IF NOT EXISTS idx_doc_links_dst_path ON doc_links(dst_kind, dst_path);`,
 	}
-	for _, stmt := range stmts {
-		if _, err := db.ExecContext(ctx, stmt); err != nil {
-			return err
-		}
-	}
-	return nil
+	return execStatements(ctx, db, stmts)
 }
 
 func intelBaselineStep34(ctx context.Context, db execer) error { // v34 -> v35

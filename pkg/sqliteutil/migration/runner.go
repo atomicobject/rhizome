@@ -368,10 +368,7 @@ func runStep(ctx context.Context, db *sql.DB, domain Domain, from int, step Step
 	rollbackWithFailureLog := func(stepErr error) error {
 		_ = tx.Rollback()
 		_ = insertFailureLog(ctx, db, domain, from, step.To, started, now().Unix(), stepErr)
-		if stepErr != nil {
-			return fmt.Errorf("migrate %q %s: %w", domain, name, stepErr)
-		}
-		return fmt.Errorf("migrate %q %s failed", domain, name)
+		return fmt.Errorf("migrate %q %s: %w", domain, name, stepErr)
 	}
 
 	res, err := tx.ExecContext(
@@ -429,14 +426,10 @@ func runStep(ctx context.Context, db *sql.DB, domain Domain, from int, step Step
 }
 
 func insertFailureLog(ctx context.Context, db *sql.DB, domain Domain, from, to int, started, finished int64, stepErr error) error {
-	errText := ""
-	if stepErr != nil {
-		errText = stepErr.Error()
-	}
 	_, err := db.ExecContext(
 		ctx,
 		`INSERT INTO `+migrationLogTable+`(domain, from_version, to_version, status, started_at, finished_at, error) VALUES (?, ?, ?, 'failed', ?, ?, ?)`,
-		string(domain), from, to, started, finished, errText,
+		string(domain), from, to, started, finished, stepErr.Error(),
 	)
 	return err
 }

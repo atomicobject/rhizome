@@ -34,7 +34,7 @@ func (snap *GraphPathSnapshot) ResolveGraphPathEndpointExact(ctx context.Context
 		if err != nil {
 			return "", false, err
 		}
-		if conflict, err := snap.hasHigherPrecedenceAlias(ctx, raw, ""); err != nil || conflict {
+		if conflict, err := snap.hasHigherPrecedenceAlias(ctx, raw); err != nil || conflict {
 			return "", false, err
 		}
 		return raw, true, nil
@@ -52,7 +52,7 @@ func (snap *GraphPathSnapshot) ResolveGraphPathEndpointExact(ctx context.Context
 		if err != nil || !isCode {
 			return "", false, err
 		}
-		if conflict, err := snap.hasHigherPrecedenceAlias(ctx, raw, ""); err != nil || conflict {
+		if conflict, err := snap.hasHigherPrecedenceAlias(ctx, raw); err != nil || conflict {
 			return "", false, err
 		}
 		return raw, true, nil
@@ -143,11 +143,11 @@ func (snap *GraphPathSnapshot) resolveEmbeddedLocatorExact(ctx context.Context, 
 	return "embedded:" + bestNodeID, true, nil
 }
 
-func (snap *GraphPathSnapshot) hasHigherPrecedenceAlias(ctx context.Context, raw, excludeNotePath string) (bool, error) {
+func (snap *GraphPathSnapshot) hasHigherPrecedenceAlias(ctx context.Context, raw string) (bool, error) {
 	if isNote, err := snap.hasNoteGraphPath(ctx, raw); err != nil || isNote {
 		return isNote, err
 	}
-	return snap.hasOntologySourceLocatorMatch(ctx, raw, excludeNotePath)
+	return snap.hasOntologySourceLocatorMatch(ctx, raw, "")
 }
 
 func (snap *GraphPathSnapshot) hasOntologySourceLocatorMatch(ctx context.Context, locator, excludeNotePath string) (bool, error) {
@@ -254,22 +254,10 @@ func matchesSectionNodeIdentity(sectionIDs map[string]struct{}, refID string) bo
 	return ok
 }
 
-func (snap *GraphPathSnapshot) hasNoteGraphPath(ctx context.Context, path string) (bool, error) {
-	queries := []struct {
-		sql  string
-		args []any
-	}{
-		{`SELECT 1 FROM intel_doc_sections WHERE path = ? LIMIT 1`, []any{path}},
-		{`SELECT 1 FROM ontology_nodes WHERE note_path = ? LIMIT 1`, []any{path}},
-		{`SELECT 1 FROM ontology_edges WHERE src_path = ? AND TRIM(dst_path) != '' AND src_path != dst_path LIMIT 1`, []any{path}},
-		{`SELECT 1 FROM ontology_edges WHERE dst_path = ? AND TRIM(src_path) != '' AND src_path != dst_path LIMIT 1`, []any{path}},
-		{`SELECT 1 FROM graph_doc_edges WHERE src_path = ? AND TRIM(dst_path) != '' AND (kind = 'wikilink' OR kind = 'mdlink' OR kind GLOB 'note_link:*') LIMIT 1`, []any{path}},
-		{`SELECT 1 FROM graph_doc_edges WHERE dst_path = ? AND TRIM(src_path) != '' AND (kind = 'wikilink' OR kind = 'mdlink' OR kind GLOB 'note_link:*') LIMIT 1`, []any{path}},
-		{`SELECT 1 FROM doc_links WHERE +src_type = 'code' AND dst_kind = 'note' AND dst_path = ? AND TRIM(src_path) != '' LIMIT 1`, []any{path}},
-	}
-	for _, q := range queries {
+func (snap *GraphPathSnapshot) anyGraphPathQueryHasRow(ctx context.Context, queries []string, args ...any) (bool, error) {
+	for _, query := range queries {
 		var one int
-		err := snap.tx.QueryRowContext(ctx, q.sql, q.args...).Scan(&one)
+		err := snap.tx.QueryRowContext(ctx, query, args...).Scan(&one)
 		if err == nil {
 			return true, nil
 		}
@@ -280,38 +268,31 @@ func (snap *GraphPathSnapshot) hasNoteGraphPath(ctx context.Context, path string
 	return false, nil
 }
 
+func (snap *GraphPathSnapshot) hasNoteGraphPath(ctx context.Context, path string) (bool, error) {
+	return snap.anyGraphPathQueryHasRow(ctx, []string{
+		`SELECT 1 FROM intel_doc_sections WHERE path = ? LIMIT 1`,
+		`SELECT 1 FROM ontology_nodes WHERE note_path = ? LIMIT 1`,
+		`SELECT 1 FROM ontology_edges WHERE src_path = ? AND TRIM(dst_path) != '' AND src_path != dst_path LIMIT 1`,
+		`SELECT 1 FROM ontology_edges WHERE dst_path = ? AND TRIM(src_path) != '' AND src_path != dst_path LIMIT 1`,
+		`SELECT 1 FROM graph_doc_edges WHERE src_path = ? AND TRIM(dst_path) != '' AND (kind = 'wikilink' OR kind = 'mdlink' OR kind GLOB 'note_link:*') LIMIT 1`,
+		`SELECT 1 FROM graph_doc_edges WHERE dst_path = ? AND TRIM(src_path) != '' AND (kind = 'wikilink' OR kind = 'mdlink' OR kind GLOB 'note_link:*') LIMIT 1`,
+		`SELECT 1 FROM doc_links WHERE +src_type = 'code' AND dst_kind = 'note' AND dst_path = ? AND TRIM(src_path) != '' LIMIT 1`,
+	}, path)
+}
+
 func (snap *GraphPathSnapshot) hasCodeGraphPath(ctx context.Context, path string, isNote bool) (bool, error) {
-	queries := []struct {
-		sql  string
-		args []any
-	}{
-		{`SELECT 1 FROM files WHERE path = ? LIMIT 1`, []any{path}},
-		{`SELECT 1 FROM doc_links WHERE src_type = 'code' AND src_path = ? LIMIT 1`, []any{path}},
-		{`SELECT 1 FROM intel_code_anchors a CROSS JOIN intel_edges e ON e.dst_type = 'anchor' AND e.dst_row_id = a.id AND e.kind = 'mentions' WHERE a.path = ? LIMIT 1`, []any{path}},
+	queries := []string{
+		`SELECT 1 FROM files WHERE path = ? LIMIT 1`,
+		`SELECT 1 FROM doc_links WHERE src_type = 'code' AND src_path = ? LIMIT 1`,
+		`SELECT 1 FROM intel_code_anchors a CROSS JOIN intel_edges e ON e.dst_type = 'anchor' AND e.dst_row_id = a.id AND e.kind = 'mentions' WHERE a.path = ? LIMIT 1`,
 	}
 	if !isNote {
 		queries = append(queries,
-			struct {
-				sql  string
-				args []any
-			}{`SELECT 1 FROM intel_code_anchors src CROSS JOIN intel_edges e ON e.src_type = 'anchor' AND e.src_row_id = src.id AND e.dst_type = 'anchor' AND e.kind NOT IN ('defines', 'mentions') CROSS JOIN intel_code_anchors dst ON dst.id = e.dst_row_id WHERE src.path = ? AND TRIM(dst.path) != '' LIMIT 1`, []any{path}},
-			struct {
-				sql  string
-				args []any
-			}{`SELECT 1 FROM intel_code_anchors dst CROSS JOIN intel_edges e ON e.dst_type = 'anchor' AND e.dst_row_id = dst.id AND e.src_type = 'anchor' AND e.kind NOT IN ('defines', 'mentions') CROSS JOIN intel_code_anchors src ON src.id = e.src_row_id WHERE dst.path = ? AND TRIM(src.path) != '' LIMIT 1`, []any{path}},
+			`SELECT 1 FROM intel_code_anchors src CROSS JOIN intel_edges e ON e.src_type = 'anchor' AND e.src_row_id = src.id AND e.dst_type = 'anchor' AND e.kind NOT IN ('defines', 'mentions') CROSS JOIN intel_code_anchors dst ON dst.id = e.dst_row_id WHERE src.path = ? AND TRIM(dst.path) != '' LIMIT 1`,
+			`SELECT 1 FROM intel_code_anchors dst CROSS JOIN intel_edges e ON e.dst_type = 'anchor' AND e.dst_row_id = dst.id AND e.src_type = 'anchor' AND e.kind NOT IN ('defines', 'mentions') CROSS JOIN intel_code_anchors src ON src.id = e.src_row_id WHERE dst.path = ? AND TRIM(src.path) != '' LIMIT 1`,
 		)
 	}
-	for _, q := range queries {
-		var one int
-		err := snap.tx.QueryRowContext(ctx, q.sql, q.args...).Scan(&one)
-		if err == nil {
-			return true, nil
-		}
-		if err != sql.ErrNoRows {
-			return false, err
-		}
-	}
-	return false, nil
+	return snap.anyGraphPathQueryHasRow(ctx, queries, path)
 }
 
 func graphPathPreferredLocator(notePath, sourceLocator, fragment, blockID string) string {

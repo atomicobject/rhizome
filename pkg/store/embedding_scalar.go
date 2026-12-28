@@ -51,11 +51,8 @@ func (s *Store) searchEmbeddingsScalar(ctx context.Context, query embeddings.Emb
 		WHERE 1 = 1
 	`
 	baseQuery += filterSQL
-	baseQuery += " ORDER BY score DESC, c.chunk_id ASC"
-	if k > 0 {
-		baseQuery += " LIMIT ?"
-		args = append(args, k)
-	}
+	baseQuery += " ORDER BY score DESC, c.chunk_id ASC LIMIT ?"
+	args = append(args, k)
 
 	queryOnce := func() ([]ScoredChunk, error) {
 		rows, err := s.db.QueryContext(ctx, baseQuery, args...)
@@ -74,9 +71,6 @@ func (s *Store) searchEmbeddingsScalar(ctx context.Context, query embeddings.Emb
 		}
 		if err := rows.Err(); err != nil {
 			return nil, err
-		}
-		if len(out) > k {
-			out = out[:k]
 		}
 		return out, nil
 	}

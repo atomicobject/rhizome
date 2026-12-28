@@ -8,29 +8,16 @@ import (
 )
 
 func (s *Store) CallEdgeSuffixSeedsByLangs(ctx context.Context, langs []codeanchor.Lang) ([]codeanchor.CallEdgeSuffixSeed, error) {
-	uniqueLangs := make([]string, 0, len(langs))
-	seen := make(map[string]struct{}, len(langs))
-	for _, lang := range langs {
-		key := strings.TrimSpace(string(lang))
-		if key == "" {
-			continue
-		}
-		if _, ok := seen[key]; ok {
-			continue
-		}
-		seen[key] = struct{}{}
-		uniqueLangs = append(uniqueLangs, key)
+	names := make([]string, len(langs))
+	for i, lang := range langs {
+		names[i] = string(lang)
 	}
+	uniqueLangs := dedupeNonEmptyStrings(names)
 	if len(uniqueLangs) == 0 {
 		return nil, nil
 	}
 
-	placeholders := make([]string, 0, len(uniqueLangs))
-	args := make([]any, 0, len(uniqueLangs))
-	for _, lang := range uniqueLangs {
-		placeholders = append(placeholders, "?")
-		args = append(args, lang)
-	}
+	holders, args := placeholders(uniqueLangs)
 
 	query := fmt.Sprintf(`
 		SELECT DISTINCT s.lang, s.fqn, a.anchor_id
@@ -41,7 +28,7 @@ func (s *Store) CallEdgeSuffixSeedsByLangs(ctx context.Context, langs []codeanch
 		 AND a.path = s.file
 		WHERE s.lang IN (%s)
 		ORDER BY s.lang, s.fqn, a.anchor_id
-	`, strings.Join(placeholders, ","))
+	`, holders)
 
 	rows, err := s.db.QueryContext(ctx, query, args...)
 	if err != nil {

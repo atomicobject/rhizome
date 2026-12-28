@@ -2,6 +2,7 @@ package store
 
 import (
 	"context"
+	"database/sql"
 	"fmt"
 	"sort"
 	"strings"
@@ -38,15 +39,23 @@ func allOntologyEdgesQuery(ctx context.Context, q sqlQueryer, includeAmbient boo
 	defer rows.Close()
 	out := make([]OntologyEdgeRow, 0)
 	for rows.Next() {
-		var row OntologyEdgeRow
-		var structural int
-		if err := rows.Scan(&row.SrcPath, &row.SrcNodeID, &row.RelationName, &row.DstPath, &row.DstNodeID, &row.DstType, &row.Provenance, &structural, &row.SchemaHash, &row.UpdatedAt, &row.OccurrencesJSON); err != nil {
+		row, err := scanOntologyEdge(rows)
+		if err != nil {
 			return nil, err
 		}
-		row.Structural = structural != 0
 		out = append(out, row)
 	}
 	return out, rows.Err()
+}
+
+func scanOntologyEdge(rows *sql.Rows) (OntologyEdgeRow, error) {
+	var row OntologyEdgeRow
+	var structural int
+	if err := rows.Scan(&row.SrcPath, &row.SrcNodeID, &row.RelationName, &row.DstPath, &row.DstNodeID, &row.DstType, &row.Provenance, &structural, &row.SchemaHash, &row.UpdatedAt, &row.OccurrencesJSON); err != nil {
+		return OntologyEdgeRow{}, err
+	}
+	row.Structural = structural != 0
+	return row, nil
 }
 
 func (s *Store) OntologyEdgesForPaths(ctx context.Context, paths []string, includeAmbient bool, relationFilter string, limit int) ([]OntologyEdgeRow, error) {
@@ -72,10 +81,7 @@ func ontologyEdgesForPathsQuery(ctx context.Context, q sqlQueryer, paths []strin
 		outCap = limit
 	}
 	out := make([]OntologyEdgeRow, 0, outCap)
-	batchSize := sqliteValuesBatchMaxParams / 3
-	if batchSize < 1 {
-		batchSize = 1
-	}
+	const batchSize = sqliteValuesBatchMaxParams / 3
 	var seen map[ontologyEdgeKey]struct{}
 	if len(paths) > batchSize {
 		seen = make(map[ontologyEdgeKey]struct{}, outCap)
@@ -117,13 +123,11 @@ func ontologyEdgesForPathsQuery(ctx context.Context, q sqlQueryer, paths []strin
 			return nil, err
 		}
 		for rows.Next() {
-			var row OntologyEdgeRow
-			var structural int
-			if err := rows.Scan(&row.SrcPath, &row.SrcNodeID, &row.RelationName, &row.DstPath, &row.DstNodeID, &row.DstType, &row.Provenance, &structural, &row.SchemaHash, &row.UpdatedAt, &row.OccurrencesJSON); err != nil {
+			row, err := scanOntologyEdge(rows)
+			if err != nil {
 				rows.Close()
 				return nil, err
 			}
-			row.Structural = structural != 0
 			if seen != nil {
 				key := ontologyEdgeKey{
 					srcPath:      row.SrcPath,
@@ -161,46 +165,28 @@ func (s *Store) OntologyAmbientEdgesByTargets(ctx context.Context, paths []strin
 		return nil, nil
 	}
 	var out []OntologyEdgeRow
-	for start := 0; start < len(paths); start += sqliteValuesBatchMaxParams {
-		end := start + sqliteValuesBatchMaxParams
-		if end > len(paths) {
-			end = len(paths)
-		}
-		batch := paths[start:end]
-		placeholders := strings.TrimSuffix(strings.Repeat("?,", len(batch)), ",")
-		conditions := []string{fmt.Sprintf("dst_path IN (%s)", placeholders), "structural = 0"}
-		args := make([]any, 0, len(batch)+1)
-		args = append(args, sliceAny(batch)...)
+	err := queryInBatches(ctx, s.db, paths, sqliteValuesBatchMaxParams, func(holders string, args []any) (string, []any) {
+		conditions := []string{fmt.Sprintf("dst_path IN (%s)", holders), "structural = 0"}
 		if strings.TrimSpace(relation) != "" {
 			conditions = append(conditions, "relation_name = ?")
 			args = append(args, relation)
 		}
-		query := fmt.Sprintf(`
+		return fmt.Sprintf(`
 			SELECT src_path, COALESCE(src_node_id, ''), relation_name, dst_path, COALESCE(dst_node_id, ''), dst_type, provenance, structural, schema_hash, updated_at, occurrences_json
 			FROM ontology_edges
 			WHERE %s
 			ORDER BY src_path, src_node_id, provenance, relation_name, dst_path, dst_node_id
-		`, strings.Join(conditions, " AND "))
-
-		rows, err := s.db.QueryContext(ctx, query, args...)
+		`, strings.Join(conditions, " AND ")), args
+	}, func(rows *sql.Rows) error {
+		row, err := scanOntologyEdge(rows)
 		if err != nil {
-			return nil, err
+			return err
 		}
-		for rows.Next() {
-			var row OntologyEdgeRow
-			var structuralInt int
-			if err := rows.Scan(&row.SrcPath, &row.SrcNodeID, &row.RelationName, &row.DstPath, &row.DstNodeID, &row.DstType, &row.Provenance, &structuralInt, &row.SchemaHash, &row.UpdatedAt, &row.OccurrencesJSON); err != nil {
-				rows.Close()
-				return nil, err
-			}
-			row.Structural = structuralInt != 0
-			out = append(out, row)
-		}
-		if err := rows.Err(); err != nil {
-			rows.Close()
-			return nil, err
-		}
-		rows.Close()
+		out = append(out, row)
+		return nil
+	})
+	if err != nil {
+		return nil, err
 	}
 	sort.SliceStable(out, func(i, j int) bool {
 		return ontologyEdgeEndpointOrderLess(out[i], out[j])

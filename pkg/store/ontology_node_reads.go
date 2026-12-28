@@ -52,26 +52,11 @@ func (s *Store) AllOntologyNodes(ctx context.Context) ([]readmodel.NodeRow, erro
 }
 
 func allOntologyNodesQuery(ctx context.Context, q sqlQueryer) ([]readmodel.NodeRow, error) {
-	rows, err := q.QueryContext(ctx, `
-		SELECT node_id, note_path, node_ref_json, node_kind, type_name, parent_node_id,
-			parent_type_name, title, source_locator, fragment, block_id, display_label,
-			locator_status, start_byte, end_byte, structural_fingerprint, relocation_fingerprint, schema_hash, updated_at, record_identity_json
+	return queryOntologyNodes(ctx, q, `
+		SELECT `+ontologyNodeSelectColumns+`
 		FROM ontology_nodes
 		ORDER BY note_path, node_kind, node_id
-	`)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	var out []readmodel.NodeRow
-	for rows.Next() {
-		var node readmodel.NodeRow
-		if err := scanOntologyNode(rows, &node); err != nil {
-			return nil, err
-		}
-		out = append(out, node)
-	}
-	return out, rows.Err()
+	`, nil)
 }
 
 // OntologyNodesByType returns ontology-node owners for the supplied type.
@@ -80,25 +65,10 @@ func (s *Store) OntologyNodesByType(ctx context.Context, typeName string) ([]rea
 	if typeName == "" {
 		return nil, nil
 	}
-	rows, err := s.db.QueryContext(ctx, `
-		SELECT node_id, note_path, node_ref_json, node_kind, type_name, parent_node_id,
-			parent_type_name, title, source_locator, fragment, block_id, display_label,
-			locator_status, start_byte, end_byte, structural_fingerprint, relocation_fingerprint, schema_hash, updated_at, record_identity_json
+	return queryOntologyNodes(ctx, s.db, `
+		SELECT `+ontologyNodeSelectColumns+`
 		FROM ontology_nodes
 		WHERE type_name = ?
 		ORDER BY note_path, node_kind, node_id
-	`, typeName)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	var out []readmodel.NodeRow
-	for rows.Next() {
-		var node readmodel.NodeRow
-		if err := scanOntologyNode(rows, &node); err != nil {
-			return nil, err
-		}
-		out = append(out, node)
-	}
-	return out, rows.Err()
+	`, []any{typeName})
 }

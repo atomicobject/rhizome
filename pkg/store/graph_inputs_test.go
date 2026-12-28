@@ -79,8 +79,8 @@ func TestAllGraphDocEdges_ReturnsCombinedGraph(t *testing.T) {
 	// Endpoint discovery must preserve unindexed targets from all four edge
 	// sources without first materializing their weights and confidence.
 	kinds := map[string]string{}
-	require.NoError(t, store.addGraphEndpointPaths(ctx, kinds))
-	readmodelEdges, err := store.allGraphDocEdgesReadmodel(ctx, 0, true, true)
+	require.NoError(t, addGraphEndpointPathsQuery(ctx, store.db, kinds))
+	readmodelEdges, err := allGraphDocEdgesReadmodelQuery(ctx, store.db, 0, true, true)
 	require.NoError(t, err)
 	require.Equal(t, graphReadmodelPathKinds(nil, nil, readmodelEdges), kinds)
 	for _, includeCode := range []bool{false, true} {

@@ -7,12 +7,16 @@ import (
 	"strings"
 )
 
-type validationReadQuerier interface {
-	QueryContext(context.Context, string, ...any) (*sql.Rows, error)
-	QueryRowContext(context.Context, string, ...any) *sql.Row
+func requireValidationGeneration(ctx context.Context, tx *sql.Tx, generation int64) error {
+	var exists int
+	err := tx.QueryRowContext(ctx, `SELECT 1 FROM validation_generations WHERE generation = ?`, generation).Scan(&exists)
+	if err == sql.ErrNoRows {
+		return ErrValidationGenerationExpired
+	}
+	return err
 }
 
-func validationSnapshotChecks(ctx context.Context, query validationReadQuerier, generation int64) ([]ValidationCheckSnapshot, error) {
+func validationSnapshotChecks(ctx context.Context, query sqlQueryer, generation int64) ([]ValidationCheckSnapshot, error) {
 	rows, err := query.QueryContext(ctx, `
 		SELECT check_name, outcome, issue_count, summary, notes_json, error, duration_ms
 		FROM validation_checks
@@ -38,7 +42,7 @@ func validationSnapshotChecks(ctx context.Context, query validationReadQuerier, 
 	return checks, rows.Err()
 }
 
-func validationSnapshotActions(ctx context.Context, query validationReadQuerier, generation int64) ([]ValidationActionSnapshot, error) {
+func validationSnapshotActions(ctx context.Context, query sqlQueryer, generation int64) ([]ValidationActionSnapshot, error) {
 	rows, err := query.QueryContext(ctx, `
 		SELECT action_id, check_name, issue_code, kind, safety, title, summary, question,
 			instance_count, candidate_paths_json
@@ -108,7 +112,7 @@ func validationSnapshotActions(ctx context.Context, query validationReadQuerier,
 	return actions, pathRows.Err()
 }
 
-func attachValidationDiagnosticMemberships(ctx context.Context, query validationReadQuerier, generation int64, diagnostics []ValidationDiagnostic) error {
+func attachValidationDiagnosticMemberships(ctx context.Context, query sqlQueryer, generation int64, diagnostics []ValidationDiagnostic) error {
 	positions := make(map[string]int, len(diagnostics))
 	args := make([]any, 0, len(diagnostics)+1)
 	args = append(args, generation)
@@ -202,7 +206,7 @@ func attachValidationDiagnosticMemberships(ctx context.Context, query validation
 	return actionRows.Err()
 }
 
-func validationSnapshotIssueCodes(ctx context.Context, query validationReadQuerier, generation int64) ([]string, error) {
+func validationSnapshotIssueCodes(ctx context.Context, query sqlQueryer, generation int64) ([]string, error) {
 	rows, err := query.QueryContext(ctx, `SELECT DISTINCT code FROM validation_diagnostics WHERE generation = ? AND code != '' ORDER BY code`, generation)
 	if err != nil {
 		return nil, err

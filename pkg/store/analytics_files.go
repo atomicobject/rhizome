@@ -3,7 +3,6 @@ package store
 import (
 	"context"
 	"fmt"
-	"strings"
 )
 
 type HotspotFileRow struct {
@@ -30,45 +29,24 @@ func (s *Store) HotspotFiles(ctx context.Context, opts HotspotFilesOptions) ([]H
 	if limit <= 0 {
 		limit = 25
 	}
-	threshold := SparseCallGraphThreshold
-	if opts.FallbackThreshold != nil {
-		threshold = *opts.FallbackThreshold
-	}
+	args := callFallbackArgs(opts.FallbackThreshold)
 	if err := s.ensureAnalyticsTables(ctx); err != nil {
 		return nil, err
 	}
 
-	args := []any{threshold}
 	var langFilter string
 	if len(opts.Langs) > 0 {
-		placeholders := strings.Repeat("?,", len(opts.Langs))
-		placeholders = strings.TrimSuffix(placeholders, ",")
+		holders, langArgs := placeholders(opts.Langs)
 		// Lang filter applied via JOIN to intel_code_anchors (resolved path) /
 		// intel_symbol_ref_targets (fallback path). For uniformity we wrap the
 		// final SELECT to filter — needs the lang column to be present in the
 		// SELECT list. The query below carries a `lang` column from both sides.
-		langFilter = fmt.Sprintf(" WHERE lang IN (%s)", placeholders)
-		for _, l := range opts.Langs {
-			args = append(args, l)
-		}
+		langFilter = fmt.Sprintf(" WHERE lang IN (%s)", holders)
+		args = append(args, langArgs...)
 	}
 	args = append(args, limit)
 
-	rows, err := s.db.QueryContext(ctx, `
-		WITH lang_resolution AS (
-			SELECT
-				t.dst_lang AS lang,
-				CAST(COUNT(*) AS REAL) AS extracted,
-				CAST(SUM(CASE WHEN sym.id IS NOT NULL THEN 1 ELSE 0 END) AS REAL) AS resolved
-			FROM intel_symbol_refs r
-			JOIN intel_symbol_ref_targets t ON t.target_id = r.dst_target_id
-			LEFT JOIN symbols sym ON sym.lang = t.dst_lang AND sym.fqn = t.dst_fqn
-			WHERE r.ref_kind = 'calls'
-			GROUP BY t.dst_lang
-		),
-		sparse_langs AS (
-			SELECT lang FROM lang_resolution WHERE extracted > 0 AND (resolved / extracted) < ?
-		),
+	rows, err := s.db.QueryContext(ctx, callFallbackLangsCTE+`
 		call_rows AS (
 			SELECT
 				callee.lang AS lang,
@@ -96,7 +74,6 @@ func (s *Store) HotspotFiles(ctx context.Context, opts HotspotFilesOptions) ([]H
 				COUNT(DISTINCT fqn) AS used_symbols,
 				0 AS fallback
 			FROM call_rows
-			WHERE fqn IS NOT NULL
 			GROUP BY lang, file
 		),
 		fallback_files AS (

@@ -213,10 +213,6 @@ func (m *pathEndpointSelectorMatcher) matches(cand graphEndpointNodeCandidate) b
 	return false
 }
 
-func (s *Store) ontologyNodesByEndpointSelectors(ctx context.Context, selectors []readmodel.GraphEndpointSelector, limit int) ([]readmodel.NodeRow, error) {
-	return ontologyNodesByEndpointSelectorsQuery(ctx, s.db, selectors, limit)
-}
-
 func ontologyNodesByEndpointSelectorsQuery(ctx context.Context, q sqlQueryer, selectors []readmodel.GraphEndpointSelector, limit int) ([]readmodel.NodeRow, error) {
 	if len(selectors) == 0 {
 		return nil, nil

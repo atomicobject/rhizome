@@ -1,6 +1,7 @@
 package sqliteutil
 
 import (
+	"slices"
 	"strings"
 	"unicode"
 )
@@ -17,37 +18,16 @@ func FTS5QueryFromText(text string) string {
 
 	// Remove stopwords only when the query is "sentence-y" enough.
 	if len(tokens) >= 4 {
-		filtered := tokens[:0]
-		for _, tok := range tokens {
-			if isStopword(tok) {
-				continue
-			}
-			filtered = append(filtered, tok)
-		}
-		tokens = filtered
+		tokens = slices.DeleteFunc(tokens, isStopword)
 	}
 
 	// Drop ultra-short tokens (often noise in FTS).
-	filtered := tokens[:0]
-	for _, tok := range tokens {
-		if len(tok) < 2 {
-			continue
-		}
-		filtered = append(filtered, tok)
-	}
-	tokens = filtered
+	tooShort := func(tok string) bool { return len(tok) < 2 }
+	tokens = slices.DeleteFunc(tokens, tooShort)
 
 	// If we stripped everything, fall back to the raw tokens.
 	if len(tokens) == 0 {
-		tokens = fts5Tokens(text)
-		filtered = tokens[:0]
-		for _, tok := range tokens {
-			if len(tok) < 2 {
-				continue
-			}
-			filtered = append(filtered, tok)
-		}
-		tokens = filtered
+		tokens = slices.DeleteFunc(fts5Tokens(text), tooShort)
 	}
 
 	// Deduplicate (preserving order) and cap for sanity.

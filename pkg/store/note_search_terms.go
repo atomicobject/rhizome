@@ -21,10 +21,8 @@ func firstSegmentNorm(notePath string) string {
 	if notePath == "" {
 		return ""
 	}
-	if parts := strings.SplitN(notePath, "/", 2); len(parts) > 0 {
-		return strings.ToLower(strings.TrimSpace(parts[0]))
-	}
-	return strings.ToLower(notePath)
+	first, _, _ := strings.Cut(notePath, "/")
+	return strings.ToLower(strings.TrimSpace(first))
 }
 
 func buildNoteSearchTermRowsForNote(noteID int64, notePath, title string) []NoteSearchTermRow {
@@ -58,24 +56,7 @@ func searchTokens(text string) []string {
 	if text == "" {
 		return nil
 	}
-	var tokens []string
-	var current strings.Builder
-	flush := func() {
-		if current.Len() == 0 {
-			return
-		}
-		tokens = append(tokens, current.String())
-		current.Reset()
-	}
-	for _, r := range text {
-		if searchTokenDelimiter(r) {
-			flush()
-			continue
-		}
-		current.WriteRune(r)
-	}
-	flush()
-	return tokens
+	return strings.FieldsFunc(text, searchTokenDelimiter)
 }
 
 func searchTokenDelimiter(r rune) bool {

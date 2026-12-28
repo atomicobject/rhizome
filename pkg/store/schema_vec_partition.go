@@ -3,7 +3,6 @@ package store
 import (
 	"context"
 	"database/sql"
-	"errors"
 	"fmt"
 	"sort"
 
@@ -111,83 +110,6 @@ func migrateIntelVecOwnerPartitions(ctx context.Context, tx *sql.Tx) error {
 			return err
 		}
 		if _, err := tx.ExecContext(ctx, `DROP TABLE `+staging); err != nil {
-			return err
-		}
-	}
-	return nil
-}
-
-func tableHasColumnTx(ctx context.Context, tx *sql.Tx, table, column string) (bool, error) {
-	var found int
-	err := tx.QueryRowContext(ctx, `
-		SELECT 1
-		FROM pragma_table_info(?)
-		WHERE name = ?
-		LIMIT 1
-	`, table, column).Scan(&found)
-	if errors.Is(err, sql.ErrNoRows) {
-		return false, nil
-	}
-	if err != nil {
-		return false, err
-	}
-	return found == 1, nil
-}
-
-func dropTriggersByPrefixTx(ctx context.Context, tx *sql.Tx, prefix string) error {
-	rows, err := tx.QueryContext(ctx, `
-		SELECT name
-		FROM sqlite_master
-		WHERE type = 'trigger' AND name LIKE ?
-	`, prefix+"%")
-	if err != nil {
-		return err
-	}
-	defer rows.Close()
-
-	var names []string
-	for rows.Next() {
-		var name string
-		if err := rows.Scan(&name); err != nil {
-			return err
-		}
-		names = append(names, name)
-	}
-	if err := rows.Err(); err != nil {
-		return err
-	}
-	for _, name := range names {
-		if _, err := tx.ExecContext(ctx, `DROP TRIGGER IF EXISTS `+name); err != nil {
-			return err
-		}
-	}
-	return nil
-}
-
-func dropVecTablesByPrefixTx(ctx context.Context, tx *sql.Tx, prefix string) error {
-	rows, err := tx.QueryContext(ctx, `
-		SELECT name
-		FROM sqlite_master
-		WHERE type = 'table' AND name LIKE ?
-	`, prefix+"%")
-	if err != nil {
-		return err
-	}
-	defer rows.Close()
-
-	var names []string
-	for rows.Next() {
-		var name string
-		if err := rows.Scan(&name); err != nil {
-			return err
-		}
-		names = append(names, name)
-	}
-	if err := rows.Err(); err != nil {
-		return err
-	}
-	for _, name := range names {
-		if _, err := tx.ExecContext(ctx, `DROP TABLE IF EXISTS `+name); err != nil {
 			return err
 		}
 	}

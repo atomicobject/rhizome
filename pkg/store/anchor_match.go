@@ -15,17 +15,12 @@ func (s *Store) globsByAnchorIDs(ctx context.Context, ids []int64) (map[int64][]
 	if len(ids) == 0 {
 		return map[int64][]string{}, nil
 	}
-	holders := make([]string, len(ids))
-	args := make([]any, len(ids))
-	for i, id := range ids {
-		holders[i] = "?"
-		args[i] = id
-	}
+	holders, args := placeholders(ids)
 	rows, err := s.db.QueryContext(ctx, fmt.Sprintf(`
 		SELECT anchor_id, pattern
 		FROM anchor_globs
 		WHERE anchor_id IN (%s)
-	`, strings.Join(holders, ",")), args...)
+	`, holders), args...)
 	if err != nil {
 		return nil, err
 	}
@@ -138,9 +133,6 @@ func (s *Store) AnchorsByPathPrefix(ctx context.Context, target string) ([]int64
 // Patterns use doublestar semantics and should be stored in normalized (typically absolute) form.
 func (s *Store) AnchorsByGlobMatch(ctx context.Context, target string) ([]int64, error) {
 	target = filepath.Clean(strings.TrimSpace(target))
-	if target == "" {
-		return nil, nil
-	}
 	t := filepath.ToSlash(target)
 
 	rows, err := s.db.QueryContext(ctx, `

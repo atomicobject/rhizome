@@ -4,10 +4,8 @@ import (
 	"context"
 	"database/sql"
 	"errors"
-	"fmt"
 	"github.com/atomicobject/rhizome/pkg/embeddings"
 	"sort"
-	"strings"
 )
 
 // EmbeddingsByChunkIDs returns embeddings keyed by chunk ID.
@@ -26,7 +24,6 @@ func (s *Store) EmbeddingsByChunkIDs(ctx context.Context, chunkIDs []string) (ma
 	}
 	defer func() { _ = tx.Rollback() }()
 
-	const batchSize = 400
 	out := make(map[string]embeddings.Embedding, len(ids))
 
 	type chunkMeta struct {
@@ -34,45 +31,23 @@ func (s *Store) EmbeddingsByChunkIDs(ctx context.Context, chunkIDs []string) (ma
 		dims  int
 	}
 	metaByID := make(map[string]chunkMeta, len(ids))
-	for start := 0; start < len(ids); start += batchSize {
-		end := start + batchSize
-		if end > len(ids) {
-			end = len(ids)
+	err = queryPathBatches(ctx, tx, ids, `
+		SELECT chunk_id, chunk_row_id, dimensions
+		FROM intel_embeddings
+		WHERE chunk_id IN (%s)
+	`, func(rows *sql.Rows) error {
+		var id string
+		var meta chunkMeta
+		if err := rows.Scan(&id, &meta.rowID, &meta.dims); err != nil {
+			return err
 		}
-		batch := ids[start:end]
-		holders := strings.Repeat("?,", len(batch))
-		holders = strings.TrimSuffix(holders, ",")
-		query := fmt.Sprintf(`
-			SELECT chunk_id, chunk_row_id, dimensions
-			FROM intel_embeddings
-			WHERE chunk_id IN (%s)
-		`, holders)
-		args := make([]any, 0, len(batch))
-		for _, id := range batch {
-			args = append(args, id)
+		if meta.dims > 0 {
+			metaByID[id] = meta
 		}
-		rows, err := tx.QueryContext(ctx, query, args...)
-		if err != nil {
-			return nil, err
-		}
-		for rows.Next() {
-			var id string
-			var rowID int64
-			var dims int
-			if err := rows.Scan(&id, &rowID, &dims); err != nil {
-				_ = rows.Close()
-				return nil, err
-			}
-			if dims <= 0 {
-				continue
-			}
-			metaByID[id] = chunkMeta{rowID: rowID, dims: dims}
-		}
-		if err := rows.Err(); err != nil {
-			_ = rows.Close()
-			return nil, err
-		}
-		_ = rows.Close()
+		return nil
+	})
+	if err != nil {
+		return nil, err
 	}
 
 	grouped := make(map[int]map[int64]string)
@@ -124,9 +99,7 @@ func (s *Store) EmbeddingsByChunkIDs(ctx context.Context, chunkIDs []string) (ma
 			if len(blob) == 0 {
 				continue
 			}
-			if id, ok := groupedIDs[rowID]; ok {
-				out[id] = bytesToEmbed(blob)
-			}
+			out[groupedIDs[rowID]] = bytesToEmbed(blob)
 		}
 		if err := stmt.Close(); err != nil {
 			return nil, err

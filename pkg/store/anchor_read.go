@@ -8,12 +8,12 @@ import (
 	codeanchor "github.com/atomicobject/rhizome/pkg/anchors"
 )
 
-func scanAnchor(rows *sql.Rows) (codeanchor.Anchor, error) {
+func scanAnchor(rows *sql.Rows, leading ...any) (codeanchor.Anchor, error) {
 	var a codeanchor.Anchor
 	var kind, lang, baseLang, basePkg, baseName, annLang, annPkg, annName, annArgs string
 	var baseMember int
 	var pathPrefix sql.NullString
-	if err := rows.Scan(&a.ID, &a.Label, &kind, &lang, &baseLang, &basePkg, &baseName, &baseMember, &annLang, &annPkg, &annName, &annArgs, &pathPrefix); err != nil {
+	if err := rows.Scan(append(leading, &a.ID, &a.Label, &kind, &lang, &baseLang, &basePkg, &baseName, &baseMember, &annLang, &annPkg, &annName, &annArgs, &pathPrefix)...); err != nil {
 		return a, err
 	}
 	a.Kind = codeanchor.AnchorKind(kind)

@@ -20,7 +20,7 @@ func ontologyFieldValueInPredicateSQL(alias string, values []readmodel.FieldValu
 
 func ontologyFieldValuePredicateSQL(alias, op string, value readmodel.FieldValueRow) (string, []any) {
 	if value.ValueBool != nil {
-		return fmt.Sprintf("%s.value_bool %s ?", alias, op), []any{nullableBool(value.ValueBool)}
+		return fmt.Sprintf("%s.value_bool %s ?", alias, op), []any{*value.ValueBool}
 	}
 	if value.ValueInt != nil {
 		return fmt.Sprintf("%s.value_int %s ?", alias, op), []any{*value.ValueInt}

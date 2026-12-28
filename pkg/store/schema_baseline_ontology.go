@@ -41,12 +41,7 @@ func intelBaselineStep26(ctx context.Context, db execer) error { // v26 -> v27
 			) WITHOUT ROWID, STRICT;`,
 		`CREATE INDEX IF NOT EXISTS idx_ontology_schema_state_loaded ON ontology_schema_state(loaded_at DESC);`,
 	}
-	for _, stmt := range stmts {
-		if _, err := db.ExecContext(ctx, stmt); err != nil {
-			return err
-		}
-	}
-	return nil
+	return execStatements(ctx, db, stmts)
 }
 
 func intelBaselineStep27(ctx context.Context, db execer) error { // v27 -> v28
@@ -54,12 +49,7 @@ func intelBaselineStep27(ctx context.Context, db execer) error { // v27 -> v28
 		`CREATE INDEX IF NOT EXISTS idx_ontology_edges_src_query ON ontology_edges(src_path, provenance, relation_name, dst_type, dst_path);`,
 		`CREATE INDEX IF NOT EXISTS idx_ontology_edges_dst_query ON ontology_edges(dst_path, provenance, relation_name, src_path);`,
 	}
-	for _, stmt := range stmts {
-		if _, err := db.ExecContext(ctx, stmt); err != nil {
-			return err
-		}
-	}
-	return nil
+	return execStatements(ctx, db, stmts)
 }
 
 func intelBaselineStep31(ctx context.Context, db execer) error { // v31 -> v32
@@ -74,12 +64,7 @@ func intelBaselineStep31(ctx context.Context, db execer) error { // v31 -> v32
 			) WITHOUT ROWID, STRICT;`,
 		`CREATE INDEX IF NOT EXISTS idx_ontology_note_assessments_resolved ON ontology_note_assessments(resolved_type, note_path);`,
 	}
-	for _, stmt := range stmts {
-		if _, err := db.ExecContext(ctx, stmt); err != nil {
-			return err
-		}
-	}
-	return nil
+	return execStatements(ctx, db, stmts)
 }
 
 func intelBaselineStep32(ctx context.Context, db execer) error { // v32 -> v33
@@ -93,12 +78,7 @@ func intelBaselineStep32(ctx context.Context, db execer) error { // v32 -> v33
 			) WITHOUT ROWID, STRICT;`,
 		`CREATE INDEX IF NOT EXISTS idx_ontology_note_state_schema ON ontology_note_state(schema_hash, note_path);`,
 	}
-	for _, stmt := range stmts {
-		if _, err := db.ExecContext(ctx, stmt); err != nil {
-			return err
-		}
-	}
-	return nil
+	return execStatements(ctx, db, stmts)
 }
 
 func intelBaselineStep33(ctx context.Context, db execer) error { // v33 -> v34
@@ -111,12 +91,7 @@ func intelBaselineStep33(ctx context.Context, db execer) error { // v33 -> v34
 				) WITHOUT ROWID, STRICT;`,
 		`CREATE INDEX IF NOT EXISTS idx_ontology_type_policies_schema ON ontology_type_policies(schema_hash, type_name);`,
 	}
-	for _, stmt := range stmts {
-		if _, err := db.ExecContext(ctx, stmt); err != nil {
-			return err
-		}
-	}
-	return nil
+	return execStatements(ctx, db, stmts)
 }
 
 func intelBaselineStep42(ctx context.Context, db execer) error { // v42 -> v43
@@ -156,10 +131,8 @@ func intelBaselineStep46(ctx context.Context, db execer) error { // v46 -> v47
 		`CREATE INDEX IF NOT EXISTS idx_ontology_nodes_note_fragment ON ontology_nodes(note_path, fragment);`,
 		`CREATE INDEX IF NOT EXISTS idx_ontology_nodes_note_block ON ontology_nodes(note_path, block_id);`,
 	}
-	for _, stmt := range stmts {
-		if _, err := db.ExecContext(ctx, stmt); err != nil {
-			return err
-		}
+	if err := execStatements(ctx, db, stmts); err != nil {
+		return err
 	}
 	if err := recreateIntelChunksWithOntologyNode(ctx, db); err != nil {
 		return err

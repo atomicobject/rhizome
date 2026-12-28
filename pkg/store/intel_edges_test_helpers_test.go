@@ -11,19 +11,9 @@ import (
 func mustIntelNodeRowID(t *testing.T, ctx context.Context, store *Store, nodeType, externalID string) int64 {
 	t.Helper()
 
-	var (
-		query string
-		rowID int64
-	)
-	switch nodeType {
-	case "anchor":
-		query = `SELECT id FROM intel_code_anchors WHERE anchor_id = ?`
-	case "doc_section":
-		query = `SELECT id FROM intel_doc_sections WHERE section_id = ?`
-	default:
-		t.Fatalf("unknown intel node type %q", nodeType)
-	}
-	require.NoError(t, store.db.QueryRowContext(ctx, query, externalID).Scan(&rowID))
+	rowID, found, err := intelNodeRowID(ctx, store, nodeType, externalID)
+	require.NoError(t, err)
+	require.Truef(t, found, "missing intel node of type %q with ID %q", nodeType, externalID)
 	return rowID
 }
 

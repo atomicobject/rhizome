@@ -51,25 +51,17 @@ func (s *Store) ensureSchemaWithRecovery(ctx context.Context, schemaVersion int)
 			return err
 		}
 	}
-	if err := s.ensureSchema(ctx, schemaVersion); err == nil {
+	err := s.ensureSchema(ctx, schemaVersion)
+	if err == nil {
 		return nil
-	} else {
-		var drift *migration.ErrSchemaDrift
-		if errors.As(err, &drift) {
-			// Drift means declared version and actual schema shape diverged.
-			// Intel tables are derived, so reset and rebuild them deterministically.
-			if resetErr := s.ResetDomain(ctx); resetErr != nil {
-				return resetErr
-			}
-			return s.ensureSchema(ctx, schemaVersion)
-		}
-		if !isSchemaError(err) {
-			return err
-		}
+	}
+	var drift *migration.ErrSchemaDrift
+	if !errors.As(err, &drift) && !isSchemaError(err) {
+		return err
 	}
 
-	// Self-heal: drop and recreate code-intel/code-anchor tables, but intentionally preserve
-	// embeddings tables and caches (so unchanged code chunks reuse their existing vectors).
+	// Drift means declared version and actual schema shape diverged.
+	// Rebuild derived Intel tables, preserving embeddings and their caches.
 	if err := s.ResetDomain(ctx); err != nil {
 		return err
 	}
@@ -98,14 +90,11 @@ func (s *Store) classifyIntelBaseline(ctx context.Context, supportedVersion int)
 }
 
 func (s *Store) intelSchemaState(ctx context.Context) (version int, dirty bool, exists bool, err error) {
-	var metadataExists int
-	if err := s.db.QueryRowContext(ctx, `
-		SELECT COUNT(*) FROM sqlite_master
-		WHERE type = 'table' AND name = 'rzm_migration_state'
-	`).Scan(&metadataExists); err != nil {
+	metadataExists, err := tableExistsQuery(ctx, s.db, "rzm_migration_state")
+	if err != nil {
 		return 0, false, false, err
 	}
-	if metadataExists > 0 {
+	if metadataExists {
 		var dirtyInt int
 		err := s.db.QueryRowContext(ctx, `
 			SELECT version, dirty FROM rzm_migration_state WHERE domain = ?
@@ -118,14 +107,11 @@ func (s *Store) intelSchemaState(ctx context.Context) (version int, dirty bool, 
 		}
 	}
 
-	var legacyExists int
-	if err := s.db.QueryRowContext(ctx, `
-		SELECT COUNT(*) FROM sqlite_master
-		WHERE type = 'table' AND name = 'schema_version'
-	`).Scan(&legacyExists); err != nil {
+	legacyExists, err := tableExistsQuery(ctx, s.db, "schema_version")
+	if err != nil {
 		return 0, false, false, err
 	}
-	if legacyExists == 0 {
+	if !legacyExists {
 		return 0, false, false, nil
 	}
 	if err := s.db.QueryRowContext(ctx, `SELECT COALESCE(MAX(version), 0) FROM schema_version`).Scan(&version); err != nil {

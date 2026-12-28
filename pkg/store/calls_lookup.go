@@ -9,7 +9,7 @@ import (
 
 func (s *Store) CalleesForOwnerFQNs(ctx context.Context, lang string, ownerFQNs []string, limitPerOwner int) (map[string][]string, error) {
 	lang = strings.TrimSpace(lang)
-	ownerFQNs = uniqueStrings(ownerFQNs)
+	ownerFQNs = dedupeNonEmptyStrings(ownerFQNs)
 	if len(ownerFQNs) == 0 {
 		return nil, nil
 	}
@@ -40,7 +40,7 @@ func (s *Store) CalleesForOwnerFQNs(ctx context.Context, lang string, ownerFQNs 
 }
 
 func (s *Store) CalleesForFiles(ctx context.Context, paths []string, limitPerFile int) (map[string][]string, error) {
-	paths = uniqueStrings(paths)
+	paths = dedupeNonEmptyStrings(paths)
 	if len(paths) == 0 {
 		return nil, nil
 	}
@@ -123,35 +123,9 @@ func formatCalleeFromAnchor(fqn, symbol string) string {
 	return strings.TrimSpace(symbol)
 }
 
-func uniqueStrings(in []string) []string {
-	seen := make(map[string]struct{}, len(in))
-	out := make([]string, 0, len(in))
-	for _, s := range in {
-		s = strings.TrimSpace(s)
-		if s == "" {
-			continue
-		}
-		if _, ok := seen[s]; ok {
-			continue
-		}
-		seen[s] = struct{}{}
-		out = append(out, s)
-	}
-	return out
-}
-
 func limitCalleeResults(counts map[string]map[string]int, limit int) map[string][]string {
-	if len(counts) == 0 {
-		return map[string][]string{}
-	}
-	if limit <= 0 {
-		limit = 8
-	}
 	out := make(map[string][]string, len(counts))
 	for owner, calleeCounts := range counts {
-		if len(calleeCounts) == 0 {
-			continue
-		}
 		type pair struct {
 			callee string
 			count  int

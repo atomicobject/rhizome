@@ -249,7 +249,7 @@ func buildEmbeddingFilterSQL(filters EmbeddingSearchFilters, chunkAlias, anchorA
 		}
 	}
 
-	appendIn := func(values []string, expression string, lower bool) {
+	appendSetFilter := func(values []string, expression string, lower bool) {
 		var placeholders []string
 		for _, value := range values {
 			value = strings.TrimSpace(value)
@@ -263,28 +263,15 @@ func buildEmbeddingFilterSQL(filters EmbeddingSearchFilters, chunkAlias, anchorA
 			args = append(args, value)
 		}
 		if len(placeholders) > 0 {
-			clauses = append(clauses, expression+" IN ("+strings.Join(placeholders, ",")+")")
+			clauses = append(clauses, expression+" ("+strings.Join(placeholders, ",")+")")
 		}
 	}
-	appendIn(filters.Kinds, "lower("+anchorAlias+".kind)", true)
-	appendIn(filters.Granularity, "lower("+chunkAlias+".granularity)", true)
-	appendNotIn := func(values []string, expression string) {
-		var placeholders []string
-		for _, value := range values {
-			value = strings.ToLower(strings.TrimSpace(value))
-			if value == "" {
-				continue
-			}
-			placeholders = append(placeholders, "?")
-			args = append(args, value)
-		}
-		if len(placeholders) > 0 {
-			clauses = append(clauses, expression+" NOT IN ("+strings.Join(placeholders, ",")+")")
-		}
-	}
-	appendNotIn(filters.ExcludeGranularity, "lower("+chunkAlias+".granularity)")
-	appendIn(filters.OwnerTypes, "lower("+chunkAlias+".owner_type)", true)
-	appendIn(filters.OntologyTypeNames, nodeAlias+".type_name", false)
+	appendSetFilter(filters.Kinds, "lower("+anchorAlias+".kind) IN", true)
+	appendSetFilter(filters.Granularity, "lower("+chunkAlias+".granularity) IN", true)
+	appendSetFilter(filters.ExcludeGranularity, "lower("+chunkAlias+".granularity) NOT IN", true)
+	appendSetFilter(filters.OwnerTypes, "lower("+chunkAlias+".owner_type) IN", true)
+	appendSetFilter(filters.OntologyTypeNames, nodeAlias+".type_name IN", false)
+	pathExpr := fmt.Sprintf("COALESCE(%s.path, %s.path, %s.note_path, '')", anchorAlias, sectionAlias, nodeAlias)
 	if len(filters.NoteTypes) > 0 {
 		var placeholders []string
 		for _, typeName := range filters.NoteTypes {
@@ -298,11 +285,9 @@ func buildEmbeddingFilterSQL(filters EmbeddingSearchFilters, chunkAlias, anchorA
 		if len(placeholders) > 0 {
 			// Filter by the resolved type of the owning note. This applies to
 			// doc sections and embedded nodes as well as note-root chunks.
-			pathExpr := fmt.Sprintf("COALESCE(%s.path, %s.path, %s.note_path, '')", anchorAlias, sectionAlias, nodeAlias)
 			clauses = append(clauses, "EXISTS (SELECT 1 FROM ontology_note_types nt WHERE nt.note_path = "+pathExpr+" AND nt.type_name IN ("+strings.Join(placeholders, ",")+"))")
 		}
 	}
-	pathExpr := fmt.Sprintf("COALESCE(%s.path, %s.path, %s.note_path, '')", anchorAlias, sectionAlias, nodeAlias)
 	if filters.TestsOnly {
 		clauses = append(clauses, testPathSQL(pathExpr))
 	}

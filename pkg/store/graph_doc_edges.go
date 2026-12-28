@@ -52,10 +52,8 @@ func AppendLinkText(text, label, line string) string {
 	if len(entries) >= maxLinkTextEntries {
 		return text
 	}
-	for _, existing := range entries {
-		if existing == entry {
-			return text
-		}
+	if slices.Contains(entries, entry) {
+		return text
 	}
 	return strings.Join(append(entries, entry), "\n")
 }
@@ -146,9 +144,6 @@ func NormalizeGraphDocEdgeConfidence(kind, confidence string, confidenceScore fl
 	}
 	if confidenceScore > 1 {
 		confidenceScore = 1
-	}
-	if confidenceScore < 0 {
-		confidenceScore = 0
 	}
 	return confidence, confidenceScore
 }

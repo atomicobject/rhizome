@@ -11,7 +11,7 @@ func (s *Store) CurrentNotePropertyValues(ctx context.Context, notePaths []strin
 	if err != nil || !state.Ready || state.LoadedAt == 0 {
 		return nil, err
 	}
-	return s.notePropertyValues(ctx, notePaths, onlyProperties, sourceFilter)
+	return notePropertyValues(ctx, s.db, notePaths, onlyProperties, sourceFilter)
 }
 
 // DurableNotePropertyValuesByPaths returns derived property rows for exactly
@@ -25,11 +25,7 @@ func (s *Store) DurableNotePropertyValuesByPaths(ctx context.Context, notePaths 
 	if len(canonical) == 0 {
 		return []NotePropertyValueRow{}, nil
 	}
-	return s.notePropertyValues(ctx, canonical, onlyProperties, sourceFilter)
-}
-
-func (s *Store) notePropertyValues(ctx context.Context, notePaths []string, onlyProperties []string, sourceFilter NotePropertySource) ([]NotePropertyValueRow, error) {
-	return notePropertyValues(ctx, s.db, notePaths, onlyProperties, sourceFilter)
+	return notePropertyValues(ctx, s.db, canonical, onlyProperties, sourceFilter)
 }
 
 func notePropertyValues(ctx context.Context, queryer noteMetadataQueryer, notePaths []string, onlyProperties []string, sourceFilter NotePropertySource) ([]NotePropertyValueRow, error) {

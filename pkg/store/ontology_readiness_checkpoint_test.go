@@ -146,6 +146,18 @@ func TestOntologyReadinessCheckpointDirectSQLMutationInvalidatesAll60Triggers(t 
 		return writeOntologyReadinessCheckpointTx(ctx, tx, cp)
 	}))
 
+	var checkpoint, pending int
+	require.NoError(t, store.db.QueryRowContext(ctx, `SELECT
+		(SELECT COUNT(*) FROM ontology_readiness_checkpoint),
+		(SELECT COUNT(*) FROM ontology_readiness_pending)`).Scan(&checkpoint, &pending))
+	require.Equal(t, 1, checkpoint)
+	require.Equal(t, 1, pending)
+	requireDirectSQLInvalidatesReadiness(t, ctx, store)
+}
+
+func requireDirectSQLInvalidatesReadiness(t *testing.T, ctx context.Context, store *Store) {
+	t.Helper()
+	requireReadiness(t, store, true)
 	columns := map[string]string{
 		"notes": "title", "note_metadata_state": "notes_hash", "note_projection_state": "provider_version",
 		"note_projection_payloads": "payload_json", "property_keys": "property_name", "note_property_values": "value_text",
@@ -185,6 +197,7 @@ func TestOntologyReadinessCheckpointDirectSQLMutationInvalidatesAll60Triggers(t 
 			})
 		}
 	}
+	requireReadiness(t, store, true)
 }
 
 func TestCheckpointActiveOnlyHelpersNeverPromoteLiveReadiness(t *testing.T) {
