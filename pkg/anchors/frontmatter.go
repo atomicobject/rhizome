@@ -174,9 +174,6 @@ func resolveInlineSpec(spec AnchorSpec) (AnchorInlineSpec, error) {
 	}
 
 	raw := strings.TrimSpace(spec.Raw)
-	if raw == "" {
-		return AnchorInlineSpec{}, fmt.Errorf("empty anchor spec")
-	}
 
 	// Allow optional prefix ("kind:value"). Default is symbol matching.
 	kind := ""
@@ -196,8 +193,6 @@ func resolveInlineSpec(spec AnchorSpec) (AnchorInlineSpec, error) {
 	}
 
 	switch kind {
-	case "", "symbol":
-		return AnchorInlineSpec{Symbol: value}, nil
 	case "calls":
 		return AnchorInlineSpec{Calls: value}, nil
 	case "baseclass", "base_class", "extends":
@@ -209,7 +204,6 @@ func resolveInlineSpec(spec AnchorSpec) (AnchorInlineSpec, error) {
 	case "dir":
 		return AnchorInlineSpec{Dir: value}, nil
 	default:
-		// Should be unreachable given the switch above; treat as default symbol.
 		return AnchorInlineSpec{Symbol: value}, nil
 	}
 }
@@ -367,8 +361,6 @@ func anchorFromInlineSpec(lang Lang, spec AnchorInlineSpec) (Anchor, error) {
 			Lang:  lang,
 			Globs: globs,
 		}, nil
-	default:
-		return Anchor{}, fmt.Errorf("missing ref/symbol/calls/baseClass/decorator/dir/glob/globs")
 	}
 
 	label := spec.Label
@@ -495,7 +487,7 @@ func parseSymbolSpec(spec string, defaultLang Lang) (SymbolRef, error) {
 		// PHP FQNs use `\` for namespaces and `::` for methods/static members.
 		// Split on the last occurrence of either separator; preserve which
 		// separator was used so the resolved SymbolRef can be re-emitted in
-		// the same form by normalizeSymbol.
+		// the same form by NormalizeSymbolRef.
 		pkg, name, member = splitPhpSymbol(rest)
 	} else if dot := strings.LastIndex(rest, "."); dot >= 0 {
 		pkg = rest[:dot]

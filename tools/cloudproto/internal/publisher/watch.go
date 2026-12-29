@@ -5,10 +5,17 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
-	"sort"
 	"strings"
 	"time"
 )
+
+type statMeta struct {
+	mode    uint32
+	size    int64
+	mtimeNS int64
+	ctimeNS int64
+	ino     uint64
+}
 
 func (p *Publisher) statFingerprint() string {
 	var b strings.Builder
@@ -20,12 +27,8 @@ func (p *Publisher) statFingerprint() string {
 			fmt.Fprintf(&b, "err|%s\n", prefix)
 			return
 		}
-		names := make([]string, 0, len(entries))
-		for _, e := range entries {
-			names = append(names, e.Name())
-		}
-		sort.Strings(names)
-		for _, name := range names {
+		for _, entry := range entries {
+			name := entry.Name()
 			if prefix == "" {
 				if _, skip := skipTop[name]; skip {
 					continue

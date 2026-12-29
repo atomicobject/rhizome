@@ -241,16 +241,9 @@ details[open] > summary .disclosure-chevron {
   backdrop-filter: blur(8px);
 }
 
-.graph-type-legend__header,
 .graph-type-legend__item {
   display: grid;
   align-items: center;
-}
-
-.graph-type-legend__header {
-  flex: none;
-  grid-template-columns: auto 1fr;
-  gap: var(--sp-2);
 }
 
 .graph-type-legend__title {
@@ -327,48 +320,10 @@ details[open] > summary .disclosure-chevron {
   z-index: 2;
 }
 
-.graph-tool {
-  background: color-mix(in srgb, var(--surface) 96%, transparent);
-  border: 1px solid var(--border);
-  border-radius: var(--r-md);
-  padding: 8px 10px;
-  box-shadow: var(--shadow);
-  backdrop-filter: blur(8px);
-}
-
-.graph-tool-header {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: var(--sp-3);
-  margin-bottom: var(--sp-2);
-}
-
 .graph-tool-title {
   font: var(--label-font);
   color: var(--label-color);
   margin-bottom: var(--sp-2);
-}
-
-.graph-tool-header .graph-tool-title {
-  margin-bottom: 0;
-}
-
-.graph-expand {
-  border: 1px solid var(--border);
-  background: var(--surface);
-  color: var(--text);
-  border-radius: var(--r);
-  padding: 2px 9px;
-  font-size: var(--fs-xs);
-  font-weight: 500;
-  cursor: pointer;
-  white-space: nowrap;
-  transition: background 0.15s var(--ease);
-}
-
-.graph-expand:hover {
-  background: var(--bg-tint);
 }
 
 .graph-search {
@@ -395,15 +350,6 @@ details[open] > summary .disclosure-chevron {
   color: var(--text-muted);
   margin-top: var(--sp-1);
   user-select: none;
-}
-
-.graph-scope {
-  font-size: var(--fs-xs);
-  color: var(--text-muted);
-  margin-top: var(--sp-3);
-  margin-bottom: var(--sp-2);
-  word-break: break-word;
-  font-family: var(--font-mono);
 }
 
 .type-chip__dot {

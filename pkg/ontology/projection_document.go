@@ -47,10 +47,7 @@ func ProjectDocumentNodesFromSnapshotAsSelectorType(snapshot *DocumentSnapshot, 
 	if schema == nil {
 		return nil, fmt.Errorf("ontology schema is required")
 	}
-	resolver, err := newProjectionResolver(snapshot, schema)
-	if err != nil {
-		return nil, err
-	}
+	resolver := newProjectionResolver(snapshot, schema)
 	typeName = strings.TrimSpace(typeName)
 	if resolver.assessment == nil || resolver.assessment.ResolvedType != "" || len(resolver.assessment.SelectorCandidateTypes) != 1 || resolver.assessment.SelectorCandidateTypes[0] != typeName {
 		return nil, fmt.Errorf("document %s does not have exactly one unresolved selector candidate %q", snapshot.NotePath, typeName)
@@ -76,10 +73,7 @@ func ProjectNodeFromSnapshotWithSelectorRecovery(snapshot *DocumentSnapshot, sch
 	if schema == nil {
 		return nil, fmt.Errorf("ontology schema is required")
 	}
-	resolver, err := newProjectionResolver(snapshot, schema)
-	if err != nil {
-		return nil, err
-	}
+	resolver := newProjectionResolver(snapshot, schema)
 	if resolver.assessment == nil || resolver.assessment.ResolvedType != "" || len(resolver.assessment.SelectorCandidateTypes) != 1 {
 		return nil, fmt.Errorf("document %s does not have exactly one unresolved selector candidate", snapshot.NotePath)
 	}
@@ -125,10 +119,6 @@ func projectDocumentNodesWithResolver(snapshot *DocumentSnapshot, schema *ontosc
 	}
 	appendSections(snapshot.Sections)
 
-	globalRefs := resolver.globalSourceNodeRefs()
-	for _, ref := range globalRefs {
-		appendRef(ref)
-	}
 	for _, span := range snapshot.SourceSpans {
 		if span == nil || span.Shape == ontoschema.EmbeddedSourceShapeSection {
 			continue

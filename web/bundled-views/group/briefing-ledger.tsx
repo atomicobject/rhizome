@@ -743,8 +743,6 @@ export function DayStrip({
     );
   }
 
-  const colorOf = (name: string) => colors.get(name);
-
   const size: CSSProperties & Record<`--${string}`, string> = {
     height: Math.max(24, Math.ceil(busiest.count * unit) + 4),
     "--unit": `${unit}px`,
@@ -768,7 +766,7 @@ export function DayStrip({
               <i
                 key={entry.kind}
                 data-units={units || undefined}
-                style={{ height: entry.count * unit, color: colorOf(entry.kind) }}
+                style={{ height: entry.count * unit, color: colors.get(entry.kind) }}
               />
             ))}
           </span>
@@ -792,7 +790,7 @@ export function DayStrip({
         {kinds.length > 1 &&
           kinds.slice(0, LEGEND).map((name) => (
             <span key={name} className="gv-strip-key">
-              <i style={{ background: colorOf(name) }} />
+              <i style={{ background: colors.get(name) }} />
               {kind(name).label}
             </span>
           ))}

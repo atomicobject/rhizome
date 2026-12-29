@@ -6,13 +6,13 @@ import (
 	"os"
 	"os/exec"
 	"strings"
-	"sync"
 	"testing"
 	"time"
 
 	"github.com/atomicobject/rhizome/pkg/harness"
 	"github.com/atomicobject/rhizome/pkg/harness/harnesstest"
 	"github.com/atomicobject/rhizome/pkg/harness/internal/command"
+	"github.com/atomicobject/rhizome/pkg/harness/internal/commandtest"
 	"github.com/atomicobject/rhizome/pkg/vault/version"
 	"github.com/stretchr/testify/require"
 )
@@ -100,7 +100,7 @@ func TestUnknownNotificationDoesNotAbortTurn(t *testing.T) {
 	require.Eventually(t, func() bool { return script.WriteCount() >= 4 }, time.Second, time.Millisecond)
 	script.Push(`{"jsonrpc":"2.0","method":"turn/completed","params":{"threadId":"thr_1","turn":{"id":"turn_1","status":"completed"}}}`)
 	require.NoError(t, <-done)
-	event := awaitEvent(t, session.Events(), harness.EventDiagnostic)
+	event := harnesstest.AwaitEvent(t, session.Events(), harness.EventDiagnostic)
 	require.Contains(t, event.Text, "future/event")
 	require.NoError(t, session.Stop())
 }
@@ -118,7 +118,7 @@ func TestLateCompletionBetweenTurnsDoesNotCompleteNextTurn(t *testing.T) {
 	require.NoError(t, <-first)
 
 	script.Push(`{"jsonrpc":"2.0","method":"turn/completed","params":{"threadId":"thr_1","turn":{"id":"turn_1","status":"completed"}}}`)
-	diagnostic := awaitEvent(t, session.Events(), harness.EventDiagnostic)
+	diagnostic := harnesstest.AwaitEvent(t, session.Events(), harness.EventDiagnostic)
 	require.Contains(t, diagnostic.Text, "stale Codex")
 
 	second := make(chan error, 1)
@@ -148,7 +148,7 @@ func TestIdleTurnScopedCodexMessagesBecomeDiagnostics(t *testing.T) {
 		script.Push(line)
 	}
 	for range 3 {
-		require.Contains(t, awaitEvent(t, session.Events(), harness.EventDiagnostic).Text, "stale Codex")
+		require.Contains(t, harnesstest.AwaitEvent(t, session.Events(), harness.EventDiagnostic).Text, "stale Codex")
 	}
 	require.NoError(t, session.Stop())
 }
@@ -195,7 +195,7 @@ func TestAgentCompletionSuppliesTextWhenNoDeltaWasStreamed(t *testing.T) {
 	require.NoError(t, <-done)
 	require.NoError(t, session.Stop())
 
-	event := awaitEvent(t, session.Events(), harness.EventAssistantTextDelta)
+	event := harnesstest.AwaitEvent(t, session.Events(), harness.EventAssistantTextDelta)
 	require.Equal(t, "pong", event.Text)
 }
 
@@ -339,7 +339,7 @@ func TestApprovalBlocksUntilResponse(t *testing.T) {
 			require.Eventually(t, func() bool { return script.WriteCount() >= 4 }, time.Second, time.Millisecond)
 			script.Push(`{"jsonrpc":"2.0","method":"turn/started","params":{"threadId":"thr_1","turn":{"id":"turn_1","status":"inProgress"}}}`)
 			script.Push(`{"jsonrpc":"2.0","id":99,"method":"item/commandExecution/requestApproval","params":{"threadId":"thr_1","turnId":"turn_1","itemId":"item_1","command":"go test","cwd":"/tmp/project","reason":"run tests"}}`)
-			event := awaitEvent(t, session.Events(), harness.EventApprovalRequested)
+			event := harnesstest.AwaitEvent(t, session.Events(), harness.EventApprovalRequested)
 			require.Equal(t, "99", event.RequestID)
 			require.Equal(t, "go test", event.Command)
 			require.True(t, event.AllowForSession)
@@ -369,7 +369,7 @@ func TestStopDeniesPendingApproval(t *testing.T) {
 	script.Push(`{"jsonrpc":"2.0","id":3,"result":{"turn":{"id":"turn_1","status":"inProgress"}}}`)
 	script.Push(`{"jsonrpc":"2.0","method":"turn/started","params":{"threadId":"thr_1","turn":{"id":"turn_1","status":"inProgress"}}}`)
 	script.Push(`{"jsonrpc":"2.0","id":99,"method":"item/fileChange/requestApproval","params":{"threadId":"thr_1","turnId":"turn_1","itemId":"item_1","grantRoot":"/tmp/project"}}`)
-	awaitEvent(t, session.Events(), harness.EventApprovalRequested)
+	harnesstest.AwaitEvent(t, session.Events(), harness.EventApprovalRequested)
 	require.NoError(t, session.Stop())
 	require.Error(t, <-done)
 	require.True(t, script.Closed())
@@ -387,7 +387,7 @@ func TestInterruptSendsTurnInterrupt(t *testing.T) {
 	require.Eventually(t, func() bool { return containsMethod(script.Writes(), "turn/start") }, time.Second, time.Millisecond)
 	script.Push(`{"jsonrpc":"2.0","id":3,"result":{"turn":{"id":"turn_1","status":"inProgress"}}}`)
 	script.Push(`{"jsonrpc":"2.0","method":"turn/started","params":{"threadId":"thr_1","turn":{"id":"turn_1","status":"inProgress"}}}`)
-	awaitEvent(t, session.Events(), harness.EventTurnStarted)
+	harnesstest.AwaitEvent(t, session.Events(), harness.EventTurnStarted)
 	require.NoError(t, session.Interrupt(context.Background()))
 	require.Eventually(t, func() bool { return script.WriteCount() == 5 }, time.Second, time.Millisecond)
 	require.Equal(t, "turn/interrupt", transcriptMethods(t, script.Writes())[4])
@@ -400,7 +400,7 @@ func TestInterruptSendsTurnInterrupt(t *testing.T) {
 func testDriver(script *harnesstest.ScriptedIO) *Driver {
 	return &Driver{
 		binary: "codex",
-		runner: &fakeRunner{results: []command.Result{{Stdout: "codex-cli 0.154.0"}}},
+		runner: &commandtest.Runner{Results: []command.Result{{Stdout: "codex-cli 0.154.0"}}},
 		start: func(context.Context, string, []string, string, []string) (transport, error) {
 			return newJSONTransport(script, script, script), nil
 		},
@@ -439,56 +439,6 @@ func responseWithID(t *testing.T, lines []string, id string) rpcMessage {
 	return rpcMessage{}
 }
 
-func awaitEvent(t *testing.T, events <-chan harness.Event, kind harness.EventKind) harness.Event {
-	t.Helper()
-	timer := time.NewTimer(time.Second)
-	defer timer.Stop()
-	for {
-		select {
-		case event := <-events:
-			if event.Kind == kind {
-				return event
-			}
-		case <-timer.C:
-			t.Fatalf("timed out waiting for %s", kind)
-		}
-	}
+func notInstalledRunner() *commandtest.Runner {
+	return &commandtest.Runner{LookErr: exec.ErrNotFound}
 }
-
-type fakeRunner struct {
-	mu       sync.Mutex
-	lookErr  error
-	results  []command.Result
-	errors   []error
-	commands []command.Spec
-	run      func(context.Context, command.Spec) (command.Result, error)
-}
-
-func (r *fakeRunner) LookPath(name string) (string, error) {
-	if r.lookErr != nil {
-		return "", r.lookErr
-	}
-	return "/fake/" + name, nil
-}
-
-func (r *fakeRunner) Run(ctx context.Context, spec command.Spec) (command.Result, error) {
-	r.mu.Lock()
-	r.commands = append(r.commands, spec)
-	if r.run != nil {
-		run := r.run
-		r.mu.Unlock()
-		return run(ctx, spec)
-	}
-	var result command.Result
-	var err error
-	if len(r.results) > 0 {
-		result, r.results = r.results[0], r.results[1:]
-	}
-	if len(r.errors) > 0 {
-		err, r.errors = r.errors[0], r.errors[1:]
-	}
-	r.mu.Unlock()
-	return result, err
-}
-
-func notInstalledRunner() *fakeRunner { return &fakeRunner{lookErr: exec.ErrNotFound} }

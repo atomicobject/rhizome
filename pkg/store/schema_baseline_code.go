@@ -16,12 +16,7 @@ func intelBaselineStep01(ctx context.Context, db execer) error { // v1 -> v2
 		`CREATE INDEX IF NOT EXISTS idx_anchor_scopes_symbol ON anchor_scopes(symbol_fqn);`,
 		`CREATE INDEX IF NOT EXISTS idx_anchor_scopes_call_file ON anchor_scopes(call_file);`,
 	}
-	for _, stmt := range stmts {
-		if _, err := db.ExecContext(ctx, stmt); err != nil {
-			return err
-		}
-	}
-	return nil
+	return execStatements(ctx, db, stmts)
 }
 
 func intelBaselineStep02(ctx context.Context, db execer) error { // v2 -> v3
@@ -51,12 +46,7 @@ func intelBaselineStep03(ctx context.Context, db execer) error { // v3 -> v4
 			);`,
 		`CREATE INDEX IF NOT EXISTS idx_anchor_globs_anchor ON anchor_globs(anchor_id);`,
 	}
-	for _, stmt := range stmts {
-		if _, err := db.ExecContext(ctx, stmt); err != nil {
-			return err
-		}
-	}
-	return nil
+	return execStatements(ctx, db, stmts)
 }
 
 func intelBaselineStep05(ctx context.Context, db execer) error { // v5 -> v6
@@ -78,12 +68,7 @@ func intelBaselineStep05(ctx context.Context, db execer) error { // v5 -> v6
 		`CREATE INDEX IF NOT EXISTS idx_doc_links_dst ON doc_links(dst_kind, dst_id);`,
 		`CREATE INDEX IF NOT EXISTS idx_doc_links_src ON doc_links(src_type, src_path);`,
 	}
-	for _, stmt := range stmts {
-		if _, err := db.ExecContext(ctx, stmt); err != nil {
-			return err
-		}
-	}
-	return nil
+	return execStatements(ctx, db, stmts)
 }
 
 func intelBaselineStep06(ctx context.Context, db execer) error { // v6 -> v7
@@ -121,12 +106,7 @@ func intelBaselineStep08(ctx context.Context, db execer) error { // v8 -> v9
 		`CREATE INDEX IF NOT EXISTS idx_intel_code_anchors_symbol ON intel_code_anchors(symbol);`,
 		`CREATE INDEX IF NOT EXISTS idx_intel_code_anchors_path_symbol ON intel_code_anchors(path, symbol);`,
 	}
-	for _, stmt := range stmts {
-		if _, err := db.ExecContext(ctx, stmt); err != nil {
-			return err
-		}
-	}
-	return nil
+	return execStatements(ctx, db, stmts)
 }
 
 func intelBaselineStep12(ctx context.Context, db execer) error { // v12 -> v13
@@ -163,12 +143,7 @@ func intelBaselineStep15(ctx context.Context, db execer) error { // v15 -> v16
 		`DROP INDEX IF EXISTS idx_calls_owner;`,
 		`DROP TABLE IF EXISTS calls;`,
 	}
-	for _, stmt := range stmts {
-		if _, err := db.ExecContext(ctx, stmt); err != nil {
-			return err
-		}
-	}
-	return nil
+	return execStatements(ctx, db, stmts)
 }
 
 func intelBaselineStep19(ctx context.Context, db execer) error { // v19 -> v20
@@ -322,12 +297,7 @@ func intelBaselineStep35(ctx context.Context, db execer) error { // v35 -> v36
 		`CREATE INDEX IF NOT EXISTS idx_intel_rationale_symbol ON intel_rationale(symbol_fqn) WHERE symbol_fqn IS NOT NULL;`,
 		`CREATE INDEX IF NOT EXISTS idx_intel_rationale_kind ON intel_rationale(kind);`,
 	}
-	for _, stmt := range stmts {
-		if _, err := db.ExecContext(ctx, stmt); err != nil {
-			return err
-		}
-	}
-	return nil
+	return execStatements(ctx, db, stmts)
 }
 
 func intelBaselineStep38(ctx context.Context, db execer) error { // v38 -> v39
@@ -350,12 +320,7 @@ func intelBaselineStep38(ctx context.Context, db execer) error { // v38 -> v39
 		`UPDATE files SET hash = NULL;`,
 		`UPDATE notes SET mtime = 0, content_hash = '', indexer_version = '';`,
 	}
-	for _, stmt := range stmts {
-		if _, err := db.ExecContext(ctx, stmt); err != nil {
-			return err
-		}
-	}
-	return nil
+	return execStatements(ctx, db, stmts)
 }
 
 func intelBaselineStep39(ctx context.Context, db execer) error { // v39 -> v40
@@ -470,7 +435,7 @@ func intelBaselineStep54(ctx context.Context, db execer) error { // v54 -> v55
 	// Persist SymbolRef.Member on anchors so PHP class members (`Class::method`)
 	// can be distinguished from namespace-only symbols (`Namespace\name`) after
 	// loading. Without this column, BaseSym.Member resets to false on read and
-	// normalizeSymbol produces `\` for everything, breaking method-anchor scope
+	// NormalizeSymbolRef produces `\` for everything, breaking method-anchor scope
 	// strings stored in anchor_scopes.
 	stmts := []string{
 		`ALTER TABLE anchors ADD COLUMN base_member INTEGER NOT NULL DEFAULT 0;`,

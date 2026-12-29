@@ -52,7 +52,7 @@ func (s *Server) publicGraphQLBody(ctx context.Context, generation string, cache
 			if prepared, errs := ontologyquery.PrepareWithOptions(defs.exec, req.Query, ontologyquery.PrepareOptions{
 				Variables:     req.Variables,
 				OperationName: strings.TrimSpace(req.OperationName),
-			}); len(errs) == 0 && graphQLUsesValidation(prepared) {
+			}); len(errs) == 0 && ontologyquery.OperationUsesValidation(prepared) {
 				valGen, _ = s.validationGenerationToken(ctx)
 			}
 		}
@@ -89,7 +89,7 @@ type graphQLAnswer struct {
 // publication then moves, so clients read it again.
 func (s *Server) answerGraphQL(ctx context.Context, generation string, cacheable bool, req OntologyQueryRequest, query admittedQuery) (graphQLAnswer, error) {
 	prepared := query.prepared
-	usesValidation := graphQLUsesValidation(prepared)
+	usesValidation := ontologyquery.OperationUsesValidation(prepared)
 	var valGen string
 	if usesValidation {
 		var valCacheable bool
@@ -156,13 +156,6 @@ func (s *Server) readStillCurrent(ctx context.Context, generation string) bool {
 func (s *Server) validationReadStillCurrent(ctx context.Context, validationGeneration string) bool {
 	current, cacheable := s.validationGenerationToken(ctx)
 	return cacheable && current == validationGeneration
-}
-
-// graphQLUsesValidation reports whether a prepared operation reads validation
-// state: either the top-level validation root or an issueCount field at any
-// depth (SPEC-0136 R4).
-func graphQLUsesValidation(prepared *ontologyquery.PreparedQuery) bool {
-	return ontologyquery.OperationUsesValidation(prepared)
 }
 
 func graphQLResponseBody(resp ontologyquery.Result, generation, validationGeneration string) ([]byte, error) {
@@ -428,8 +421,6 @@ func authoredFieldIndexed(schema *ontoschema.Schema, parent *ast.Definition, fie
 	case ontoschema.FieldKindScalar, ontoschema.FieldKindEnum, ontoschema.FieldKindLink:
 		_, ok := ontoschema.FieldQueryCapabilityForField(schema, field)
 		return ok
-	case ontoschema.FieldKindSection:
-		return false
 	case ontoschema.FieldKindNeighbor, ontoschema.FieldKindReverse:
 		if parent == nil || parent.Kind != ast.Object || schema == nil {
 			return false

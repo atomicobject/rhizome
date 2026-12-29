@@ -19,7 +19,7 @@ func SetFrontmatterProperty(content, property string, value interface{}, overwri
 	}
 
 	return editFrontmatter(content, true, func(fm map[string]interface{}) (bool, error) {
-		existingKey := findFrontmatterKey(fm, property)
+		existingKey := FindFrontmatterKey(fm, property)
 		if existingKey != "" && !overwrite {
 			return false, nil
 		}
@@ -81,7 +81,7 @@ func RenameFrontmatterProperties(content string, from []string, to string, merge
 		changed := false
 
 		// capture existing destination key (preserve casing)
-		toKey = findFrontmatterKey(fm, to)
+		toKey = FindFrontmatterKey(fm, to)
 		if toKey == "" {
 			toKey = to
 		}
@@ -151,7 +151,8 @@ func editFrontmatter(content string, ensureFrontmatter bool, mutator func(map[st
 	return newContent, true, nil
 }
 
-func findFrontmatterKey(fm map[string]interface{}, target string) string {
+// FindFrontmatterKey returns a key matching target case-insensitively, or "" if absent.
+func FindFrontmatterKey(fm map[string]interface{}, target string) string {
 	for key := range fm {
 		if strings.EqualFold(key, target) {
 			return key

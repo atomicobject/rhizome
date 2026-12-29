@@ -33,9 +33,6 @@ type cachedNodeProjectionNote struct {
 }
 
 func newNodeProjectionCache(max int) *nodeProjectionCache {
-	if max <= 0 {
-		max = defaultNodeProjectionCacheEntries
-	}
 	return &nodeProjectionCache{max: max, entries: map[string]*cachedNodeProjectionNote{}}
 }
 

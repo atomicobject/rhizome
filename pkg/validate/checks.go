@@ -237,7 +237,6 @@ func RunCodeAnchorsWithStore(ctx context.Context, runCtx RunContext, store *semd
 		nil,
 		codeanchor.WithBasePath(runCtx.VaultPath),
 		codeanchor.WithPathTailIndex(tailIndex),
-		codeanchor.WithoutWarmCache(),
 	)
 	validationResults, err := svc.ValidateAnchors(ctx)
 	if err != nil {

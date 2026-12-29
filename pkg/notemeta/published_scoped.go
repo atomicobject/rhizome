@@ -141,7 +141,7 @@ func (i Indexer) CapturePublishedBaselineInventory(ctx context.Context, vaultDef
 		return PublishedBaseline{}, err
 	}
 	eligible := state.Ready && strings.TrimSpace(state.RawNotesHash) != "" && state.NotesHash == expected && len(rows) == len(paths)
-	formats, err := i.runtime()
+	formats, err := i.FormatRuntime()
 	if err != nil {
 		return PublishedBaseline{}, err
 	}
@@ -290,7 +290,7 @@ func (i Indexer) buildPublishedPathMetadataDeltaFromPreparation(ctx context.Cont
 	if err := ctx.Err(); err != nil {
 		return nil, false, err
 	}
-	formats, err := i.runtime()
+	formats, err := i.FormatRuntime()
 	if err != nil {
 		return nil, false, err
 	}

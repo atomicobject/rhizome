@@ -2,6 +2,7 @@ package retrieval
 
 import (
 	"context"
+	"slices"
 	"strings"
 	"unicode"
 
@@ -113,15 +114,7 @@ func (r *SymbolProbeRetriever) Retrieve(ctx context.Context, spec search.QuerySp
 }
 
 func conservativeSymbolTokens(tokens []string) []string {
-	out := make([]string, 0, len(tokens))
-	for _, tok := range tokens {
-		tok = strings.TrimSpace(tok)
-		if tok == "" || !looksLikeCodeSymbol(tok) {
-			continue
-		}
-		out = append(out, tok)
-	}
-	return dedupeStrings(out)
+	return slices.DeleteFunc(slices.Clone(tokens), func(tok string) bool { return !looksLikeCodeSymbol(tok) })
 }
 
 func looksLikeCodeSymbol(tok string) bool {

@@ -94,12 +94,6 @@ func (c *Client) acquireInstallationToken(ctx context.Context, kind string) (str
 }
 
 func parseStrictISO8601UTC(raw string) (time.Time, error) {
-	if raw == "" {
-		return time.Time{}, fmt.Errorf("empty timestamp")
-	}
-	if t, err := time.Parse(time.RFC3339Nano, raw); err == nil {
-		return t.UTC(), nil
-	}
 	t, err := time.Parse(time.RFC3339, raw)
 	if err != nil {
 		return time.Time{}, err

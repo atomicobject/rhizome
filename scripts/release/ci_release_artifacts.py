@@ -21,7 +21,8 @@ from build_installer import stage_installer
 from release_actions import validate_release_version
 from run_clean import scoped_environment
 from desktop_candidates import (MANIFEST as CANDIDATE_MANIFEST, REQUIRED_TARGETS, TARGETS as DESKTOP_TARGETS,
-                                CandidateError, mac_sidecar_inventory, read_candidate, validate_dependencies)
+                                CandidateError, mac_sidecar_inventory, read_candidate, sha256 as digest,
+                                validate_dependencies)
 from verify_desktop_signing import DesktopSigningError, verify_archive
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -51,14 +52,6 @@ def identity(source, version):
     if not isinstance(source, str) or not re.fullmatch(r"[0-9a-f]{40}", source):
         raise ArtifactError("release source must be a full commit SHA")
     validate_release_version(version)
-
-
-def digest(path):
-    result = hashlib.sha256()
-    with path.open("rb") as file:
-        for chunk in iter(lambda: file.read(1024 * 1024), b""):
-            result.update(chunk)
-    return result.hexdigest()
 
 
 def regular(root, path):
@@ -423,15 +416,14 @@ def verify_bundle(source, version, directory, *, root=ROOT, verifier=verify_arch
 
     # Pre-warm the pinned verifier binary once sequentially before parallel signature checks.
     targets_ordered = sorted(REQUIRED_TARGETS)
-    if targets_ordered:
-        check_signature(targets_ordered[0])
-        if len(targets_ordered) > 1 and verifier is verify_archive:
-            with ThreadPoolExecutor(max_workers=len(targets_ordered) - 1) as pool:
-                for _ in pool.map(check_signature, targets_ordered[1:]):
-                    pass
-        else:
-            for target in targets_ordered[1:]:
-                check_signature(target)
+    check_signature(targets_ordered[0])
+    if len(targets_ordered) > 1 and verifier is verify_archive:
+        with ThreadPoolExecutor(max_workers=len(targets_ordered) - 1) as pool:
+            for _ in pool.map(check_signature, targets_ordered[1:]):
+                pass
+    else:
+        for target in targets_ordered[1:]:
+            check_signature(target)
 
     cli_to_desktop = {cli: desktop_target for desktop_target, cli in DESKTOP_CLI.items()}
 

@@ -55,7 +55,7 @@ func Ensure(ctx context.Context, origin string) error {
 		return nil
 	}
 	if healthy(ctx, origin) {
-		return checkLive(ctx, origin)
+		return RequireLive(ctx, origin)
 	}
 	dir, err := DataDir()
 	if err != nil {
@@ -70,7 +70,7 @@ func Ensure(ctx context.Context, origin string) error {
 	}
 	defer unlock()
 	if healthy(ctx, origin) { // another rzm started it while we waited
-		return checkLive(ctx, origin)
+		return RequireLive(ctx, origin)
 	}
 	if err := start(u.Host, dir); err != nil {
 		return err
@@ -78,7 +78,7 @@ func Ensure(ctx context.Context, origin string) error {
 	deadline := time.Now().Add(startTimeout)
 	for time.Now().Before(deadline) {
 		if healthy(ctx, origin) {
-			return checkLive(ctx, origin)
+			return RequireLive(ctx, origin)
 		}
 		select {
 		case <-ctx.Done():
@@ -119,18 +119,16 @@ func start(listen, dir string) error {
 	return cmd.Process.Release()
 }
 
-// RequireLive returns an error when the gateway at origin reports fake
-// upstreams. Provider access calls it for loopback origins that were not
-// explicitly chosen for a fixture run.
-func RequireLive(ctx context.Context, origin string) error { return checkLive(ctx, origin) }
-
 // Loopback reports whether origin is a plain-HTTP loopback origin.
 func Loopback(origin string) bool {
 	u, err := url.Parse(origin)
 	return err == nil && u.Scheme == "http" && loopback(u.Hostname())
 }
 
-func checkLive(ctx context.Context, origin string) error {
+// RequireLive returns an error when the gateway at origin reports fake
+// upstreams. Provider access calls it for loopback origins that were not
+// explicitly chosen for a fixture run.
+func RequireLive(ctx context.Context, origin string) error {
 	ctx, cancel := context.WithTimeout(ctx, 2*time.Second)
 	defer cancel()
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, origin+wire.RouteMeta, nil)

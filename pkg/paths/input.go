@@ -19,10 +19,7 @@ func AbsFromInputWithVaultPaths(vaultPaths VaultPaths, vaultRoot, input string) 
 		return AbsPath("")
 	}
 	if filepath.IsAbs(input) {
-		if resolved := ResolveSymlinks(input); resolved != "" {
-			return resolved
-		}
-		return AbsPath(filepath.Clean(input))
+		return ResolveSymlinks(input)
 	}
 	if vaultPaths.Root() != "" {
 		// CLI/MCP relative inputs are interpreted as vault-relative first, not
@@ -51,17 +48,11 @@ func ResolveNotePathInputWithVaultPaths(vaultPaths VaultPaths, input string) (No
 		return NotePath(""), AbsPath(""), ErrOutsideVault
 	}
 	rel, err := vaultPaths.RelNotePathStrict(input)
-	if err != nil || rel == "" {
-		if err == nil {
-			err = ErrOutsideVault
-		}
+	if err != nil {
 		return NotePath(""), AbsPath(""), err
 	}
 	abs, err := vaultPaths.AbsNotePath(rel)
-	if err != nil || abs == "" {
-		if err == nil {
-			err = ErrOutsideVault
-		}
+	if err != nil {
 		return NotePath(""), AbsPath(""), err
 	}
 	return rel, abs, nil
@@ -94,10 +85,7 @@ func ResolveCodeInputWithVaultPaths(vaultPaths VaultPaths, input string) (CodePa
 		return CodePath(""), AbsPath(""), err
 	}
 	abs, err := vaultPaths.AbsCode(rel)
-	if err != nil || abs == "" {
-		if err == nil {
-			err = ErrOutsideVault
-		}
+	if err != nil {
 		return CodePath(""), AbsPath(""), err
 	}
 	return rel, abs, nil

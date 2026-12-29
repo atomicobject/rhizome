@@ -2,6 +2,7 @@ package schema
 
 import (
 	"github.com/vektah/gqlparser/v2/ast"
+	"maps"
 	"regexp"
 	"slices"
 	"strings"
@@ -44,7 +45,6 @@ func compileNoteType(def *ast.Definition, doc *ast.Schema, schema *Schema) (*Not
 			if sectionType {
 				return nil, compileError(def.Position, "file_node_section", def.Name, "", "file-backed node type %q cannot implement Section; use @node(locator: EMBEDDED) for embedded nodes", def.Name)
 			}
-			role = TypeRoleNote
 		case "EMBEDDED":
 			if !sectionType && !isRecordDefinition(def) {
 				return nil, compileError(def.Position, "embedded_node_section", def.Name, "", "embedded node type %q must implement Section", def.Name)
@@ -287,7 +287,6 @@ func compileInterfaceType(def *ast.Definition, doc *ast.Schema, schema *Schema) 
 		ByName:        make(map[string]*Field, len(def.Fields)),
 		Semantics:     semanticsKind(def.Directives.ForName("semantics")),
 		Annotations:   directiveAnnotations(def.Directives),
-		CompanionDocs: nil,
 	}
 	companionDocs, err := companionDocsArg(def.Directives)
 	if err != nil {
@@ -428,11 +427,8 @@ func cloneField(field *Field) *Field {
 	if field.Annotations != nil {
 		clone.Annotations = make(map[string]map[string]any, len(field.Annotations))
 		for name, values := range field.Annotations {
-			clonedValues := make(map[string]any, len(values))
-			for key, value := range values {
-				clonedValues[key] = value
-			}
-			clone.Annotations[name] = clonedValues
+			clone.Annotations[name] = make(map[string]any, len(values))
+			maps.Copy(clone.Annotations[name], values)
 		}
 	}
 	return &clone

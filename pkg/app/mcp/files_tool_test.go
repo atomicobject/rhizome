@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"github.com/atomicobject/rhizome/internal/testkit"
 	vaultconfig "github.com/atomicobject/rhizome/pkg/vault/config"
+	"maps"
 	"os"
 	"path/filepath"
 	"strings"
@@ -13,7 +14,6 @@ import (
 	codeanchor "github.com/atomicobject/rhizome/pkg/anchors"
 	"github.com/atomicobject/rhizome/pkg/markdownsyntax"
 	"github.com/atomicobject/rhizome/pkg/noteformat"
-	"github.com/atomicobject/rhizome/pkg/noteformat/builtin"
 	"github.com/atomicobject/rhizome/pkg/notemeta"
 	"github.com/atomicobject/rhizome/pkg/paths"
 	semdb "github.com/atomicobject/rhizome/pkg/store"
@@ -112,97 +112,28 @@ func TestFilesToolReturnsProjectedMetadataForMarkdownNotes(t *testing.T) {
 
 func TestFilesToolContentOmittedReasonAndDedupe(t *testing.T) {
 	t.Parallel()
-	env := testkit.Env(t)
-	env.LookupEnv = os.LookupEnv
-
-	ctx := vaultconfig.WithEnv(context.Background(), env)
-	tempDir := t.TempDir()
-	vaultPath := filepath.Join(tempDir, "vault")
-	require.NoError(t, os.MkdirAll(vaultPath, 0o755))
-
-	require.NoError(t, os.WriteFile(filepath.Join(vaultPath, "note.md"), []byte("hello world"), 0o644))
-
-	obsidianConfig := filepath.Join(tempDir, "obsidian.json")
-	cfgBody, err := json.Marshal(map[string]any{
-		"vaults": map[string]any{
-			"vault": map[string]string{"path": vaultPath},
-		},
-	})
-	require.NoError(t, err)
-	require.NoError(t, os.WriteFile(obsidianConfig, cfgBody, 0o644))
-
-	env.ObsidianConfigFile = obsidianConfig
-
-	storePath := filepath.Join(tempDir, "index.sqlite")
-	store, err := sqlitefixture.Open(storePath)
-	require.NoError(t, err)
-	defer store.Close()
-
-	cfg := Config{
-		Vault:        &repoconfig.Vault{Env: env, Name: "vault"},
-		VaultPath:    vaultPath,
-		VaultDef:     obsidian.VaultDefinition{Name: "vault", Path: vaultPath},
-		IntelStore:   store,
-		SessionStore: store,
-	}
-
-	tool := FilesTool(cfg)
+	ctx, cfg := newIndexedFilesConfig(t, map[string]string{"note.md": "hello world"})
+	cfg.SessionStore = cfg.IntelStore
+	call := filesToolCaller(t, ctx, cfg)
 	sessionID := "session-dedupe"
 
-	req1 := mcp.CallToolRequest{
-		Params: mcp.CallToolParams{
-			Name: "files",
-			Arguments: map[string]interface{}{
-				"sessionId":      sessionID,
-				"inputs":         []interface{}{"note.md"},
-				"includeContent": true,
-			},
-		},
-	}
-	resp1, err := tool(ctx, req1)
-	require.NoError(t, err)
-	require.Len(t, resp1.Content, 1)
-	var page1 FilesResponse
-	require.NoError(t, json.Unmarshal([]byte(resp1.Content[0].(mcp.TextContent).Text), &page1))
+	page1 := call(map[string]any{
+		"sessionId": sessionID, "inputs": []any{"note.md"}, "includeContent": true,
+	})
 	require.Len(t, page1.Files, 1)
 	assert.Equal(t, "hello world", page1.Files[0].Content)
 	assert.Empty(t, page1.Files[0].ContentOmittedReason)
 
-	req2 := mcp.CallToolRequest{
-		Params: mcp.CallToolParams{
-			Name: "files",
-			Arguments: map[string]interface{}{
-				"sessionId":      sessionID,
-				"inputs":         []interface{}{"note.md"},
-				"includeContent": true,
-			},
-		},
-	}
-	resp2, err := tool(ctx, req2)
-	require.NoError(t, err)
-	require.Len(t, resp2.Content, 1)
-	var page2 FilesResponse
-	require.NoError(t, json.Unmarshal([]byte(resp2.Content[0].(mcp.TextContent).Text), &page2))
+	page2 := call(map[string]any{
+		"sessionId": sessionID, "inputs": []any{"note.md"}, "includeContent": true,
+	})
 	require.Len(t, page2.Files, 1)
 	assert.Empty(t, page2.Files[0].Content)
 	assert.Equal(t, contentOmittedDeduped, page2.Files[0].ContentOmittedReason)
 
-	req3 := mcp.CallToolRequest{
-		Params: mcp.CallToolParams{
-			Name: "files",
-			Arguments: map[string]interface{}{
-				"sessionId":      sessionID,
-				"inputs":         []interface{}{"note.md"},
-				"includeContent": true,
-				"dedupe":         false,
-			},
-		},
-	}
-	resp3, err := tool(ctx, req3)
-	require.NoError(t, err)
-	require.Len(t, resp3.Content, 1)
-	var page3 FilesResponse
-	require.NoError(t, json.Unmarshal([]byte(resp3.Content[0].(mcp.TextContent).Text), &page3))
+	page3 := call(map[string]any{
+		"sessionId": sessionID, "inputs": []any{"note.md"}, "includeContent": true, "dedupe": false,
+	})
 	require.Len(t, page3.Files, 1)
 	assert.Equal(t, "hello world", page3.Files[0].Content)
 	assert.Empty(t, page3.Files[0].ContentOmittedReason)
@@ -210,89 +141,23 @@ func TestFilesToolContentOmittedReasonAndDedupe(t *testing.T) {
 
 func TestFilesToolBudgetPacksPages(t *testing.T) {
 	t.Parallel()
-	env := testkit.Env(t)
-	env.LookupEnv = os.LookupEnv
-
-	ctx := vaultconfig.WithEnv(context.Background(), env)
-	tempDir := t.TempDir()
-	vaultPath := filepath.Join(tempDir, "vault")
-	require.NoError(t, os.MkdirAll(filepath.Join(vaultPath, "src"), 0o755))
-
-	codeBodyA := strings.Repeat("a", 200)
-	codeBodyB := strings.Repeat("b", 200)
-	require.NoError(t, os.WriteFile(filepath.Join(vaultPath, "src", "a.go"), []byte(codeBodyA), 0o644))
-	require.NoError(t, os.WriteFile(filepath.Join(vaultPath, "src", "b.go"), []byte(codeBodyB), 0o644))
-
-	obsidianConfig := filepath.Join(tempDir, "obsidian.json")
-	cfgBody, err := json.Marshal(map[string]any{
-		"vaults": map[string]any{
-			"vault": map[string]string{"path": vaultPath},
-		},
+	ctx, cfg := newIndexedFilesConfig(t, map[string]string{
+		"src/a.go": strings.Repeat("a", 200),
+		"src/b.go": strings.Repeat("b", 200),
 	})
-	require.NoError(t, err)
-	require.NoError(t, os.WriteFile(obsidianConfig, cfgBody, 0o644))
+	require.NoError(t, cfg.IntelStore.ReplaceFileSummary(ctx, codeanchor.FileSummary{FilePath: "src/a.go", Lang: codeanchor.LangGo, Hash: "a1"}))
+	require.NoError(t, cfg.IntelStore.ReplaceFileSummary(ctx, codeanchor.FileSummary{FilePath: "src/b.go", Lang: codeanchor.LangGo, Hash: "b1"}))
 
-	env.ObsidianConfigFile = obsidianConfig
-
-	storePath := filepath.Join(tempDir, "index.sqlite")
-	store, err := sqlitefixture.Open(storePath)
-	require.NoError(t, err)
-	defer store.Close()
-
-	require.NoError(t, store.ReplaceFileSummary(ctx, codeanchor.FileSummary{
-		FilePath: "src/a.go",
-		Lang:     codeanchor.LangGo,
-		Hash:     "a1",
-	}))
-	require.NoError(t, store.ReplaceFileSummary(ctx, codeanchor.FileSummary{
-		FilePath: "src/b.go",
-		Lang:     codeanchor.LangGo,
-		Hash:     "b1",
-	}))
-
-	cfg := Config{
-		Vault:      &repoconfig.Vault{Env: env, Name: "vault"},
-		VaultPath:  vaultPath,
-		VaultDef:   obsidian.VaultDefinition{Name: "vault", Path: vaultPath},
-		IntelStore: store,
-	}
-
-	tool := FilesTool(cfg)
-	req := mcp.CallToolRequest{
-		Params: mcp.CallToolParams{
-			Name: "files",
-			Arguments: map[string]interface{}{
-				"inputs":         []interface{}{"src/a.go", "src/b.go"},
-				"includeContent": true,
-				"budgetChars":    220,
-				"limit":          2,
-			},
-		},
-	}
-	resp, err := tool(ctx, req)
-	require.NoError(t, err)
-	require.Len(t, resp.Content, 1)
-
-	var parsed FilesResponse
-	require.NoError(t, json.Unmarshal([]byte(resp.Content[0].(mcp.TextContent).Text), &parsed))
+	call := filesToolCaller(t, ctx, cfg)
+	parsed := call(map[string]any{
+		"inputs": []any{"src/a.go", "src/b.go"}, "includeContent": true, "budgetChars": 220, "limit": 2,
+	})
 	require.Len(t, parsed.Files, 1)
 	require.False(t, parsed.Files[0].ContentTruncated)
 	assert.Equal(t, "src/a.go", parsed.Files[0].Path)
 	assert.NotEmpty(t, parsed.ContinuationToken)
 
-	req2 := mcp.CallToolRequest{
-		Params: mcp.CallToolParams{
-			Name: "files",
-			Arguments: map[string]interface{}{
-				"continuationToken": parsed.ContinuationToken,
-			},
-		},
-	}
-	resp2, err := tool(ctx, req2)
-	require.NoError(t, err)
-	require.Len(t, resp2.Content, 1)
-	var page2 FilesResponse
-	require.NoError(t, json.Unmarshal([]byte(resp2.Content[0].(mcp.TextContent).Text), &page2))
+	page2 := call(map[string]any{"continuationToken": parsed.ContinuationToken})
 	require.Len(t, page2.Files, 1)
 	require.False(t, page2.Files[0].ContentTruncated)
 	assert.Equal(t, "src/b.go", page2.Files[0].Path)
@@ -331,48 +196,16 @@ func TestFilesToolContinuationTokenPagesResults(t *testing.T) {
 		VaultDef:  obsidian.VaultDefinition{Name: "vault", Path: vaultPath},
 	}
 
-	tool := FilesTool(cfg)
-	req1 := mcp.CallToolRequest{
-		Params: mcp.CallToolParams{
-			Name: "files",
-			Arguments: map[string]interface{}{
-				"inputs":         []interface{}{"find:*.md"},
-				"includeContent": false,
-				"limit":          2,
-			},
-		},
-	}
-	resp1, err := tool(ctx, req1)
-	require.NoError(t, err)
-	require.NotNil(t, resp1)
-	require.Len(t, resp1.Content, 1)
-
-	text1, ok := resp1.Content[0].(mcp.TextContent)
-	require.True(t, ok)
-	var page1 FilesResponse
-	require.NoError(t, json.Unmarshal([]byte(text1.Text), &page1))
+	call := filesToolCaller(t, ctx, cfg)
+	page1 := call(map[string]any{
+		"inputs": []any{"find:*.md"}, "includeContent": false, "limit": 2,
+	})
 	require.Len(t, page1.Files, 2)
 	require.NotEmpty(t, page1.ContinuationToken)
 	require.Equal(t, 3, page1.Total)
 	require.Equal(t, 2, page1.Returned)
 
-	req2 := mcp.CallToolRequest{
-		Params: mcp.CallToolParams{
-			Name: "files",
-			Arguments: map[string]interface{}{
-				"continuationToken": page1.ContinuationToken,
-			},
-		},
-	}
-	resp2, err := tool(ctx, req2)
-	require.NoError(t, err)
-	require.NotNil(t, resp2)
-	require.Len(t, resp2.Content, 1)
-
-	text2, ok := resp2.Content[0].(mcp.TextContent)
-	require.True(t, ok)
-	var page2 FilesResponse
-	require.NoError(t, json.Unmarshal([]byte(text2.Text), &page2))
+	page2 := call(map[string]any{"continuationToken": page1.ContinuationToken})
 	require.Len(t, page2.Files, 1)
 	require.Empty(t, page2.ContinuationToken)
 	require.Equal(t, 3, page2.Total)
@@ -381,38 +214,12 @@ func TestFilesToolContinuationTokenPagesResults(t *testing.T) {
 
 func TestFilesToolUnifiedExpansion(t *testing.T) {
 	t.Parallel()
-	env := testkit.Env(t)
-	env.LookupEnv = os.LookupEnv
-
-	ctx := vaultconfig.WithEnv(context.Background(), env)
-	tempDir := t.TempDir()
-	vaultPath := filepath.Join(tempDir, "vault")
-	require.NoError(t, os.MkdirAll(filepath.Join(vaultPath, "src"), 0o755))
-
-	require.NoError(t, os.WriteFile(filepath.Join(vaultPath, "src", "main.go"), []byte("package main\n"), 0o644))
-	require.NoError(t, os.WriteFile(filepath.Join(vaultPath, "note.md"), []byte("content"), 0o644))
-
-	obsidianConfig := filepath.Join(tempDir, "obsidian.json")
-	cfgBody, err := json.Marshal(map[string]any{
-		"vaults": map[string]any{
-			"vault": map[string]string{"path": vaultPath},
-		},
+	ctx, cfg := newIndexedFilesConfig(t, map[string]string{
+		"src/main.go": "package main\n",
+		"note.md":     "content",
 	})
-	require.NoError(t, err)
-	require.NoError(t, os.WriteFile(obsidianConfig, cfgBody, 0o644))
-
-	env.ObsidianConfigFile = obsidianConfig
-
-	storePath := filepath.Join(tempDir, "index.sqlite")
-	store, err := sqlitefixture.Open(storePath)
-	require.NoError(t, err)
-	defer store.Close()
-
-	require.NoError(t, store.ReplaceFileSummary(ctx, codeanchor.FileSummary{
-		FilePath: "src/main.go",
-		Lang:     codeanchor.LangGo,
-		Hash:     "abc123",
-	}))
+	store := cfg.IntelStore
+	require.NoError(t, store.ReplaceFileSummary(ctx, codeanchor.FileSummary{FilePath: "src/main.go", Lang: codeanchor.LangGo, Hash: "abc123"}))
 	require.NoError(t, store.ReplaceDocLinksForPath(ctx, "src/main.go", []codeanchor.DocLink{
 		{
 			SrcType: "code",
@@ -422,35 +229,10 @@ func TestFilesToolUnifiedExpansion(t *testing.T) {
 		},
 	}))
 
-	cfg := Config{
-		Vault:      &repoconfig.Vault{Env: env, Name: "vault"},
-		VaultPath:  vaultPath,
-		VaultDef:   obsidian.VaultDefinition{Name: "vault", Path: vaultPath},
-		IntelStore: store,
-	}
-
-	tool := FilesTool(cfg)
-	req := mcp.CallToolRequest{
-		Params: mcp.CallToolParams{
-			Name: "files",
-			Arguments: map[string]interface{}{
-				"inputs":         []interface{}{"note.md"},
-				"maxDepth":       float64(1),
-				"includeContent": false,
-			},
-		},
-	}
-
-	resp, err := tool(ctx, req)
-	require.NoError(t, err)
-	require.NotNil(t, resp)
-	require.Len(t, resp.Content, 1)
-
-	text, ok := resp.Content[0].(mcp.TextContent)
-	require.True(t, ok)
-
-	var parsed FilesResponse
-	require.NoError(t, json.Unmarshal([]byte(text.Text), &parsed))
+	call := filesToolCaller(t, ctx, cfg)
+	parsed := call(map[string]any{
+		"inputs": []any{"note.md"}, "maxDepth": float64(1), "includeContent": false,
+	})
 
 	foundCode := false
 	for _, entry := range parsed.Files {
@@ -584,11 +366,7 @@ func TestReadMCPNoteFileContentReadsProjectedNonMarkdownSource(t *testing.T) {
 
 func configuredMCPNoteMetadata(t *testing.T) notemeta.Indexer {
 	t.Helper()
-	runtime, err := builtin.NewRuntime()
-	require.NoError(t, err)
-	indexer, err := notemeta.NewIndexer(runtime)
-	require.NoError(t, err)
-	return indexer
+	return testkit.NoteMetadataIndexer(t)
 }
 
 type fileSurfaceTestProvider struct {
@@ -611,18 +389,20 @@ func fileEntryPaths(entries []FileEntry) []string {
 	return paths
 }
 
-// newCodeFilesConfig builds a vault containing the given code files, each
-// registered in a real SQLite file-summary index.
-func newCodeFilesConfig(t *testing.T, files map[string]string) Config {
+func newIndexedFilesConfig(t *testing.T, files map[string]string) (context.Context, Config) {
+	t.Helper()
 	env := testkit.Env(t)
 	env.LookupEnv = os.LookupEnv
 
-	t.Helper()
 	ctx := vaultconfig.WithEnv(context.Background(), env)
 	tempDir := t.TempDir()
 	vaultPath := filepath.Join(tempDir, "vault")
 	require.NoError(t, os.MkdirAll(vaultPath, 0o755))
-	require.NoError(t, os.WriteFile(filepath.Join(vaultPath, "note.md"), []byte("content"), 0o644))
+	for rel, body := range files {
+		full := filepath.Join(vaultPath, filepath.FromSlash(rel))
+		require.NoError(t, os.MkdirAll(filepath.Dir(full), 0o755))
+		require.NoError(t, os.WriteFile(full, []byte(body), 0o644))
+	}
 
 	obsidianConfig := filepath.Join(tempDir, "obsidian.json")
 	cfgBody, err := json.Marshal(map[string]any{"vaults": map[string]any{"vault": map[string]string{"path": vaultPath}}})
@@ -630,31 +410,49 @@ func newCodeFilesConfig(t *testing.T, files map[string]string) Config {
 	require.NoError(t, os.WriteFile(obsidianConfig, cfgBody, 0o644))
 	env.ObsidianConfigFile = obsidianConfig
 
-	store := newIntelStore(t)
-	for rel, body := range files {
-		full := filepath.Join(vaultPath, filepath.FromSlash(rel))
-		require.NoError(t, os.MkdirAll(filepath.Dir(full), 0o755))
-		require.NoError(t, os.WriteFile(full, []byte(body), 0o644))
-		require.NoError(t, store.ReplaceFileSummary(ctx, codeanchor.FileSummary{FilePath: rel, Lang: codeanchor.LangGo, Hash: "hash-" + rel}))
+	return ctx, Config{
+		Vault:      &repoconfig.Vault{Env: env, Name: "vault"},
+		VaultPath:  vaultPath,
+		VaultDef:   obsidian.VaultDefinition{Name: "vault", Path: vaultPath},
+		IntelStore: newIntelStore(t),
 	}
-	return Config{
-		Vault:        &repoconfig.Vault{Env: env, Name: "vault"},
-		VaultPath:    vaultPath,
-		VaultDef:     obsidian.VaultDefinition{Name: "vault", Path: vaultPath},
-		IntelStore:   store,
-		NoteMetadata: configuredMCPNoteMetadata(t),
+}
+
+// newCodeFilesConfig builds a vault containing the given code files, each
+// registered in a real SQLite file-summary index.
+func newCodeFilesConfig(t *testing.T, files map[string]string) Config {
+	t.Helper()
+	contents := map[string]string{"note.md": "content"}
+	maps.Copy(contents, files)
+	ctx, cfg := newIndexedFilesConfig(t, contents)
+	for rel := range files {
+		require.NoError(t, cfg.IntelStore.ReplaceFileSummary(ctx, codeanchor.FileSummary{FilePath: rel, Lang: codeanchor.LangGo, Hash: "hash-" + rel}))
 	}
+	cfg.NoteMetadata = configuredMCPNoteMetadata(t)
+	return cfg
 }
 
 func callFilesTool(t *testing.T, cfg Config, args map[string]any) FilesResponse {
 	t.Helper()
-	resp, err := FilesTool(cfg)(context.Background(), mcp.CallToolRequest{Params: mcp.CallToolParams{Name: "files", Arguments: args}})
-	require.NoError(t, err)
-	require.False(t, resp.IsError)
-	require.Len(t, resp.Content, 1)
-	var parsed FilesResponse
-	require.NoError(t, json.Unmarshal([]byte(resp.Content[0].(mcp.TextContent).Text), &parsed))
-	return parsed
+	return filesToolCaller(t, context.Background(), cfg)(args)
+}
+
+func filesToolCaller(t *testing.T, ctx context.Context, cfg Config) func(map[string]any) FilesResponse {
+	t.Helper()
+	tool := FilesTool(cfg)
+	return func(args map[string]any) FilesResponse {
+		t.Helper()
+		resp, err := tool(ctx, mcp.CallToolRequest{Params: mcp.CallToolParams{Name: "files", Arguments: args}})
+		require.NoError(t, err)
+		require.NotNil(t, resp)
+		require.False(t, resp.IsError)
+		require.Len(t, resp.Content, 1)
+		text, ok := resp.Content[0].(mcp.TextContent)
+		require.True(t, ok)
+		var parsed FilesResponse
+		require.NoError(t, json.Unmarshal([]byte(text.Text), &parsed))
+		return parsed
+	}
 }
 
 func TestFilesToolIncludesFullCodeContentWithoutBudget(t *testing.T) {

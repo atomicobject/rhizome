@@ -11,7 +11,6 @@ import (
 
 	codeanchor "github.com/atomicobject/rhizome/pkg/anchors"
 	"github.com/atomicobject/rhizome/pkg/paths"
-	codeanchorsqlite "github.com/atomicobject/rhizome/pkg/store"
 	"github.com/atomicobject/rhizome/tests/integration/internal/fixture"
 	"github.com/stretchr/testify/require"
 )
@@ -31,16 +30,7 @@ func TestBatchIndex_ParseFallbackAndNoCrossLangCollision(t *testing.T) {
 	writeFile(t, calleePath, callee)
 	writeFile(t, callerPath, caller)
 
-	store, err := codeanchorsqlite.Open(filepath.Join(ws.CodeRoot, ".rhizome", "db.sqlite"))
-	require.NoError(t, err)
-	t.Cleanup(func() { _ = store.Close() })
-
-	svc := codeanchor.NewServiceWithOptions(
-		store,
-		[]codeanchor.LanguageIndexer{codeanchor.NewPythonIndexerWithRoots([]string{"src"})},
-		codeanchor.WithBasePath(ws.CodeRoot),
-		codeanchor.WithWriteAccess(),
-	)
+	store, svc := newPythonBatchService(t, ws.CodeRoot)
 
 	workCallee := mustBuildCodeWork(t, svc, ctx, codeanchor.LangPy, calleePath, callee)
 	workCaller := mustBuildCodeWork(t, svc, ctx, codeanchor.LangPy, callerPath, caller)

@@ -4,6 +4,7 @@ import (
 	"context"
 	"path/filepath"
 	"strings"
+	"sync/atomic"
 
 	codeanchor "github.com/atomicobject/rhizome/pkg/anchors"
 	"github.com/atomicobject/rhizome/pkg/app/runtimeview"
@@ -52,39 +53,27 @@ func (rt *LiveRuntime) IndexProgress() *indexprogress.Tracker {
 // WaitForSearch blocks until the search capability is ready or context is cancelled.
 // Search capability includes: ownership selection and watchhub.
 func (rt *LiveRuntime) WaitForSearch(ctx context.Context) error {
-	select {
-	case <-ctx.Done():
-		return ctx.Err()
-	case <-rt.searchReady:
-		if err := rt.searchErr.Load(); err != nil {
-			return *err
-		}
-		return nil
-	}
+	return waitCapability(ctx, rt.searchReady, &rt.searchErr)
 }
 
 // WaitForSemantic blocks until the semantic capability is ready or context is cancelled.
 // Semantic capability includes: note embeddings index and provider.
 func (rt *LiveRuntime) WaitForSemantic(ctx context.Context) error {
-	select {
-	case <-ctx.Done():
-		return ctx.Err()
-	case <-rt.semanticReady:
-		if err := rt.semanticErr.Load(); err != nil {
-			return *err
-		}
-		return nil
-	}
+	return waitCapability(ctx, rt.semanticReady, &rt.semanticErr)
 }
 
 // WaitForCodeIndex blocks until the code index capability is ready or context is cancelled.
 // Code index capability includes: code anchor service and intel store.
 func (rt *LiveRuntime) WaitForCodeIndex(ctx context.Context) error {
+	return waitCapability(ctx, rt.codeReady, &rt.codeErr)
+}
+
+func waitCapability(ctx context.Context, ready <-chan struct{}, phaseErr *atomic.Pointer[error]) error {
 	select {
 	case <-ctx.Done():
 		return ctx.Err()
-	case <-rt.codeReady:
-		if err := rt.codeErr.Load(); err != nil {
+	case <-ready:
+		if err := phaseErr.Load(); err != nil {
 			return *err
 		}
 		return nil
@@ -285,12 +274,9 @@ func (rt *LiveRuntime) LiveHealth() LiveHealth {
 		CurrentEpoch:       current,
 		LastCompletedEpoch: last,
 	}
-	if last != nil {
-		if last.Status == "failed" {
-			health.FailedPhase = last.Phase
-			health.Error = last.Error
-		}
-		health.DegradedReasons = append([]string(nil), last.DegradedReasons...)
+	if last != nil && last.Status == "failed" {
+		health.FailedPhase = last.Phase
+		health.Error = last.Error
 	}
 	return health
 }

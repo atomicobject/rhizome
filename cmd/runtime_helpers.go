@@ -79,26 +79,15 @@ func runBackgroundIndex(ctx context.Context, lease *indexlock.Lease, noteMetadat
 }
 
 func (commandOptions *vaultCommandOptions) buildSuppressTags() []string {
-	tags := []string{"no-prompt"}
-	if len(commandOptions.suppressTags) > 0 {
-		tags = append(tags, commandOptions.suppressTags...)
-	}
 	if commandOptions.noSuppress {
 		return []string{}
 	}
-	return tags
+	return append([]string{"no-prompt"}, commandOptions.suppressTags...)
 }
 
 func effectiveAgentBudgetChars(vaultPath string, budgetOverride int) int {
-	if budgetOverride > 0 {
-		return budgetOverride
-	}
 	resolved, _ := repoconfig.Load(vaultPath)
 	return effectiveAgentBudget(resolved.BudgetChars, budgetOverride)
-}
-
-func (commandOptions *vaultCommandOptions) buildAgentConfigWithRequirements(ctx context.Context, budgetOverride int, toolName string, requirements bootstrap.RuntimeRequirements) (agentapi.Config, *bootstrap.LiveRuntime, error) {
-	return commandOptions.buildAgentConfigWithOperationRequirements(ctx, budgetOverride, toolName, agentOperationIDForToolName(toolName), requirements)
 }
 
 func (commandOptions *vaultCommandOptions) buildAgentConfigForOperation(ctx context.Context, budgetOverride int, toolName string, operationID oneshotruntime.OperationID) (agentapi.Config, *bootstrap.LiveRuntime, error) {
@@ -165,10 +154,6 @@ func (commandOptions *vaultCommandOptions) buildRuntimeFreeAgentConfig(ctx conte
 
 func (commandOptions *vaultCommandOptions) buildAgentConfigWithPlan(ctx context.Context, budgetOverride int, toolName string, operationID oneshotruntime.OperationID, plan oneshotruntime.Plan) (agentapi.Config, *bootstrap.LiveRuntime, error) {
 	return commandOptions.buildAgentConfigWithOperationRequirementsAndPlan(ctx, budgetOverride, toolName, operationID, plan.RuntimeRequirements(), &plan)
-}
-
-func (commandOptions *vaultCommandOptions) buildAgentConfigWithOperationRequirements(ctx context.Context, budgetOverride int, toolName string, operationID oneshotruntime.OperationID, requirements bootstrap.RuntimeRequirements) (agentapi.Config, *bootstrap.LiveRuntime, error) {
-	return commandOptions.buildAgentConfigWithOperationRequirementsAndPlan(ctx, budgetOverride, toolName, operationID, requirements, nil)
 }
 
 func (commandOptions *vaultCommandOptions) buildAgentConfigWithOperationRequirementsAndPlan(ctx context.Context, budgetOverride int, toolName string, operationID oneshotruntime.OperationID, requirements bootstrap.RuntimeRequirements, plan *oneshotruntime.Plan) (agentapi.Config, *bootstrap.LiveRuntime, error) {

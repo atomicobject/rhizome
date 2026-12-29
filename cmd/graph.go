@@ -28,24 +28,12 @@ func (commandOptions *graphInvocationOptions) registerGraphCommands(graphCmd, ro
 	rootCmd.AddCommand(graphCmd)
 }
 
-func printTimings(cmd *cobra.Command, t interface{}) {
+func printTimings(cmd *cobra.Command, t vaultgraph.GraphTimingsMillis) {
 	_, _ = fmt.Fprintf(cmd.OutOrStdout(), "Timings:\n")
-	switch v := t.(type) {
-	case vaultgraph.GraphTimingsMillis:
-		_, _ = fmt.Fprintf(cmd.OutOrStdout(), "  load:    %d ms\n", v.LoadEntries)
-		_, _ = fmt.Fprintf(cmd.OutOrStdout(), "  build:   %d ms\n", v.BuildGraph)
-		fmt.Fprintf(cmd.OutOrStdout(), "  hits:    %d ms\n", v.HITS)
-		fmt.Fprintf(cmd.OutOrStdout(), "  label:   %d ms\n", v.LabelProp)
-		fmt.Fprintf(cmd.OutOrStdout(), "  recency: %d ms\n", v.Recency)
-		fmt.Fprintf(cmd.OutOrStdout(), "  total:   %d ms\n", v.Total)
-	case vaultgraph.GraphTimings:
-		fmt.Fprintf(cmd.OutOrStdout(), "  load:    %s\n", v.LoadEntries)
-		fmt.Fprintf(cmd.OutOrStdout(), "  build:   %s\n", v.BuildGraph)
-		fmt.Fprintf(cmd.OutOrStdout(), "  hits:    %s\n", v.HITS)
-		fmt.Fprintf(cmd.OutOrStdout(), "  label:   %s\n", v.LabelProp)
-		fmt.Fprintf(cmd.OutOrStdout(), "  recency: %s\n", v.Recency)
-		fmt.Fprintf(cmd.OutOrStdout(), "  total:   %s\n", v.Total)
-	default:
-		fmt.Fprintf(cmd.OutOrStdout(), "  (unknown timings format)\n")
-	}
+	_, _ = fmt.Fprintf(cmd.OutOrStdout(), "  load:    %d ms\n", t.LoadEntries)
+	_, _ = fmt.Fprintf(cmd.OutOrStdout(), "  build:   %d ms\n", t.BuildGraph)
+	fmt.Fprintf(cmd.OutOrStdout(), "  hits:    %d ms\n", t.HITS)
+	fmt.Fprintf(cmd.OutOrStdout(), "  label:   %d ms\n", t.LabelProp)
+	fmt.Fprintf(cmd.OutOrStdout(), "  recency: %d ms\n", t.Recency)
+	fmt.Fprintf(cmd.OutOrStdout(), "  total:   %d ms\n", t.Total)
 }

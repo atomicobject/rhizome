@@ -133,7 +133,7 @@ func (m *Managed) ensureReservationTaskDefinition(ctx context.Context) (string, 
 	if err != nil {
 		return "", err
 	}
-	pauseImage, err := m.resolvePauseImage(ctx, outputs["RepositoryUri"])
+	pauseImage, err := m.resolveCachedImage(ctx, outputs["RepositoryUri"], &m.pauseImageRef, "pause")
 	if err != nil {
 		return "", err
 	}

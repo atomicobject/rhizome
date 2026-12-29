@@ -125,9 +125,9 @@ it("orders Trace columns by declared links, then distance and depth, with outsid
   const fromWork = traceColumns(planning, graph, "Work");
 
   expect(fromWork.members).toEqual([
-    { member: "Area", distance: 1, relation: "linked-from-rows" },
-    { member: "Release", distance: 1, relation: "links-to-rows" },
-    { member: "Checklist", distance: 2, relation: "through" },
+    { member: "Area", distance: 1 },
+    { member: "Release", distance: 1 },
+    { member: "Checklist", distance: 2 },
   ]);
   expect(fromWork.outside.map((link) => [link.field, link.targetGroup])).toEqual([
     ["owner", "People"],
@@ -248,7 +248,7 @@ it("never expands a row through a reference type", () => {
       splitGraph,
       {
         ...columns,
-        members: [...columns.members, { member: "Bug", distance: 2, relation: "through" }],
+        members: [...columns.members, { member: "Bug", distance: 2 }],
       },
       recordAt(model, PATHS.checkout),
     ).get("Bug"),

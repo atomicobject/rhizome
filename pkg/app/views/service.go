@@ -9,6 +9,7 @@ import (
 	"github.com/atomicobject/rhizome/pkg/ontology/viewconfig"
 	"github.com/atomicobject/rhizome/pkg/vault/obsidian"
 	"github.com/atomicobject/rhizome/pkg/viewscript"
+	"maps"
 	"slices"
 	"sort"
 	"strings"
@@ -128,7 +129,7 @@ func (s *Service) Execute(ctx context.Context, id string, req ExecuteRequest) (E
 	def := entry.Definition
 	// The fingerprint names the definition, not the count-derived defaults, so
 	// a Save request does not conflict when counts move.
-	defFP := fingerprintDefinition(def)
+	defFP := fingerprint(def)
 	// A Board groups by its column field, so only its choice as the layout needs the counts.
 	if asked := strings.TrimSpace(req.Variant); asked == "" || req.Group == nil && asked != "kanban" {
 		entry.Defaults = s.countedDefaults(ctx, entry)
@@ -138,7 +139,7 @@ func (s *Service) Execute(ctx context.Context, id string, req ExecuteRequest) (E
 		return ExecuteResponse{}, fmt.Errorf("%w: custom view %s renders in the browser at /views/%s and has no rows to execute", ErrInvalidRequest, id, id)
 	}
 	variant := stateVariant(def, req)
-	if !hasVariant(entry.AvailableVariants, variant) {
+	if !slices.Contains(entry.AvailableVariants, variant) {
 		return ExecuteResponse{}, fmt.Errorf("%w: %s", ErrUnsupportedVariant, variant)
 	}
 	state := normalizeState(def, req)
@@ -337,17 +338,11 @@ func filterPresetExists(def viewconfig.ViewDefinition, id string) bool {
 	return false
 }
 func executeRequestFromState(state ExecutionState, req ExecuteRequest) ExecuteRequest {
-	return ExecuteRequest{Variant: state.Variant, FilterPreset: state.FilterPreset, Search: state.Search, Filters: append([]viewconfig.FilterSpec(nil), state.Filters...), Sort: append([]viewconfig.SortSpec(nil), state.Sort...), Group: state.Group, Page: state.Page, Source: req.Source, PageSet: true, Inputs: cloneStringMap(state.Inputs), ColumnField: state.ColumnField, LaneField: state.LaneField}
-}
-func cloneStringMap(in map[string]string) map[string]string {
-	if len(in) == 0 {
-		return nil
+	var inputs map[string]string
+	if len(state.Inputs) > 0 {
+		inputs = maps.Clone(state.Inputs)
 	}
-	out := make(map[string]string, len(in))
-	for key, value := range in {
-		out[key] = value
-	}
-	return out
+	return ExecuteRequest{Variant: state.Variant, FilterPreset: state.FilterPreset, Search: state.Search, Filters: append([]viewconfig.FilterSpec(nil), state.Filters...), Sort: append([]viewconfig.SortSpec(nil), state.Sort...), Group: state.Group, Page: state.Page, Source: req.Source, PageSet: true, Inputs: inputs, ColumnField: state.ColumnField, LaneField: state.LaneField}
 }
 
 // bundledDefinitions validates the bundled views on their own filesystem and

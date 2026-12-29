@@ -35,9 +35,6 @@ func (b *warmLatencyBuckets) clone() warmLatencyBuckets {
 }
 
 func (b *warmLatencyBuckets) merge(other *warmLatencyBuckets) {
-	if other == nil {
-		return
-	}
 	b.all = append(b.all, other.all...)
 	b.admission = append(b.admission, other.admission...)
 	b.search = append(b.search, other.search...)

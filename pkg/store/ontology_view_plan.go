@@ -191,7 +191,7 @@ func (r *ontologyViewPlanReader) MatchedDetails(ctx context.Context, plan readmo
 		).Scan(&issueCount); err != nil {
 			return 0, false, err
 		}
-		ambig, err := r.unfilteredHasAmbiguousEmbedded(ctx, typeNames)
+		ambig, err := r.hasAmbiguousEmbedded(ctx, "ontology_nodes", nCond, nArgs)
 		if err != nil {
 			return 0, false, err
 		}
@@ -218,7 +218,7 @@ func (r *ontologyViewPlanReader) MatchedDetails(ctx context.Context, plan readmo
 		return 0, false, err
 	}
 	if !noteOnly {
-		ambig, err := r.filteredHasAmbiguousEmbedded(ctx, fromSQL, whereSQL, args)
+		ambig, err := r.hasAmbiguousEmbedded(ctx, fromSQL, whereSQL, args)
 		if err != nil {
 			return 0, false, err
 		}
@@ -227,50 +227,10 @@ func (r *ontologyViewPlanReader) MatchedDetails(ctx context.Context, plan readmo
 	return issueCount, false, nil
 }
 
-// unfilteredHasAmbiguousEmbedded mirrors noderead's positionalCatalogKey check
+// hasAmbiguousEmbedded mirrors noderead's positionalCatalogKey check
 // across matched hosts in one grouped pass (avoiding O(K^2) sibling probes on
 // large checklists) so off-page duplicate unanchored items trigger fallback.
-func (r *ontologyViewPlanReader) unfilteredHasAmbiguousEmbedded(ctx context.Context, typeNames []string) (bool, error) {
-	nCond, nArgs := typeNameConditionSQL("n", typeNames)
-	var found int
-	query := fmt.Sprintf(`
-		WITH positional_matched AS (
-			SELECT DISTINCT n.note_path, n.node_kind, COALESCE(n.structural_fingerprint, '') AS fp
-			FROM ontology_nodes n
-			WHERE %s
-			  AND COALESCE(n.structural_fingerprint, '') != ''
-			  AND (n.fragment LIKE 'item-%%' OR n.fragment LIKE '#item-%%' OR n.node_id LIKE '%%#item-%%')
-		),
-		host_fps AS (
-			SELECT o.note_path, o.node_kind, o.structural_fingerprint AS fp, o.node_id
-			FROM (SELECT DISTINCT note_path FROM positional_matched) h
-			CROSS JOIN ontology_nodes o ON o.note_path = h.note_path
-			WHERE COALESCE(o.structural_fingerprint, '') != ''
-			UNION
-			SELECT o.note_path, o.node_kind, o.relocation_fingerprint AS fp, o.node_id
-			FROM (SELECT DISTINCT note_path FROM positional_matched) h
-			CROSS JOIN ontology_nodes o ON o.note_path = h.note_path
-			WHERE o.relocation_fingerprint != ''
-		),
-		ambig_fps AS (
-			SELECT note_path, node_kind, fp
-			FROM host_fps
-			GROUP BY note_path, node_kind, fp
-			HAVING COUNT(*) > 1
-		)
-		SELECT EXISTS (
-			SELECT 1
-			FROM positional_matched pm
-			JOIN ambig_fps a ON a.note_path = pm.note_path AND a.node_kind = pm.node_kind AND a.fp = pm.fp
-		)
-	`, nCond)
-	if err := r.tx.QueryRowContext(ctx, query, nArgs...).Scan(&found); err != nil {
-		return false, err
-	}
-	return found != 0, nil
-}
-
-func (r *ontologyViewPlanReader) filteredHasAmbiguousEmbedded(ctx context.Context, fromSQL, whereSQL string, args []any) (bool, error) {
+func (r *ontologyViewPlanReader) hasAmbiguousEmbedded(ctx context.Context, fromSQL, whereSQL string, args []any) (bool, error) {
 	var found int
 	query := fmt.Sprintf(`
 		WITH positional_matched AS (

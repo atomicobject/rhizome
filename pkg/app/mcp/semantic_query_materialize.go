@@ -58,7 +58,6 @@ func semanticGroupsFromPage(result unifiedsearch.ApplicationResult, explain bool
 			match:     match,
 			score:     ranked.FinalScore,
 			hits:      []search.RankedResult{ranked},
-			spread:    1,
 			diversity: diversity,
 		})
 	}
@@ -169,7 +168,7 @@ func hydrateSemanticGroupNoteTypes(ctx context.Context, store *semdb.Store, grou
 func applySemanticAnswerPresentation(packet answer.Response, matches []SemanticMatchPayload) answer.Response {
 	byKey := make(map[string]SemanticMatchPayload, len(matches))
 	for _, match := range matches {
-		byKey[semanticAnswerMatchKey(match)] = match
+		byKey[semanticMatchKey(match)] = match
 	}
 	apply := func(items []answer.Item) {
 		for i := range items {
@@ -186,10 +185,6 @@ func applySemanticAnswerPresentation(packet answer.Response, matches []SemanticM
 	apply(packet.MustRead)
 	apply(packet.Supporting)
 	return packet
-}
-
-func semanticAnswerMatchKey(match SemanticMatchPayload) string {
-	return semanticMatchKey(match)
 }
 
 func semanticAnswerItemKey(item answer.Item) string {

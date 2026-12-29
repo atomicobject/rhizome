@@ -85,7 +85,7 @@ import {
   pickIdentityFields,
 } from "./ontologyFieldPicking";
 import { TypedSectionCard } from "./TypedSectionCard";
-import { selectWorkspaceRenderedSections, selectWorkspaceStructuralView } from "./workspaceGraph";
+import { selectWorkspaceRenderedSections } from "./workspaceGraph";
 import {
   issueTargetToTextRange,
   serializeIssueTarget,
@@ -158,22 +158,7 @@ function openFromClick(
 }
 
 function focusedNodeLocator(workspace: NodeWorkspace | null): NodeLocator | null {
-  if (workspace?.nodeLocator) return workspace.nodeLocator;
-
-  if (workspace?.node?.nodeLocator) return workspace.node.nodeLocator;
-
-  if (!workspace?.linkTarget) return null;
-  const ref = workspace.linkTarget.ref || workspace.node.ref;
-
-  return {
-    ref,
-    kind: ref.kind,
-    sourceLocator: workspace.node?.ref
-      ? canonicalNodeRefKey(workspace.node.ref)
-      : workspace.requestedRef || "",
-    status: workspace.linkTarget.requiresFix ? "requires_fix" : "linkable",
-    linkTarget: workspace.linkTarget,
-  };
+  return workspace?.nodeLocator ?? workspace?.node?.nodeLocator ?? null;
 }
 
 function locatorDiagnostic(locator: NodeLocator | null): string {
@@ -1287,7 +1272,7 @@ export function OntologyNotePane({
     containerRef: scrollRef,
   });
 
-  const structural = selectWorkspaceStructuralView(canonicalWorkspace);
+  const structural = content?.structural;
   const structuralTabs = useMemo(() => structural?.tabs || [], [structural?.tabs]);
   const structuralRoot = structural?.root || null;
 
@@ -1392,28 +1377,7 @@ export function OntologyNotePane({
     [rendered?.sections],
   );
 
-  // issueCount must SUM across top-level, field, and relation issues,
-  // not short-circuit on the first truthy source.
-  const issueCount = useMemo(() => {
-    if (canonicalWorkspace) {
-      return effectiveStatus.validation.issueCount || 0;
-    }
-
-    if (!assessment) return 0;
-    const top = assessment.issues?.length ?? 0;
-
-    const fields = (assessment.fields ?? []).reduce(
-      (sum, field) => sum + (field.issues?.length ?? 0),
-      0,
-    );
-
-    const relations = (assessment.relations ?? []).reduce(
-      (sum, relation) => sum + (relation.issues?.length ?? 0),
-      0,
-    );
-
-    return top + fields + relations;
-  }, [assessment, canonicalWorkspace, effectiveStatus.validation.issueCount]);
+  const issueCount = canonicalWorkspace ? effectiveStatus.validation.issueCount || 0 : 0;
 
   // Group issues by origin so the expandable block can render them with a
   // readable hierarchy: top-level note issues, then per-field and

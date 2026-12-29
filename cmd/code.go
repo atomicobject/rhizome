@@ -241,33 +241,11 @@ func (commandOptions *codeInvocationOptions) runCodeAnchorsExplain(cmd *cobra.Co
 			return fmt.Errorf("invalid vault path %q", vaultPath)
 		}
 
-		tailIdx := codeanchor.NewPathTailIndex(5)
 		service, _ := codeintel.NewCodeAnchorService(codeintel.CodeAnchorServiceConfig{
 			VaultPath: vaultPath,
 			CodeCfg:   codeCfg,
 			Store:     store,
-			TailIndex: tailIdx,
 		})
-
-		// Pre-populate the tail index from whatever is already indexed.
-		// This avoids mutating a previously-correct index into a less-resolved one
-		// when indexing TS/JS files with alias-style imports (e.g. "@/src/...").
-		if idx := service.TailIndex(); idx != nil {
-			vaultPaths, _ := paths.NewVaultPaths(vaultPath)
-			if indexed, err := store.IndexedFilePaths(ctx); err == nil {
-				for _, p := range indexed {
-					if vaultPaths.Root() == "" {
-						idx.Add(p)
-						continue
-					}
-					abs, err := vaultPaths.AbsCode(paths.NormalizeCode(p))
-					if err != nil || abs == "" {
-						continue
-					}
-					idx.Add(abs.String())
-				}
-			}
-		}
 
 		// Resolve file paths without re-indexing; explain is a read-only query command.
 		// This makes it safe to diagnose stale/missing matches without mutating the
@@ -325,11 +303,9 @@ func (commandOptions *codeInvocationOptions) runCodeAnchorsExplain(cmd *cobra.Co
 				fmt.Fprintln(cmd.OutOrStdout())
 				continue
 			}
-			if len(note.DefinedAnchors) > 0 {
-				fmt.Fprintln(cmd.OutOrStdout(), "  Defined anchors:")
-				for _, a := range note.DefinedAnchors {
-					fmt.Fprintf(cmd.OutOrStdout(), "    - %s (%s)%s\n", a.Label, a.Kind, formatAnchorDetail(a))
-				}
+			fmt.Fprintln(cmd.OutOrStdout(), "  Defined anchors:")
+			for _, a := range note.DefinedAnchors {
+				fmt.Fprintf(cmd.OutOrStdout(), "    - %s (%s)%s\n", a.Label, a.Kind, formatAnchorDetail(a))
 			}
 			fmt.Fprintln(cmd.OutOrStdout())
 		case "file":
@@ -604,14 +580,13 @@ func (commandOptions *codeInvocationOptions) loadVaultAndCodeConfig(cmd *cobra.C
 		return "", codeanchor.Config{}, err
 	}
 	vaultPath := vaultDef.BasePath()
-	resolvedConfig1, configErr1 := repoconfig.Load(vaultPath)
-	codeCfg, err := resolvedConfig1.Code, configErr1
+	cfg, err := repoconfig.Load(vaultPath)
 	if err != nil {
 		return "", codeanchor.Config{}, err
 	}
-	commandOptions.applyCodeOverrides(cmd, &codeCfg)
-	codeCfg.IndexPath = repoconfig.UnifiedIndexPath(vaultPath, codeCfg.IndexPath)
-	return vaultPath, codeCfg, nil
+	commandOptions.applyCodeOverrides(cmd, &cfg.Code)
+	cfg.Code.IndexPath = repoconfig.UnifiedIndexPath(vaultPath, cfg.Code.IndexPath)
+	return vaultPath, cfg.Code, nil
 }
 
 func (commandOptions *codeInvocationOptions) applyCodeOverrides(cmd *cobra.Command, cfg *codeanchor.Config) {

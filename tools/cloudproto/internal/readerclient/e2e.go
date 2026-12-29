@@ -328,8 +328,7 @@ func (c *Client) E2ERelay(ctx context.Context, req E2ERelayRequest, check hosted
 	}
 
 	// Enforce authorization BEFORE delivery (withholding ciphertext & wrapped_key on revocation).
-	resp, err := AuthorizeDeliveryGate(check).Release(reqCtx, pending.resp)
-	if err != nil {
+	if err := check(reqCtx); err != nil {
 		return E2ERelayResponse{}, err
 	}
 
@@ -342,7 +341,7 @@ func (c *Client) E2ERelay(ctx context.Context, req E2ERelayRequest, check hosted
 	if err := reqCtx.Err(); err != nil {
 		return E2ERelayResponse{}, mapContextErr(err, "e2e relay expired during delivery authorization")
 	}
-	return resp, nil
+	return pending.resp, nil
 }
 
 func (c *Client) writeE2EFrame(ctx context.Context, payload []byte, label string, onAbort func()) error {

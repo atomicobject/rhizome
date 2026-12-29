@@ -1,6 +1,6 @@
 import { test, type Page } from "@playwright/test";
 
-import { content } from "./kb";
+import { content, leaf } from "./kb";
 
 // The Knowledge Base experience across AO KB shapes: playwright.ao-kb.config.ts runs these tests on
 // the booking fixture (one product, a full product model) and on the product fixture (an account
@@ -123,3 +123,7 @@ export const panel = (page: Page) =>
 
 export const h1 = (page: Page, name: string) =>
   content(page).getByRole("heading", { name, exact: true, level: 1 });
+
+/** Opens the record beside a list on its own page. */
+export const openLeaf = (page: Page) =>
+  leaf(page).getByRole("link", { name: "Open", exact: true }).click();

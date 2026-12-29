@@ -24,9 +24,8 @@ type boundedHydrationStore struct {
 	ReadStore
 	rows                                               map[string]semdb.NoteMetadataRow
 	edges                                              []semdb.OntologyEdgeRow
-	metadataCalls, metadataPaths, typeCalls, typePaths int
-	assessmentCalls, assessmentPaths                   int
-	assessmentFlagCalls                                int
+	metadataCalls, metadataPaths, typeCalls            int
+	assessmentCalls                                    int
 	metadataErr, propertyErr, tagErr                   error
 	metadataBatchErr, typeBatchErr, assessmentBatchErr error
 	metadataFailPath                                   string
@@ -72,7 +71,6 @@ func (s *boundedHydrationStore) CurrentNoteTags(context.Context, []string) ([]se
 
 func (s *boundedHydrationStore) OntologyTypesByPaths(_ context.Context, paths []string) (map[string]semdb.OntologyNoteTypeRow, error) {
 	s.typeCalls++
-	s.typePaths += len(paths)
 	if len(paths) > 1 && s.typeBatchErr != nil {
 		return nil, s.typeBatchErr
 	}
@@ -81,7 +79,6 @@ func (s *boundedHydrationStore) OntologyTypesByPaths(_ context.Context, paths []
 
 func (s *boundedHydrationStore) OntologyAssessmentsByPaths(_ context.Context, paths []string) (map[string]semdb.OntologyNoteAssessmentRow, error) {
 	s.assessmentCalls++
-	s.assessmentPaths += len(paths)
 	if len(paths) > 1 && s.assessmentBatchErr != nil {
 		return nil, s.assessmentBatchErr
 	}
@@ -381,7 +378,6 @@ func newBoundedHydrationStore(t *testing.T, store *boundedHydrationStore) *bound
 }
 
 func (s *boundedHydrationStore) OntologyAssessmentFlagsByPaths(_ context.Context, paths []string) (map[string]semdb.OntologyAssessmentFlags, error) {
-	s.assessmentFlagCalls++
 	if len(paths) > 1 && s.assessmentBatchErr != nil {
 		return nil, s.assessmentBatchErr
 	}

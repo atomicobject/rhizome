@@ -270,7 +270,6 @@ variants:
 	t.Chdir(vault.path)
 	_, stderr, err := runRootCLI(t, vaultconfig.WithEnv(context.Background(), vault.env), []string{"index"})
 	require.NoError(t, err, stderr)
-	commandOptions.vaultName = ""
 	ctx := contextWithCommandEnv(vaultconfig.WithEnv(context.Background(), vault.env), commandEnv{
 		Getwd: func() (string, error) { return vault.path, nil },
 	})

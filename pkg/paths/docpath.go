@@ -42,12 +42,7 @@ func NormalizeRelPathAuto(rel string) string {
 		return ""
 	}
 	clean = strings.TrimPrefix(clean, "./")
-	if strings.HasSuffix(clean, "/") {
-		clean = strings.TrimSuffix(clean, "/")
-	}
-	if strings.HasSuffix(strings.ToLower(clean), ".md") {
-		return string(NormalizeNotePath(clean))
-	}
+	clean = strings.TrimSuffix(clean, "/")
 	return string(Normalize(clean))
 }
 
@@ -59,8 +54,5 @@ func NormalizeAbsPathForCompare(p string) string {
 		return ""
 	}
 	resolved := ResolveSymlinks(clean)
-	if resolved != "" {
-		return filepath.ToSlash(filepath.Clean(resolved.String()))
-	}
-	return filepath.ToSlash(filepath.Clean(clean))
+	return filepath.ToSlash(filepath.Clean(resolved.String()))
 }

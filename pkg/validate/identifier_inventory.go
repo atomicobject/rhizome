@@ -18,8 +18,6 @@ type identifierRuntimeNode struct {
 	aliasesField   string
 	aliasesFields  []string
 	aliasesByField map[string][]string
-	preferredValue string
-	aliases        []string
 	pool           *identifierreconcile.PoolKey
 }
 
@@ -48,18 +46,12 @@ type identifierMigrationBlocker struct {
 }
 
 type identifierRuntimeInventory struct {
-	claims           []identifierreconcile.Claim
-	manualClaims     []identifierreconcile.Claim
-	invalidPreferred []identifierRuntimeInvalidPreferred
-	nodesByKey       map[string]identifierRuntimeNode
-	preferredByNode  map[string]string
-	poolsByKey       map[identifierreconcile.PoolKey]*identifierRuntimePool
-	notePaths        []string
-}
-
-type identifierRuntimeInvalidPreferred struct {
-	node  identifierreconcile.CanonicalNodeKey
-	value string
+	claims          []identifierreconcile.Claim
+	manualClaims    []identifierreconcile.Claim
+	nodesByKey      map[string]identifierRuntimeNode
+	preferredByNode map[string]string
+	poolsByKey      map[identifierreconcile.PoolKey]*identifierRuntimePool
+	notePaths       []string
 }
 
 func buildIdentifierRuntimeInventory(ctx context.Context, runtime *ontology.Runtime) (identifierRuntimeInventory, error) {
@@ -226,9 +218,7 @@ func buildIdentifierRuntimeInventory(ctx context.Context, runtime *ontology.Runt
 		}
 		preferredValues = uniqueIdentifierValues(preferredValues)
 		aliases = uniqueIdentifierValues(aliases)
-		node.aliases = append([]string(nil), aliases...)
 		if len(preferredValues) > 0 {
-			node.preferredValue = preferredValues[0]
 			result.preferredByNode[key.String()] = preferredValues[0]
 		}
 		result.nodesByKey[key.String()] = node
@@ -265,7 +255,6 @@ func buildIdentifierRuntimeInventory(ctx context.Context, runtime *ontology.Runt
 		}
 		for _, value := range preferredValues {
 			if !identifierRuntimeValueMatchesStrategy(node, value) {
-				result.invalidPreferred = append(result.invalidPreferred, identifierRuntimeInvalidPreferred{node: key, value: value})
 				continue
 			}
 			appendIdentifierRuntimeClaim(&result, key, node.pool, value, identifierreconcile.ClaimPreferred)

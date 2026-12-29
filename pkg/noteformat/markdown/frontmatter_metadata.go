@@ -16,7 +16,7 @@ func frontmatterWithTemporalProvenance(content string, frontmatter map[string]an
 	if len(frontmatter) == 0 {
 		return frontmatter
 	}
-	raw, ok := rawFrontmatterYAML(content)
+	raw, _, ok := markdownsyntax.Frontmatter(content)
 	if !ok {
 		return frontmatter
 	}
@@ -33,14 +33,6 @@ func frontmatterWithTemporalProvenance(content string, frontmatter map[string]an
 		withProvenance[key] = annotateYAMLTemporalValue(value, yamlMappingValue(root, key))
 	}
 	return withProvenance
-}
-
-// rawFrontmatterYAML deliberately mirrors the fence boundary used by
-// obsidian.ExtractFrontmatter. Parsing and ordinary frontmatter behavior stay
-// owned by that existing primitive; this raw slice is only temporal evidence.
-func rawFrontmatterYAML(content string) (string, bool) {
-	raw, _, ok := markdownsyntax.Frontmatter(content)
-	return raw, ok
 }
 
 func yamlRoot(document *yaml.Node) *yaml.Node {

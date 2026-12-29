@@ -63,11 +63,8 @@ func TestValidationCommandsDiscoverRecipesInDefaultAndAllComposition(t *testing.
 				{"agent", []string{"agent", "validate"}, true},
 				{"ci", []string{"ci"}, true},
 			} {
-				command, _, err := rootCmd.Find(surface.command)
+				_, _, err := rootCmd.Find(surface.command)
 				require.NoError(t, err)
-				command.SetOut(nil)
-				command.SetErr(nil)
-				t.Cleanup(func() { command.SetOut(nil); command.SetErr(nil) })
 				for _, selector := range []string{"default", "all"} {
 					t.Run(surface.name+"/"+selector, func(t *testing.T) {
 						args := []string{selector, "--vault", vault.name}

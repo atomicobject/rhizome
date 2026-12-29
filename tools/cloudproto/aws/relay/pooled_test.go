@@ -163,7 +163,7 @@ func TestPooledRelayBidirectionalMultiplexAndLocalObjectSubstitution(t *testing.
 		for i := len(received) - 1; i >= 0; i-- {
 			sum := sha256.Sum256(received[i])
 			reply := fmt.Sprintf(`{"idx":%d,"len":%d,"sha":"%s"}`, i, len(received[i]), hex.EncodeToString(sum[:8]))
-			if err := writeAll(conn, encodeTestFrame([]byte(reply))); err != nil {
+			if _, err := conn.Write(encodeTestFrame([]byte(reply))); err != nil {
 				guestErrCh <- fmt.Errorf("guest write reply %d: %w", i, err)
 				return
 			}
@@ -196,17 +196,17 @@ func TestPooledRelayBidirectionalMultiplexAndLocalObjectSubstitution(t *testing.
 	writeErrCh := make(chan error, 1)
 	go func() {
 		defer stdinW.Close()
-		if err := writeAll(stdinW, encodeTestObjectRef(snapSum, uint32(len(snapshotBytes)))); err != nil {
+		if _, err := stdinW.Write(encodeTestObjectRef(snapSum, uint32(len(snapshotBytes)))); err != nil {
 			writeErrCh <- err
 			return
 		}
-		if err := writeAll(stdinW, encodeTestObjectRef(oneSum, 1)); err != nil {
+		if _, err := stdinW.Write(encodeTestObjectRef(oneSum, 1)); err != nil {
 			writeErrCh <- err
 			return
 		}
 		for i := 2; i < 10; i++ {
 			payload := fmt.Sprintf(`{"op":"query","req":%d,"canary":"SENSITIVE_CTRL_CANARY"}`, i)
-			if err := writeAll(stdinW, encodeTestFrame([]byte(payload))); err != nil {
+			if _, err := stdinW.Write(encodeTestFrame([]byte(payload))); err != nil {
 				writeErrCh <- err
 				return
 			}
@@ -266,14 +266,14 @@ func TestPooledRelayFirecrackerConnectHandshake(t *testing.T) {
 		seenConnect.Store(line.String())
 		// Send OK line AND an immediate guest greeting frame in a single write to test zero over-read.
 		combined := append([]byte("OK 1073741824\n"), encodeTestFrame([]byte(`{"hello":"from-guest"}`))...)
-		if err := writeAll(conn, combined); err != nil {
+		if _, err := conn.Write(combined); err != nil {
 			return
 		}
 		req, err := readTestFrame(conn)
 		if err != nil {
 			return
 		}
-		_ = writeAll(conn, encodeTestFrame(append([]byte("ack:"), req...)))
+		_, _ = conn.Write(encodeTestFrame(append([]byte("ack:"), req...)))
 	}()
 
 	stdinR, stdinW := io.Pipe()
@@ -294,7 +294,7 @@ func TestPooledRelayFirecrackerConnectHandshake(t *testing.T) {
 	if err != nil || string(greeting) != `{"hello":"from-guest"}` {
 		t.Fatalf("unexpected greeting frame: %q err=%v", greeting, err)
 	}
-	if err := writeAll(stdinW, encodeTestFrame([]byte(`{"assign":1}`))); err != nil {
+	if _, err := stdinW.Write(encodeTestFrame([]byte(`{"assign":1}`))); err != nil {
 		t.Fatalf("write assign frame: %v", err)
 	}
 	ack, err := readTestFrame(stdoutR)
@@ -430,7 +430,7 @@ func TestPooledLocalObjectStorePathRestrictionAndTamperFailClosed(t *testing.T) 
 	}()
 
 	go func() {
-		_ = writeAll(stdinW, encodeTestObjectRef(goodSum, uint32(len(goodPayload))))
+		_, _ = stdinW.Write(encodeTestObjectRef(goodSum, uint32(len(goodPayload))))
 		_ = stdinW.Close()
 	}()
 
@@ -559,7 +559,7 @@ func TestPooledRelayS3RegionalStoreAndPolicyTransport(t *testing.T) {
 			guestErrCh <- errors.New("s3 snapshot mismatch")
 			return
 		}
-		_ = writeAll(conn, encodeTestFrame([]byte(`{"s3_ok":true}`)))
+		_, _ = conn.Write(encodeTestFrame([]byte(`{"s3_ok":true}`)))
 		guestErrCh <- nil
 	}()
 
@@ -580,7 +580,7 @@ func TestPooledRelayS3RegionalStoreAndPolicyTransport(t *testing.T) {
 	}()
 
 	go func() {
-		_ = writeAll(stdinW, encodeTestObjectRef(snapSum, uint32(len(snapBytes))))
+		_, _ = stdinW.Write(encodeTestObjectRef(snapSum, uint32(len(snapBytes))))
 		_ = stdinW.Close()
 	}()
 

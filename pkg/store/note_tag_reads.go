@@ -37,7 +37,7 @@ func (s *Store) CurrentNoteTags(ctx context.Context, notePaths []string) ([]Note
 	if err != nil || !state.Ready || state.LoadedAt == 0 {
 		return nil, err
 	}
-	return s.noteTags(ctx, notePaths)
+	return noteTags(ctx, s.db, notePaths)
 }
 
 // ProjectedNoteTagRow carries tag projection evidence for a tagged note—either
@@ -117,11 +117,7 @@ func (s *Store) DurableNoteTagsByPaths(ctx context.Context, notePaths []string) 
 	if len(canonical) == 0 {
 		return []NoteTagRow{}, nil
 	}
-	return s.noteTags(ctx, canonical)
-}
-
-func (s *Store) noteTags(ctx context.Context, notePaths []string) ([]NoteTagRow, error) {
-	return noteTags(ctx, s.db, notePaths)
+	return noteTags(ctx, s.db, canonical)
 }
 
 func noteTags(ctx context.Context, queryer noteMetadataQueryer, notePaths []string) ([]NoteTagRow, error) {

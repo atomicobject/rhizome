@@ -36,7 +36,7 @@ func bulkyRepo(t *testing.T) string {
 		"vendor/dep/x.go":      "package dep\n",
 		"pkg/testdata/case.md": "# Golden case\n",
 	} {
-		writeFixtureFile(t, root, rel, content)
+		writeTestFile(t, root, rel, content)
 	}
 	git := func(args ...string) {
 		cmd := exec.Command("git", args...)
@@ -46,7 +46,7 @@ func bulkyRepo(t *testing.T) string {
 	}
 	git("init", "-q")
 	git("add", "-A")
-	writeFixtureFile(t, root, "notes/untracked.md", large)
+	writeTestFile(t, root, "notes/untracked.md", large)
 	return root
 }
 
@@ -105,7 +105,7 @@ func TestRerunProposesNewSkipsAndCheckCountsThem(t *testing.T) {
 	root := bulkyRepo(t)
 	_, err := runInit(t, RunOptions{Env: env, Dir: root})
 	require.NoError(t, err)
-	writeFixtureFile(t, root, "web/vendor.bundle.js", "var b=2;\n")
+	writeTestFile(t, root, "web/vendor.bundle.js", "var b=2;\n")
 	cmd := exec.Command("git", "add", "web/vendor.bundle.js")
 	cmd.Dir = root
 	require.NoError(t, cmd.Run())

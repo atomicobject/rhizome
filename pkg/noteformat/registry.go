@@ -97,10 +97,7 @@ func (r Registry) ManifestFingerprint() string {
 	}
 	entries := make([]entry, 0, len(r.ids))
 	for _, id := range r.ids {
-		provider, ok := r.Provider(id)
-		if !ok {
-			continue
-		}
+		provider, _ := r.Provider(id)
 		descriptor := provider.Descriptor()
 		extensions := make([]string, len(descriptor.Extensions))
 		for index, extension := range descriptor.Extensions {

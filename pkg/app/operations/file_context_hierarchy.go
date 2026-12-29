@@ -93,14 +93,7 @@ func collectAncestorDocs(absFilePath string, rootPaths paths.VaultPaths, pattern
 			break
 		}
 		if len(docs[i].Content) > remaining {
-			content := docs[i].Content[:remaining]
-			if idx := strings.LastIndex(content, "\n"); idx > 0 {
-				content = content[:idx+1]
-			}
-			if !strings.HasSuffix(content, "\n") {
-				content += "\n"
-			}
-			docs[i].Content = content + "[... truncated ...]"
+			docs[i].Content = markTruncatedDoc(docs[i].Content[:remaining])
 			docs[i].Truncated = true
 			truncated = true
 			remaining = 0
@@ -114,6 +107,16 @@ func collectAncestorDocs(absFilePath string, rootPaths paths.VaultPaths, pattern
 	}
 
 	return docs, truncated
+}
+
+func markTruncatedDoc(content string) string {
+	if idx := strings.LastIndex(content, "\n"); idx > 0 {
+		content = content[:idx+1]
+	}
+	if !strings.HasSuffix(content, "\n") {
+		content += "\n"
+	}
+	return content + "[... truncated ...]"
 }
 
 func isSubdir(dir string, rootPaths paths.VaultPaths) bool {
@@ -213,15 +216,7 @@ func collectSubmoduleDocs(dirPath string, rootPaths paths.VaultPaths, patterns [
 		}
 
 		if len(content) > remaining {
-			// Truncate at last newline
-			truncContent := string(content[:remaining])
-			if idx := strings.LastIndex(truncContent, "\n"); idx > 0 {
-				truncContent = truncContent[:idx+1]
-			}
-			if !strings.HasSuffix(truncContent, "\n") {
-				truncContent += "\n"
-			}
-			doc.Content = truncContent + "[... truncated ...]"
+			doc.Content = markTruncatedDoc(string(content[:remaining]))
 			doc.Truncated = true
 			truncated = true
 			remaining = 0
@@ -275,40 +270,22 @@ func toRelSet(items []string, vaultPaths paths.VaultPaths, note bool) map[string
 	return out
 }
 
-func uniqueNotePaths(notes []LinkedNoteContext) []string {
-	if len(notes) == 0 {
+func uniqueContextPaths[T any](items []T, pathOf func(T) string) []string {
+	if len(items) == 0 {
 		return nil
 	}
-	set := make(map[string]struct{}, len(notes))
-	out := make([]string, 0, len(notes))
-	for _, n := range notes {
-		if n.Path == "" {
+	seen := make(map[string]struct{}, len(items))
+	out := make([]string, 0, len(items))
+	for _, item := range items {
+		path := pathOf(item)
+		if path == "" {
 			continue
 		}
-		if _, ok := set[n.Path]; ok {
+		if _, ok := seen[path]; ok {
 			continue
 		}
-		set[n.Path] = struct{}{}
-		out = append(out, n.Path)
-	}
-	return out
-}
-
-func uniqueDocPaths(docs []AncestorDocContext) []string {
-	if len(docs) == 0 {
-		return nil
-	}
-	set := make(map[string]struct{}, len(docs))
-	out := make([]string, 0, len(docs))
-	for _, d := range docs {
-		if d.Path == "" {
-			continue
-		}
-		if _, ok := set[d.Path]; ok {
-			continue
-		}
-		set[d.Path] = struct{}{}
-		out = append(out, d.Path)
+		seen[path] = struct{}{}
+		out = append(out, path)
 	}
 	return out
 }

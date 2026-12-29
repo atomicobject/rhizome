@@ -246,7 +246,7 @@ func nearestIdentifierRewrite(projection *ontology.NodeProjection, oldIdentifier
 		if rewrite.Mode != identifierrewrite.IdentifierRewritePreferredRekey || rewrite.OldRef.NotePath != projection.Ref.NotePath {
 			continue
 		}
-		if _, ok := derivedSuffix(oldIdentifier, rewrite.OldIdentifier); ok {
+		if _, ok := identifierrewrite.BoundedIdentifierSuffix(oldIdentifier, rewrite.OldIdentifier); ok {
 			candidates = append(candidates, rewrite)
 		}
 	}
@@ -262,7 +262,7 @@ func nearestIdentifierRewrite(projection *ontology.NodeProjection, oldIdentifier
 }
 
 func derivedFieldSuffixMatches(child, parent, suffix string) bool {
-	remainder, ok := derivedSuffix(child, parent)
+	remainder, ok := identifierrewrite.BoundedIdentifierSuffix(child, parent)
 	if !ok {
 		return false
 	}

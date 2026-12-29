@@ -94,7 +94,7 @@ func waitForReady(ctx context.Context, out io.Writer, registry *appruntime.Regis
 		}
 		return
 	}
-	manifest := state.SetReady(true)
+	manifest := state.SetReady()
 	if registry != nil {
 		_ = registry.Write(manifest)
 	}

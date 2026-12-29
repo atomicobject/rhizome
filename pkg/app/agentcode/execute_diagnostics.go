@@ -80,9 +80,6 @@ func utf8Prefix(text string, limit int) string {
 	if len(text) <= limit {
 		return text
 	}
-	if limit <= 0 {
-		return ""
-	}
 	cut := limit
 	for cut > 0 && !utf8.RuneStart(text[cut]) {
 		cut--

@@ -378,10 +378,7 @@ func (s *Server) ontologyAtlas(ctx context.Context) (OntologyAtlasResponse, erro
 	if err != nil {
 		return OntologyAtlasResponse{}, err
 	}
-	resp := OntologyAtlasResponse{}
-	if s != nil {
-		resp.VaultName = s.vaultDef().Name
-	}
+	resp := OntologyAtlasResponse{VaultName: s.vaultDef().Name}
 	if defs == nil || defs.schema == nil {
 		return resp, nil
 	}
@@ -418,19 +415,15 @@ func (s *Server) ontologyAtlas(ctx context.Context) (OntologyAtlasResponse, erro
 	for _, name := range atlasTypeNames {
 		doc := docsByName[name]
 		result := summaries[name]
-		typeDoc := doc
 		entries = append(entries, OntologyAtlasTypeEntry{
-			Type:          &typeDoc,
+			Type:          &doc,
 			Count:         result.Count,
 			IssueCount:    result.IssueCount,
 			StartingNotes: ontologyItemStartingRefs(result.Items, 5),
 		})
 	}
-	sort.SliceStable(entries, func(i, j int) bool {
-		if entries[i].Count != entries[j].Count {
-			return entries[i].Count > entries[j].Count
-		}
-		return entries[i].Type.Name < entries[j].Type.Name
+	sortByCountThenName(entries, func(entry OntologyAtlasTypeEntry) (int, string) {
+		return entry.Count, entry.Type.Name
 	})
 	resp.Types = entries
 
@@ -567,7 +560,7 @@ func (s *Server) enrichOntologyType(ctx context.Context, typeName string, schema
 	if err != nil {
 		return OntologyTypeResponse{}, err
 	}
-	issuesByPath, issueItemsByPath, _, issueCount, err := assessmentIssueDetails(ctx, schema, assessments, nodeScope.AssessmentsByPaths)
+	issuesByPath, issueItemsByPath, issueCount, err := assessmentIssueDetails(ctx, schema, assessments, nodeScope.AssessmentsByPaths)
 	if err != nil {
 		return OntologyTypeResponse{}, err
 	}
@@ -1068,16 +1061,23 @@ func (s *Server) commitOntologyEditSessionResponse(ctx context.Context, sessionI
 	return s.commitTransientOntologyEditSession(ctx, session, defs, req)
 }
 
-func (s *Server) recoverPendingOntologyEditRepairs(ctx context.Context) error {
+func (s *Server) ontologyEditRepairContext() (validate.RunContext, validate.PostApplyRefresher) {
 	vaultDef := s.vaultDef()
 	vaultPath := strings.TrimSpace(s.cfg.VaultPath)
 	if vaultPath == "" {
 		vaultPath = vaultDef.BasePath()
 	}
-	noteReader := obsidian.NoteReader(&obsidian.Note{})
+	reader := &obsidian.Note{}
 	runCtx := validate.RunContext{
-		VaultDef: vaultDef, VaultPath: vaultPath, NoteReader: noteReader, NoteMetadata: s.noteMetadata, MaxIssues: 20,
+		VaultDef: vaultDef, VaultPath: vaultPath, NoteReader: reader, NoteMetadata: s.noteMetadata, MaxIssues: 20,
 	}
+	return runCtx, validationproduct.ValidationProjectionPostApplyRefresher{
+		VaultPath: vaultPath, VaultDef: vaultDef, NoteMetadata: s.noteMetadata, NoteReader: reader,
+	}
+}
+
+func (s *Server) recoverPendingOntologyEditRepairs(ctx context.Context) error {
+	runCtx, refresher := s.ontologyEditRepairContext()
 	pending, err := validate.DetectPendingRepairJournals(runCtx)
 	if err != nil {
 		return fmt.Errorf("inspect pending edit repairs: %w", err)
@@ -1092,10 +1092,7 @@ func (s *Server) recoverPendingOntologyEditRepairs(ctx context.Context) error {
 	}
 	_, _, err = validate.ApplyRepairSession(ctx, planned, runCtx, validate.ApplyOptions{
 		Fix: true, NonInteractive: true,
-		PostApplyRefresher: validationproduct.ValidationProjectionPostApplyRefresher{
-			VaultPath: vaultPath, VaultDef: vaultDef,
-			NoteMetadata: s.noteMetadata, NoteReader: noteReader,
-		},
+		PostApplyRefresher: refresher,
 	})
 	if err != nil {
 		return fmt.Errorf("recover pending edit repairs: %w", err)
@@ -1205,25 +1202,14 @@ func (s *Server) commitOntologyEditSessionLocked(ctx context.Context, session *o
 	var refreshedProjection *validate.PostApplyRefreshResult
 	if result.Applied {
 		resp.RefLineage = refLineage
-		noteReader := obsidian.NoteReader(&obsidian.Note{})
-		vaultDef := s.vaultDef()
-		vaultPath := strings.TrimSpace(s.cfg.VaultPath)
-		if vaultPath == "" {
-			vaultPath = vaultDef.BasePath()
-		}
-		runCtx := validate.RunContext{
-			VaultDef: vaultDef, VaultPath: vaultPath, NoteReader: noteReader, NoteMetadata: s.noteMetadata, MaxIssues: 20,
-		}
+		runCtx, refresher := s.ontologyEditRepairContext()
 		planned, buildErr := validate.BuildOntologyEditSessionRepairResult(ctx, runCtx, session.ID, validationPlan)
 		if buildErr != nil {
 			return ontologyEditApplyConflictResponse(session, resp, ops, validationPlan, buildErr), nil
 		}
 		applyOptions := validate.ApplyOptions{
 			Fix: true, NonInteractive: true,
-			PostApplyRefresher: validationproduct.ValidationProjectionPostApplyRefresher{
-				VaultPath: vaultPath, VaultDef: vaultDef,
-				NoteMetadata: s.noteMetadata, NoteReader: noteReader,
-			},
+			PostApplyRefresher: refresher,
 		}
 		if receiptKey != "" {
 			artifact, artifactErr := s.ontologyCommitReceiptArtifact(session.ID, req.RequestID, requestHash, req.cleanCommitResponse(resp))
@@ -1541,42 +1527,23 @@ func (s *Server) workspaceGroups(ctx context.Context, nodeScope *noderead.Scope,
 		backlinks   []obsidian.Backlink
 		codeRelated []NoteWorkspaceLink
 		fetchWG     sync.WaitGroup
-		fetchMu     sync.Mutex
+		firstError  sync.Once
 		fetchErr    error
 	)
-	setFetchErr := func(err error) {
-		if err == nil {
-			return
-		}
-		fetchMu.Lock()
-		if fetchErr == nil {
-			fetchErr = err
-		}
-		fetchMu.Unlock()
-	}
-	fetchWG.Add(2)
-	go func() {
-		defer fetchWG.Done()
-		result, err := s.noteBacklinks(notePath)
+	fetchWG.Go(func() {
+		var err error
+		backlinks, err = s.noteBacklinks(notePath)
 		if err != nil {
-			setFetchErr(err)
-			return
+			firstError.Do(func() { fetchErr = err })
 		}
-		fetchMu.Lock()
-		backlinks = result
-		fetchMu.Unlock()
-	}()
-	go func() {
-		defer fetchWG.Done()
-		result, err := s.workspaceCodeRelated(ctx, nodeScope, notePath)
+	})
+	fetchWG.Go(func() {
+		var err error
+		codeRelated, err = s.workspaceCodeRelated(ctx, nodeScope, notePath)
 		if err != nil {
-			setFetchErr(err)
-			return
+			firstError.Do(func() { fetchErr = err })
 		}
-		fetchMu.Lock()
-		codeRelated = result
-		fetchMu.Unlock()
-	}()
+	})
 	fetchWG.Wait()
 	if fetchErr != nil {
 		return nil, fetchErr
@@ -1638,9 +1605,6 @@ func (s *Server) workspaceGroups(ctx context.Context, nodeScope *noderead.Scope,
 }
 
 func (s *Server) workspacePersistedRelations(ctx context.Context, notePath string) ([]ontology.InspectRelation, bool, error) {
-	if s == nil || s.runtime == nil {
-		return nil, false, nil
-	}
 	store := s.runtime.Intel()
 	if store == nil {
 		return nil, false, nil
@@ -1828,7 +1792,7 @@ func structuralNodeFromOntologyNode(node readmodel.NodeRow) *StructuralNodeRespo
 	if locator == "" {
 		locator = string(ontology.NodeKindSection)
 	}
-	title := firstNonEmptyString(node.DisplayLabel, node.Title, paths.NoteTitle(node.NotePath))
+	title := firstNonEmpty(node.DisplayLabel, node.Title, paths.NoteTitle(node.NotePath))
 	return &StructuralNodeResponse{
 		NodeID:       node.NodeID,
 		Fragment:     node.Fragment,
@@ -1858,8 +1822,7 @@ func (s *Server) ontologyNodesByLocator(ctx context.Context, locators []string) 
 		if structural == nil {
 			continue
 		}
-		nodeResponse := *structural
-		out[locator] = &nodeResponse
+		out[locator] = structural
 	}
 	return out
 }
@@ -1920,33 +1883,28 @@ func (s *Server) workspaceCodeRelated(ctx context.Context, nodeScope *noderead.S
 }
 
 func (s *Server) noteBacklinks(notePath string) ([]obsidian.Backlink, error) {
-	if s != nil && s.runtime != nil {
-		if store := s.runtime.Intel(); store != nil {
-			rows, err := store.GraphDocBacklinksForPath(context.Background(), string(paths.NormalizeNotePath(notePath)), 0)
-			if err == nil {
-				out := make([]obsidian.Backlink, 0, len(rows))
-				seen := make(map[string]markdownsyntax.BacklinkType, len(rows))
-				for _, row := range rows {
-					if row.SrcPath == "" {
-						continue
-					}
-					linkType := backlinkTypeForGraphKind(row.Kind)
-					if existing, ok := seen[row.SrcPath]; ok && backlinkTypeRank(existing) >= backlinkTypeRank(linkType) {
-						continue
-					}
-					seen[row.SrcPath] = linkType
+	if store := s.runtime.Intel(); store != nil {
+		rows, err := store.GraphDocBacklinksForPath(context.Background(), string(paths.NormalizeNotePath(notePath)), 0)
+		if err == nil {
+			out := make([]obsidian.Backlink, 0, len(rows))
+			seen := make(map[string]markdownsyntax.BacklinkType, len(rows))
+			for _, row := range rows {
+				if row.SrcPath == "" {
+					continue
 				}
-				for referrer, linkType := range seen {
-					out = append(out, obsidian.Backlink{Referrer: referrer, LinkType: linkType})
+				linkType := backlinkTypeForGraphKind(row.Kind)
+				if existing, ok := seen[row.SrcPath]; ok && backlinkTypeRank(existing) >= backlinkTypeRank(linkType) {
+					continue
 				}
-				sort.Slice(out, func(i, j int) bool {
-					if out[i].Referrer == out[j].Referrer {
-						return out[i].LinkType < out[j].LinkType
-					}
-					return out[i].Referrer < out[j].Referrer
-				})
-				return out, nil
+				seen[row.SrcPath] = linkType
 			}
+			for referrer, linkType := range seen {
+				out = append(out, obsidian.Backlink{Referrer: referrer, LinkType: linkType})
+			}
+			sort.Slice(out, func(i, j int) bool {
+				return out[i].Referrer < out[j].Referrer
+			})
+			return out, nil
 		}
 	}
 	backlinks, err := vaultgraph.CollectBacklinks(s.vaultDef(), &obsidian.Note{}, []string{notePath}, markdownsyntax.DefaultWikilinkOptions, nil)
@@ -1959,49 +1917,47 @@ func (s *Server) noteBacklinks(notePath string) ([]obsidian.Backlink, error) {
 func (s *Server) noteBacklinksDetailed(notePath string) ([]obsidian.Backlink, error) {
 	notePath = string(paths.NormalizeNotePath(notePath))
 	cache := s.notePathCache(context.Background())
-	if s != nil && s.runtime != nil {
-		if store := s.runtime.Intel(); store != nil {
-			rows, err := store.GraphDocBacklinksForPath(context.Background(), notePath, 0)
-			if err == nil {
-				noteReader := &obsidian.Note{}
-				out := make([]obsidian.Backlink, 0, len(rows))
-				seen := make(map[string]struct{}, len(rows))
-				for _, row := range rows {
-					referrer := strings.TrimSpace(row.SrcPath)
-					if referrer == "" {
-						continue
-					}
-					links, readErr := s.resolvedNoteLinks(referrer, noteReader, cache)
-					if readErr != nil {
-						continue
-					}
-					for _, link := range links {
-						if string(paths.NormalizeNotePath(link.Path)) != notePath {
-							continue
-						}
-						key := referrer + "\x00" + string(link.LinkType) + "\x00" + link.Fragment
-						if _, exists := seen[key]; exists {
-							continue
-						}
-						seen[key] = struct{}{}
-						out = append(out, obsidian.Backlink{
-							Referrer: referrer,
-							LinkType: link.LinkType,
-							Fragment: link.Fragment,
-						})
-					}
+	if store := s.runtime.Intel(); store != nil {
+		rows, err := store.GraphDocBacklinksForPath(context.Background(), notePath, 0)
+		if err == nil {
+			noteReader := &obsidian.Note{}
+			out := make([]obsidian.Backlink, 0, len(rows))
+			seen := make(map[string]struct{}, len(rows))
+			for _, row := range rows {
+				referrer := strings.TrimSpace(row.SrcPath)
+				if referrer == "" {
+					continue
 				}
-				sort.Slice(out, func(i, j int) bool {
-					if out[i].Referrer == out[j].Referrer {
-						if out[i].Fragment == out[j].Fragment {
-							return out[i].LinkType < out[j].LinkType
-						}
-						return out[i].Fragment < out[j].Fragment
+				links, readErr := s.resolvedNoteLinks(referrer, noteReader, cache)
+				if readErr != nil {
+					continue
+				}
+				for _, link := range links {
+					if string(paths.NormalizeNotePath(link.Path)) != notePath {
+						continue
 					}
-					return out[i].Referrer < out[j].Referrer
-				})
-				return out, nil
+					key := referrer + "\x00" + string(link.LinkType) + "\x00" + link.Fragment
+					if _, exists := seen[key]; exists {
+						continue
+					}
+					seen[key] = struct{}{}
+					out = append(out, obsidian.Backlink{
+						Referrer: referrer,
+						LinkType: link.LinkType,
+						Fragment: link.Fragment,
+					})
+				}
 			}
+			sort.Slice(out, func(i, j int) bool {
+				if out[i].Referrer == out[j].Referrer {
+					if out[i].Fragment == out[j].Fragment {
+						return out[i].LinkType < out[j].LinkType
+					}
+					return out[i].Fragment < out[j].Fragment
+				}
+				return out[i].Referrer < out[j].Referrer
+			})
+			return out, nil
 		}
 	}
 	backlinks, err := vaultgraph.CollectBacklinks(s.vaultDef(), &obsidian.Note{}, []string{notePath}, markdownsyntax.DefaultWikilinkOptions, nil)
@@ -2204,26 +2160,22 @@ func hydratedAssessments(ctx context.Context, assessments map[string]*ontology.N
 // (e.g. on the Issues home screen). Per-note lists include the top-level
 // assessment Issues followed by field- and relation-scoped issues not already
 // among them.
-func assessmentIssueDetails(ctx context.Context, schema *ontoschema.Schema, assessments map[string]*ontology.NoteAssessment, load assessmentLoader) (map[string]bool, map[string][]OntologyNoteIssueItem, int, int, error) {
+func assessmentIssueDetails(ctx context.Context, schema *ontoschema.Schema, assessments map[string]*ontology.NoteAssessment, load assessmentLoader) (map[string]bool, map[string][]OntologyNoteIssueItem, int, error) {
 	all, err := hydratedAssessments(ctx, assessments, load)
 	if err != nil {
-		return nil, nil, 0, 0, err
+		return nil, nil, 0, err
 	}
 	issuesByPath := make(map[string]bool, len(all))
 	itemsByPath := make(map[string][]OntologyNoteIssueItem, len(all))
-	ambiguousCount := 0
 	issueCount := 0
 	for notePath, assessment := range all {
-		if len(assessment.CandidateTypes) > 1 {
-			ambiguousCount++
-		}
 		if ontology.AssessmentHasIssues(assessment) {
 			issuesByPath[notePath] = true
 			itemsByPath[notePath] = collectAssessmentIssues(assessment, schema, all)
 			issueCount++
 		}
 	}
-	return issuesByPath, itemsByPath, ambiguousCount, issueCount, nil
+	return issuesByPath, itemsByPath, issueCount, nil
 }
 
 func hydrateFixTargetAssessments(ctx context.Context, allAssessments map[string]*ontology.NoteAssessment, load assessmentLoader) error {
@@ -2248,9 +2200,6 @@ func hydrateFixTargetAssessments(ctx context.Context, allAssessments map[string]
 }
 
 func missingFixTargetPaths(allAssessments map[string]*ontology.NoteAssessment) []string {
-	if len(allAssessments) == 0 {
-		return nil
-	}
 	seen := make(map[string]struct{}, len(allAssessments))
 	for path := range allAssessments {
 		seen[path] = struct{}{}
@@ -2258,9 +2207,6 @@ func missingFixTargetPaths(allAssessments map[string]*ontology.NoteAssessment) [
 	var out []string
 	for _, assessment := range allAssessments {
 		for _, target := range assessmentFixTargets(assessment) {
-			if target == "" {
-				continue
-			}
 			if _, ok := seen[target]; ok {
 				continue
 			}
@@ -2521,10 +2467,7 @@ func buildStructuralView(rendered RenderedFileResponse, typeDoc *schemadoc.TypeD
 func structuralFileRoot(rendered RenderedFileResponse, sections []StructuralNodeResponse) (string, []StructuralNodeResponse) {
 	if len(sections) == 1 && sections[0].Level == ontoschema.SectionLevelH1 {
 		root := sections[0]
-		if len(root.Children) > 0 {
-			return root.Content, root.Children
-		}
-		return root.Content, nil
+		return root.Content, root.Children
 	}
 	return extractStructuralPreface(rendered.Rendered), sections
 }
@@ -2601,9 +2544,6 @@ func buildStructuralTabs(nodes []StructuralNodeResponse, fields []schemadoc.Fiel
 		}
 		if strings.TrimSpace(field.SectionHeading) != "" {
 			tab.Label = field.SectionHeading
-		}
-		if tab.Label == "" {
-			tab.Label = field.Name
 		}
 		tabs = append(tabs, tab)
 	}
@@ -2815,9 +2755,6 @@ func flattenRenderedSections(sections []RenderedSection) []RenderedSection {
 }
 
 func (s *Server) invalidateNoteCaches() {
-	if s == nil {
-		return
-	}
 	s.noteMu.Lock()
 	s.noteCache = nil
 	s.noteMu.Unlock()
@@ -2826,9 +2763,6 @@ func (s *Server) invalidateNoteCaches() {
 }
 
 func (s *Server) invalidateNoteLinksCache() {
-	if s == nil {
-		return
-	}
 	s.noteLinksMu.Lock()
 	s.noteLinksByPath = nil
 	s.noteLinksAt = time.Time{}
@@ -2854,8 +2788,7 @@ func schemaTypeDoc(defs *ontologyDefinitions, typeName string) *schemadoc.TypeDo
 	if err != nil || len(docs) == 0 {
 		return nil
 	}
-	doc := docs[0]
-	return &doc
+	return &docs[0]
 }
 
 func typeDocLocator(doc *schemadoc.TypeDoc) string {
@@ -2875,17 +2808,10 @@ func sectionAnchorLookupKey(fragment string, linkType markdownsyntax.BacklinkTyp
 	if strings.HasPrefix(fragment, "^") {
 		return "block:" + strings.TrimPrefix(fragment, "^")
 	}
-	switch linkType {
-	case markdownsyntax.BacklinkTypeBlock:
+	if linkType == markdownsyntax.BacklinkTypeBlock {
 		return "block:" + fragment
-	case markdownsyntax.BacklinkTypeHeading:
-		return "heading:" + markdownsyntax.HeadingSlug(fragment)
-	default:
-		if strings.HasPrefix(strings.TrimSpace(fragment), "^") {
-			return "block:" + strings.TrimPrefix(strings.TrimSpace(fragment), "^")
-		}
-		return "heading:" + markdownsyntax.HeadingSlug(fragment)
 	}
+	return "heading:" + markdownsyntax.HeadingSlug(fragment)
 }
 
 func resolveLinkDetail(cache *obsidian.NotePathCache, vaultDef obsidian.VaultDefinition, fromNote string, link markdownsyntax.LinkDetail) (obsidian.ResolvedNoteTarget, bool) {
@@ -3045,26 +2971,11 @@ func noteDisplayPath(path string) string {
 }
 
 func backlinkTypeForGraphKind(kind string) markdownsyntax.BacklinkType {
-	switch kind {
-	case "wikilink", "mdlink":
-		return markdownsyntax.BacklinkTypeBasic
-	}
 	_, subtype, ok := semdb.ParseNoteLinkKind(kind)
 	if !ok {
 		return markdownsyntax.BacklinkTypeBasic
 	}
-	switch subtype {
-	case "alias":
-		return markdownsyntax.BacklinkTypeAlias
-	case "heading":
-		return markdownsyntax.BacklinkTypeHeading
-	case "block":
-		return markdownsyntax.BacklinkTypeBlock
-	case "embed":
-		return markdownsyntax.BacklinkTypeEmbed
-	default:
-		return markdownsyntax.BacklinkTypeBasic
-	}
+	return backlinkTypeForSubtype(subtype)
 }
 
 func backlinkTypeForSubtype(subtype string) markdownsyntax.BacklinkType {

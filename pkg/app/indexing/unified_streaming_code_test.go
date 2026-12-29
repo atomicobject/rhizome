@@ -111,7 +111,6 @@ func TestRunCodeBackpressure(t *testing.T) {
 				}
 				c.planEarlyCode = func(context.Context, embedindex.PreparedCodePaths) (embedindex.SyncPlan, error) { return plan, nil }
 				c.planDeferredCode = nil
-				c.planPreparedCode = nil
 				var marked bool
 				c.markCodeLastSync = func(context.Context) error { marked = true; return nil }
 				var started, finished atomic.Int32

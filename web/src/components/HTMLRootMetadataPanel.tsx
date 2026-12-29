@@ -1,11 +1,12 @@
 import { EditablePropertyMark } from "./body/EditablePropertyMark";
 import { ChevronRight } from "lucide-react";
 import type { ReactNode } from "react";
+import { emptyStatus } from "../api/nodeWorkspaceAdapter";
+import { isString } from "../api/parse";
 import type {
   NodeCapabilities,
   NodeFieldCapability,
   NodeRef,
-  NodeStatus,
   NodeWorkspace,
   OntologyEditFieldValue,
   OntologyEditOp,
@@ -26,22 +27,19 @@ type HTMLRootMetadata = {
 
 type HTMLRootSourceRevision = NonNullable<NodeWorkspace["sourceRevision"]>;
 
-/* oxlint-disable anti-slop/no-runtime-typeof, anti-slop/no-unsafe-dictionary-type, anti-slop/no-unknown-parameters -- This function parses the generated JSON object at the API boundary. */
 function parseHTMLRootMetadata(frontmatter: RenderedFile["frontmatter"]): HTMLRootMetadata {
   const value = frontmatter || {};
 
   const scalar = (key: "title" | "type") => ({
-    value: typeof value[key] === "string" ? value[key] : "",
-    present: typeof value[key] === "string",
+    value: isString(value[key]) ? value[key] : "",
+    present: isString(value[key]),
   });
 
   const list = (key: "tags" | "aliases") => {
     const candidate = value[key];
 
     return {
-      values: Array.isArray(candidate)
-        ? candidate.filter((item): item is string => typeof item === "string")
-        : [],
+      values: Array.isArray(candidate) ? candidate.filter(isString) : [],
       // An empty authored list is different from an absent metadata field.
       present: Array.isArray(candidate),
     };
@@ -52,17 +50,6 @@ function parseHTMLRootMetadata(frontmatter: RenderedFile["frontmatter"]): HTMLRo
     type: scalar("type"),
     tags: list("tags"),
     aliases: list("aliases"),
-  };
-}
-/* oxlint-enable anti-slop/no-runtime-typeof, anti-slop/no-unsafe-dictionary-type, anti-slop/no-unknown-parameters */
-
-function emptyNodeStatus(): NodeStatus {
-  return {
-    dirty: false,
-    validation: { issueCount: 0 },
-    freshness: {},
-    session: {},
-    hasWarnings: false,
   };
 }
 
@@ -108,7 +95,7 @@ function htmlRootFieldNode(
     kind: "field",
     ref,
     notePath: path,
-    status: emptyNodeStatus(),
+    status: emptyStatus(),
     capabilities: htmlRootNodeCapabilities(),
     field: {
       name,

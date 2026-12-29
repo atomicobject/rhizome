@@ -45,29 +45,19 @@ func Run(ctx context.Context, opts Options) (Result, error) {
 	codeStore, noteProvider, codeProvider, intelStore := resources.codeStore, resources.noteProvider, resources.codeProvider, resources.intelStore
 	resolved := resources.config
 	var generationBefore string
-	generationUnavailable := false
-	var generationUnavailableReason error
+	var initialGenerationErr error
 	if intelStore != nil || codeStore != nil {
-		generationBefore, err = IndexGeneration(ctx, intelStore, nil, nil)
-		if err != nil {
-			if errors.Is(err, ErrIndexGenerationUnavailable) {
-				generationUnavailable = true
-				generationUnavailableReason = err
-				generationBefore = ""
-			} else {
-				return fail(err)
-			}
+		generationBefore, initialGenerationErr = IndexGeneration(ctx, intelStore, nil, nil)
+		if initialGenerationErr != nil && !errors.Is(initialGenerationErr, ErrIndexGenerationUnavailable) {
+			return fail(initialGenerationErr)
 		}
 	}
 	generationWarning := func(warnings []search.Warning) []search.Warning {
 		warnings = append(slices.Clone(resources.warnings), warnings...)
-		if !generationUnavailable {
+		if initialGenerationErr == nil {
 			return warnings
 		}
-		message := "The visible index has no committed generation; continuation is unavailable for this response."
-		if generationUnavailableReason != nil {
-			message += " " + generationUnavailableReason.Error()
-		}
+		message := "The visible index has no committed generation; continuation is unavailable for this response. " + initialGenerationErr.Error()
 		return append(warnings, search.Warning{Code: "index_generation_unavailable", Kind: "index_state", Source: "unifiedsearch", Message: message})
 	}
 	stableGeneration := func() (string, error) {
@@ -141,8 +131,6 @@ func Run(ctx context.Context, opts Options) (Result, error) {
 		CodeProvider: codeProvider,
 		NoteProvider: noteProvider,
 		IntelStore:   intelStore,
-		VaultDef:     opts.VaultDef,
-		NoteReader:   noteMgr,
 	}
 
 	var codeIndexReader presentation.ChunkBodyReader

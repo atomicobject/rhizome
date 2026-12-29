@@ -16,7 +16,6 @@ import (
 	"github.com/atomicobject/rhizome/pkg/app/queryengine/runtimeproviders"
 	appruntime "github.com/atomicobject/rhizome/pkg/app/runtime"
 	"github.com/atomicobject/rhizome/pkg/app/unifiedsearch"
-	"github.com/atomicobject/rhizome/pkg/noteformat"
 	"github.com/atomicobject/rhizome/pkg/ontology"
 	ontologyquery "github.com/atomicobject/rhizome/pkg/ontology/query"
 	"github.com/atomicobject/rhizome/pkg/vault/obsidian"
@@ -26,13 +25,9 @@ import (
 type ontologyQueryRuntime struct {
 	live       *bootstrap.LiveRuntime
 	runtime    *ontology.Runtime
-	service    *ontology.Service
 	noteReader obsidian.NoteReader
 	schema     *ontoschema.Schema
 	execSchema *ontologyquery.ExecutableSchema
-	// noteFormatRuntime is a focused runtime-test seam. Production always uses
-	// the immutable format runtime owned by LiveRuntime's metadata indexer.
-	noteFormatRuntime *noteformat.Runtime
 }
 
 func loadOntologyExecutableSchema(vaultPath string) (*ontoschema.Schema, *ontologyquery.ExecutableSchema, error) {
@@ -147,7 +142,6 @@ func (commandOptions *vaultCommandOptions) openOntologyQueryRuntime(cmdCtx conte
 	return &ontologyQueryRuntime{
 		live:       live,
 		runtime:    runtime,
-		service:    ontology.NewService(live.IntelStore(), runtime.Schema),
 		noteReader: noteReader,
 		schema:     schema,
 		execSchema: execSchema,
@@ -258,9 +252,7 @@ func (commandOptions *vaultCommandOptions) ontologyQueryLiveOptions(requirements
 func (rt *ontologyQueryRuntime) deps() (ontologyquery.Deps, error) {
 	snapshot := rt.live.Snapshot()
 	base := ontologyquery.Deps{VaultDef: snapshot.VaultDefinition, NoteReader: rt.noteReader, Store: rt.runtime.Store, SemanticErr: snapshot.Semantic.Err}
-	if rt.noteFormatRuntime != nil {
-		base.NoteFormats = *rt.noteFormatRuntime
-	} else if formats, err := rt.live.NoteMetadataIndexer().FormatRuntime(); err == nil {
+	if formats, err := rt.live.NoteMetadataIndexer().FormatRuntime(); err == nil {
 		base.NoteFormats = formats
 	}
 	_, codeProvider := rt.live.CodeEmbeddings()
@@ -286,9 +278,6 @@ func (rt *ontologyQueryRuntime) run(ctx context.Context, prepared *ontologyquery
 }
 
 func ontologyQueryErrors(errs []ontologyquery.Error) error {
-	if len(errs) == 0 {
-		return nil
-	}
 	data, err := json.Marshal(map[string]any{"errors": errs})
 	if err != nil {
 		return fmt.Errorf("ontology query failed")

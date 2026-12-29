@@ -31,7 +31,6 @@ func TestBrokenLinks(t *testing.T) {
 		setupMocks    func(*mocks.VaultManager, *mocks.NoteReader)
 		options       vaulthealth.BrokenLinksOptions
 		expectedCount int
-		expectError   bool
 	}{
 		{
 			name: "finds broken links",
@@ -43,7 +42,6 @@ func TestBrokenLinks(t *testing.T) {
 			},
 			options:       vaulthealth.DefaultBrokenLinksOptions,
 			expectedCount: 1, // [[missing]] is broken
-			expectError:   false,
 		},
 		{
 			name: "no broken links",
@@ -55,7 +53,6 @@ func TestBrokenLinks(t *testing.T) {
 			},
 			options:       vaulthealth.DefaultBrokenLinksOptions,
 			expectedCount: 0,
-			expectError:   false,
 		},
 	}
 
@@ -67,12 +64,8 @@ func TestBrokenLinks(t *testing.T) {
 
 			broken, err := BrokenLinks(mockVault, mockNote, tt.options)
 
-			if tt.expectError {
-				assert.Error(t, err)
-			} else {
-				assert.NoError(t, err)
-				assert.Len(t, broken, tt.expectedCount)
-			}
+			assert.NoError(t, err)
+			assert.Len(t, broken, tt.expectedCount)
 
 			mockVault.AssertExpectations(t)
 			mockNote.AssertExpectations(t)

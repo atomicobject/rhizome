@@ -3,7 +3,6 @@ package store
 import (
 	"context"
 	"fmt"
-	"strings"
 )
 
 // HotspotPackages ranks dependencies by fan-in (distinct caller files) and call volume.
@@ -17,41 +16,20 @@ func (s *Store) HotspotPackages(ctx context.Context, opts HotspotPackagesOptions
 	if limit <= 0 {
 		limit = 25
 	}
-	threshold := SparseCallGraphThreshold
-	if opts.FallbackThreshold != nil {
-		threshold = *opts.FallbackThreshold
-	}
+	args := callFallbackArgs(opts.FallbackThreshold)
 	if err := s.ensureAnalyticsTables(ctx); err != nil {
 		return nil, err
 	}
 
-	args := []any{threshold}
 	var langFilter string
 	if len(opts.Langs) > 0 {
-		placeholders := strings.Repeat("?,", len(opts.Langs))
-		placeholders = strings.TrimSuffix(placeholders, ",")
-		langFilter = fmt.Sprintf(" WHERE lang IN (%s)", placeholders)
-		for _, l := range opts.Langs {
-			args = append(args, l)
-		}
+		holders, langArgs := placeholders(opts.Langs)
+		langFilter = fmt.Sprintf(" WHERE lang IN (%s)", holders)
+		args = append(args, langArgs...)
 	}
 	args = append(args, limit)
 
-	rows, err := s.db.QueryContext(ctx, `
-		WITH lang_resolution AS (
-			SELECT
-				t.dst_lang AS lang,
-				CAST(COUNT(*) AS REAL) AS extracted,
-				CAST(SUM(CASE WHEN sym.id IS NOT NULL THEN 1 ELSE 0 END) AS REAL) AS resolved
-			FROM intel_symbol_refs r
-			JOIN intel_symbol_ref_targets t ON t.target_id = r.dst_target_id
-			LEFT JOIN symbols sym ON sym.lang = t.dst_lang AND sym.fqn = t.dst_fqn
-			WHERE r.ref_kind = 'calls'
-			GROUP BY t.dst_lang
-		),
-		sparse_langs AS (
-			SELECT lang FROM lang_resolution WHERE extracted > 0 AND (resolved / extracted) < ?
-		),
+	rows, err := s.db.QueryContext(ctx, callFallbackLangsCTE+`
 		call_rows AS (
 			SELECT
 				callee.lang AS lang,
@@ -78,11 +56,10 @@ func (s *Store) HotspotPackages(ctx context.Context, opts HotspotPackagesOptions
 				COUNT(DISTINCT fqn) AS used_symbols,
 				0 AS fallback
 			FROM call_rows
-			WHERE fqn IS NOT NULL
 			GROUP BY lang, pkg
 		),
 		used_symbol_docs AS (
-			SELECT DISTINCT
+			SELECT
 				cr.lang, cr.pkg, cr.fqn,
 				CASE WHEN COUNT(e.dst_row_id) > 0 THEN 1 ELSE 0 END AS documented
 			FROM call_rows cr
@@ -92,7 +69,6 @@ func (s *Store) HotspotPackages(ctx context.Context, opts HotspotPackagesOptions
 				ON e.kind = 'mentions'
 			   AND e.dst_type = 'anchor'
 			   AND e.dst_row_id = a.id
-			WHERE cr.fqn IS NOT NULL
 			GROUP BY cr.lang, cr.pkg, cr.fqn
 		),
 		pkg_docs AS (

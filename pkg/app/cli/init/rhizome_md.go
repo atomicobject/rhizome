@@ -5,6 +5,7 @@ import (
 	"path/filepath"
 	"strings"
 
+	"github.com/atomicobject/rhizome/docs/rhizome-md-templates"
 	"github.com/atomicobject/rhizome/pkg/vault/notediscovery"
 	"github.com/atomicobject/rhizome/pkg/vault/obsidian"
 	"github.com/atomicobject/rhizome/pkg/vault/repoconfig"
@@ -28,7 +29,7 @@ const (
 // renderRhizomeMd renders the core Rhizome guidance block from canonical
 // repo-local config.
 func renderRhizomeMd(localCfg repoconfig.LocalConfig) (string, error) {
-	template, err := loadRhizomeMdTemplate("RHIZOME.md")
+	template, err := rhizomemdtemplates.Load("RHIZOME.md")
 	if err != nil {
 		return "", err
 	}
@@ -160,8 +161,12 @@ func stripDelimitedBlock(s, startMarker, endMarker string) string {
 		return s
 	}
 	end += start + len(endMarker)
-	before := strings.TrimRight(s[:start], "\n")
-	after := strings.TrimLeft(s[end:], "\n")
+	return joinAround(s[:start], s[end:])
+}
+
+func joinAround(before, after string) string {
+	before = strings.TrimRight(before, "\n")
+	after = strings.TrimLeft(after, "\n")
 	if before != "" && after != "" {
 		return before + "\n\n" + after
 	}
@@ -275,17 +280,7 @@ func stripManagedTemplateBlocksExcept(s string, preserve map[string]bool) string
 			suffix := stripManagedTemplateBlocksExcept(s[end+next:], preserve)
 			return prefix + suffix
 		}
-		before := strings.TrimRight(s[:start], "\n")
-		after := strings.TrimLeft(s[end:], "\n")
-		if before != "" && after != "" {
-			s = before + "\n\n" + after
-			continue
-		}
-		if before != "" {
-			s = before
-			continue
-		}
-		s = after
+		s = joinAround(s[:start], s[end:])
 	}
 }
 

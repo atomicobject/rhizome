@@ -11,6 +11,8 @@ import (
 	"strings"
 	"sync"
 	"testing"
+
+	"github.com/atomicobject/rhizome/tools/cloudproto/internal/testcli"
 )
 
 var (
@@ -35,7 +37,7 @@ func TestMain(m *testing.M) {
 	if runtime.GOOS == "windows" {
 		os.Exit(m.Run())
 	}
-	repoRoot, err := findRepoRoot()
+	repoRoot, err := testcli.FindRepoRoot()
 	if err != nil {
 		fmt.Fprintf(os.Stderr, "locate repo root: %v\n", err)
 		os.Exit(1)
@@ -85,23 +87,6 @@ func TestMain(m *testing.M) {
 	os.Exit(code)
 }
 
-func findRepoRoot() (string, error) {
-	cur, err := os.Getwd()
-	if err != nil {
-		return "", err
-	}
-	for {
-		if _, err := os.Stat(filepath.Join(cur, "go.mod")); err == nil {
-			return cur, nil
-		}
-		parent := filepath.Dir(cur)
-		if parent == cur {
-			return "", fmt.Errorf("go.mod not found")
-		}
-		cur = parent
-	}
-}
-
 func gitTestEnv(home string) []string {
 	return []string{
 		"PATH=/usr/bin:/usr/local/bin:/opt/homebrew/bin:/bin",
@@ -119,35 +104,18 @@ func gitTestEnv(home string) []string {
 
 func runGitRepo(t *testing.T, repo string, input []byte, check bool, args ...string) ([]byte, int) {
 	t.Helper()
-	cmdArgs := append([]string{"-C", repo}, args...)
-	cmd := exec.Command("git", cmdArgs...)
-	cmd.Env = gitTestEnv(filepath.Dir(repo))
-	if input != nil {
-		cmd.Stdin = bytes.NewReader(input)
-	}
-	var stdout, stderr bytes.Buffer
-	cmd.Stdout = &stdout
-	cmd.Stderr = &stderr
-	err := cmd.Run()
-	code := 0
-	if err != nil {
-		if exitErr, ok := err.(*exec.ExitError); ok {
-			code = exitErr.ExitCode()
-		} else {
-			t.Fatalf("git %v: %v", args, err)
-		}
-	}
-	if check && code != 0 {
-		t.Fatalf("git %v failed (exit %d): %s", args, code, stderr.String())
-	}
-	return stdout.Bytes(), code
+	return runGit(t, "git", []string{"-C", repo}, filepath.Dir(repo), input, check, args)
 }
 
 func runGitBare(t *testing.T, bare string, input []byte, check bool, args ...string) ([]byte, int) {
 	t.Helper()
-	cmdArgs := append([]string{"--git-dir=" + bare}, args...)
-	cmd := exec.Command("git", cmdArgs...)
-	cmd.Env = gitTestEnv(filepath.Dir(bare))
+	return runGit(t, "git bare", []string{"--git-dir=" + bare}, filepath.Dir(bare), input, check, args)
+}
+
+func runGit(t *testing.T, label string, target []string, home string, input []byte, check bool, args []string) ([]byte, int) {
+	t.Helper()
+	cmd := exec.Command("git", append(target, args...)...)
+	cmd.Env = gitTestEnv(home)
 	if input != nil {
 		cmd.Stdin = bytes.NewReader(input)
 	}
@@ -160,11 +128,11 @@ func runGitBare(t *testing.T, bare string, input []byte, check bool, args ...str
 		if exitErr, ok := err.(*exec.ExitError); ok {
 			code = exitErr.ExitCode()
 		} else {
-			t.Fatalf("git bare %v: %v", args, err)
+			t.Fatalf("%s %v: %v", label, args, err)
 		}
 	}
 	if check && code != 0 {
-		t.Fatalf("git bare %v failed (exit %d): %s", args, code, stderr.String())
+		t.Fatalf("%s %v failed (exit %d): %s", label, args, code, stderr.String())
 	}
 	return stdout.Bytes(), code
 }
@@ -220,11 +188,7 @@ func (h *localOriginHarness) newPublisher(opts ...Options) *Publisher {
 }
 
 type commitOpts struct {
-	forceAdd   bool
-	allowEmpty bool
-	noPush     bool
-	forcePush  bool
-	message    string
+	forceAdd bool
 }
 
 func (h *localOriginHarness) commitFiles(files map[string][]byte, opts ...commitOpts) string {
@@ -232,9 +196,6 @@ func (h *localOriginHarness) commitFiles(files map[string][]byte, opts ...commit
 	var opt commitOpts
 	if len(opts) > 0 {
 		opt = opts[0]
-	}
-	if opt.message == "" {
-		opt.message = "update"
 	}
 	for rel, content := range files {
 		target := filepath.Join(h.pusher, filepath.FromSlash(rel))
@@ -255,21 +216,10 @@ func (h *localOriginHarness) commitFiles(files map[string][]byte, opts ...commit
 			runGitRepo(h.t, h.pusher, nil, true, "add", "--", rel)
 		}
 	}
-	commitArgs := []string{"commit", "-q", "-m", opt.message}
-	if opt.allowEmpty {
-		commitArgs = append(commitArgs, "--allow-empty")
-	}
-	runGitRepo(h.t, h.pusher, nil, true, commitArgs...)
+	runGitRepo(h.t, h.pusher, nil, true, "commit", "-q", "-m", "update")
 	out, _ := runGitRepo(h.t, h.pusher, nil, true, "rev-parse", "HEAD")
 	sha := strings.TrimSpace(string(out))
-	if !opt.noPush {
-		pushArgs := []string{"push", "-q"}
-		if opt.forcePush {
-			pushArgs = append(pushArgs, "--force")
-		}
-		pushArgs = append(pushArgs, "origin", h.branch)
-		runGitRepo(h.t, h.pusher, nil, true, pushArgs...)
-	}
+	runGitRepo(h.t, h.pusher, nil, true, "push", "-q", "origin", h.branch)
 	return sha
 }
 

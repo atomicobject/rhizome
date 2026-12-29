@@ -28,10 +28,6 @@ type patternWithMeta struct {
 	boundaryPath string
 }
 
-func parsePatterns(lines []string, domain []string) []patternWithMeta {
-	return parsePatternsWithSource(lines, domain, "", "")
-}
-
 func parsePatternsWithSource(lines []string, domain []string, layer, file string) []patternWithMeta {
 	out := make([]patternWithMeta, 0, len(lines))
 	for i, line := range lines {
@@ -126,15 +122,11 @@ func isDirOnlyPattern(line string) bool {
 	return strings.HasSuffix(line, "/")
 }
 
-type compiledMatcher interface {
-	Match(path []string, isDir bool) bool
-}
-
 type patternMatcher struct {
 	patterns []patternWithMeta
 }
 
-func newPatternMatcher(patterns []patternWithMeta) compiledMatcher {
+func newPatternMatcher(patterns []patternWithMeta) *patternMatcher {
 	if len(patterns) == 0 {
 		return nil
 	}

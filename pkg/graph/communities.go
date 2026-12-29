@@ -17,7 +17,7 @@ func summarizeCommunities(labels map[string]string, nodes map[string]GraphNode, 
 		sort.Strings(members)
 		topAuth := topAuthorityNodes(members, nodes, 5)
 		topTags := topTagsForCommunity(members, tags, 5)
-		anchor := anchorForCommunity(members, nodes)
+		anchor := topAuth[0].Path
 		buckets, stats := authorityBuckets(members, nodes)
 		recency := communityRecency(members, modTimes, communityRecencyWindowDays)
 		summaries = append(summaries, CommunitySummary{

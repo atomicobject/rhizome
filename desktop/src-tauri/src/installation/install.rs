@@ -45,7 +45,7 @@ mod tests {
     #[cfg(windows)]
     mod registration {
         use super::*;
-        use crate::installation::{prepare_image, read_registration, write_registration};
+        use crate::installation::{read_registration, tests::prepare, write_registration};
         use std::{fs, path::PathBuf};
 
         fn fixture() -> (tempfile::TempDir, PathBuf, PathBuf, PathBuf) {
@@ -61,15 +61,7 @@ mod tests {
         #[test]
         fn a_fresh_install_registers_without_installing_a_cli_entry() {
             let (_directory, root, app, source) = fixture();
-            let prepared = prepare_image(
-                root.clone(),
-                app.clone(),
-                "com.atomicobject.rhizome".into(),
-                "1.0.0".into(),
-                &source,
-                None,
-            )
-            .unwrap();
+            let prepared = prepare(&root, &app, "1.0.0", &source, None).unwrap();
             change_prepared_registration(&prepared, true).unwrap();
             let record = read_registration(&root).unwrap().unwrap();
             assert!(record.enabled);
@@ -81,29 +73,13 @@ mod tests {
         #[test]
         fn reinstall_explicitly_reenables_a_disabled_older_registration() {
             let (_directory, root, app, source) = fixture();
-            prepare_image(
-                root.clone(),
-                app.clone(),
-                "com.atomicobject.rhizome".into(),
-                "1.0.0".into(),
-                &source,
-                None,
-            )
-            .unwrap();
+            prepare(&root, &app, "1.0.0", &source, None).unwrap();
             let mut disabled = read_registration(&root).unwrap().unwrap();
             disabled.enabled = false;
             disabled.generation += 1;
             write_registration(&root, &disabled).unwrap();
             fs::write(&source, "version two").unwrap();
-            let prepared = prepare_image(
-                root.clone(),
-                app,
-                "com.atomicobject.rhizome".into(),
-                "1.1.0".into(),
-                &source,
-                None,
-            )
-            .unwrap();
+            let prepared = prepare(&root, &app, "1.1.0", &source, None).unwrap();
             assert!(!read_registration(&root).unwrap().unwrap().enabled);
             change_prepared_registration(&prepared, true).unwrap();
             let record = read_registration(&root).unwrap().unwrap();
@@ -116,27 +92,11 @@ mod tests {
         #[test]
         fn explicit_installation_selection_preserves_a_later_registration() {
             let (directory, root, app, source) = fixture();
-            prepare_image(
-                root.clone(),
-                app,
-                "com.atomicobject.rhizome".into(),
-                "1.0.0".into(),
-                &source,
-                None,
-            )
-            .unwrap();
+            prepare(&root, &app, "1.0.0", &source, None).unwrap();
             let replacement = directory.path().join("new-install/Rhizome.exe");
             fs::create_dir_all(replacement.parent().unwrap()).unwrap();
             fs::write(&replacement, "new GUI").unwrap();
-            let prepared = prepare_image(
-                root.clone(),
-                replacement.clone(),
-                "com.atomicobject.rhizome".into(),
-                "1.0.0".into(),
-                &source,
-                None,
-            )
-            .unwrap();
+            let prepared = prepare(&root, &replacement, "1.0.0", &source, None).unwrap();
             assert_ne!(
                 read_registration(&root).unwrap().unwrap().app_path,
                 replacement

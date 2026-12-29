@@ -140,8 +140,7 @@ func planStructuredLinkRewrites(input StructuredLinkRewriteInput) StructuredLink
 			continue
 		}
 
-		winner, resolved := resolveStructuredLinkWinner(candidates)
-		if !resolved {
+		if len(candidates) != 1 {
 			kind := LinkRewriteDiagnosticAmbiguousTarget
 			message := "structured link resolves to multiple canonical targets"
 			if len(candidates) == 0 {
@@ -152,24 +151,23 @@ func planStructuredLinkRewrites(input StructuredLinkRewriteInput) StructuredLink
 			continue
 		}
 
-		winnerRewrites := rewritesForRef(rewrites, winner)
-		if len(winnerRewrites) == 0 {
+		if len(matching) == 0 {
 			continue
 		}
 		if err := validateStructuredLink(input.Content, link); err != nil {
 			diagnostics = append(diagnostics, linkDiagnostic(canonicalNotePath, linkIndex, link, LinkRewriteDiagnosticUnsafeSpan, candidates, err.Error()))
 			continue
 		}
-		winnerRewrites = rewritesMatchingStructuredLink(winnerRewrites, link)
-		if len(winnerRewrites) == 0 {
+		matching = rewritesMatchingStructuredLink(matching, link)
+		if len(matching) == 0 {
 			continue
 		}
-		if len(winnerRewrites) > 1 {
+		if len(matching) > 1 {
 			diagnostics = append(diagnostics, linkDiagnostic(canonicalNotePath, linkIndex, link, LinkRewriteDiagnosticConflictingEdit, candidates, "structured link matches multiple identifier rewrite memberships"))
 			continue
 		}
 
-		edits = append(edits, editsForStructuredLink(canonicalNotePath, linkIndex, link, winnerRewrites[0])...)
+		edits = append(edits, editsForStructuredLink(canonicalNotePath, linkIndex, link, matching[0])...)
 	}
 
 	sort.Slice(edits, func(i, j int) bool { return structuredLinkEditSortKey(edits[i]) < structuredLinkEditSortKey(edits[j]) })
@@ -220,13 +218,6 @@ func indexLinkResolutions(notePath string, links []markdownsyntax.StructuredLink
 		resolutions[resolution.LinkIndex] = resolution
 	}
 	return resolutions, diagnostics
-}
-
-func resolveStructuredLinkWinner(candidates []ontology.NodeRef) (ontology.NodeRef, bool) {
-	if len(candidates) == 1 {
-		return candidates[0], true
-	}
-	return ontology.NodeRef{}, false
 }
 
 func validateStructuredLink(content string, link markdownsyntax.StructuredLink) error {
@@ -308,9 +299,9 @@ func replaceAuthoredLinkBasename(authored, oldCanonical, newCanonical string) (s
 	if authoredBase == "" || oldBase == "" || newBase == "" || oldBase == newBase {
 		return authored, false
 	}
-	authoredStem, authoredHasExt := stripMarkdownExtension(authoredBase)
-	oldStem, _ := stripMarkdownExtension(oldBase)
-	newStem, _ := stripMarkdownExtension(newBase)
+	authoredStem, authoredHasExt := StripMarkdownExtension(authoredBase)
+	oldStem, _ := StripMarkdownExtension(oldBase)
+	newStem, _ := StripMarkdownExtension(newBase)
 	if !strings.EqualFold(authoredStem, oldStem) {
 		return authored, false
 	}
@@ -321,7 +312,8 @@ func replaceAuthoredLinkBasename(authored, oldCanonical, newCanonical string) (s
 	return strings.TrimSuffix(authored, authoredBase) + writtenNewBase, true
 }
 
-func stripMarkdownExtension(value string) (string, bool) {
+// StripMarkdownExtension removes a terminal .md suffix regardless of case.
+func StripMarkdownExtension(value string) (string, bool) {
 	if len(value) >= 3 && strings.EqualFold(value[len(value)-3:], ".md") {
 		return value[:len(value)-3], true
 	}
@@ -377,16 +369,6 @@ func rewritesForCandidates(rewrites []IdentifierRewrite, candidates []ontology.N
 	return matching
 }
 
-func rewritesForRef(rewrites []IdentifierRewrite, ref ontology.NodeRef) []IdentifierRewrite {
-	var matching []IdentifierRewrite
-	for _, rewrite := range rewrites {
-		if sameCanonicalLinkRef(rewrite.OldRef, ref) {
-			matching = append(matching, rewrite)
-		}
-	}
-	return matching
-}
-
 func rewritesMatchingStructuredLink(rewrites []IdentifierRewrite, link markdownsyntax.StructuredLink) []IdentifierRewrite {
 	matching := make([]IdentifierRewrite, 0, len(rewrites))
 	for _, rewrite := range rewrites {
@@ -412,12 +394,8 @@ func canonicalCandidateRefs(input []ontology.NodeRef) []ontology.NodeRef {
 }
 
 func sameCanonicalLinkRef(left, right ontology.NodeRef) bool {
-	leftKey, rightKey := canonicalLinkRefKey(left), canonicalLinkRefKey(right)
+	leftKey, rightKey := canonicalRefKey(left), canonicalRefKey(right)
 	return leftKey != "" && rightKey != "" && leftKey == rightKey
-}
-
-func canonicalLinkRefKey(ref ontology.NodeRef) string {
-	return canonicalRefKey(ref)
 }
 
 func validCanonicalLinkRefs(refs []ontology.NodeRef) bool {
@@ -430,16 +408,15 @@ func validCanonicalLinkRefs(refs []ontology.NodeRef) bool {
 }
 
 func validCanonicalLinkRef(ref ontology.NodeRef) bool {
-	notePath, err := paths.CleanRelPath(ref.NotePath)
-	return err == nil && notePath.String() != "" && canonicalRefKey(ref) != ""
+	return canonicalRefKey(ref) != ""
 }
 
 func linkRewriteSortKey(rewrite IdentifierRewrite) string {
-	return strings.Join([]string{canonicalLinkRefKey(rewrite.OldRef), string(rewrite.Mode), ontoschema.NormalizeIdentifierSemanticValue(rewrite.OldIdentifier), canonicalLinkRefKey(rewrite.NewRef), rewrite.NewIdentifier}, "\x00")
+	return strings.Join([]string{canonicalRefKey(rewrite.OldRef), string(rewrite.Mode), ontoschema.NormalizeIdentifierSemanticValue(rewrite.OldIdentifier), canonicalRefKey(rewrite.NewRef), rewrite.NewIdentifier}, "\x00")
 }
 
 func structuredLinkEditSortKey(edit StructuredLinkEdit) string {
-	return fmt.Sprintf("%012d\x00%012d\x00%s\x00%s\x00%s", edit.Range.Start, edit.Range.End, edit.Component, canonicalLinkRefKey(edit.TargetOldRef), edit.Replacement)
+	return fmt.Sprintf("%012d\x00%012d\x00%s\x00%s\x00%s", edit.Range.Start, edit.Range.End, edit.Component, canonicalRefKey(edit.TargetOldRef), edit.Replacement)
 }
 
 func linkDiagnostic(notePath string, linkIndex int, link markdownsyntax.StructuredLink, kind LinkRewriteDiagnosticKind, candidates []ontology.NodeRef, message string) LinkRewriteDiagnostic {

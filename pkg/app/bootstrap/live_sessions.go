@@ -6,7 +6,6 @@ import (
 	"log/slog"
 	"time"
 
-	"github.com/atomicobject/rhizome/pkg/diagnostics"
 	"github.com/atomicobject/rhizome/pkg/sqliteutil"
 	semdb "github.com/atomicobject/rhizome/pkg/store"
 )
@@ -47,9 +46,7 @@ func (rt *LiveRuntime) startSessionCleanup(store *semdb.Store) {
 	doCleanup := func() {
 		removed, ran, err := runSessionCleanupIfDue(context.Background(), store, time.Now())
 		if err != nil {
-			if diagnostics.FromContext(rt.ctx) != nil {
-				rt.recordDiagnostic(slog.LevelWarn, "sessions.cleanup_failed", err)
-			}
+			rt.recordDiagnostic(slog.LevelWarn, "sessions.cleanup_failed", err)
 		} else if ran && removed > 0 {
 			rt.recordDiagnostic(slog.LevelInfo, "sessions.cleaned", nil, slog.Int64("removed", removed))
 		}

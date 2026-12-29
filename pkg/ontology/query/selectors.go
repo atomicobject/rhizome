@@ -15,7 +15,7 @@ import (
 )
 
 func (e *executor) findTypedNotes(ctx context.Context, queryText, typeFilter string, first int) ([]*noteRecord, error) {
-	rows, err := e.loaders.selectorMetadataRows(ctx)
+	rows, err := e.loaders.scope.MetadataInventory(ctx)
 	if err != nil {
 		return nil, err
 	}

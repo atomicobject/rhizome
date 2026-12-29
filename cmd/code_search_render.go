@@ -32,15 +32,12 @@ func printUnifiedResult(w io.Writer, useColor bool, termWidth int, vaultPath str
 	switch strings.ToLower(res.Type) {
 	case "note", "doc_section":
 		typeColor = colorCyan
-		labelColor = colorCyan
 	case "code":
 		typeColor = colorGreen
 		labelColor = colorGreen
 	case "anchor":
 		typeColor = colorBlue
 		labelColor = colorGreen
-	default:
-		typeColor = colorGray
 	}
 
 	if useColor {
@@ -199,8 +196,6 @@ func printUnifiedSnippet(w io.Writer, useColor bool, snippet string) {
 	if snippet == "" {
 		return
 	}
-	snippet = strings.ReplaceAll(snippet, "\r\n", "\n")
-	snippet = strings.ReplaceAll(snippet, "\n", " ")
 	snippet = strings.Join(strings.Fields(snippet), " ")
 
 	indent := "      "

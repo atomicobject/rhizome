@@ -46,17 +46,13 @@ func ValidateBundledSkillOverlays() (skilloverlay.Manifest, error) {
 	return aggregate.Manifest(), nil
 }
 
-func loadStarterSkillOverlayTemplates(template string, templateOrder ...int) ([]skilloverlay.LoadedOverlay, error) {
+func loadStarterSkillOverlayTemplates(template string, order int) ([]skilloverlay.LoadedOverlay, error) {
 	if template == "" {
 		return nil, nil
 	}
-	order := 0
-	if len(templateOrder) > 0 {
-		order = templateOrder[0]
-	}
 	root := path.Join("templates", "starters", template, "agents", "skill-overlays")
 	if _, err := fs.Stat(agentHelperTemplates, root); err != nil {
-		if errorsIsNotExist(err) {
+		if errors.Is(err, fs.ErrNotExist) {
 			return nil, nil
 		}
 		return nil, fmt.Errorf("stat skill overlay templates %q: %w", template, err)
@@ -73,9 +69,6 @@ func loadStarterSkillOverlayTemplates(template string, templateOrder ...int) ([]
 			return skilloverlay.Error{Issues: []skilloverlay.Issue{{Code: "overlay_yaml_decode_error", Path: p, Message: "skill overlay file must be yaml"}}}
 		}
 		prefix := root + "/"
-		if !strings.HasPrefix(p, prefix) {
-			return fmt.Errorf("skill overlay template file %q is not under %q", p, root)
-		}
 		content, err := fs.ReadFile(agentHelperTemplates, p)
 		if err != nil {
 			return err

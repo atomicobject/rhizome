@@ -1,11 +1,6 @@
+import { recordEventSources } from "./eventSources";
 import { expect, test } from "./fixtures";
 import { chooseView, expectView } from "./workspaceView";
-
-declare global {
-  interface Window {
-    tabEventSources: EventSource[];
-  }
-}
 
 test("retains one tab per file and restores all open files across reload", async ({ page }) => {
   await page.goto("/notes?note=notes%2Ftask-flow.md");
@@ -67,17 +62,7 @@ test("previews a linked typed note after hover intent", async ({ page }) => {
 test("modifier opens beside the current tab and history activates existing tabs", async ({
   page,
 }) => {
-  await page.addInitScript(() => {
-    const NativeEventSource = window.EventSource;
-    window.tabEventSources = [];
-    window.EventSource = class extends NativeEventSource {
-      constructor(url: string | URL, options?: EventSourceInit) {
-        super(url, options);
-
-        if (String(url).includes("/api/v1/nodes/events")) window.tabEventSources.push(this);
-      }
-    };
-  });
+  await recordEventSources(page, "/api/v1/nodes/events");
   await page.goto("/notes?note=notes%2Ftask-flow.md");
   const tabs = page.getByRole("tablist", { name: "Open notes" });
   await expect(tabs.getByRole("tab", { name: /Task Flow/ })).toBeVisible();
@@ -97,7 +82,7 @@ test("modifier opens beside the current tab and history activates existing tabs"
     .poll(() =>
       page.evaluate(
         () =>
-          window.tabEventSources.filter((source) => source.readyState !== EventSource.CLOSED)
+          window.recordedSources.filter((source) => source.readyState !== EventSource.CLOSED)
             .length,
       ),
     )

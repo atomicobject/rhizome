@@ -57,7 +57,7 @@ func TestSearchExactSymbolsAreLiteralAndAppliedBeforeLimit(t *testing.T) {
 	query := embeddings.Embedding{1, 0, 0, 0}
 	unfiltered, _, err := store.SearchEmbeddings(ctx, query, 1, EmbeddingSearchFilters{})
 	require.NoError(t, err)
-	require.Equal(t, []string{"anchor-05"}, chunkIDs(unfiltered))
+	require.Equal(t, []string{"anchor-05"}, scoredChunkIDs(unfiltered))
 	for _, tt := range []struct {
 		name    string
 		symbols []string
@@ -82,10 +82,10 @@ func TestSearchExactSymbolsAreLiteralAndAppliedBeforeLimit(t *testing.T) {
 				filters := EmbeddingSearchFilters{ExactSymbols: tt.symbols}
 				knn, _, err := store.SearchEmbeddings(ctx, query, limit, filters)
 				require.NoError(t, err)
-				require.Equal(t, want, chunkIDs(knn))
+				require.Equal(t, want, scoredChunkIDs(knn))
 				scalar, _, err := store.searchEmbeddingsScalar(ctx, query, limit, filters)
 				require.NoError(t, err)
-				require.Equal(t, want, chunkIDs(scalar))
+				require.Equal(t, want, scoredChunkIDs(scalar))
 				requireScoredChunkParity(t, scalar, knn)
 				lexical, err := store.SearchIntelFTSFiltered(ctx, "needle", limit, IntelSearchFilters{ExactSymbols: tt.symbols})
 				require.NoError(t, err)

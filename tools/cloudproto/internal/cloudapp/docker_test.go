@@ -18,6 +18,7 @@ import (
 	"github.com/atomicobject/rhizome/tools/cloudproto/internal/hosted"
 	"github.com/atomicobject/rhizome/tools/cloudproto/internal/readerclient"
 	"github.com/atomicobject/rhizome/tools/cloudproto/internal/readerwire"
+	"github.com/atomicobject/rhizome/tools/cloudproto/internal/testcli"
 	"github.com/atomicobject/rhizome/tools/cloudproto/internal/vaultcatalog"
 	"github.com/atomicobject/rhizome/tools/cloudproto/internal/warmpool"
 )
@@ -29,7 +30,7 @@ type dockerGuestFixture struct {
 
 func buildDockerGuestFixture(t *testing.T) *dockerGuestFixture {
 	t.Helper()
-	root, err := findRepoRoot()
+	root, err := testcli.FindRepoRoot()
 	if err != nil {
 		t.Fatal(err)
 	}

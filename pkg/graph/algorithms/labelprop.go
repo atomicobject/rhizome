@@ -39,11 +39,6 @@ func LabelPropagation(adjacency map[string]map[string]struct{}) map[string]strin
 			neighbors[dst][src] = struct{}{}
 		}
 	}
-	for node := range adjacency {
-		if _, ok := neighbors[node]; !ok {
-			neighbors[node] = make(map[string]struct{})
-		}
-	}
 
 	labels := make(map[string]string, len(neighbors))
 	for node := range neighbors {

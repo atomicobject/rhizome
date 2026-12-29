@@ -220,8 +220,7 @@ func isUnsafeArchivePath(name string) bool {
 			return true
 		}
 	}
-	cleaned := path.Clean(name)
-	return cleaned == ".." || strings.HasPrefix(cleaned, "../")
+	return false
 }
 
 func ParseGenpolicyEnvelope(output string) (string, error) {

@@ -59,28 +59,7 @@ func recordQuarantine(root, evidence string, affected, artifacts []string, reaso
 	if err != nil {
 		return err
 	}
-	temp, err := os.CreateTemp(filepath.Dir(target), ".quarantine-*")
-	if err != nil {
-		return err
-	}
-	tempPath := temp.Name()
-	defer func() { _ = temp.Close(); _ = os.Remove(tempPath) }()
-	if err := temp.Chmod(0600); err != nil {
-		return err
-	}
-	if _, err := temp.Write(append(content, '\n')); err != nil {
-		return err
-	}
-	if err := temp.Sync(); err != nil {
-		return err
-	}
-	if err := temp.Close(); err != nil {
-		return err
-	}
-	if err := publishRepairJournalManifest(tempPath, target); err != nil {
-		return err
-	}
-	return syncDirectory(filepath.Dir(target))
+	return publishJournalFile(target, ".quarantine-*", append(content, '\n'), os.Remove)
 }
 func quarantineRecords(root string) ([]quarantineRecord, error) {
 	dir, err := quarantineRoot(root)
@@ -201,11 +180,7 @@ func CheckAdmission(root string, affected []string) error {
 		if err != nil {
 			return fmt.Errorf("pending source recovery requires vault-wide review: %w", err)
 		}
-		settled, settleErr := sourceIsSettled(dir, m)
-		if settleErr != nil {
-			return settleErr
-		}
-		if settled {
+		if sourceIsSettled(dir, m) {
 			continue
 		}
 		if m.Namespace != nil && m.Namespace.SettledDecision != "" {
@@ -339,19 +314,9 @@ func recoverLegacy(run writerContext) error {
 		for _, entry := range item.journal.Entries {
 			affected = append(affected, entry.NotePath)
 		}
-		blocked := false
-		for _, record := range records {
-			settled, err := settledEvidence(root, record.Evidence)
-			if err != nil {
-				return err
-			}
-			if settled {
-				continue
-			}
-			if record.VaultWide || admissionOverlap(affected, record.Paths) {
-				blocked = true
-				break
-			}
+		blocked, err := blockedByQuarantine(root, records, affected)
+		if err != nil {
+			return err
 		}
 		if blocked {
 			continue
@@ -366,6 +331,19 @@ func recoverLegacy(run writerContext) error {
 		}
 	}
 	return nil
+}
+
+func blockedByQuarantine(root string, records []quarantineRecord, affected []string) (bool, error) {
+	for _, record := range records {
+		settled, err := settledEvidence(root, record.Evidence)
+		if err != nil {
+			return false, err
+		}
+		if !settled && (record.VaultWide || admissionOverlap(affected, record.Paths)) {
+			return true, nil
+		}
+	}
+	return false, nil
 }
 
 // Quarantine constrains recovery too: unreadable evidence might own any path,
@@ -383,19 +361,12 @@ func outsideQuarantine(run writerContext, journals []journal) ([]journal, error)
 				affected = append(affected, entry.Path, entry.OriginalPath)
 			}
 		}
-		blocked := false
-		for _, record := range records {
-			settled, err := settledEvidence(run.VaultPath, record.Evidence)
-			if err != nil {
-				return nil, err
-			}
-			if settled {
-				continue
-			}
-			if record.VaultWide || admissionOverlap(sortedUnique(affected), record.Paths) {
-				blocked = true
-				break
-			}
+		if len(records) > 0 {
+			affected = sortedUnique(affected)
+		}
+		blocked, err := blockedByQuarantine(run.VaultPath, records, affected)
+		if err != nil {
+			return nil, err
 		}
 		if !blocked {
 			eligible = append(eligible, journal)

@@ -152,6 +152,19 @@ func LocalConfigToDefinition(configDir string, cfg *LocalConfig) obsidian.VaultD
 	}
 }
 
+// DefinitionForReload applies local configuration to a watched vault, retaining
+// its name and, when there is no local configuration, its entire definition.
+func DefinitionForReload(vaultPath string, current obsidian.VaultDefinition, resolved Resolved) obsidian.VaultDefinition {
+	if resolved.Local == nil {
+		return current
+	}
+	updated := LocalConfigToDefinition(vaultPath, resolved.Local)
+	if updated.Name == "" {
+		updated.Name = current.Name
+	}
+	return updated
+}
+
 func appendUniquePatterns(base, extra []string) []string {
 	if len(extra) == 0 {
 		return base

@@ -524,7 +524,6 @@ func (c *NotePathCache) targets(paths []string, fragment string) []ResolvedNoteT
 	return targets
 }
 
-// WikilinkOptions defines options for extracting wikilinks
 // FollowWikilinksOptions contains options for following wikilinks
 type FollowWikilinksOptions struct {
 	markdownsyntax.WikilinkOptions     // Embed the WikilinkOptions struct

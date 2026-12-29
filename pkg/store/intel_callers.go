@@ -30,12 +30,7 @@ func (s *Store) callerAnchorsByCalleeIDs(ctx context.Context, calleeIDs, pathPre
 		return map[string][]codeanchor.IntelAnchor{}, nil
 	}
 
-	holders := make([]string, len(normalized))
-	args := make([]any, 0, len(normalized))
-	for i, id := range normalized {
-		holders[i] = "?"
-		args = append(args, id)
-	}
+	holders, args := placeholders(normalized)
 
 	query := fmt.Sprintf(`
 		WITH requested AS (
@@ -62,7 +57,7 @@ func (s *Store) callerAnchorsByCalleeIDs(ctx context.Context, calleeIDs, pathPre
 		)
 		SELECT * FROM candidates
 		ORDER BY callee_id, fqn, anchor_id
-	`, strings.Join(holders, ","))
+	`, holders)
 
 	rows, err := s.db.QueryContext(ctx, query, args...)
 	if err != nil {
@@ -75,23 +70,7 @@ func (s *Store) callerAnchorsByCalleeIDs(ctx context.Context, calleeIDs, pathPre
 	for rows.Next() {
 		var calleeID string
 		var anchor codeanchor.IntelAnchor
-		if err := rows.Scan(
-			&calleeID,
-			&anchor.AnchorID,
-			&anchor.Lang,
-			&anchor.Kind,
-			&anchor.Path,
-			&anchor.Symbol,
-			&anchor.FQN,
-			&anchor.Signature,
-			&anchor.DocComment,
-			&anchor.StartByte,
-			&anchor.EndByte,
-			&anchor.StartLine,
-			&anchor.EndLine,
-			&anchor.Fingerprint,
-			&anchor.UpdatedAt,
-		); err != nil {
+		if err := scanIntelAnchor(rows.Scan, &anchor, &calleeID); err != nil {
 			return nil, err
 		}
 		if testsOnly && (!codeanchor.IsTestPath(anchor.Path) || !intelPathAllowed(anchor.Path, pathPrefixes)) {

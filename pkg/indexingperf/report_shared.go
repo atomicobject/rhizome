@@ -10,15 +10,11 @@ import (
 // Both renderers consume the observed identities. A newly named producer is
 // visible automatically instead of requiring a second hand-maintained lookup.
 func (c *Collector) metricReportParts(phase string, window bool, elapsed time.Duration) []string {
-	names := map[Metric]bool{}
+	var metrics []Metric
 	for metric := range c.observedMetrics() {
 		if metric.Phase == phase {
-			names[metric] = true
+			metrics = append(metrics, metric)
 		}
-	}
-	metrics := make([]Metric, 0, len(names))
-	for m := range names {
-		metrics = append(metrics, m)
 	}
 	sort.Slice(metrics, func(i, j int) bool {
 		if metrics[i].Name == metrics[j].Name {
@@ -125,7 +121,7 @@ func (c *Collector) metricReportParts(phase string, window bool, elapsed time.Du
 		case kindGauge:
 			stat := c.gaugeStats[m]
 			previous := statCounter{}
-			peak := c.gaugePeaks[m]
+			peak := stat.Max
 			if window {
 				previous = c.lastGaugeStats[m]
 				peak = c.windowGaugePeaks[m]

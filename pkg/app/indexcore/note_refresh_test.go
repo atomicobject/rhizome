@@ -56,9 +56,7 @@ type Alternate @node(matches: ["type:Alternate"]) { title: String }
 			}
 			writeFixtureNote(t, f, "notes/target.md", tt.before)
 			initial := f.publish(t, f.request)
-			for _, w := range initial.DerivedWork {
-				require.NoError(t, f.store.AckDerivedWork(t.Context(), []anchors.DerivedWork{w}))
-			}
+			require.NoError(t, f.store.AckDerivedWork(t.Context(), initial.DerivedWork))
 			for _, fixture := range []*fixture{f, fresh} {
 				if tt.after == "" {
 					require.NoError(t, os.Remove(filepath.Join(fixture.root, "notes/target.md")))
@@ -556,9 +554,7 @@ type Alternate @node(matches: ["type:Alternate"]) { title: String }
 			}
 			writeFixtureNote(t, f, "notes/target.md", plainTarget)
 			initial := f.publish(t, f.request)
-			for _, w := range initial.DerivedWork {
-				require.NoError(t, f.store.AckDerivedWork(t.Context(), []anchors.DerivedWork{w}))
-			}
+			require.NoError(t, f.store.AckDerivedWork(t.Context(), initial.DerivedWork))
 			for _, fx := range []*fixture{f, fresh} {
 				if tt.targetAfter == "" {
 					require.NoError(t, os.Remove(filepath.Join(fx.root, "notes/target.md")))
@@ -649,9 +645,7 @@ func TestScopedNoteEditEmptySchemaResetDoesNotPromoteGlobalDerivedWork(t *testin
 		f := newFixture(t)
 		require.NoError(t, os.Remove(filepath.Join(f.root, ".rhizome/ontology/schema.graphql")))
 		initial := f.publish(t, f.request)
-		for _, w := range initial.DerivedWork {
-			require.NoError(t, f.store.AckDerivedWork(t.Context(), []anchors.DerivedWork{w}))
-		}
+		require.NoError(t, f.store.AckDerivedWork(t.Context(), initial.DerivedWork))
 
 		writeFixtureNote(t, f, "notes/target.md", "# Target\nUpdated plain body. See [[source]].\n")
 		scoped := f.request
@@ -675,9 +669,7 @@ func TestScopedNoteEditEmptySchemaResetDoesNotPromoteGlobalDerivedWork(t *testin
 	t.Run("removing_existing_schema_promotes_global_derived_ontology_write_ahead", func(t *testing.T) {
 		f := newFixture(t)
 		initial := f.publish(t, f.request)
-		for _, w := range initial.DerivedWork {
-			require.NoError(t, f.store.AckDerivedWork(t.Context(), []anchors.DerivedWork{w}))
-		}
+		require.NoError(t, f.store.AckDerivedWork(t.Context(), initial.DerivedWork))
 
 		require.NoError(t, os.Remove(filepath.Join(f.root, ".rhizome/ontology/schema.graphql")))
 		writeFixtureNote(t, f, "notes/target.md", "# Target\nUpdated after schema removal.\n")

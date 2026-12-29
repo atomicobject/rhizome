@@ -22,7 +22,6 @@ from urllib.parse import quote, urlsplit
 from urllib.request import HTTPRedirectHandler, Request, build_opener
 
 from desktop_candidates import CandidateError, REQUIRED_TARGETS, TARGETS, identity, sha256
-from run_clean import sensitive_name
 from verify_desktop_signing import DesktopSigningError, release_pubkey, verify_archive
 
 REPOSITORY = "atomicobject/rhizome"
@@ -42,13 +41,6 @@ class ApiError(AdvertisementError):
     def __init__(self, status):
         self.status = status
         super().__init__(f"GitHub release request failed (HTTP {status}); inspect the retained receipt")
-
-
-def advertisement_environment(source):
-    token = source.get("RZM_RELEASE_GITHUB_TOKEN") or source.get("GITHUB_TOKEN", "")
-    if not token.strip():
-        raise AdvertisementError("release GitHub token is required for advertisement")
-    return {**{k: v for k, v in source.items() if not sensitive_name(k)}, "GITHUB_TOKEN": token}
 
 
 class SafeRedirect(HTTPRedirectHandler):
@@ -534,15 +526,6 @@ def advertise(root, receipt_path, *, expected=None, api, env, verifier=verify_ar
                 f"advertisement failed ({_safe_error_detail(error)}); previous latest retained, inspect or resume its receipt"
             ) from error
     return receipt
-
-
-def resume_advertisement(root, receipt_path, *, expected_commit, expected_version, environ=None, api=None,
-                         verifier=verify_archive, sleep=None, delays=PROPAGATION_DELAYS):
-    if not advertisement_resume_available(receipt_path, expected_commit=expected_commit, expected_version=expected_version):
-        raise AdvertisementError("no exact verified-upload receipt; manual inspection required")
-    env = advertisement_environment(os.environ if environ is None else environ)
-    return advertise(root, receipt_path, api=api or GitHub(env["GITHUB_TOKEN"]), env=env, verifier=verifier,
-                     sleep=sleep, delays=delays)
 
 
 if __name__ == "__main__":

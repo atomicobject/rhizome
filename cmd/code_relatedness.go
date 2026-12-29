@@ -245,9 +245,6 @@ func shortenPkg(module, pkg string) string {
 }
 
 func formatCallerPkgs(module string, pkgs []actions.CodeRelatednessCallerPkg) string {
-	if len(pkgs) == 0 {
-		return ""
-	}
 	var parts []string
 	for _, p := range pkgs {
 		parts = append(parts, fmt.Sprintf("%s:%d(%df)", shortenPkg(module, p.Pkg), p.Calls, p.Files))
@@ -256,9 +253,6 @@ func formatCallerPkgs(module string, pkgs []actions.CodeRelatednessCallerPkg) st
 }
 
 func formatCallerFiles(files []actions.CodeRelatednessCallerFile) string {
-	if len(files) == 0 {
-		return ""
-	}
 	max := 4
 	if len(files) < max {
 		max = len(files)
@@ -271,9 +265,6 @@ func formatCallerFiles(files []actions.CodeRelatednessCallerFile) string {
 }
 
 func formatCouplingCallees(module string, callees []actions.CodeRelatednessCouplingCallee) string {
-	if len(callees) == 0 {
-		return ""
-	}
 	max := 5
 	if len(callees) < max {
 		max = len(callees)
@@ -301,9 +292,6 @@ func formatCouplingCallees(module string, callees []actions.CodeRelatednessCoupl
 }
 
 func formatCouplingCallerFiles(files []actions.CodeRelatednessCouplingCallerFile) string {
-	if len(files) == 0 {
-		return ""
-	}
 	max := 5
 	if len(files) < max {
 		max = len(files)
@@ -316,18 +304,9 @@ func formatCouplingCallerFiles(files []actions.CodeRelatednessCouplingCallerFile
 }
 
 func shortenPkgs(module string, pkgs []string) []string {
-	if module == "" {
-		out := make([]string, len(pkgs))
-		copy(out, pkgs)
-		return out
-	}
-	out := make([]string, 0, len(pkgs))
-	for _, p := range pkgs {
-		if strings.HasPrefix(p, module+"/") {
-			out = append(out, strings.TrimPrefix(p, module+"/"))
-			continue
-		}
-		out = append(out, p)
+	out := make([]string, len(pkgs))
+	for i, pkg := range pkgs {
+		out[i] = shortenPkg(module, pkg)
 	}
 	return out
 }

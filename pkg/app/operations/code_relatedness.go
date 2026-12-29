@@ -107,7 +107,6 @@ func CodeRelatedness(ctx context.Context, intel CodeRelatednessIntel, opts CodeR
 
 	for i := range pkgs {
 		pkgs[i].CallsTo = make(map[string]struct{})
-		pkgs[i].ImportsTo = make(map[string]struct{})
 		pkgs[i].AnchorIDs = make(map[int64]struct{})
 		pkgs[i].AnchorLabelsSet = make(map[string]struct{})
 		pkgs[i].NotePathsSet = make(map[string]struct{})
@@ -139,8 +138,6 @@ func CodeRelatedness(ctx context.Context, intel CodeRelatednessIntel, opts CodeR
 					resolvedCallee, ok := matchInternalPkg(calleePkgCanon, aliasToCanonical)
 					if ok {
 						pkgs[i].CallsTo[resolvedCallee] = struct{}{}
-						// Derive import edges from calls (language-agnostic).
-						pkgs[i].ImportsTo[resolvedCallee] = struct{}{}
 
 						callerPkg := normalizePkgName(fileToPkg[f])
 						calleePkg := resolvedCallee
@@ -184,7 +181,6 @@ func CodeRelatedness(ctx context.Context, intel CodeRelatednessIntel, opts CodeR
 								agg = &symAgg{
 									callerPkgs:  make(map[string]struct{}),
 									callerFiles: make(map[string]struct{}),
-									callsByPkg:  make(map[string]int),
 									callsByFile: make(map[string]int),
 								}
 								crossPkgSymbols[key] = agg
@@ -192,7 +188,6 @@ func CodeRelatedness(ctx context.Context, intel CodeRelatednessIntel, opts CodeR
 							agg.calls++
 							agg.callerPkgs[callerPkg] = struct{}{}
 							agg.callerFiles[f] = struct{}{}
-							agg.callsByPkg[callerPkg]++
 							agg.callsByFile[f]++
 
 							if fileHot[callerPkg] == nil {
@@ -223,20 +218,7 @@ func CodeRelatedness(ctx context.Context, intel CodeRelatednessIntel, opts CodeR
 	if intel != nil {
 		for i := range pkgs {
 			for anchorID := range pkgs[i].AnchorIDs {
-				paths, ok := noteCache[anchorID]
-				if !ok {
-					paths = make(map[string]struct{})
-					notes, err := intel.NotesForAnchor(ctx, anchorID)
-					if err == nil {
-						for _, n := range notes {
-							if n.Path != "" {
-								paths[n.Path] = struct{}{}
-							}
-						}
-					}
-					noteCache[anchorID] = paths
-				}
-				for p := range paths {
+				for p := range cachedAnchorNotePaths(ctx, intel, noteCache, anchorID) {
 					pkgs[i].NotePathsSet[p] = struct{}{}
 				}
 			}
@@ -244,15 +226,8 @@ func CodeRelatedness(ctx context.Context, intel CodeRelatednessIntel, opts CodeR
 	}
 
 	// Reverse edges.
-	importedBy := make(map[string]map[string]struct{}, len(pkgs))
 	calledBy := make(map[string]map[string]struct{}, len(pkgs))
 	for _, p := range pkgs {
-		for imp := range p.ImportsTo {
-			if importedBy[imp] == nil {
-				importedBy[imp] = make(map[string]struct{})
-			}
-			importedBy[imp][p.Canonical] = struct{}{}
-		}
 		for callee := range p.CallsTo {
 			if calledBy[callee] == nil {
 				calledBy[callee] = make(map[string]struct{})
@@ -266,10 +241,10 @@ func CodeRelatedness(ctx context.Context, intel CodeRelatednessIntel, opts CodeR
 	edges := make(map[edgeKey]CodeRelatednessEdge, len(pkgs)*2)
 	for i := range pkgs {
 		p := &pkgs[i]
-		p.ImportFanIn = len(importedBy[p.Canonical])
-		p.ImportFanOut = len(p.ImportsTo)
 		p.CallFanIn = len(calledBy[p.Canonical])
 		p.CallFanOut = len(p.CallsTo)
+		p.ImportFanIn = p.CallFanIn
+		p.ImportFanOut = p.CallFanOut
 		p.AnchorLabels = len(p.AnchorLabelsSet)
 		p.LinkedNotes = len(p.NotePathsSet)
 
@@ -279,14 +254,6 @@ func CodeRelatedness(ctx context.Context, intel CodeRelatednessIntel, opts CodeR
 			}
 			q := &pkgs[j]
 
-			importsBoth := 0
-			if _, ok := p.ImportsTo[q.Canonical]; ok {
-				importsBoth++
-			}
-			if _, ok := q.ImportsTo[p.Canonical]; ok {
-				importsBoth++
-			}
-
 			callsBoth := 0
 			if _, ok := p.CallsTo[q.Canonical]; ok {
 				callsBoth++
@@ -294,6 +261,7 @@ func CodeRelatedness(ctx context.Context, intel CodeRelatednessIntel, opts CodeR
 			if _, ok := q.CallsTo[p.Canonical]; ok {
 				callsBoth++
 			}
+			importsBoth := callsBoth
 
 			sharedAnchors := intersectCount(p.AnchorLabelsSet, q.AnchorLabelsSet)
 
@@ -447,7 +415,6 @@ func CodeRelatedness(ctx context.Context, intel CodeRelatednessIntel, opts CodeR
 		importEdgeFiles,
 		importEdgeFileSets,
 		anchorByID,
-		noteCache,
 		crossPkgCalls,
 		edgeCalleeCounts,
 		edgeCallerFileCounts,

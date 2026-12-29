@@ -56,7 +56,7 @@ func (s *Store) DeleteIntelByPath(ctx context.Context, path string) error {
 		if err := s.deleteIntelCodeByPathTx(ctx, tx, path); err != nil {
 			return err
 		}
-		if err := s.deleteIntelDocSectionsByPathTx(ctx, tx, path); err != nil {
+		if err := s.deleteIntelDocSectionsByPathsTx(ctx, tx, []string{path}); err != nil {
 			return err
 		}
 		if err := deleteDocLinksAndInputsBySrcPathTx(ctx, tx, path); err != nil {

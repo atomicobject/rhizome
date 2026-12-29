@@ -3,7 +3,6 @@ package init
 import (
 	"context"
 	"io"
-	"io/fs"
 	"os"
 	"path/filepath"
 	"testing"
@@ -179,27 +178,9 @@ func TestAOKBKnowledgeFixture(t *testing.T) {
 
 func installAOKBFixture(t *testing.T) string {
 	t.Helper()
-	root := t.TempDir()
 	source := filepath.Join("..", "..", "..", "..", "testdata", "ao-kb", "booking")
-	require.NoError(t, fs.WalkDir(os.DirFS(source), ".", func(path string, entry fs.DirEntry, err error) error {
-		if err != nil {
-			return err
-		}
-		target := filepath.Join(root, path)
-		if entry.IsDir() {
-			return os.MkdirAll(target, 0o755)
-		}
-		content, err := os.ReadFile(filepath.Join(source, path))
-		if err != nil {
-			return err
-		}
-		return os.WriteFile(target, content, 0o644)
-	}))
-	env := testkit.Env(t)
-	opts := RunOptions{Env: env, Dir: root, Workflow: "none", Addons: "ao-kb", Agents: "none", Hooks: "off", Search: "off", BinaryManager: "external", Stdout: io.Discard, Stderr: io.Discard}
-	require.NoError(t, Run(opts))
-	opts.Addons = ""
-	opts.Check = true
+	root := installAOKBFixtureFrom(t, source, nil)
+	opts := RunOptions{Env: testkit.Env(t), Dir: root, Workflow: "none", Check: true, Agents: "none", Hooks: "off", Search: "off", BinaryManager: "external", Stdout: io.Discard, Stderr: io.Discard}
 	require.NoError(t, Run(opts))
 	return root
 }

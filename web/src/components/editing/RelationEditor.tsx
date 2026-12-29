@@ -6,6 +6,7 @@ import { useActiveEditSession } from "../useOntologyEditSession";
 import { useOntologyTypeQuery } from "../useNotesQueries";
 import {
   clearPersistedEditorDraft,
+  parsePersistedList,
   readPersistedEditorDraft,
   type OntologyEditExpected,
   writePersistedEditorDraft,
@@ -37,7 +38,7 @@ export function RelationEditor({
   operationTarget?: string;
   ariaLabel: string;
   onDraft?: (value: OntologyEditFieldValue) => OntologyEditExpected | undefined;
-  onStage: (value: OntologyEditFieldValue) => boolean | void;
+  onStage: (value: OntologyEditFieldValue) => void;
 }) {
   const errorID = useId();
   const requiredErrorID = `${errorID}-required`;
@@ -122,7 +123,7 @@ export function RelationEditor({
       );
       setRequiredError(`${ariaLabel} is required.`);
 
-      return false;
+      return;
     }
 
     setRequiredError("");
@@ -141,11 +142,7 @@ export function RelationEditor({
       );
     }
 
-    if (onStage(next) !== false) {
-      clearPersistedEditorDraft(vaultKey, operationTarget);
-    }
-
-    return true;
+    onStage(next);
   };
 
   if (!editing) {
@@ -318,17 +315,7 @@ function relationDraftValues(
 
   if (!list) return persisted ? [persisted] : [];
 
-  try {
-    const parsed: unknown = JSON.parse(persisted);
-
-    if (Array.isArray(parsed) && parsed.every((item) => item === String(item))) {
-      return parsed;
-    }
-  } catch {
-    // Keep the authored values when a list draft is not valid JSON.
-  }
-
-  return fallback;
+  return parsePersistedList(persisted, fallback);
 }
 
 function relationValuesFromEdit(value: OntologyEditFieldValue): string[] {

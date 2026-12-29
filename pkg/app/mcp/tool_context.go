@@ -14,10 +14,6 @@ import (
 
 // FileContextTool returns graph + docs context for notes and code files.
 func FileContextTool(config Config) func(context.Context, mcp.CallToolRequest) (*mcp.CallToolResult, error) {
-	return fileContextTool(config)
-}
-
-func fileContextTool(config Config) func(context.Context, mcp.CallToolRequest) (*mcp.CallToolResult, error) {
 	return func(ctx context.Context, request mcp.CallToolRequest) (*mcp.CallToolResult, error) {
 		args := request.GetArguments()
 		tracker, sessionID := resolveSessionTracker(ctx, args, config, true)
@@ -89,10 +85,7 @@ func fileContextTool(config Config) func(context.Context, mcp.CallToolRequest) (
 		if err != nil {
 			return mcp.NewToolResultError(fmt.Sprintf("file_context failed: %s", err)), nil
 		}
-		if config.IndexedReadOnlyFileContext {
-			return respondContextTextResult(sessionID, tracker, result, true)
-		}
-		return respondContextText(sessionID, tracker, result.Text)
+		return respondContextTextResult(sessionID, tracker, result, config.IndexedReadOnlyFileContext)
 	}
 }
 

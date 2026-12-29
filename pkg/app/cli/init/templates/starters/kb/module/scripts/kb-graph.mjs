@@ -30,8 +30,8 @@
  */
 import { createHash, randomUUID } from 'node:crypto';
 import { existsSync, realpathSync } from 'node:fs';
-import { link, lstat, mkdir, readFile, readdir, realpath, rename, rm, stat, unlink, writeFile } from 'node:fs/promises';
-import { basename, dirname, isAbsolute, join, posix, relative, resolve, sep } from 'node:path';
+import { link, lstat, mkdir, readFile, readdir, realpath, rename, unlink, writeFile } from 'node:fs/promises';
+import { basename, dirname, isAbsolute, join, relative, resolve, sep } from 'node:path';
 import { text } from 'node:stream/consumers';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { parseArgs } from 'node:util';
@@ -42,10 +42,7 @@ import {
   safeLocalPath,
   sourceReference,
 } from './lib/locators-core.mjs';
-import {
-  assertWritableBySourceOwnership,
-  readSourceOwnership,
-} from './lib/source-ownership.mjs';
+import { assertWritableBySourceOwnership } from './lib/source-ownership.mjs';
 import {
   CANONICAL_PREDICATES,
   buildJudgePacket,
@@ -71,7 +68,6 @@ import {
 } from './lib/record-schema.mjs';
 import {
   computePassageCitation,
-  computeQuoteHash,
   verifyVaultQuotes,
 } from './verify-quotes.mjs';
 
@@ -538,12 +534,8 @@ function firstHeading(body) {
  */
 export async function loadVaultGraph(root, opts = {}) {
   const base = await realpath(root);
-  const explicitProduct =
-    opts.product !== undefined && opts.product !== null && opts.product !== ''
-      ? opts.product
-      : null;
-  const selectedProduct =
-    typeof explicitProduct === 'string' && explicitProduct.trim() ? explicitProduct.trim() : null;
+  const { product } = opts;
+  const selectedProduct = typeof product === 'string' ? product.trim() || null : null;
   const registeredProducts = await readRegisteredProducts(base);
 
   const items = [];

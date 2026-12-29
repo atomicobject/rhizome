@@ -44,7 +44,6 @@ func TestReadValidationDefersRepairSourceReads(t *testing.T) {
 	require.Equal(t, scanned.FixPlan.Actions[0].IssueKeys, prepared.FixPlan.Actions[0].IssueKeys)
 	require.Equal(t, scanned.NextActions.SafeFixCount, prepared.NextActions.SafeFixCount)
 	require.NotEqual(t, scanned.FixPlan.Fingerprint, prepared.FixPlan.Fingerprint)
-	t.Logf("real source reads: read validation=%d; after explicit repair=%d", 2, reader.reads.Load())
 }
 
 func TestRepairPreparationRejectsChangesSinceReadValidation(t *testing.T) {

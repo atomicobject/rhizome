@@ -59,20 +59,9 @@ func (c *client) initialize(ctx context.Context) (string, error) {
 	return match[1], nil
 }
 
-func (c *client) startThread(ctx context.Context, params threadParams, notify func(rpcMessage) bool) (string, error) {
+func (c *client) startThread(ctx context.Context, method string, params threadParams, notify func(rpcMessage) bool) (string, error) {
 	var response threadResponse
-	if err := c.request(ctx, harness.ErrThreadStart, "thread/start", params, &response, notify); err != nil {
-		return "", err
-	}
-	if response.Thread.ID == "" {
-		return "", harness.Phase(harness.ErrThreadStart, errors.New("response did not include thread.id"))
-	}
-	return response.Thread.ID, nil
-}
-
-func (c *client) resumeThread(ctx context.Context, params threadParams, notify func(rpcMessage) bool) (string, error) {
-	var response threadResponse
-	if err := c.request(ctx, harness.ErrThreadStart, "thread/resume", params, &response, notify); err != nil {
+	if err := c.request(ctx, harness.ErrThreadStart, method, params, &response, notify); err != nil {
 		return "", err
 	}
 	if response.Thread.ID == "" {

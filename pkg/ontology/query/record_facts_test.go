@@ -207,7 +207,7 @@ func TestRecordFactsResolveFromIndexAndValidationSnapshot(t *testing.T) {
 }`)
 	require.Empty(t, errs)
 	deps := env.deps(nil)
-	counting := &scopeSummaryCountingStore{Store: env.store}
+	counting := &scopeCountingStore{Store: env.store}
 	deps.Store = counting
 	result := Execute(context.Background(), deps, env.schema, prepared)
 	require.Empty(t, result.Errors)
@@ -216,22 +216,6 @@ func TestRecordFactsResolveFromIndexAndValidationSnapshot(t *testing.T) {
 	val := result.Data["validation"].(map[string]any)
 	require.Equal(t, 3, val["issueCount"])
 	require.Equal(t, 1, val["affectedNoteCount"])
-}
-
-type scopeSummaryCountingStore struct {
-	*codeanchorsqlite.Store
-	countCalls   int
-	summaryCalls int
-}
-
-func (s *scopeSummaryCountingStore) GetValidationScopeSummaries(ctx context.Context, request codeanchorsqlite.ValidationScopeSummaryRequest) (codeanchorsqlite.ValidationScopeSummaryResponse, error) {
-	s.summaryCalls++
-	return s.Store.GetValidationScopeSummaries(ctx, request)
-}
-
-func (s *scopeSummaryCountingStore) GetValidationScopeIssueCounts(ctx context.Context, request codeanchorsqlite.ValidationScopeSummaryRequest) ([]int, error) {
-	s.countCalls++
-	return s.Store.GetValidationScopeIssueCounts(ctx, request)
 }
 
 // Nested record facts batch across parents: a link target, a reverse list,
@@ -280,7 +264,7 @@ type Story implements Section @node(locator: EMBEDDED) { summary: String @field 
 		prepared, errs := Prepare(env.execSchema, query)
 		require.Empty(t, errs)
 		deps := env.deps(nil)
-		store := &scopeSummaryCountingStore{Store: env.store}
+		store := &scopeCountingStore{Store: env.store}
 		deps.Store = store
 		exact := deps.ExactNoteMetadataRows
 		deps.ExactNoteMetadataRows = func(ctx context.Context, paths []string) (map[string]codeanchorsqlite.NoteMetadataRow, error) {

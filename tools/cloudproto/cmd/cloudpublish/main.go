@@ -105,30 +105,16 @@ func run(ctx context.Context, args []string) error {
 	}
 	probesJSON = append(probesJSON, '\n')
 
-	if err := writePrivateFile(filepath.Join(absOut, "key.bin"), key[:]); err != nil {
+	if err := snapshot.WritePrivateFile(filepath.Join(absOut, "key.bin"), key[:]); err != nil {
 		return fmt.Errorf("cloudpublish: write key.bin: %w", err)
 	}
-	if err := writePrivateFile(filepath.Join(absOut, "ciphertext.bin"), ciphertext); err != nil {
+	if err := snapshot.WritePrivateFile(filepath.Join(absOut, "ciphertext.bin"), ciphertext); err != nil {
 		return fmt.Errorf("cloudpublish: write ciphertext.bin: %w", err)
 	}
-	if err := writePrivateFile(filepath.Join(absOut, "probes.json"), probesJSON); err != nil {
+	if err := snapshot.WritePrivateFile(filepath.Join(absOut, "probes.json"), probesJSON); err != nil {
 		return fmt.Errorf("cloudpublish: write probes.json: %w", err)
 	}
 
 	cleanup = false
-	return nil
-}
-
-func writePrivateFile(path string, data []byte) error {
-	f, err := os.OpenFile(path, os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0o600)
-	if err != nil {
-		return err
-	}
-	_, writeErr := f.Write(data)
-	closeErr := f.Close()
-	if err := errors.Join(writeErr, closeErr); err != nil {
-		_ = os.Remove(path)
-		return err
-	}
 	return nil
 }

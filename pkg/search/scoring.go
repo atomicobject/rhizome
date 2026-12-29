@@ -71,7 +71,7 @@ var evidenceSpecs = map[string]EvidenceSpec{
 
 func NormalizeEvidence(ev Evidence) (Evidence, error) {
 	key := normalizeEvidenceKey(ev.Type)
-	spec, ok := evidenceSpecForKey(key)
+	spec, ok := evidenceSpecs[key]
 	if !ok {
 		return ev, fmt.Errorf("unmapped evidence type %q", ev.Type)
 	}
@@ -104,15 +104,8 @@ func EvidenceScore(ev Evidence) float64 {
 }
 
 func rankableEvidence(ev Evidence) bool {
-	spec, ok := evidenceSpecForKey(normalizeEvidenceKey(ev.Type))
+	spec, ok := evidenceSpecs[normalizeEvidenceKey(ev.Type)]
 	return ok && spec.Rankable
-}
-
-func evidenceSpecForKey(key string) (EvidenceSpec, bool) {
-	if spec, ok := evidenceSpecs[key]; ok {
-		return spec, true
-	}
-	return EvidenceSpec{}, false
 }
 
 func AggregateEvidenceScoresForRanking(evidence []Evidence) map[EvidenceChannel]float64 {

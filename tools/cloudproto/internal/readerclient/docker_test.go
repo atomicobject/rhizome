@@ -22,6 +22,7 @@ import (
 	"time"
 
 	"github.com/atomicobject/rhizome/tools/cloudproto/internal/hosted"
+	"github.com/atomicobject/rhizome/tools/cloudproto/internal/testcli"
 )
 
 type dockerFixture struct {
@@ -52,7 +53,11 @@ func buildDockerFixture(t *testing.T) *dockerFixture {
 			return
 		}
 
-		root := findRepoRoot(t)
+		root, err := testcli.FindRepoRoot()
+		if err != nil {
+			sharedDockerErr = err
+			return
+		}
 		workDir, err := os.MkdirTemp("", "rzm-readerclient-docker-*")
 		if err != nil {
 			sharedDockerErr = err

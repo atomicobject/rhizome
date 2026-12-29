@@ -68,25 +68,25 @@ func (commandOptions *vaultCommandOptions) newViewListCmd(agent bool, opts *view
 		Use:   "list",
 		Short: "List configured views",
 		RunE: func(cmd *cobra.Command, args []string) error {
-			service, cleanup, err := commandOptions.buildViewServiceForCommand(cmd, opts)
+			service, cleanup, err := commandOptions.buildViewService(cmd.Context(), opts.path)
 			if cleanup != nil {
 				defer cleanup()
 			}
 			if err != nil {
-				return writeViewCommandError(agent, err)
+				return writeCommandError(agent, err)
 			}
 			catalog, err := service.Catalog(cmd.Context())
 			if err != nil {
-				return writeViewCommandError(agent, err)
+				return writeCommandError(agent, err)
 			}
-			if useViewJSON(agent, opts.jsonOutput) {
+			if useJSONOutput(agent, opts.jsonOutput) {
 				return writeJSON(cmd.OutOrStdout(), catalog)
 			}
 			return renderViewListHuman(cmd.OutOrStdout(), catalog)
 		},
 	}
 	addViewPathFlag(cmd, opts)
-	addViewJSONFlag(cmd, agent, opts)
+	addHumanJSONFlag(cmd, agent, &opts.jsonOutput)
 	return cmd
 }
 
@@ -96,18 +96,18 @@ func (commandOptions *vaultCommandOptions) newViewShowCmd(agent bool, opts *view
 		Short: "Show a configured view",
 		Args:  cobra.ExactArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
-			service, cleanup, err := commandOptions.buildViewServiceForCommand(cmd, opts)
+			service, cleanup, err := commandOptions.buildViewService(cmd.Context(), opts.path)
 			if cleanup != nil {
 				defer cleanup()
 			}
 			if err != nil {
-				return writeViewCommandError(agent, err)
+				return writeCommandError(agent, err)
 			}
 			entry, err := service.View(cmd.Context(), args[0])
 			if err != nil {
-				return writeViewCommandError(agent, err)
+				return writeCommandError(agent, err)
 			}
-			if useViewJSON(agent, opts.jsonOutput) {
+			if useJSONOutput(agent, opts.jsonOutput) {
 				return writeJSON(cmd.OutOrStdout(), entry)
 			}
 			renderViewShowHuman(cmd.OutOrStdout(), entry)
@@ -115,7 +115,7 @@ func (commandOptions *vaultCommandOptions) newViewShowCmd(agent bool, opts *view
 		},
 	}
 	addViewPathFlag(cmd, opts)
-	addViewJSONFlag(cmd, agent, opts)
+	addHumanJSONFlag(cmd, agent, &opts.jsonOutput)
 	return cmd
 }
 
@@ -124,19 +124,19 @@ func (commandOptions *vaultCommandOptions) newViewValidateCmd(agent bool, opts *
 		Use:   "validate",
 		Short: "Validate configured views",
 		RunE: func(cmd *cobra.Command, args []string) error {
-			service, cleanup, err := commandOptions.buildViewServiceForCommand(cmd, opts)
+			service, cleanup, err := commandOptions.buildViewService(cmd.Context(), opts.path)
 			if cleanup != nil {
 				defer cleanup()
 			}
 			if err != nil {
-				return writeViewCommandError(agent, err)
+				return writeCommandError(agent, err)
 			}
 			catalog, err := service.Catalog(cmd.Context())
 			if err != nil {
-				return writeViewCommandError(agent, err)
+				return writeCommandError(agent, err)
 			}
 			resp := viewValidateResponse{OK: len(catalog.Issues) == 0, IssueCount: len(catalog.Issues), Catalog: catalog, Issues: catalog.Issues}
-			if useViewJSON(agent, opts.jsonOutput) {
+			if useJSONOutput(agent, opts.jsonOutput) {
 				if err := writeJSON(cmd.OutOrStdout(), resp); err != nil {
 					return err
 				}
@@ -150,7 +150,7 @@ func (commandOptions *vaultCommandOptions) newViewValidateCmd(agent bool, opts *
 		},
 	}
 	addViewPathFlag(cmd, opts)
-	addViewJSONFlag(cmd, agent, opts)
+	addHumanJSONFlag(cmd, agent, &opts.jsonOutput)
 	return cmd
 }
 
@@ -159,20 +159,20 @@ func (commandOptions *vaultCommandOptions) newViewRunCmd(agent bool, opts *viewO
 		Use:   "run",
 		Short: "Execute a configured view",
 		RunE: func(cmd *cobra.Command, args []string) error {
-			service, cleanup, err := commandOptions.buildViewServiceForCommand(cmd, opts)
+			service, cleanup, err := commandOptions.buildViewService(cmd.Context(), opts.path)
 			if cleanup != nil {
 				defer cleanup()
 			}
 			if err != nil {
-				return writeViewCommandError(agent, err)
+				return writeCommandError(agent, err)
 			}
 			req, err := buildViewExecuteRequest(cmd, opts)
 			if err != nil {
-				return writeViewCommandError(agent, err)
+				return writeCommandError(agent, err)
 			}
 			resp, err := service.Execute(cmd.Context(), opts.id, req)
 			if err != nil {
-				return writeViewCommandError(agent, err)
+				return writeCommandError(agent, err)
 			}
 			if opts.omitCapabilities {
 				resp.Capabilities = nil
@@ -198,21 +198,6 @@ func (commandOptions *vaultCommandOptions) newViewRunCmd(agent bool, opts *viewO
 
 func addViewPathFlag(cmd *cobra.Command, opts *viewOptions) {
 	cmd.Flags().StringVar(&opts.path, "path", "", "view YAML file or directory (defaults to .rhizome/views and every module's views folder)")
-}
-
-func addViewJSONFlag(cmd *cobra.Command, agent bool, opts *viewOptions) {
-	if agent {
-		return
-	}
-	cmd.Flags().BoolVar(&opts.jsonOutput, "json", false, "emit JSON instead of the human-friendly rendering")
-}
-
-func useViewJSON(agent, jsonFlag bool) bool {
-	return agent || jsonFlag
-}
-
-func (commandOptions *vaultCommandOptions) buildViewServiceForCommand(cmd *cobra.Command, opts *viewOptions) (*appviews.Service, func(), error) {
-	return commandOptions.buildViewService(cmd.Context(), opts.path)
 }
 
 // buildViewService is shared by Cobra and the persistent code-mode adapter.
@@ -302,10 +287,8 @@ func buildViewExecuteRequest(cmd *cobra.Command, opts *viewOptions) (appviews.Ex
 		Variant: opts.variant,
 		Search:  opts.search,
 		Page:    appviews.PageRequest{Offset: opts.offset, First: opts.first},
+		PageSet: cmd.Flags().Changed("offset") || cmd.Flags().Changed("first"),
 		Inputs:  inputs,
-	}
-	if cmd != nil {
-		req.PageSet = cmd.Flags().Changed("offset") || cmd.Flags().Changed("first")
 	}
 	if strings.TrimSpace(opts.filtersJSON) != "" {
 		if err := decodeViewJSON(opts.filtersJSON, &req.Filters); err != nil {
@@ -377,14 +360,6 @@ func renderViewValidateHuman(w io.Writer, catalog appviews.Catalog) error {
 		_, _ = fmt.Fprintf(w, " - %s\n", issue.Message)
 	}
 	_, err := fmt.Fprintf(w, "FAIL - %d issue(s)\n", len(catalog.Issues))
-	return err
-}
-
-func writeViewCommandError(agent bool, err error) error {
-	if agent {
-		writeAgentError(err)
-		return silentExitError{code: 1}
-	}
 	return err
 }
 

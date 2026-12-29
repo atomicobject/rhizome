@@ -137,8 +137,6 @@ func TestOperatorRejectsInvalidAWSDirBeforeAnyCloudCallOrJournal(t *testing.T) {
 			{name: "missing_authorizer_source", awsDir: badAuthorizerDir},
 		} {
 			t.Run(operation+"_"+tc.name, func(t *testing.T) {
-				cloudCalls := 0
-				journalCalls := 0
 				cfg := aws.Config{
 					Region: Region,
 					Credentials: aws.CredentialsProviderFunc(func(context.Context) (aws.Credentials, error) {
@@ -146,7 +144,6 @@ func TestOperatorRejectsInvalidAWSDirBeforeAnyCloudCallOrJournal(t *testing.T) {
 						return aws.Credentials{}, nil
 					}),
 					HTTPClient: &http.Client{Transport: mockTransport(func(r *http.Request) (*http.Response, error) {
-						cloudCalls++
 						t.Fatalf("unexpected cloud call %s %s", r.Method, r.URL)
 						return nil, nil
 					})},
@@ -156,7 +153,6 @@ func TestOperatorRejectsInvalidAWSDirBeforeAnyCloudCallOrJournal(t *testing.T) {
 					AWSDir: tc.awsDir,
 					Emit:   func(string, map[string]any) { t.Fatal("unexpected emit") },
 					Record: func(Event) error {
-						journalCalls++
 						t.Fatal("unexpected journal record")
 						return nil
 					},
@@ -168,9 +164,6 @@ func TestOperatorRejectsInvalidAWSDirBeforeAnyCloudCallOrJournal(t *testing.T) {
 				}, "")
 				if !errors.Is(err, ErrSafety) {
 					t.Fatalf("Execute(%s, %s) = %v, want ErrSafety", operation, tc.name, err)
-				}
-				if cloudCalls != 0 || journalCalls != 0 {
-					t.Fatalf("unexpected side effects: cloudCalls=%d journalCalls=%d", cloudCalls, journalCalls)
 				}
 			})
 		}

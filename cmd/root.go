@@ -168,12 +168,8 @@ func Execute() int {
 	defer restoreArguments()
 	rootCmd.PersistentPreRunE = func(command *cobra.Command, args []string) error {
 		diagnosticsScope.start(command)
-		if previousPreRun != nil {
-			return previousPreRun(command, args)
-		}
-		return nil
+		return previousPreRun(command, args)
 	}
-	defer func() { rootCmd.PersistentPreRunE = previousPreRun }()
 	defer func() {
 		if panicked := recover(); panicked != nil {
 			diagnosticsScope.finish(nil, errors.New("diagnostic boundary panicked"))

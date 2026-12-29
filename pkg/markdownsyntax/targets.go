@@ -39,7 +39,7 @@ type markdownSourceLine struct {
 func EnumerateMarkdownTargets(content string) []MarkdownTarget {
 	lines := markdownSourceLines(content)
 	protected := NoteProtectedSpans(content)
-	maskedContent := maskSpans(content, protected)
+	maskedContent := MaskProtectedSpans(content, protected)
 	if _, _, bodyStart, ok := FrontmatterSpan(content); ok {
 		protected = MergeSpans(append(protected, linkSpan(0, bodyStart)))
 	}
@@ -170,18 +170,8 @@ func markdownSourceLines(content string) []markdownSourceLine {
 	return lines
 }
 
-func MaskProtected(content string) string { return maskSpans(content, ProtectedSpans(content)) }
-
-func maskSpans(content string, spans []Span) string {
-	masked := []byte(content)
-	for _, span := range spans {
-		for i := span.Start; i < span.End; i++ {
-			if masked[i] != '\n' && masked[i] != '\r' {
-				masked[i] = ' '
-			}
-		}
-	}
-	return string(masked)
+func MaskProtected(content string) string {
+	return MaskProtectedSpans(content, ProtectedSpans(content))
 }
 
 func setextHeadingLevel(trimmed string) (int, bool) {

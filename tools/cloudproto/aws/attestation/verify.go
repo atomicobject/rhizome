@@ -8,7 +8,6 @@ import (
 	"encoding/hex"
 	"math"
 	"math/big"
-	"slices"
 	"strconv"
 	"time"
 
@@ -248,13 +247,7 @@ func verifyCOSESignature(leafPub *ecdsa.PublicKey, protectedBytes, payloadBytes,
 }
 
 func verifyPCRMeasurements(pcrs map[int][]byte, expected map[string]string) error {
-	keys := make([]string, 0, len(expected))
-	for k := range expected {
-		keys = append(keys, k)
-	}
-	slices.Sort(keys)
-
-	for _, key := range keys {
+	for _, key := range sortedMapKeys(expected) {
 		if key == "pcr8_service_name" {
 			pcr8, ok := pcrs[8]
 			if !ok || subtle.ConstantTimeCompare(pcr8, ZeroPCRBytes[:]) == 1 {

@@ -66,15 +66,9 @@ pub fn factor(app: &AppHandle) -> f64 {
 /// Saves the next display size and applies it to every window. The shell sees
 /// its viewport change size and reports its layout again.
 pub fn change(app: &AppHandle, step: Step) -> Result<(), String> {
-    let desktop = app.state::<Desktop>();
     // As with the theme (appearance::update): the lock covers only the file,
     // and the queued apply reads what is saved by then.
-    {
-        let _saving = desktop.preferences.lock().unwrap();
-        let mut saved = Preferences::load(&desktop.directory);
-        saved.zoom = saved.zoom.step(step);
-        saved.save(&desktop.directory)?;
-    }
+    crate::commands::change_preferences(app, |saved| saved.zoom = saved.zoom.step(step))?;
     let handle = app.clone();
     app.run_on_main_thread(move || {
         for view in handle.webviews().values() {

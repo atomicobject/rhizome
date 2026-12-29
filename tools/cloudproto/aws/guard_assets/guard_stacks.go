@@ -203,20 +203,15 @@ func (g *Guard) resolveDeadline(deadline *time.Time) (time.Time, error) {
 
 func (g *Guard) retryRolePropagation(ctx context.Context, call func() error) error {
 	const attempts = 6
-	for attempt := 0; attempt < attempts; attempt++ {
+	for attempt := 1; ; attempt++ {
 		err := call()
-		if err == nil {
-			return nil
+		if err == nil || !IsRolePropagationError(err) || attempt == attempts {
+			return err
 		}
-		if IsRolePropagationError(err) && attempt+1 < attempts {
-			if sleepErr := g.sleep(ctx, g.pollInterval); sleepErr != nil {
-				return sleepErr
-			}
-			continue
+		if sleepErr := g.sleep(ctx, g.pollInterval); sleepErr != nil {
+			return sleepErr
 		}
-		return err
 	}
-	return nil
 }
 
 func (g *Guard) waitLambdaReady(ctx context.Context, fnName string) (*lambda.GetFunctionConfigurationOutput, error) {

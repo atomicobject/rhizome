@@ -89,9 +89,6 @@ func skipIgnoredDirectory(name string, matcher *ignore.Matcher, excludes []strin
 // DiscoverFiles returns sorted canonical vault-relative code file paths under
 // root matching cfg and not excluded by cfg.Excludes or matcher.
 func DiscoverFiles(root string, cfg *Config, matcher *ignore.Matcher) ([]string, error) {
-	if cfg == nil || !cfg.Enabled || len(cfg.Includes) == 0 {
-		return nil, nil
-	}
 	return DiscoverFilesIn(os.DirFS(root), cfg, matcher)
 }
 
@@ -118,9 +115,6 @@ func DiscoverFilesIn(fsys fs.FS, cfg *Config, matcher *ignore.Matcher) ([]string
 			return nil
 		}
 		if d.IsDir() {
-			if p != "." && skipIgnoredDirectory(p, matcher, cfg.Excludes) {
-				return fs.SkipDir
-			}
 			return nil
 		}
 		if !d.Type().IsRegular() {

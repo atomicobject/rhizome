@@ -64,46 +64,44 @@ export function AgentComposer({
   const stop = onStop ?? (runningID ? interrupt : undefined);
 
   return (
-    <>
-      <form
-        className="agent-composer"
-        onSubmit={(event) => {
-          event.preventDefault();
+    <form
+      className="agent-composer"
+      onSubmit={(event) => {
+        event.preventDefault();
 
-          if (canSend) onSubmit();
+        if (canSend) onSubmit();
+      }}
+    >
+      {readOnly ? null : <ChatAgentNotice agent={agent} />}
+      <DraftField
+        draftKey={draftKey}
+        fieldRef={composerRef}
+        skills={skills}
+        placeholder="Ask Rhizome… ($ or / for skills)"
+        disabled={readOnly}
+        onKeyDown={(event) => {
+          if (event.key === "Enter" && !event.shiftKey && !event.isComposing) {
+            event.preventDefault();
+            pressEnter();
+          }
         }}
       >
-        {readOnly ? null : <ChatAgentNotice agent={agent} />}
-        <DraftField
-          draftKey={draftKey}
-          fieldRef={composerRef}
-          skills={skills}
-          placeholder="Ask Rhizome… ($ or / for skills)"
-          disabled={readOnly}
-          onKeyDown={(event) => {
-            if (event.key === "Enter" && !event.shiftKey && !event.isComposing) {
-              event.preventDefault();
-              pressEnter();
-            }
-          }}
-        >
-          {readOnly ? (
-            <p className="agent-muted">This pre-harness session is read-only.</p>
-          ) : (
-            <ChatAgentControls agent={agent} />
-          )}
-          {stop ? <StopButton onStop={stop} /> : null}
-          {onStop ? null : (
-            <button
-              type="submit"
-              className={`button${canSend ? " button--primary" : ""}`}
-              disabled={!canSend}
-            >
-              {retry ? "Retry send" : "Send"}
-            </button>
-          )}
-        </DraftField>
-      </form>
-    </>
+        {readOnly ? (
+          <p className="agent-muted">This pre-harness session is read-only.</p>
+        ) : (
+          <ChatAgentControls agent={agent} />
+        )}
+        {stop ? <StopButton onStop={stop} /> : null}
+        {onStop ? null : (
+          <button
+            type="submit"
+            className={`button${canSend ? " button--primary" : ""}`}
+            disabled={!canSend}
+          >
+            {retry ? "Retry send" : "Send"}
+          </button>
+        )}
+      </DraftField>
+    </form>
   );
 }

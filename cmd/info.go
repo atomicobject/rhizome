@@ -19,7 +19,6 @@ Example:
   rhizome info "Notes/Project.md"`,
 		Args: cobra.ExactArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
-			// If no vault name is provided, get the default vault name
 			if commandOptions.vaultName == "" {
 				vault := &repoconfig.Vault{Env: commandEnvFromContext(cmd.Context()).Config}
 				defaultName, err := vault.DefaultName()
@@ -44,7 +43,6 @@ Example:
 				return err
 			}
 
-			// Print the file information
 			fmt.Fprintln(cmd.OutOrStdout(), "File:", args[0])
 			fmt.Fprintln(cmd.OutOrStdout(), "\nFrontmatter:")
 			if info.Frontmatter != nil {

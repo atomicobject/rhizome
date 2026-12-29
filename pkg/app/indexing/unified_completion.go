@@ -4,7 +4,6 @@ import (
 	"context"
 	"fmt"
 
-	"github.com/atomicobject/rhizome/pkg/app/codeintel"
 	"github.com/atomicobject/rhizome/pkg/embedindex"
 )
 
@@ -73,24 +72,6 @@ func reconcilePendingNoteSemanticKeepSet(
 		return err
 	}
 	return flush(ctx)
-}
-
-func printNoteBuildWarnings(progress ProgressSink, buildErrors []codeintel.NoteIngestBuildError) {
-	if progress == nil || len(buildErrors) == 0 {
-		return
-	}
-	const maxShown = 5
-	limit := len(buildErrors)
-	if limit > maxShown {
-		limit = maxShown
-	}
-	for i := 0; i < limit; i++ {
-		warning := buildErrors[i]
-		progress.Println(fmt.Sprintf("[index] Warning: skipped note indexing for %s: %s", warning.Path, warning.Error))
-	}
-	if len(buildErrors) > limit {
-		progress.Println(fmt.Sprintf("[index] Warning: skipped note indexing for %d additional notes", len(buildErrors)-limit))
-	}
 }
 
 func validationErrorMessage(err error) string {

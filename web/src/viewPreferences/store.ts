@@ -363,19 +363,12 @@ export function getPreferenceStore(
   return store;
 }
 
-export function refreshPreferenceStores(
-  scope?: ViewPreferenceScope,
-  vaultKey?: string,
-  includeSlots = false,
-) {
+export function refreshPreferenceStores(scope?: ViewPreferenceScope, vaultKey?: string) {
   for (const store of stores.values())
     if (
       store.isActive() &&
       (vaultKey === undefined || store.vaultKey === vaultKey) &&
-      (!scope ||
-        (includeSlots
-          ? preferenceFamilyKey(store.scope) === preferenceFamilyKey(scope)
-          : preferenceScopeKey(store.scope) === preferenceScopeKey(scope)))
+      (!scope || preferenceScopeKey(store.scope) === preferenceScopeKey(scope))
     )
       void store.refresh(true).catch(() => {});
 }

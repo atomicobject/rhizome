@@ -42,7 +42,7 @@ import {
 import type { Claim } from "./lib/decisions.ts";
 import { incompleteNote, productSlug, useKbFacts, useResolve, useSite } from "./site/data.tsx";
 import { useModelBindings } from "./data.tsx";
-import { ProductPick, useProductLabels } from "./products.tsx";
+import { ProductPick } from "./products.tsx";
 import { useFreshnessNote } from "./parts.tsx";
 import { PageHead } from "./sheet.tsx";
 import { modelRows } from "./names.tsx";
@@ -361,8 +361,7 @@ function Body({
   includeUntagged: boolean;
 }) {
   const params = useViewParams(),
-    { setViewParams } = usePageNavigation(),
-    labels = useProductLabels();
+    { setViewParams } = usePageNavigation();
   const product = typeof params.product === "string" ? params.product : "";
   const products = useMemo(
     () =>

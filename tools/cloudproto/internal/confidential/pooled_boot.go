@@ -35,9 +35,7 @@ func (g *PooledGuest) bootAndSendHello(ctx context.Context, writer *pooledFrameW
 	}
 
 	var challenge [32]byte
-	if _, err := rand.Read(challenge[:]); err != nil {
-		return fmt.Errorf("confidential: generate assignment challenge: %w", err)
-	}
+	rand.Read(challenge[:])
 
 	g.recipientKeyHash = sha256.Sum256(pubKey)
 	g.recipientKeyHashHex = hex.EncodeToString(g.recipientKeyHash[:])
@@ -219,10 +217,7 @@ func (g *PooledGuest) handleChallenge(ctx context.Context, raw []byte) ([]byte, 
 	}
 
 	var handshakeNonce [32]byte
-	if _, err := rand.Read(handshakeNonce[:]); err != nil {
-		keys.Zero()
-		return nil, readerwire.CodeInternal, err
-	}
+	rand.Read(handshakeNonce[:])
 	proof := readerwire.ComputeProofV2(keys.ProofKey, transHash, handshakeNonce)
 
 	g.challengeEnvHash = envHash
@@ -332,10 +327,7 @@ func (g *PooledGuest) handleOpen(ctx context.Context, raw []byte, bodyReader io.
 	}
 
 	var sessionNonce [32]byte
-	if _, err := rand.Read(sessionNonce[:]); err != nil {
-		_ = reader.Close()
-		return nil, readerwire.CodeInternal, err
-	}
+	rand.Read(sessionNonce[:])
 	ackPlain, err := json.Marshal(pooledOpenAckPlaintext{
 		SessionNonce: base64.StdEncoding.EncodeToString(sessionNonce[:]),
 		OpenMS:       openMS,

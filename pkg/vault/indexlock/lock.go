@@ -195,14 +195,8 @@ func tryAcquireOwned(lockPath string, opts AcquireOptions, acquiredOwner *LockDa
 
 func createLockUnderGuard(lockPath string, owner LockData, ownerJSON []byte) (func() error, bool, error) {
 	var createErr error
-	created := false
 	err := withLockGuard(lockPath, func() error {
-		err := publishLockMetadata(lockPath, ownerJSON)
-		if err != nil {
-			createErr = err
-			return nil
-		}
-		created = true
+		createErr = publishLockMetadata(lockPath, ownerJSON)
 		return nil
 	})
 	if errors.Is(err, errGuardBusy) {
@@ -213,9 +207,6 @@ func createLockUnderGuard(lockPath string, owner LockData, ownerJSON []byte) (fu
 	}
 	if createErr != nil {
 		return nil, false, createErr
-	}
-	if !created {
-		return nil, false, nil
 	}
 	return func() error { return removeLockFileIfOwner(lockPath, owner) }, true, nil
 }
@@ -357,9 +348,6 @@ func removeLockFile(lockPath string) error {
 }
 
 func isRetryableRemoveError(err error) bool {
-	if err == nil {
-		return false
-	}
 	if runtime.GOOS != "windows" {
 		return false
 	}
@@ -377,8 +365,7 @@ func getHostname() string {
 // uses it so that a DNS suffix appearing or disappearing ("mac" vs
 // "mac.local") does not make this host's own locks look foreign.
 func shortHostname() string {
-	host := normalizeShortHostname(getHostname())
-	return host
+	return normalizeShortHostname(getHostname())
 }
 
 func normalizeShortHostname(host string) string {

@@ -117,7 +117,7 @@ func TestExecute_NodeWorkspaceFieldLinksReadIndexedTargetsOnce(t *testing.T) {
 	require.Empty(t, errs)
 
 	store := &countingFieldLinkStore{Store: env.store}
-	reader := &countingNoteReader{inner: &obsidian.Note{}}
+	reader := &countingNoteReader{NoteReader: &obsidian.Note{}}
 	deps := env.deps(nil)
 	deps.Store = store
 	deps.NoteReader = reader

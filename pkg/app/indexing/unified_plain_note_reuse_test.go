@@ -2,14 +2,11 @@ package indexing
 
 import (
 	"context"
-	"os"
-	"path/filepath"
 	"strings"
 	"testing"
 
 	"github.com/atomicobject/rhizome/internal/testkit"
 	"github.com/atomicobject/rhizome/pkg/embeddings"
-	"github.com/atomicobject/rhizome/pkg/indexingperf"
 	"github.com/atomicobject/rhizome/pkg/indexstore"
 	"github.com/atomicobject/rhizome/pkg/vault/repoconfig"
 	"github.com/stretchr/testify/require"
@@ -24,9 +21,7 @@ func TestPlainNoteEditRevertAndReprojectionReuseCachedVectors(t *testing.T) {
 	root := t.TempDir()
 	write := func(rel, content string) {
 		t.Helper()
-		path := filepath.Join(root, filepath.FromSlash(rel))
-		require.NoError(t, os.MkdirAll(filepath.Dir(path), 0o755))
-		require.NoError(t, os.WriteFile(path, []byte(content), 0o600))
+		writeTouchParityNote(t, root, rel, content)
 	}
 	guide := "## Setup\n\nInstall the tools first.\n\n## Usage\n\nRun the index after edits.\n"
 	write(".rhizome/config.yml", "notes:\n  includes: [\"notes/*.md\"]\nnoteEmbeddings:\n  enabled: true\n  provider: test\n  model: test\n  dimensions: 8\ncodeEmbeddings:\n  enabled: false\n")
@@ -37,14 +32,7 @@ func TestPlainNoteEditRevertAndReprojectionReuseCachedVectors(t *testing.T) {
 	opts := UnifiedOptions{VaultPath: root, VaultDef: definition, NoteMetadata: testkit.NoteMetadataIndexer(t), SkipConfigPersistence: true}
 	providerTexts := func() map[string]int64 {
 		t.Helper()
-		collector := indexingperf.New()
-		require.NoError(t, runUnifiedCoreForTest(t, indexingperf.WithCollector(context.Background(), collector), opts))
-		byPhase := map[string]int64{}
-		for _, counter := range collector.Snapshot().Counters {
-			if counter.Name == string(indexingperf.ProviderTexts) && counter.Total > 0 {
-				byPhase[counter.Phase] += counter.Total
-			}
-		}
+		_, byPhase := runAndCountProviderTexts(t, context.Background(), opts)
 		return byPhase
 	}
 
@@ -96,9 +84,7 @@ func TestPlainNoteBackfillSkipsVectorsUnderNonDefaultSectionLimit(t *testing.T) 
 	root := t.TempDir()
 	write := func(rel, content string) {
 		t.Helper()
-		path := filepath.Join(root, filepath.FromSlash(rel))
-		require.NoError(t, os.MkdirAll(filepath.Dir(path), 0o755))
-		require.NoError(t, os.WriteFile(path, []byte(content), 0o600))
+		writeTouchParityNote(t, root, rel, content)
 	}
 	config := func(limit string) {
 		write(".rhizome/config.yml", "notes:\n  includes: [\"notes/*.md\"]\nnoteEmbeddings:\n  enabled: true\n  provider: test\n  model: test\n  dimensions: 8\n"+limit+"codeEmbeddings:\n  enabled: false\n")
@@ -112,14 +98,7 @@ func TestPlainNoteBackfillSkipsVectorsUnderNonDefaultSectionLimit(t *testing.T) 
 	opts := UnifiedOptions{VaultPath: root, VaultDef: definition, NoteMetadata: testkit.NoteMetadataIndexer(t), SkipConfigPersistence: true}
 	providerTexts := func() int64 {
 		t.Helper()
-		collector := indexingperf.New()
-		require.NoError(t, runUnifiedCoreForTest(t, indexingperf.WithCollector(context.Background(), collector), opts))
-		var total int64
-		for _, counter := range collector.Snapshot().Counters {
-			if counter.Name == string(indexingperf.ProviderTexts) {
-				total += counter.Total
-			}
-		}
+		total, _ := runAndCountProviderTexts(t, context.Background(), opts)
 		return total
 	}
 	require.Equal(t, int64(2), providerTexts())

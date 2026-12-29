@@ -138,10 +138,10 @@ func DiscoverSchema(schema *ontoschema.Schema, exec *ExecutableSchema, options S
 		fragment.Types = names
 	}
 	fragment.SchemaHash = schema.Hash
-	fragment.IncludedTypes = sortedDiscoveryNames(included)
+	fragment.IncludedTypes = sortedStringKeys(included)
 	fragment.Limits = &SchemaDiscoveryLimits{Depth: options.Depth, MaxBytes: maxBytes, MaxTypes: SchemaDiscoveryMaxTypes}
 	fragment.Truncated = len(reasons) > 0
-	fragment.LimitReasons = sortedDiscoveryNames(reasons)
+	fragment.LimitReasons = sortedStringKeys(reasons)
 	return fragment, nil
 }
 
@@ -179,15 +179,18 @@ func (options SchemaDiscoveryOptions) selection() ([]string, int, error) {
 	if maxBytes == 0 {
 		maxBytes = SchemaDiscoveryDefaultMaxBytes
 	}
-	return sortedDiscoveryNames(names), maxBytes, nil
+	return sortedStringKeys(names), maxBytes, nil
 }
 
 func publicDiscoveryType(name string) bool {
 	return !strings.HasPrefix(name, "__") && ontoschema.OntologyTypeVisibility(name) != ontoschema.TypeVisibilityInternal
 }
 
-func sortedDiscoveryNames(set map[string]bool) []string {
-	var names []string
+func sortedStringKeys[V any](set map[string]V) []string {
+	if len(set) == 0 {
+		return nil
+	}
+	names := make([]string, 0, len(set))
 	for name := range set {
 		names = append(names, name)
 	}
@@ -236,7 +239,7 @@ func discoverFragment(exec *ExecutableSchema, included map[string]bool) SchemaDi
 			}
 		}
 	}
-	for _, name := range sortedDiscoveryNames(included) {
+	for _, name := range sortedStringKeys(included) {
 		collect(definitions[name])
 	}
 	resp := SchemaDiscovery{}
@@ -260,11 +263,7 @@ func discoverFragment(exec *ExecutableSchema, included map[string]bool) SchemaDi
 	}
 	var out strings.Builder
 	out.WriteString("# Selected query-schema fragment. Expand referencedTypes explicitly; this is not a complete executable schema.\n")
-	names := make([]string, 0, len(definitions))
-	for name := range definitions {
-		names = append(names, name)
-	}
-	sort.Strings(names)
+	names := sortedStringKeys(definitions)
 	for _, name := range names {
 		writeDiscoveryDefinition(&out, definitions[name])
 	}

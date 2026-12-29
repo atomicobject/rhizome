@@ -44,7 +44,7 @@ import { rememberPageBesideChat } from "./chat/openBeside";
 import { notifyLocationChange, useLocationSnapshot } from "./locationStore";
 import { NotesShell } from "./NotesShell";
 import { TypeLabelsProvider } from "./typeLabels";
-import { NOTES_ROOT_PATH, parseNotesLocation } from "./notesRoute";
+import { isNotesPath, NOTES_ROOT_PATH, parseNotesLocation } from "./notesRoute";
 import { IndexingScope } from "./IndexingCover";
 import { OntologyAtlasWorkspace } from "./OntologyAtlasWorkspace";
 import { isOntologyPath, ONTOLOGY_ROOT_PATH } from "./ontologyRoute";
@@ -84,10 +84,6 @@ function truncate(text: string, limit: number): string {
 
 function isExplorerPath(pathname: string): boolean {
   return pathname === "/explorer" || pathname.startsWith("/explorer/");
-}
-
-function isNotesPath(pathname: string): boolean {
-  return pathname === NOTES_ROOT_PATH || pathname.startsWith(`${NOTES_ROOT_PATH}/`);
 }
 
 function isAgentPath(pathname: string): boolean {

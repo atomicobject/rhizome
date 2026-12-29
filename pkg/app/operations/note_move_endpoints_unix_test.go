@@ -45,21 +45,16 @@ func TestRenameNoteFailedOverwritePreservesTargetAndGitIndex(t *testing.T) {
 
 func TestRenameNoteRejectsPhysicalEndpointAlias(t *testing.T) {
 	t.Parallel()
-	for _, alias := range []string{"symlink parent"} {
-		t.Run(alias, func(t *testing.T) {
-			root := t.TempDir()
-			source := seedMoveEndpoint(t, root, "Source.md", "original source\n")
-			target := "Alias.md"
-			require.NoError(t, os.Symlink(root, filepath.Join(root, "alias")))
-			target = "alias/Source.md"
-			_, err := actions.RenameNote(namespaceVault{path: root}, actions.RenameParams{
-				NoteMetadata: namespaceTestMetadata(t), PostApplyRefresher: namespaceTestRefresher(t, root), Source: "Source.md", Target: target, Overwrite: true,
-			})
-			require.Error(t, err)
-			require.Equal(t, "original source\n", readMoveEndpoint(t, source))
-			require.Equal(t, "original source\n", readMoveEndpoint(t, filepath.Join(root, target)))
-		})
-	}
+	root := t.TempDir()
+	source := seedMoveEndpoint(t, root, "Source.md", "original source\n")
+	require.NoError(t, os.Symlink(root, filepath.Join(root, "alias")))
+	target := "alias/Source.md"
+	_, err := actions.RenameNote(namespaceVault{path: root}, actions.RenameParams{
+		NoteMetadata: namespaceTestMetadata(t), PostApplyRefresher: namespaceTestRefresher(t, root), Source: "Source.md", Target: target, Overwrite: true,
+	})
+	require.Error(t, err)
+	require.Equal(t, "original source\n", readMoveEndpoint(t, source))
+	require.Equal(t, "original source\n", readMoveEndpoint(t, filepath.Join(root, target)))
 }
 
 func TestMoveNotesRejectsPhysicalBatchAliases(t *testing.T) {

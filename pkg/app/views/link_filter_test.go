@@ -2,14 +2,9 @@ package views
 
 import (
 	"context"
-	"github.com/atomicobject/rhizome/pkg/testutil/sqlitefixture"
-	"path/filepath"
 	"testing"
 
-	"github.com/atomicobject/rhizome/internal/testkit"
-	ontologytest "github.com/atomicobject/rhizome/internal/testkit/ontology"
 	"github.com/atomicobject/rhizome/pkg/ontology/viewconfig"
-	"github.com/atomicobject/rhizome/pkg/vault/obsidian"
 	"github.com/stretchr/testify/require"
 )
 
@@ -35,21 +30,13 @@ type Task implements Assigned @node(paths: ["tasks/*.md"]) { assignee: Person @l
 	writeSourceFixture(t, root, "people/alice.md", "---\naliases: [Shared, Alice Primary]\n---\n# Alice\n")
 	writeSourceFixture(t, root, "people/bob.md", "---\naliases: [Shared]\n---\n# Bob\n")
 	writeSourceFixture(t, root, "tasks/one.md", "---\nassignee: '[[people/alice]]'\n---\n# Task\n")
-	store, err := sqlitefixture.Open(filepath.Join(root, ".rhizome", "db.sqlite"))
-	require.NoError(t, err)
-	t.Cleanup(func() { _ = store.Close() })
-	vaultDef := obsidian.VaultDefinition{Name: "link-fixture", Path: root, Links: obsidian.LinkTypeBoth}
-	runtime, err := ontologytest.Publish(ctx, testkit.NoteMetadataIndexer(t), vaultDef, &obsidian.Note{}, store)
-	require.NoError(t, err)
-	service := New(ServiceOptions{
-		VaultPath: root, VaultDef: vaultDef, NoteReader: &obsidian.Note{}, Store: store, Schema: runtime.Schema,
-		Views: []viewconfig.ViewDefinition{{
-			APIVersion: viewconfig.APIVersion, ID: "assigned", Name: "Assigned",
-			SourceSpec: viewconfig.SourceSpec{Kind: viewconfig.SourceKindOntologyInterface, Interface: "Assigned"},
-			Mount:      viewconfig.MountSpec{Kind: viewconfig.MountKindStandalone},
-			Variants:   viewconfig.VariantSet{Table: &viewconfig.TableVariant{Columns: []viewconfig.ViewColumn{{Field: "title"}, {Field: "assignee"}}}},
-		}},
+	opts, _ := storedViewOptions(t, root, "link-fixture", viewconfig.ViewDefinition{
+		APIVersion: viewconfig.APIVersion, ID: "assigned", Name: "Assigned",
+		SourceSpec: viewconfig.SourceSpec{Kind: viewconfig.SourceKindOntologyInterface, Interface: "Assigned"},
+		Mount:      viewconfig.MountSpec{Kind: viewconfig.MountKindStandalone},
+		Variants:   viewconfig.VariantSet{Table: &viewconfig.TableVariant{Columns: []viewconfig.ViewColumn{{Field: "title"}, {Field: "assignee"}}}},
 	})
+	service := New(opts)
 	for _, op := range []string{"eq", "in"} {
 		for _, residualSort := range []bool{false, true} {
 			for _, tc := range []struct{ target, wantError string }{

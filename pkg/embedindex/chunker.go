@@ -1,14 +1,8 @@
-// Package semantic provides unified semantic chunking + vector retrieval for search.
-//
-// The primary user-facing retrieval entry point is Searcher.Search (see search.go), which:
-//  1. Embeds the query text (code/note providers may differ)
-//  2. Runs vector similarity search against the unified intel_embeddings store
-//  3. Returns code anchors and note doc sections as unified Results
-//
 // This file focuses on *chunk synthesis* for code embeddings: ChunkBuilder turns intel
 // anchors into deterministic chunks (module + primary anchor) bounded by ChunkBudget.
 //
 // Docs: [Search (Hub)](docs/hubs/Search (Hub).md), [Indexing pipeline - Live updating (watcher runtime)](docs/reference/analysis/Indexing pipeline - Live updating (watcher runtime).md)
+
 package embedindex
 
 import (
@@ -211,7 +205,7 @@ func (b ChunkBuilder) buildModuleChunk(path string, lang codeanchor.Lang, anchor
 			Granularity: "module",
 			Breadcrumb:  filepath.ToSlash(path),
 			Heading:     filepath.Base(path),
-			Hash:        hashText(finalText),
+			Hash:        embeddings.HashText(finalText),
 		},
 		Text: finalText,
 	}
@@ -318,7 +312,7 @@ func (b ChunkBuilder) BuildPrimaryAnchorChunk(anchor codeanchor.IntelAnchor, gra
 			EndByte:     int(anchor.EndByte),
 			StartLine:   int(anchor.StartLine),
 			EndLine:     int(anchor.EndLine),
-			Hash:        hashText(full),
+			Hash:        embeddings.HashText(full),
 		},
 		Text: full,
 	}
@@ -389,11 +383,6 @@ func (c SymbolChunkContext) Section(budgetChars int) string {
 		}
 	}
 	return strings.TrimSpace(sb.String())
-}
-
-// hashText delegates to the shared embeddings.HashText for consistent chunk hashing.
-func hashText(text string) string {
-	return embeddings.HashText(text)
 }
 
 // TrimToBudget shortens a string to fit within a character budget while staying UTF-8 safe.

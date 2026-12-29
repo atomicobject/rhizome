@@ -1,26 +1,13 @@
 import { expect, test, type Page } from "./fixtures";
+import { bundledFrame, chooseCollection, customFrame } from "./groupViewHelpers";
 import { chooseView, expectView, workspaceView } from "./workspaceView";
 
 const effortPath = "notes/view-demo/effort-a.md";
 
 const betaPath = "notes/view-demo/effort-b.md";
 
-const customFrame = (page: Page) =>
-  page.frameLocator("iframe.custom-view-frame:not([data-incoming])");
-
-const bundledFrame = (page: Page) => page.frameLocator("iframe.experience-frame[data-shown]");
-
 async function openEffortCollection(page: Page) {
-  const collections = page.getByRole("region", { name: "Collections" });
-  await expect(collections.getByRole("button", { name: "E2E Views", exact: true })).toBeVisible();
-  const expand = collections.getByRole("button", { name: "Expand E2E Views", exact: true });
-
-  if (await expand.count()) await expand.click();
-
-  await page
-    .getByRole("region", { name: "Collections" })
-    .getByRole("button", { name: "View demo efforts (2)", exact: true })
-    .click();
+  await chooseCollection(page, "E2E Views", "View demo efforts (2)");
   await expect(customFrame(page).getByRole("heading", { name: "Demo dashboard" })).toBeVisible();
 }
 
@@ -103,7 +90,7 @@ test("configured collection default shares native rows and retains every built-i
 
 test("group specificity, wildcard context, fallback and native variant default work through navigation", async ({
   page,
-}, testInfo) => {
+}) => {
   await page.goto("/notes");
   const collections = page.getByRole("region", { name: "Collections" });
   await collections.getByRole("button", { name: "E2E Views", exact: true }).click();
@@ -119,7 +106,6 @@ test("group specificity, wildcard context, fallback and native variant default w
   );
   await expect(page.getByRole("region", { name: "Note list", exact: true })).toHaveCount(0);
   await expect(page.getByText(/^Loading (notes|views)…$/)).toHaveCount(0);
-  await page.screenshot({ path: testInfo.outputPath("unified-group.png"), animations: "disabled" });
   await chooseView(page, "Generic group dashboard");
   await expect(
     customFrame(page).getByRole("heading", { name: "Generic group dashboard" }),
@@ -290,7 +276,7 @@ test("staged custom writes survive native switches and remain separate between n
 
 test("same-file root and embedded presentations keep distinct tabs through activation and reload", async ({
   page,
-}, testInfo) => {
+}) => {
   await page.goto(`/notes?note=${encodeURIComponent(effortPath)}`);
   await expect(
     customFrame(page).getByRole("heading", { name: "View demo Alpha", exact: true }),
@@ -301,10 +287,6 @@ test("same-file root and embedded presentations keep distinct tabs through activ
   const rootId = await rootTab.getAttribute("data-tab-id");
   const rootContext = JSON.parse(await customFrame(page).getByLabel("View context").innerText());
   expect(rootContext.ref.kind).toBe("NOTE");
-  await page.screenshot({
-    path: testInfo.outputPath("unified-root-node.png"),
-    animations: "disabled",
-  });
 
   await customFrame(page).getByRole("button", { name: "Open embedded task beside" }).click();
   await expect(tabs.getByRole("tab")).toHaveCount(3);
@@ -333,10 +315,6 @@ test("same-file root and embedded presentations keep distinct tabs through activ
     kind: "node",
     type: "ViewDemoTask",
     ref: { notePath: effortPath, kind: "EMBEDDED", fragment: "^view-task-alpha" },
-  });
-  await page.screenshot({
-    path: testInfo.outputPath("unified-embedded-node.png"),
-    animations: "disabled",
   });
 
   await rootTab.click();

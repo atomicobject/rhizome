@@ -17,18 +17,11 @@ import {
  * renderers surface during dev — the production build stays silent.
  */
 const UnknownBlockView: BodyRenderer = ({ block }) => {
-  // eslint-disable-next-line no-console
   console.warn(`[BodyWalker] no renderer registered for block kind "${block.kind}"`);
 
   return null;
 };
 
-/**
- * Default registry for the structural view. Additional type-specific entries
- * (e.g. a UserStory-flavored collection row renderer) can be layered in later
- * via a second registry or via a wrapper component — this base set covers
- * the four kinds the server currently emits.
- */
 const pickRenderer = buildRegistry(
   [
     { kind: "narrative", view: NarrativeView, edit: NarrativeEditor },
@@ -55,7 +48,6 @@ export const BodyWalker = memo(function BodyWalker({ node, context }: Props) {
   const blocks = (node.body || []).filter((block) => block.kind !== "inline_field");
 
   if (blocks.length === 0) return null;
-  const typeName = resolveTypeName(node);
   const kindOrdinals = new Map<string, number>();
 
   return (
@@ -63,7 +55,7 @@ export const BodyWalker = memo(function BodyWalker({ node, context }: Props) {
       {blocks.map((block, index) => {
         const kindOrdinal = kindOrdinals.get(block.kind) ?? 0;
         kindOrdinals.set(block.kind, kindOrdinal + 1);
-        const Renderer = pickRenderer(block, typeName, context.mode);
+        const Renderer = pickRenderer(block, context.mode);
         const props: BodyRendererProps = { block, kindOrdinal, node, context };
         // Fragment key falls back to index when byte-range repeats (e.g.
         // two adjacent inline fields on the same line rarely happens but
@@ -89,10 +81,4 @@ function bodyBlockKey(
   if (block.fieldName) return `${block.kind}:${block.fieldName}`;
 
   return `${block.kind}:${index}`;
-}
-
-function resolveTypeName(node: WorkspaceNode): string | undefined {
-  if (!("data" in node) || !node.data) return undefined;
-
-  return node.data.binding?.typeName || node.data.resolvedType || undefined;
 }

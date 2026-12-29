@@ -119,9 +119,7 @@ func loadExcludeCatalog(path string) (map[string]bool, error) {
 		// Strip leading "- ", trim optional backticks, take everything before
 		// the first separator (em-dash, " - ", " — ", "(", ":").
 		entry := strings.TrimPrefix(line, "- ")
-		// Trim backticks if the name was code-spanned.
 		entry = strings.Trim(entry, "`")
-		// Cut at any of the common rationale separators.
 		for _, sep := range []string{" — ", " -- ", " - ", " (", ": ", "`"} {
 			if i := strings.Index(entry, sep); i >= 0 {
 				entry = entry[:i]

@@ -63,7 +63,7 @@ func parseBoundedGitGraph(output []byte, tip string, max int) (gitCommitGraph, b
 			return nil, false
 		}
 		for _, oid := range fields {
-			if !validFullOID(oid) || len(oid) != len(tip) {
+			if !isFullGitOID(oid) || len(oid) != len(tip) {
 				return nil, false
 			}
 		}

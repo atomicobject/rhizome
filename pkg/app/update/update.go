@@ -202,9 +202,6 @@ func Run(ctx context.Context, opts Options) (result Result, runErr error) {
 			current.MarkerWritten = true
 		}
 		if target.WritePin {
-			if cfgDir == "" || localCfg == nil {
-				return result, targetError(target, "pin", fmt.Errorf("repo config unavailable"))
-			}
 			updated := *localCfg
 			updated.Rhizome.Version = target.Version
 			if err := deps.saveConfig(cfgDir, updated); err != nil {
@@ -260,20 +257,6 @@ func repoPinMatches(cfgDir, version string) bool {
 	return NormalizeVersion(cfg.Rhizome.Version) == NormalizeVersion(version)
 }
 
-// targetPath resolves the install destination. repoTarget reports whether the
-// destination is a repo-local binary (which carries a version marker) rather
-// than the global executable.
-func targetPath(executablePath, cfgDir string, cfg *repoconfig.LocalConfig) (target string, repoTarget bool, err error) {
-	invocation, err := ResolveInvocation(executablePath, cfgDir, cfg)
-	if err != nil {
-		return "", false, err
-	}
-	if invocation.RepoPinned {
-		return invocation.RepoTargetPath, true, nil
-	}
-	return invocation.ExecutablePath, false, nil
-}
-
 func CurrentPlatformDir() string {
 	return runtime.GOOS + "-" + runtime.GOARCH
 }
@@ -283,15 +266,6 @@ func executableName() string {
 		return "rzm.exe"
 	}
 	return "rzm"
-}
-
-func installArtifact(ctx context.Context, client *http.Client, artifact Artifact, target string) error {
-	prepared, err := prepareArtifact(ctx, client, artifact)
-	if err != nil {
-		return err
-	}
-	defer prepared.cleanup()
-	return stageErr(StageReplace, replaceFile(prepared.path, target))
 }
 
 func prepareVersionArtifact(ctx context.Context, client *http.Client, manifestURL string, latest Manifest, version string) (preparedArtifact, error) {
@@ -382,10 +356,7 @@ func extractRZM(archivePath, destDir string) (string, error) {
 	}
 	defer gz.Close()
 	tr := tar.NewReader(gz)
-	want := "rzm"
-	if runtime.GOOS == "windows" {
-		want = "rzm.exe"
-	}
+	want := executableName()
 	for {
 		header, err := tr.Next()
 		if errors.Is(err, io.EOF) {
@@ -474,17 +445,8 @@ func copyFile(src, dst string, perm os.FileMode) error {
 		return err
 	}
 	defer in.Close()
-	out, err := os.OpenFile(dst, os.O_CREATE|os.O_TRUNC|os.O_WRONLY, perm)
-	if err != nil {
+	if err := writeExecutable(dst, in); err != nil {
 		return err
-	}
-	_, copyErr := io.Copy(out, in)
-	closeErr := out.Close()
-	if copyErr != nil {
-		return copyErr
-	}
-	if closeErr != nil {
-		return closeErr
 	}
 	return os.Chmod(dst, perm)
 }

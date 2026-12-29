@@ -19,10 +19,6 @@ func NodeBodyParts(projection *NodeProjection, maxBytes int) []string {
 	return nodeOwnMarkdownParts(projection, maxBytes)
 }
 
-type ontologyBodyPart struct {
-	Text string
-}
-
 func nodeOwnMarkdownParts(projection *NodeProjection, maxBytes int) []string {
 	if projection == nil || projection.Snapshot == nil {
 		return nil
@@ -42,15 +38,15 @@ func nodeOwnMarkdownParts(projection *NodeProjection, maxBytes int) []string {
 
 func nodeBodyOwnMarkdownParts(projection *NodeProjection, maxBytes int) []string {
 	blocks := BuildNodeBody(projection, nil)
-	var rawParts []ontologyBodyPart
+	var rawParts []string
 	content := projection.Snapshot.Content
 	for _, block := range blocks {
 		switch block.Kind {
 		case NodeBodyBlockKindNarrative:
-			rawParts = append(rawParts, ontologyBodyPart{Text: block.Markdown})
+			rawParts = append(rawParts, block.Markdown)
 		case NodeBodyBlockKindInlineField:
 			if block.Range.Start >= 0 && block.Range.End >= block.Range.Start && block.Range.End <= len(content) {
-				rawParts = append(rawParts, ontologyBodyPart{Text: content[block.Range.Start:block.Range.End]})
+				rawParts = append(rawParts, content[block.Range.Start:block.Range.End])
 			}
 		}
 	}
@@ -61,7 +57,7 @@ func nodeBodyOwnMarkdownParts(projection *NodeProjection, maxBytes int) []string
 	return parts
 }
 
-func packOntologyBodyParts(parts []ontologyBodyPart, maxBytes int) []string {
+func packOntologyBodyParts(parts []string, maxBytes int) []string {
 	if maxBytes <= 0 {
 		maxBytes = defaultNodeBodyMaxBytes
 	}
@@ -75,7 +71,7 @@ func packOntologyBodyParts(parts []ontologyBodyPart, maxBytes int) []string {
 		currentLen = 0
 	}
 	for _, part := range parts {
-		text := strings.TrimSpace(part.Text)
+		text := strings.TrimSpace(part)
 		if text == "" {
 			continue
 		}
@@ -110,11 +106,7 @@ func splitOntologyBody(body string, maxBytes int) []string {
 	if len(body) <= maxBytes {
 		return []string{body}
 	}
-	parts := splitMarkdownByBoundaries(body, maxBytes)
-	if len(parts) == 0 {
-		parts = markdownsyntax.SplitTextWithOverlap(body, maxBytes, 300)
-	}
-	return parts
+	return splitMarkdownByBoundaries(body, maxBytes)
 }
 
 func splitMarkdownByBoundaries(body string, maxBytes int) []string {

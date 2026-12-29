@@ -284,6 +284,14 @@ func (r *ontologyViewPlanReader) UndeclaredNoteProps(
 	var query string
 	var args []any
 	nonStrKinds := fmt.Sprintf("(%d,%d,%d,%d,%d)", int(NotePropertyValueBool), int(NotePropertyValueInt), int(NotePropertyValueFloat), int(NotePropertyValueDateTime), int(NotePropertyValueJSON))
+	columns := fmt.Sprintf(`v.property_id, v.source,
+	       MAX(v.is_list) AS is_list,
+	       MAX(CASE WHEN v.source = ? AND v.value_kind = ? THEN 1 ELSE 0 END) AS has_json,
+	       MAX(CASE WHEN v.source = ? AND v.value_kind IN %s THEN 1 ELSE 0 END) AS has_non_string,
+	       CASE WHEN v.source = ? AND (
+	           SUM(CASE WHEN v.list_ordinal = 0 THEN 1 ELSE 0 END) > COUNT(DISTINCT v.note_id)
+	           OR SUM(CASE WHEN v.is_list = 0 THEN 1 ELSE 0 END) + COUNT(DISTINCT CASE WHEN v.is_list != 0 THEN v.note_id END) > COUNT(DISTINCT v.note_id)
+	       ) THEN 1 ELSE 0 END AS has_dup_fm`, nonStrKinds)
 	fmSrc := int(NotePropertySourceFrontmatter)
 	if len(plan.Predicates) == 0 {
 		typeCond, typeArgs := typeNameConditionSQL("ot", typeNames)
@@ -293,14 +301,7 @@ func (r *ontologyViewPlanReader) UndeclaredNoteProps(
 		query = fmt.Sprintf(`
 			SELECT k.property_name, agg.source, agg.is_list, agg.has_json, agg.has_non_string, agg.has_dup_fm
 			FROM (
-				SELECT v.property_id, v.source,
-				       MAX(v.is_list) AS is_list,
-				       MAX(CASE WHEN v.source = ? AND v.value_kind = ? THEN 1 ELSE 0 END) AS has_json,
-				       MAX(CASE WHEN v.source = ? AND v.value_kind IN %s THEN 1 ELSE 0 END) AS has_non_string,
-				       CASE WHEN v.source = ? AND (
-				           SUM(CASE WHEN v.list_ordinal = 0 THEN 1 ELSE 0 END) > COUNT(DISTINCT v.note_id)
-				           OR SUM(CASE WHEN v.is_list = 0 THEN 1 ELSE 0 END) + COUNT(DISTINCT CASE WHEN v.is_list != 0 THEN v.note_id END) > COUNT(DISTINCT v.note_id)
-				       ) THEN 1 ELSE 0 END AS has_dup_fm
+				SELECT %s
 				FROM ontology_note_types ot
 				CROSS JOIN notes nm ON nm.path = ot.note_path AND nm.indexed_at > 0
 				CROSS JOIN note_property_values v ON v.note_id = nm.id
@@ -308,7 +309,7 @@ func (r *ontologyViewPlanReader) UndeclaredNoteProps(
 				GROUP BY v.property_id, v.source
 			) agg
 			JOIN property_keys k ON k.property_id = agg.property_id
-		`, nonStrKinds, typeCond)
+		`, columns, typeCond)
 	} else {
 		fromSQL, whereSQL, baseArgs, err := compileViewPlanFilter(plan, plan.Limit)
 		if err != nil {
@@ -323,21 +324,14 @@ func (r *ontologyViewPlanReader) UndeclaredNoteProps(
 			)
 			SELECT k.property_name, agg.source, agg.is_list, agg.has_json, agg.has_non_string, agg.has_dup_fm
 			FROM (
-				SELECT v.property_id, v.source,
-				       MAX(v.is_list) AS is_list,
-				       MAX(CASE WHEN v.source = ? AND v.value_kind = ? THEN 1 ELSE 0 END) AS has_json,
-				       MAX(CASE WHEN v.source = ? AND v.value_kind IN %s THEN 1 ELSE 0 END) AS has_non_string,
-				       CASE WHEN v.source = ? AND (
-				           SUM(CASE WHEN v.list_ordinal = 0 THEN 1 ELSE 0 END) > COUNT(DISTINCT v.note_id)
-				           OR SUM(CASE WHEN v.is_list = 0 THEN 1 ELSE 0 END) + COUNT(DISTINCT CASE WHEN v.is_list != 0 THEN v.note_id END) > COUNT(DISTINCT v.note_id)
-				       ) THEN 1 ELSE 0 END AS has_dup_fm
+				SELECT %s
 				FROM matched_paths mp
 				JOIN notes nm ON nm.path = mp.note_path AND nm.indexed_at > 0
 				JOIN note_property_values v ON v.note_id = nm.id
 				GROUP BY v.property_id, v.source
 			) agg
 			JOIN property_keys k ON k.property_id = agg.property_id
-		`, fromSQL, whereSQL, nonStrKinds)
+		`, fromSQL, whereSQL, columns)
 	}
 
 	rows, err := r.tx.QueryContext(ctx, query, args...)

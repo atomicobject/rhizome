@@ -19,11 +19,7 @@ import (
 func TestRuntimeRebindsRecordReferencesAfterSingleEdits(t *testing.T) {
 	t.Parallel()
 	vault := newRuntimeVault(t, "")
-	write := func(rel, contents string) {
-		path := filepath.Join(vault.root, filepath.FromSlash(rel))
-		require.NoError(t, os.MkdirAll(filepath.Dir(path), 0o755))
-		require.NoError(t, os.WriteFile(path, []byte(contents), 0o644))
-	}
+	write := vault.write
 	write(".rhizome/config.yml", "notes:\n  includes:\n    - \"**/*.md\"\n    - \"model/*.yaml\"\n  links: wikilinks\n")
 	write(".rhizome/ontology/schema.graphql", `interface Evidence { aoId: String }
 type Assertion implements Evidence @node(matches: ["evidence"]) { aoId: String @field(source: "id") }
@@ -86,11 +82,7 @@ type Row @node(locator: EMBEDDED) @source(shape: RECORD, paths: ["model/*.yaml"]
 func TestIndexInProcessRebindsAmbiguousRecordTargetRetypedOut(t *testing.T) {
 	t.Parallel()
 	vault := newRuntimeVault(t, "")
-	write := func(rel, contents string) {
-		path := filepath.Join(vault.root, filepath.FromSlash(rel))
-		require.NoError(t, os.MkdirAll(filepath.Dir(path), 0o755))
-		require.NoError(t, os.WriteFile(path, []byte(contents), 0o644))
-	}
+	write := vault.write
 	write(".rhizome/config.yml", "notes:\n  includes:\n    - \"**/*.md\"\n    - \"model/*.yaml\"\n  links: wikilinks\n")
 	write(".rhizome/ontology/schema.graphql", `type Plain @node(default: true) { title: String }
 type Assertion @node(matches: ["evidence AND kind:assertion"]) { aoId: String @field(source: "id") }

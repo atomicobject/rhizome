@@ -37,7 +37,6 @@ Use --kind to filter by comment kind (note, hack, todo, fixme, important, why, r
 
 			ctx := cmd.Context()
 
-			// Normalize requested kinds to lowercase.
 			var kindsFilter []string
 			for _, k := range commandOptions.codeRationaleKinds {
 				for _, part := range strings.Split(k, ",") {
@@ -78,7 +77,6 @@ Use --kind to filter by comment kind (note, hack, todo, fixme, important, why, r
 					relPath = absStr
 				}
 
-				// Determine file vs directory.
 				info, statErr := os.Stat(absStr)
 				isDir := statErr == nil && info.IsDir()
 

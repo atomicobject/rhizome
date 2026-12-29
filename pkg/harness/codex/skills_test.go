@@ -14,6 +14,7 @@ import (
 	"github.com/atomicobject/rhizome/pkg/harness"
 	"github.com/atomicobject/rhizome/pkg/harness/harnesstest"
 	"github.com/atomicobject/rhizome/pkg/harness/internal/command"
+	"github.com/atomicobject/rhizome/pkg/harness/internal/commandtest"
 	"github.com/stretchr/testify/require"
 )
 
@@ -194,7 +195,7 @@ func newSkillsServer(syncedSkills string) *skillsServer {
 func (s *skillsServer) driver() *Driver {
 	return &Driver{
 		binary: "codex",
-		runner: &fakeRunner{results: []command.Result{{Stdout: "codex-cli 0.179.0"}}},
+		runner: &commandtest.Runner{Results: []command.Result{{Stdout: "codex-cli 0.179.0"}}},
 		start: func(context.Context, string, []string, string, []string) (transport, error) {
 			return newJSONTransport(s, s, s), nil
 		},

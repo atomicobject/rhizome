@@ -107,7 +107,7 @@ export function useTypeDocs(names: readonly string[]) {
  */
 export function useValidationSummaries(scopes: ValidationScope[]) {
   const envelope = useQuery({
-    queryKey: kitQueryKeys.validationEnvelope(),
+    queryKey: queryKeys.validation(),
     queryFn: ({ signal }) => getPublicValidate({ signal }),
   });
 

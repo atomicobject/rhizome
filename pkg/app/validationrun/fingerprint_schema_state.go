@@ -16,9 +16,6 @@ func readOntologySchemaState(
 	store *semdb.Store,
 	noteMetadata notemeta.Indexer,
 ) (semdb.OntologySchemaState, bool, error) {
-	if store == nil {
-		return semdb.OntologySchemaState{}, false, nil
-	}
 	providerHash := ""
 	if noteMetadata.Validate() == nil {
 		if formats, err := noteMetadata.FormatRuntime(); err == nil {

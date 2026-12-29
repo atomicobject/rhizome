@@ -78,7 +78,6 @@ func (commandOptions *graphInvocationOptions) runGraphPath(cmd *cobra.Command, a
 	}
 	minEdges, allPaths, canonicalPath := graphpresentation.PathInputsFromFacts(facts)
 
-	// Resolve fuzzy inputs.
 	fromPath, err := algorithms.ResolvePathFuzzy(allPaths, fromInput)
 	if err != nil {
 		_, _ = fmt.Fprintf(cmd.OutOrStdout(), "%s\n", err)

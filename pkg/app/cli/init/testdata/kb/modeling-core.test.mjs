@@ -60,7 +60,6 @@ describe("modeling-core vocabulary and browser safety", () => {
       "implements",
       "verifies",
     ]);
-    assert.equal(CANONICAL_PREDICATES.length, 20);
     assert.ok(ITEM_KINDS.includes("workflow"));
     assert.ok(ITEM_KINDS.includes("step"));
     assert.ok(ITEM_KINDS.includes("component"));

@@ -189,9 +189,6 @@ func (c *readCache) storeLocked(key, queryHash string, body []byte) {
 	if size > c.maxBytes {
 		return
 	}
-	if element, ok := c.entries[key]; ok {
-		c.removeLocked(element)
-	}
 	c.entries[key] = c.order.PushFront(&readCacheEntry{key: key, body: body})
 	c.bytes += size
 	c.stats.stored(queryHash, size)

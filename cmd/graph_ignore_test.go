@@ -12,8 +12,6 @@ import (
 )
 
 func TestGraphIgnoreWritesCanonicalGraphConfig(t *testing.T) {
-	commandOptions := newRuntimeOptionsForTest(t)
-
 	rootCmd := newRootCommand(commandEnv{Getwd: os.Getwd, Config: testkit.Env(t)})
 	graphIgnoreCmd, _, _ := rootCmd.Find([]string{"graph", "ignore"})
 
@@ -21,10 +19,6 @@ func TestGraphIgnoreWritesCanonicalGraphConfig(t *testing.T) {
 	configPath := filepath.Join(root, ".rhizome", "config.yml")
 	require.NoError(t, os.MkdirAll(filepath.Dir(configPath), 0o755))
 	require.NoError(t, os.WriteFile(configPath, []byte("notes:\n  includes:\n    - \"**/*.md\"\n"), 0o644))
-
-	origVaultName := commandOptions.vaultName
-	commandOptions.vaultName = root
-	t.Cleanup(func() { commandOptions.vaultName = origVaultName })
 
 	require.NoError(t, graphIgnoreCmd.Flags().Set("vault", root))
 	require.NoError(t, graphIgnoreCmd.RunE(graphIgnoreCmd, []string{"archive/**", "drafts/**"}))

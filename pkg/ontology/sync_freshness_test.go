@@ -27,7 +27,6 @@ name: Roadmap
 `)
 
 	dbPath := filepath.Join(root, ".rhizome", "db.sqlite")
-	require.NoError(t, os.MkdirAll(filepath.Dir(dbPath), 0o755))
 	store, err := codeanchorsqlite.Open(dbPath)
 	require.NoError(t, err)
 	defer func() { _ = store.Close() }()
@@ -77,7 +76,6 @@ name: Roadmap
 `)
 
 	dbPath := filepath.Join(root, ".rhizome", "db.sqlite")
-	require.NoError(t, os.MkdirAll(filepath.Dir(dbPath), 0o755))
 	store, err := codeanchorsqlite.Open(dbPath)
 	require.NoError(t, err)
 	defer func() { _ = store.Close() }()
@@ -117,7 +115,6 @@ type ActionItem implements Section @node(locator: EMBEDDED) @source(shape: CHECK
 	writeOntologyNote(t, root, "notes/existing.md", "# Existing\n\nNo actions yet.\n")
 
 	dbPath := filepath.Join(root, ".rhizome", "db.sqlite")
-	require.NoError(t, os.MkdirAll(filepath.Dir(dbPath), 0o755))
 	store, err := codeanchorsqlite.Open(dbPath)
 	require.NoError(t, err)
 	defer func() { _ = store.Close() }()
@@ -167,7 +164,6 @@ name: Item
 `)
 
 	dbPath := filepath.Join(root, ".rhizome", "db.sqlite")
-	require.NoError(t, os.MkdirAll(filepath.Dir(dbPath), 0o755))
 	store, err := codeanchorsqlite.Open(dbPath)
 	require.NoError(t, err)
 	defer func() { _ = store.Close() }()
@@ -205,7 +201,6 @@ type ActionItem implements Section @node(locator: EMBEDDED) @source(shape: CHECK
 	writeOntologyNote(t, root, "notes/existing.md", "# Existing\n\nNo actions yet.\n")
 
 	dbPath := filepath.Join(root, ".rhizome", "db.sqlite")
-	require.NoError(t, os.MkdirAll(filepath.Dir(dbPath), 0o755))
 	store, err := codeanchorsqlite.Open(dbPath)
 	require.NoError(t, err)
 	defer func() { _ = store.Close() }()
@@ -253,7 +248,6 @@ type Project @node(paths: ["notes/*.md"]) {
 `)
 
 	dbPath := filepath.Join(root, ".rhizome", "db.sqlite")
-	require.NoError(t, os.MkdirAll(filepath.Dir(dbPath), 0o755))
 	store, err := codeanchorsqlite.Open(dbPath)
 	require.NoError(t, err)
 	defer func() { _ = store.Close() }()
@@ -325,7 +319,6 @@ last-updated: 2026-05-01
 `)
 
 	dbPath := filepath.Join(root, ".rhizome", "db.sqlite")
-	require.NoError(t, os.MkdirAll(filepath.Dir(dbPath), 0o755))
 	store, err := codeanchorsqlite.Open(dbPath)
 	require.NoError(t, err)
 	defer func() { _ = store.Close() }()
@@ -374,7 +367,6 @@ type Project @node(paths: ["notes/*.md"]) {
 	writeOntologyNote(t, root, "notes/item.md", "---\ntype: Project\nname: Alpha\n---\n# Alpha\n")
 
 	dbPath := filepath.Join(root, ".rhizome", "db.sqlite")
-	require.NoError(t, os.MkdirAll(filepath.Dir(dbPath), 0o755))
 	store, err := codeanchorsqlite.Open(dbPath)
 	require.NoError(t, err)
 	defer func() { _ = store.Close() }()

@@ -21,10 +21,5 @@ func intelBaselineStep13(ctx context.Context, db execer) error { // v13 -> v14
 		`CREATE INDEX IF NOT EXISTS idx_mcp_sessions_last_seen ON mcp_sessions(last_seen_at);`,
 		`CREATE INDEX IF NOT EXISTS idx_mcp_session_items_session ON mcp_session_items(session_id);`,
 	}
-	for _, stmt := range stmts {
-		if _, err := db.ExecContext(ctx, stmt); err != nil {
-			return err
-		}
-	}
-	return nil
+	return execStatements(ctx, db, stmts)
 }

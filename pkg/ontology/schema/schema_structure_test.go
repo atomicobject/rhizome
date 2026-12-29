@@ -9,10 +9,7 @@ import (
 )
 
 func TestLoadSchema_CompilesInterfacesAndSectionTypes(t *testing.T) {
-	root := t.TempDir()
-	dir := filepath.Join(root, ".rhizome", "ontology")
-	require.NoError(t, os.MkdirAll(dir, 0o755))
-	require.NoError(t, os.WriteFile(filepath.Join(dir, "bad.graphql"), []byte(`
+	schema, err := loadSDL(t, `
 interface SummaryDoc @display(singular: "Summary document", plural: "Summary documents") {
   summary: String!
 }
@@ -29,9 +26,7 @@ type Spec implements SummaryDoc @node(paths: ["notes/specs/*.md"]) @display(sing
 type Decision implements SummaryDoc @node(paths: ["notes/decisions/*.md"]) {
   summary: String!
 }
-`), 0o644))
-
-	schema, err := LoadSchema(root)
+`)
 	require.NoError(t, err)
 	require.Contains(t, schema.Interfaces, "SummaryDoc")
 	require.Equal(t, TypeRoleInterface, schema.Interfaces["SummaryDoc"].Role)
@@ -49,10 +44,7 @@ type Decision implements SummaryDoc @node(paths: ["notes/decisions/*.md"]) {
 }
 
 func TestLoadSchema_CompilesEmbeddedNodeTypes(t *testing.T) {
-	root := t.TempDir()
-	dir := filepath.Join(root, ".rhizome", "ontology")
-	require.NoError(t, os.MkdirAll(dir, 0o755))
-	require.NoError(t, os.WriteFile(filepath.Join(dir, "embedded.graphql"), []byte(`
+	schema, err := loadSDL(t, `
 type EffortNote @node(paths: ["notes/efforts/*.md"]) {
   summary: String!
 }
@@ -70,9 +62,7 @@ type Spec @node(paths: ["notes/specs/*.md"]) {
   summary: String!
   userStories: UserStoriesSection @contains(level: H2, heading: "User Stories")
 }
-`), 0o644))
-
-	schema, err := LoadSchema(root)
+`)
 	require.NoError(t, err)
 	require.Equal(t, TypeRoleEmbeddedNode, schema.Types["UserStory"].Role)
 	require.Equal(t, TypeRoleSection, schema.Types["UserStoriesSection"].Role)
@@ -82,10 +72,7 @@ type Spec @node(paths: ["notes/specs/*.md"]) {
 }
 
 func TestLoadSchema_RejectsStructuralSectionLinkFields(t *testing.T) {
-	root := t.TempDir()
-	dir := filepath.Join(root, ".rhizome", "ontology")
-	require.NoError(t, os.MkdirAll(dir, 0o755))
-	require.NoError(t, os.WriteFile(filepath.Join(dir, "bad.graphql"), []byte(`
+	_, err := loadSDL(t, `
 type Effort @node(paths: ["notes/efforts/*.md"]) {
   summary: String!
 }
@@ -93,18 +80,12 @@ type Effort @node(paths: ["notes/efforts/*.md"]) {
 type UserStoriesSection implements Section {
   effort: Effort @link
 }
-`), 0o644))
-
-	_, err := LoadSchema(root)
-	require.Error(t, err)
+`)
 	requireCompileError(t, err, "section_relationship_binding")
 }
 
 func TestLoadSchema_RejectsInterfaceContractViolations(t *testing.T) {
-	root := t.TempDir()
-	dir := filepath.Join(root, ".rhizome", "ontology")
-	require.NoError(t, os.MkdirAll(dir, 0o755))
-	require.NoError(t, os.WriteFile(filepath.Join(dir, "bad.graphql"), []byte(`
+	_, err := loadSDL(t, `
 interface SummaryDoc {
   summary: String!
 }
@@ -112,18 +93,13 @@ interface SummaryDoc {
 type Spec implements SummaryDoc @node(paths: ["notes/specs/*.md"]) {
   summary: String
 }
-`), 0o644))
-
-	_, err := LoadSchema(root)
+`)
 	require.Error(t, err)
 	requireGraphQLCompileError(t, err)
 }
 
 func TestLoadSchema_AllowsInboundSectionNeighbors(t *testing.T) {
-	root := t.TempDir()
-	dir := filepath.Join(root, ".rhizome", "ontology")
-	require.NoError(t, os.MkdirAll(dir, 0o755))
-	require.NoError(t, os.WriteFile(filepath.Join(dir, "bad.graphql"), []byte(`
+	schema, err := loadSDL(t, `
 type Decision @node(paths: ["notes/decisions/*.md"]) {
   summary: String!
 }
@@ -131,9 +107,7 @@ type Decision @node(paths: ["notes/decisions/*.md"]) {
 type RequirementsSection implements Section {
   decisions: [Decision!] @neighbors(direction: INBOUND, type: "Decision", scope: SUBTREE)
 }
-`), 0o644))
-
-	schema, err := LoadSchema(root)
+`)
 	require.NoError(t, err)
 	require.NotNil(t, schema)
 	require.Equal(t, NeighborDirectionInbound, schema.Types["RequirementsSection"].ByName["decisions"].Direction)
@@ -141,10 +115,7 @@ type RequirementsSection implements Section {
 }
 
 func TestLoadSchema_RejectsInterfaceSectionTargets(t *testing.T) {
-	root := t.TempDir()
-	dir := filepath.Join(root, ".rhizome", "ontology")
-	require.NoError(t, os.MkdirAll(dir, 0o755))
-	require.NoError(t, os.WriteFile(filepath.Join(dir, "bad.graphql"), []byte(`
+	_, err := loadSDL(t, `
 interface RequirementsContract {
   title: String!
 }
@@ -153,18 +124,12 @@ type Spec @node(paths: ["notes/specs/*.md"]) {
   summary: String!
   requirements: RequirementsContract @contains(level: H2, heading: "Requirements", required: true)
 }
-`), 0o644))
-
-	_, err := LoadSchema(root)
-	require.Error(t, err)
+`)
 	requireCompileError(t, err, "contains_interface_target")
 }
 
 func TestLoadSchema_AllowsExplicitSectionBuiltins(t *testing.T) {
-	root := t.TempDir()
-	dir := filepath.Join(root, ".rhizome", "ontology")
-	require.NoError(t, os.MkdirAll(dir, 0o755))
-	require.NoError(t, os.WriteFile(filepath.Join(dir, "section.graphql"), []byte(`
+	schema, err := loadSDL(t, `
 type RequirementsSection implements Section {
   title: String!
   content: String!
@@ -180,9 +145,7 @@ type Spec @node(paths: ["notes/specs/*.md"]) {
   name: String!
   requirements: RequirementsSection @contains(level: H2, heading: "Requirements", required: true)
 }
-`), 0o644))
-
-	schema, err := LoadSchema(root)
+`)
 	require.NoError(t, err)
 	require.Equal(t, TypeRoleSection, schema.Types["RequirementsSection"].Role)
 	require.Equal(t, NeighborScopeSubtree, schema.Types["RequirementsSection"].ByName["decisions"].Scope)
@@ -218,10 +181,7 @@ type ANote @node(paths: ["notes/a/*.md"]) {
 }
 
 func TestLoadSchema_CompilesListSectionFieldWithoutHeading(t *testing.T) {
-	root := t.TempDir()
-	dir := filepath.Join(root, ".rhizome", "ontology")
-	require.NoError(t, os.MkdirAll(dir, 0o755))
-	require.NoError(t, os.WriteFile(filepath.Join(dir, "stories.graphql"), []byte(`
+	schema, err := loadSDL(t, `
 type Story implements Section {
   title: String!
   content: String!
@@ -232,9 +192,7 @@ type Spec @node(paths: ["specs/*.md"]) {
   summary: String!
   stories: [Story!] @contains(level: H3)
 }
-`), 0o644))
-
-	schema, err := LoadSchema(root)
+`)
 	require.NoError(t, err)
 	field := schema.Types["Spec"].ByName["stories"]
 	require.NotNil(t, field)
@@ -248,10 +206,7 @@ func TestLoadSchema_CompilesListSectionFieldWithHeading(t *testing.T) {
 	// A list-typed section field with an explicit heading matches every section
 	// in the scope that has that heading at the given level. This is the
 	// "repeated heading" form (e.g. multiple `## Requirements` sections).
-	root := t.TempDir()
-	dir := filepath.Join(root, ".rhizome", "ontology")
-	require.NoError(t, os.MkdirAll(dir, 0o755))
-	require.NoError(t, os.WriteFile(filepath.Join(dir, "stories.graphql"), []byte(`
+	schema, err := loadSDL(t, `
 type Story implements Section {
   title: String!
   content: String!
@@ -262,9 +217,7 @@ type Spec @node(paths: ["specs/*.md"]) {
   summary: String!
   stories: [Story!] @contains(level: H3, heading: "Story")
 }
-`), 0o644))
-
-	schema, err := LoadSchema(root)
+`)
 	require.NoError(t, err)
 	field := schema.Types["Spec"].ByName["stories"]
 	require.NotNil(t, field)

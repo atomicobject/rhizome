@@ -66,12 +66,7 @@ func intelBaselineStep04(ctx context.Context, db execer) error { // v4 -> v5
 		// leaving intel tables empty/stale until a rebuild.
 		`UPDATE files SET hash = NULL;`,
 	}
-	for _, stmt := range stmts {
-		if _, err := db.ExecContext(ctx, stmt); err != nil {
-			return err
-		}
-	}
-	return nil
+	return execStatements(ctx, db, stmts)
 }
 
 func intelBaselineStep07(ctx context.Context, db execer) error { // v7 -> v8
@@ -149,12 +144,7 @@ func intelBaselineStep07(ctx context.Context, db execer) error { // v7 -> v8
 		// Force a one-time reindex after the intel schema changes.
 		`UPDATE files SET hash = NULL;`,
 	}
-	for _, stmt := range stmts {
-		if _, err := db.ExecContext(ctx, stmt); err != nil {
-			return err
-		}
-	}
-	return nil
+	return execStatements(ctx, db, stmts)
 }
 
 func intelBaselineStep24(ctx context.Context, db execer) error { // v24 -> v25

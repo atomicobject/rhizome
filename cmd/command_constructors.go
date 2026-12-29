@@ -55,7 +55,7 @@ func registerGraphFamily(rootCmd *cobra.Command) {
 	commandOptions.registerGraphCommands(graphCmd, rootCmd)
 	commandOptions.registerGraphBrokenLinksCommands(brokenLinksCmd, graphCmd)
 	commandOptions.registerGraphClustersCommands(graphClustersCmd, graphCmd)
-	commandOptions.registerGraphCommunitiesCommands(graphCmd, graphCommunitiesCmd)
+	graphCmd.AddCommand(graphCommunitiesCmd)
 	commandOptions.registerGraphCommunityCommands(graphCommunityCmd, graphCmd)
 	commandOptions.registerGraphDeadEndsCommands(deadEndsCmd, graphCmd)
 	commandOptions.registerGraphFileContextCommands(graphFileContextCmd, graphCmd)
@@ -87,14 +87,14 @@ func registerNoteFamily(rootCmd *cobra.Command) {
 	commandOptions.registerDeleteCommands(deleteCmd, noteCmd)
 	commandOptions.registerInfoCommands(infoCmd, noteCmd)
 	commandOptions.registerMoveCommands(moveCmd, noteCmd)
-	commandOptions.registerNoteCommands(rootCmd, noteCmd)
+	rootCmd.AddCommand(noteCmd)
 	commandOptions.registerNoteRenameHeadingCommands(renameHeadingCmd, noteCmd)
 	commandOptions.registerOpenCommands(OpenVaultCmd, noteCmd)
 	commandOptions.registerPrintCommands(printCmd, noteCmd)
-	commandOptions.registerPropertiesCommands(noteCmd)
+	noteCmd.AddCommand(commandOptions.newPropertiesCommand())
 	commandOptions.registerRenameCommands(renameCmd, noteCmd)
 	commandOptions.registerSearchCommands(noteFindCmd, noteCmd)
-	commandOptions.registerTagsCommands(noteCmd)
+	noteCmd.AddCommand(commandOptions.newTagsCommand())
 }
 
 func registerIndexFamily(rootCmd *cobra.Command) {
@@ -104,7 +104,7 @@ func registerIndexFamily(rootCmd *cobra.Command) {
 	newWorktreeCmd := commandOptions.makeNewWorktreeCmd()
 	commandOptions.registerIndexCommands(indexCmd, rootCmd)
 	commandOptions.registerIndexScopeCommands(indexScopeCmd, indexCmd)
-	commandOptions.registerNewWorktreeCommands(rootCmd, newWorktreeCmd)
+	rootCmd.AddCommand(newWorktreeCmd)
 }
 
 func registerVaultFamily(rootCmd *cobra.Command) {
@@ -118,11 +118,11 @@ func registerVaultFamily(rootCmd *cobra.Command) {
 	vaultCmd := commandOptions.makeVaultCmd()
 	commandOptions.registerAddVaultCommands(addVaultCmd, vaultCmd)
 	commandOptions.registerIgnoreCommands(installIgnoreCmd, vaultCmd)
-	commandOptions.registerListVaultsCommands(vaultCmd, listVaultsCmd)
-	commandOptions.registerPrintDefaultCommands(vaultCmd, printDefaultCmd)
-	commandOptions.registerRemoveVaultCommands(vaultCmd, removeVaultCmd)
-	commandOptions.registerSetDefaultCommands(vaultCmd, setDefaultCmd)
-	commandOptions.registerVaultCommands(rootCmd, vaultCmd)
+	vaultCmd.AddCommand(listVaultsCmd)
+	vaultCmd.AddCommand(printDefaultCmd)
+	vaultCmd.AddCommand(removeVaultCmd)
+	vaultCmd.AddCommand(setDefaultCmd)
+	rootCmd.AddCommand(vaultCmd)
 }
 
 func registerInitFamily(rootCmd *cobra.Command) {
@@ -180,13 +180,13 @@ func registerUpdateFamily(rootCmd *cobra.Command) {
 func registerClaudeFamily(rootCmd *cobra.Command) {
 	commandOptions := &vaultCommandOptions{root: rootCmd}
 	claudeCmd := commandOptions.makeClaudeCmd()
-	commandOptions.registerClaudeCommands(rootCmd, claudeCmd)
+	rootCmd.AddCommand(claudeCmd)
 }
 
 func registerCodexFamily(rootCmd *cobra.Command) {
 	commandOptions := &vaultCommandOptions{root: rootCmd}
 	codexCmd := commandOptions.makeCodexCmd()
-	commandOptions.registerCodexCommands(rootCmd, codexCmd)
+	rootCmd.AddCommand(codexCmd)
 }
 
 func registerConfigFamily(rootCmd *cobra.Command) {
@@ -200,26 +200,26 @@ func registerConfigFamily(rootCmd *cobra.Command) {
 func registerCredentialsFamily(rootCmd *cobra.Command) {
 	commandOptions := &vaultCommandOptions{root: rootCmd}
 	credentialsCmd := commandOptions.makeCredentialsCmd()
-	commandOptions.registerCredentialsCommands(rootCmd, credentialsCmd)
+	rootCmd.AddCommand(credentialsCmd)
 }
 
 func registerDesktopFamily(rootCmd *cobra.Command) {
 	commandOptions := &vaultCommandOptions{root: rootCmd}
 	desktopCmd := commandOptions.makeDesktopCmd()
-	commandOptions.registerDesktopCommands(rootCmd, desktopCmd)
+	rootCmd.AddCommand(desktopCmd)
 	rootCmd.AddCommand(newDesktopBridgeCmd())
 }
 
 func registerChangelogFamily(rootCmd *cobra.Command) {
 	commandOptions := &vaultCommandOptions{root: rootCmd}
 	changelogCmd := commandOptions.makeChangelogCmd()
-	commandOptions.registerChangelogCommands(rootCmd, changelogCmd)
+	rootCmd.AddCommand(changelogCmd)
 }
 
 func registerHarnessFamily(rootCmd *cobra.Command) {
 	commandOptions := &vaultCommandOptions{root: rootCmd}
 	harnessCmd := commandOptions.makeHarnessCmd()
-	commandOptions.registerHarnessCommands(rootCmd, harnessCmd)
+	rootCmd.AddCommand(harnessCmd)
 }
 
 func registerMcpFamily(rootCmd *cobra.Command) {
@@ -229,13 +229,11 @@ func registerMcpFamily(rootCmd *cobra.Command) {
 }
 
 func registerDiagnosticsFamily(rootCmd *cobra.Command) {
-	commandOptions := &vaultCommandOptions{root: rootCmd}
-	commandOptions.registerDiagnosticsCommands(rootCmd)
+	rootCmd.AddCommand(newDiagnosticsCmd())
 }
 
 func registerRepositoryFamily(rootCmd *cobra.Command) {
-	commandOptions := &vaultCommandOptions{root: rootCmd}
-	commandOptions.registerRepositoryTrustCommands(rootCmd)
+	rootCmd.AddCommand(newRepositoryTrustCmd(), newRepositoryUntrustCmd(), newRepositoryUseCmd())
 }
 
 func registerValidationFamily(rootCmd *cobra.Command) {

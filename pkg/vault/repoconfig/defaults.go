@@ -32,14 +32,7 @@ var FileContextConfigDefaults = LocalFileContextConfig{
 
 // FileContextConfigFromLocal applies defaults to a LocalFileContextConfig.
 func FileContextConfigFromLocal(local LocalFileContextConfig) LocalFileContextConfig {
-	result := LocalFileContextConfig{
-		DocPatterns:          local.DocPatterns,
-		MaxEmptyLevels:       local.MaxEmptyLevels,
-		ContextBudget:        local.ContextBudget,
-		IncludeDocsInGraph:   local.IncludeDocsInGraph,
-		ExpandNoteLinks:      local.ExpandNoteLinks,
-		ExpandNoteLinksLimit: local.ExpandNoteLinksLimit,
-	}
+	result := local
 
 	if len(result.DocPatterns) == 0 {
 		result.DocPatterns = FileContextConfigDefaults.DocPatterns

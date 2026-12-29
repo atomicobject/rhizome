@@ -355,3 +355,18 @@ func verifyLexicalHits(ctx context.Context, st *readindex.Index, vault, revision
 	}
 	return nil
 }
+
+// WritePrivateFile creates a mode 0600 snapshot artifact and removes it on write or close failure.
+func WritePrivateFile(path string, data []byte) error {
+	f, err := os.OpenFile(path, os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0o600)
+	if err != nil {
+		return err
+	}
+	_, writeErr := f.Write(data)
+	closeErr := f.Close()
+	if err := errors.Join(writeErr, closeErr); err != nil {
+		_ = os.Remove(path)
+		return err
+	}
+	return nil
+}

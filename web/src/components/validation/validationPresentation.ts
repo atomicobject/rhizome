@@ -1,13 +1,9 @@
 import type { ValidateEnvelope, ValidationHealth, ValidationSnapshot } from "../../api/types";
 
-export type ValidationTone = "neutral" | "success" | "warning" | "danger";
-
 export type ValidationPresentation = {
   health: ValidationHealth;
-  tone: ValidationTone;
   label: string;
   message: string;
-  hasPublishedResult: boolean;
 };
 
 export function validationHealth(envelope: ValidateEnvelope | null): ValidationHealth {
@@ -32,61 +28,47 @@ export function validationPresentation(envelope: ValidateEnvelope | null): Valid
     case "current_clean":
       return {
         health,
-        tone: "success",
         label: "No issues",
         message: "Validation completed successfully.",
-        hasPublishedResult,
       };
     case "current_issues":
       return {
         health,
-        tone: "danger",
         label: `${issueCount} ${issueCount === 1 ? "issue" : "issues"}`,
         message: "",
-        hasPublishedResult,
       };
     case "running":
       return {
         health,
-        tone: "neutral",
         label: "Checking vault",
         message: hasPublishedResult
           ? "Showing the last published result while checks run."
           : "Results will appear when the first check finishes.",
-        hasPublishedResult,
       };
     case "stale":
       return {
         health,
-        tone: "warning",
         label: "Results are out of date",
         message: snapshot?.staleReason || "The vault changed after this result was published.",
-        hasPublishedResult,
       };
     case "incomplete":
       return {
         health,
-        tone: "warning",
         label: "Validation incomplete",
         message:
           "Some selected checks did not complete, so this result cannot establish a clean vault.",
-        hasPublishedResult,
       };
     case "failed":
       return {
         health,
-        tone: "danger",
         label: hasPublishedResult ? "Refresh failed" : "Validation unavailable",
         message: envelope?.error || "Validation did not complete.",
-        hasPublishedResult,
       };
     default:
       return {
         health,
-        tone: "neutral",
         label: "Not checked yet",
         message: "Validation has not published a result for this vault.",
-        hasPublishedResult,
       };
   }
 }

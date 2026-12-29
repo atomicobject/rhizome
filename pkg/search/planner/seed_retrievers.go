@@ -3,8 +3,6 @@ package planner
 import (
 	"context"
 
-	vaultgraph "github.com/atomicobject/rhizome/pkg/graph"
-	"github.com/atomicobject/rhizome/pkg/markdownsyntax"
 	"github.com/atomicobject/rhizome/pkg/ontology/noderead"
 	"github.com/atomicobject/rhizome/pkg/search"
 	"github.com/atomicobject/rhizome/pkg/search/retrieval"
@@ -58,9 +56,6 @@ func (p *Planner) seedRetrievers(ctx context.Context, spec search.QuerySpec, opt
 			NoteReader:   graphNoteReader(p.Deps),
 			Store:        p.Deps.IntelStore,
 			SourcePolicy: opts.GraphSource,
-			Options: vaultgraph.GraphAnalysisOptions{
-				WikilinkOptions: markdownsyntax.WikilinkOptions{},
-			},
 		})
 	}
 	if explicitRefs && !constrainedFilters {

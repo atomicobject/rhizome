@@ -52,12 +52,7 @@ func discoverRecoverableRepairJournals(run writerContext, policy func(Manifest) 
 				}
 				return nil, fmt.Errorf("namespace transaction %s requires recovery by its namespace owner before source editing; preserve the evidence and review source recovery before writing", journal.Manifest.TransactionID)
 			}
-			if settled, settleErr := sourceIsSettled(dir, journal.Manifest); settleErr != nil {
-				if err := quarantineRepair(run, dir, settleErr); err != nil {
-					return nil, err
-				}
-				continue
-			} else if settled {
+			if sourceIsSettled(dir, journal.Manifest) {
 				if _, err := classifySourceSettlement(run, dir, journal.Manifest, nil, nil); err != nil {
 					return nil, err
 				}
@@ -84,7 +79,7 @@ func discoverRecoverableRepairJournals(run writerContext, policy func(Manifest) 
 				preflightErr = validateRepairJournalMetadata(journal.Directory)
 			case journal.State == repairJournalCommitted:
 				preflightErr = validateRepairArtifactOwnership(journal.Manifest)
-			case journal.State != repairJournalCommitted:
+			default:
 				_, preflightErr = preflightRepairRollback(run, journal.Manifest)
 			}
 			if journal.State == repairJournalPrepared && preflightErr != nil {

@@ -28,9 +28,6 @@ type indexDiagnosticOptions struct {
 // WHY: --timings is the stable diagnostic surface for indexing phase, queue,
 // provider, DB-write, graph, and maintenance bottlenecks; keep setup centralized.
 func withIndexTimings(ctx context.Context, out io.Writer, enabled bool, options ...indexDiagnosticOptions) (context.Context, func(error)) {
-	if ctx == nil {
-		ctx = context.Background()
-	}
 	parent := diagnostics.OperationFromContext(ctx)
 	opts := indexDiagnosticOptions{Trigger: "in-process"}
 	if len(options) > 0 {

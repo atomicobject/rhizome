@@ -13,14 +13,3 @@ func symbolRefKey(ref codeanchor.SymbolRef) string {
 	}
 	return key
 }
-
-func splitFQN(fqn string) (pkg string, name string) {
-	fqn = strings.TrimSpace(fqn)
-	if fqn == "" {
-		return "", ""
-	}
-	if dot := strings.LastIndex(fqn, "."); dot >= 0 {
-		return fqn[:dot], fqn[dot+1:]
-	}
-	return "", fqn
-}

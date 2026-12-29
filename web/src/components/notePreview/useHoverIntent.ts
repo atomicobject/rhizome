@@ -146,15 +146,13 @@ function createHoverIntentController({
 export function useHoverIntent(onEngagedChange?: (engaged: boolean, close: () => void) => void) {
   const [open, setOpen] = useState(false);
   const [fetchSequence, setFetchSequence] = useState(0);
-  const onEngagedChangeRef = useRef(onEngagedChange);
-  onEngagedChangeRef.current = onEngagedChange;
   const controller = useRef<HoverIntentController | null>(null);
 
   if (!controller.current) {
     controller.current = createHoverIntentController({
       onFetch: () => setFetchSequence((value) => value + 1),
       onOpenChange: setOpen,
-      onEngagedChange: (engaged, close) => onEngagedChangeRef.current?.(engaged, close),
+      onEngagedChange,
     });
   }
 

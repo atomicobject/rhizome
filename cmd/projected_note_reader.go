@@ -31,11 +31,7 @@ func newProjectedNoteReader(ctx context.Context, vaultDef obsidian.VaultDefiniti
 	if err != nil {
 		return nil, err
 	}
-	reader, err := newProjectedNoteReaderWithSource(ctx, vaultDef, indexer, &obsidian.Note{})
-	if err != nil {
-		return nil, err
-	}
-	return reader, nil
+	return newProjectedNoteReaderWithSource(ctx, vaultDef, indexer, &obsidian.Note{})
 }
 
 // newProjectedNoteReaderWithSource creates a command-scoped, in-memory view

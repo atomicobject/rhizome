@@ -214,7 +214,6 @@ export function BooleanEditableCell({
 export function ScalarEditableCell({
   row,
   field,
-  columnIndex,
   capability,
   edit,
   value,
@@ -226,7 +225,6 @@ export function ScalarEditableCell({
 }: {
   row: ViewTableRow;
   field: string;
-  columnIndex: number;
   capability: ViewFieldCapability;
   edit: NonNullable<ViewFieldCapability["edit"]>;
   value: JsonValue | undefined;
@@ -356,7 +354,7 @@ export function ScalarEditableCell({
         open();
       }}
     >
-      {renderReadOnlyCell(row, field, columnIndex, displayValue, capability)}
+      {renderReadOnlyCell(row, field, displayValue, capability)}
     </button>
   );
 }

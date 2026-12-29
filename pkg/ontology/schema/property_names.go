@@ -51,9 +51,6 @@ func DefaultPropertyName(fieldName string, propertyCase PropertyCase) string {
 		var b strings.Builder
 		b.WriteString(words[0])
 		for _, word := range words[1:] {
-			if word == "" {
-				continue
-			}
 			b.WriteString(strings.ToUpper(word[:1]))
 			b.WriteString(word[1:])
 		}
@@ -62,8 +59,6 @@ func DefaultPropertyName(fieldName string, propertyCase PropertyCase) string {
 		return strings.Join(splitPropertyWords(name), "_")
 	case PropertyCaseAsDefined:
 		return name
-	case PropertyCaseKebab:
-		fallthrough
 	default:
 		return strings.Join(splitPropertyWords(name), "-")
 	}

@@ -62,29 +62,9 @@ name: Alpha
 	require.NoError(t, err)
 	require.Empty(t, stderr)
 
-	var resp struct {
-		OK     bool `json:"ok"`
-		Checks []struct {
-			Name       string `json:"name"`
-			OK         bool   `json:"ok"`
-			IssueCount int    `json:"issueCount"`
-			Summary    string `json:"summary"`
-		} `json:"checks"`
-	}
-	require.NoError(t, json.Unmarshal([]byte(stdout), &resp))
+	resp := decodeAgentValidateOutput(t, stdout)
 	require.True(t, resp.OK, stdout)
-	var check struct {
-		Name       string `json:"name"`
-		OK         bool   `json:"ok"`
-		IssueCount int    `json:"issueCount"`
-		Summary    string `json:"summary"`
-	}
-	for _, candidate := range resp.Checks {
-		if candidate.Name == "companion-docs" {
-			check = candidate
-			break
-		}
-	}
+	check := resp.requireCheck(t, "companion-docs")
 	require.Equal(t, "companion-docs", check.Name)
 	require.True(t, check.OK)
 	require.Equal(t, 0, check.IssueCount)
@@ -111,41 +91,9 @@ name: Alpha
 	require.Error(t, err)
 	require.Empty(t, stderr)
 
-	var resp struct {
-		OK     bool `json:"ok"`
-		Checks []struct {
-			Name       string `json:"name"`
-			OK         bool   `json:"ok"`
-			IssueCount int    `json:"issueCount"`
-			Issues     []struct {
-				Code    string `json:"code"`
-				Path    string `json:"path"`
-				Source  string `json:"source"`
-				Target  string `json:"target"`
-				Message string `json:"message"`
-			} `json:"issues"`
-		} `json:"checks"`
-	}
-	require.NoError(t, json.Unmarshal([]byte(stdout), &resp))
+	resp := decodeAgentValidateOutput(t, stdout)
 	require.False(t, resp.OK)
-	var check struct {
-		Name       string `json:"name"`
-		OK         bool   `json:"ok"`
-		IssueCount int    `json:"issueCount"`
-		Issues     []struct {
-			Code    string `json:"code"`
-			Path    string `json:"path"`
-			Source  string `json:"source"`
-			Target  string `json:"target"`
-			Message string `json:"message"`
-		} `json:"issues"`
-	}
-	for _, candidate := range resp.Checks {
-		if candidate.Name == "companion-docs" {
-			check = candidate
-			break
-		}
-	}
+	check := resp.requireCheck(t, "companion-docs")
 	require.Equal(t, "companion-docs", check.Name)
 	require.False(t, check.OK)
 	require.Equal(t, 1, check.IssueCount)
@@ -167,9 +115,7 @@ type Spec @node(paths: ["notes/specs/*.md"], propertyCase: AS_DEFINED) {
 }
 `
 
-// aliasValidateJSON is the minimal shape we need to assert on the
-// agent-validate output for the aliases check.
-type aliasValidateJSON struct {
+type agentValidateJSON struct {
 	OK         bool `json:"ok"`
 	IssueCount int  `json:"issueCount"`
 	Outcomes   []struct {
@@ -184,54 +130,41 @@ type aliasValidateJSON struct {
 			Command  string `json:"command"`
 		} `json:"actions"`
 	} `json:"nextActions"`
-	Checks []struct {
-		Name       string `json:"name"`
-		OK         bool   `json:"ok"`
-		Skipped    bool   `json:"skipped"`
-		IssueCount int    `json:"issueCount"`
-		Summary    string `json:"summary"`
-		Issues     []struct {
-			Code    string `json:"code"`
-			Path    string `json:"path"`
-			Field   string `json:"field"`
-			Source  string `json:"source"`
-			Target  string `json:"target"`
-			Message string `json:"message"`
-		} `json:"issues"`
-	} `json:"checks"`
+	Checks []agentValidateCheck `json:"checks"`
 }
 
-func decodeAliasValidateOutput(t *testing.T, stdout string) aliasValidateJSON {
+type agentValidateCheck struct {
+	Name       string `json:"name"`
+	OK         bool   `json:"ok"`
+	Skipped    bool   `json:"skipped"`
+	IssueCount int    `json:"issueCount"`
+	Summary    string `json:"summary"`
+	Issues     []struct {
+		Code    string `json:"code"`
+		Path    string `json:"path"`
+		Field   string `json:"field"`
+		Source  string `json:"source"`
+		Target  string `json:"target"`
+		Message string `json:"message"`
+	} `json:"issues"`
+}
+
+func decodeAgentValidateOutput(t *testing.T, stdout string) agentValidateJSON {
 	t.Helper()
-	var resp aliasValidateJSON
+	var resp agentValidateJSON
 	require.NoError(t, json.Unmarshal([]byte(stdout), &resp))
 	return resp
 }
 
-func findAliasCheckResult(t *testing.T, resp aliasValidateJSON) aliasValidateJSON {
+func (resp agentValidateJSON) requireCheck(t *testing.T, name string) agentValidateCheck {
 	t.Helper()
-	for _, c := range resp.Checks {
-		if c.Name == "identifiers" {
-			resp.Checks = []struct {
-				Name       string `json:"name"`
-				OK         bool   `json:"ok"`
-				Skipped    bool   `json:"skipped"`
-				IssueCount int    `json:"issueCount"`
-				Summary    string `json:"summary"`
-				Issues     []struct {
-					Code    string `json:"code"`
-					Path    string `json:"path"`
-					Field   string `json:"field"`
-					Source  string `json:"source"`
-					Target  string `json:"target"`
-					Message string `json:"message"`
-				} `json:"issues"`
-			}{c}
-			return resp
+	for _, check := range resp.Checks {
+		if check.Name == name {
+			return check
 		}
 	}
-	t.Fatalf("identifiers check not found in response: %+v", resp.Checks)
-	return resp
+	t.Fatalf("%s check not found in response: %+v", name, resp.Checks)
+	return agentValidateCheck{}
 }
 
 // TestValidateAliasesCleanVault verifies that a spec note whose identifier is
@@ -256,13 +189,13 @@ aliases:
 	require.NoError(t, err)
 	require.Empty(t, stderr)
 
-	resp := decodeAliasValidateOutput(t, stdout)
+	resp := decodeAgentValidateOutput(t, stdout)
 	require.True(t, resp.OK, "expected ok, got: %s", stdout)
 	require.Equal(t, 0, resp.IssueCount)
-	resp = findAliasCheckResult(t, resp)
-	require.Equal(t, 0, resp.Checks[0].IssueCount)
-	require.False(t, resp.Checks[0].Skipped)
-	require.Contains(t, resp.Checks[0].Summary, "identifier nodes checked")
+	check := resp.requireCheck(t, "identifiers")
+	require.Equal(t, 0, check.IssueCount)
+	require.False(t, check.Skipped)
+	require.Contains(t, check.Summary, "identifier nodes checked")
 }
 
 // TestValidateAliasesFlagsMissingMirror verifies that a spec note that declares
@@ -285,7 +218,7 @@ specId: SPEC-002
 	require.Error(t, err)
 	require.Empty(t, stderr)
 
-	resp := decodeAliasValidateOutput(t, stdout)
+	resp := decodeAgentValidateOutput(t, stdout)
 	require.False(t, resp.OK)
 	require.GreaterOrEqual(t, resp.IssueCount, 1)
 	require.Contains(t, resp.NextActions.SafeAutoFixCommand, "rzm agent validate fix aliases --apply --vault "+vault.name)
@@ -296,8 +229,7 @@ specId: SPEC-002
 	require.Equal(t, "safe_auto_fix", resp.NextActions.Actions[0].Category)
 	require.Equal(t, resp.NextActions.SafeAutoFixCommand, resp.NextActions.Actions[0].Command)
 
-	resp = findAliasCheckResult(t, resp)
-	check := resp.Checks[0]
+	check := resp.requireCheck(t, "identifiers")
 	require.Equal(t, 1, check.IssueCount)
 	require.Len(t, check.Issues, 1)
 	issue := check.Issues[0]
@@ -340,10 +272,9 @@ aliases:
 	require.Error(t, err)
 	require.Empty(t, stderr)
 
-	resp := decodeAliasValidateOutput(t, stdout)
+	resp := decodeAgentValidateOutput(t, stdout)
 	require.False(t, resp.OK)
-	resp = findAliasCheckResult(t, resp)
-	check := resp.Checks[0]
+	check := resp.requireCheck(t, "identifiers")
 
 	var (
 		sawA bool
@@ -387,11 +318,11 @@ aliases:
 	require.Error(t, err)
 	require.Empty(t, stderr)
 
-	resp := decodeAliasValidateOutput(t, stdout)
+	resp := decodeAgentValidateOutput(t, stdout)
 	require.False(t, resp.OK)
-	resp = findAliasCheckResult(t, resp)
-	require.Equal(t, 1, resp.Checks[0].IssueCount)
-	require.Equal(t, "identifier_not_in_aliases", resp.Checks[0].Issues[0].Code)
+	check := resp.requireCheck(t, "identifiers")
+	require.Equal(t, 1, check.IssueCount)
+	require.Equal(t, "identifier_not_in_aliases", check.Issues[0].Code)
 }
 
 // TestValidateAliasesSkipsWithoutIdentifier verifies the identifiers check
@@ -417,7 +348,7 @@ name: Plain Spec
 	require.NoError(t, err)
 	require.Empty(t, stderr)
 
-	resp := decodeAliasValidateOutput(t, stdout)
+	resp := decodeAgentValidateOutput(t, stdout)
 	require.True(t, resp.OK)
 	require.Empty(t, resp.Checks)
 	require.Len(t, resp.Outcomes, 1)
@@ -494,7 +425,7 @@ specId: SPEC-002
 	require.NoError(t, err)
 	require.Empty(t, stderr)
 
-	resp := decodeAliasValidateOutput(t, stdout)
+	resp := decodeAgentValidateOutput(t, stdout)
 	require.True(t, resp.OK, "expected fix run to clear alias issues: %s", stdout)
 	require.Equal(t, 0, resp.IssueCount)
 
@@ -528,7 +459,7 @@ aliases:
 	require.NoError(t, err)
 	require.Empty(t, stderr)
 
-	resp := decodeAliasValidateOutput(t, stdout)
+	resp := decodeAgentValidateOutput(t, stdout)
 	require.True(t, resp.OK, "expected fix run to clear alias issues: %s", stdout)
 	require.Equal(t, 0, resp.IssueCount)
 

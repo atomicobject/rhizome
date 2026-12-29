@@ -419,17 +419,11 @@ func hasCodeFormMatch(matched map[string]struct{}) bool {
 func evidenceSnippet(evidence []search.Evidence) string {
 	var parts []string
 	for _, ev := range evidence {
-		if ev.Details == nil {
-			continue
-		}
 		for _, key := range []string{"snippet", "heading", "breadcrumb", "matched"} {
 			if value := strings.TrimSpace(ev.Details[key]); value != "" {
 				parts = append(parts, value)
 			}
 		}
-	}
-	if len(parts) == 0 {
-		return ""
 	}
 	return filepath.ToSlash(strings.Join(parts, " "))
 }
@@ -440,7 +434,7 @@ func trustworthyEvidenceSnippet(evidence []search.Evidence) string {
 		if ev.Details == nil || strings.EqualFold(strings.TrimSpace(ev.Details["pathOnly"]), "true") {
 			continue
 		}
-		if !sourceOwnedSnippetEvidence(ev) {
+		if !SourceOwnedSnippetEvidence(ev) {
 			continue
 		}
 		if value := strings.TrimSpace(ev.Details["snippet"]); value != "" {
@@ -450,7 +444,8 @@ func trustworthyEvidenceSnippet(evidence []search.Evidence) string {
 	return strings.Join(parts, " ")
 }
 
-func sourceOwnedSnippetEvidence(evidence search.Evidence) bool {
+// SourceOwnedSnippetEvidence reports whether the evidence type and producer identify a source-owned snippet.
+func SourceOwnedSnippetEvidence(evidence search.Evidence) bool {
 	switch strings.TrimSpace(evidence.Type) {
 	case "intel_fts_match", "intel_doc_match":
 		return strings.TrimSpace(evidence.Source) == "pkg/store"

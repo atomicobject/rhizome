@@ -3,7 +3,6 @@
 package integration
 
 import (
-	"path/filepath"
 	"testing"
 	"time"
 
@@ -15,10 +14,7 @@ import (
 func TestFixtureCleanupStopsDetachedStartupBeforeManifest(t *testing.T) {
 	t.Parallel()
 	vault := newRuntimeVault(t, "")
-	lockPath := filepath.Join(vault.root, ".rhizome", "index.lock")
-	release, acquired, err := indexlock.TryAcquire(lockPath)
-	require.NoError(t, err)
-	require.True(t, acquired)
+	lockPath, release := vault.holdIndexLock()
 	defer func() { _ = release() }()
 
 	started := vault.start(t, "serve", "--headless", "--open=false", "--port", "0")

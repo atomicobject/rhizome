@@ -130,15 +130,9 @@ func verifyPositiveLexicalMatches(
 }
 
 func selectRepresentativeProbeIndices(count int, chosenToken []string, docFreq map[string]int) []int {
-	if count == 0 {
-		return nil
-	}
 	seen := make(map[int]struct{}, 8)
 	out := make([]int, 0, 8)
 	add := func(idx int) {
-		if idx < 0 || idx >= count {
-			return
-		}
 		if _, ok := seen[idx]; ok {
 			return
 		}

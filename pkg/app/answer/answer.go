@@ -141,17 +141,13 @@ type FacetProof struct {
 }
 
 func Build(intent search.Intent, query string, targetStatus search.TargetStatus, warnings []search.Warning, inputs []Input) Response {
-	return build(intent, query, targetStatus, warnings, inputs, nil)
+	return BuildForFacets(intent, query, targetStatus, warnings, inputs, nil)
 }
 
 // BuildForFacets selects mandatory evidence against the exact requested facet
 // keys. Facet proof is supplied by the application assessment boundary; this
 // package remains a pure selector over those facts.
 func BuildForFacets(intent search.Intent, query string, targetStatus search.TargetStatus, warnings []search.Warning, inputs []Input, requiredFacetKeys []string) Response {
-	return build(intent, query, targetStatus, warnings, inputs, requiredFacetKeys)
-}
-
-func build(intent search.Intent, query string, targetStatus search.TargetStatus, warnings []search.Warning, inputs []Input, requiredFacetKeys []string) Response {
 	// Docs: [[search-answer-workflow#^spec-0034-us1-ac1]], [[unified-search-answer-architecture#^spec-0035-us2-ac1]], and [[answer-packet-diagnostics-contract#^spec-0050-us1-ac3]].
 	// IMPORTANT: this is pure answer shaping over already-ranked evidence; upstream callers own retrieval and ontology reads.
 	frame := queryframe.Extract(query)
@@ -517,9 +513,6 @@ func selectAssessedItems(intent search.Intent, frame queryframe.Frame, items []I
 		if leader >= 0 {
 			mustRead = append(mustRead, items[leader])
 			selected[itemKey(items[leader])] = struct{}{}
-			for proof := range selectionProofs(items[leader]) {
-				covered[proof] = struct{}{}
-			}
 		}
 	}
 
@@ -964,10 +957,6 @@ func buildCoverageForRoles(intent search.Intent, frame queryframe.Frame, items [
 		case "decision":
 			if !coverage.Decisions {
 				coverage.Missing = appendMissing(coverage.Missing, "decisions")
-			}
-		case "example":
-			if !coverage.Examples {
-				coverage.Missing = appendMissing(coverage.Missing, "examples")
 			}
 		}
 	}

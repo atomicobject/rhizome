@@ -124,11 +124,8 @@ func hookDelegateOutcome(cwd string) (target string, skip bool, reason string) {
 	if repoDelegationDisabledAtStartup {
 		return "", false, ""
 	}
-	// Preserve tests that stub hookDelegate directly.
-	if hookDelegate != nil {
-		if target := hookDelegate(cwd); target != "" {
-			return target, false, ""
-		}
+	if target := hookDelegate(cwd); target != "" {
+		return target, false, ""
 	}
 	exe, err := os.Executable()
 	if err != nil {
@@ -144,9 +141,6 @@ func hookDelegateOutcome(cwd string) (target string, skip bool, reason string) {
 }
 
 func hookDelegateTargetForProcess(cwd string) string {
-	if repoDelegationDisabledAtStartup {
-		return ""
-	}
 	exe, err := os.Executable()
 	if err != nil {
 		return ""
@@ -184,14 +178,10 @@ func hookDelegateTarget(cwd, exe string, store repositorytrust.Store) string {
 		return ""
 	}
 	switch plan.Authority {
-	case "local-override":
+	case "local-override", "development":
 		if plan.OverrideMissing {
 			return ""
 		}
-		if info, err := os.Stat(target); err != nil || info.IsDir() {
-			return ""
-		}
-	case "development":
 		if info, err := os.Stat(target); err != nil || info.IsDir() {
 			return ""
 		}

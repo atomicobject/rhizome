@@ -123,10 +123,7 @@ func (op reorderCollectionOp) apply(state *documentState) error {
 	}
 	ordered := make([]CollectionItem, 0, len(op.OrderedFragments))
 	for _, fragment := range op.OrderedFragments {
-		item, ok := itemByFragment[strings.TrimSpace(strings.TrimPrefix(fragment, "#"))]
-		if !ok {
-			return fmt.Errorf("%w: collection %s is missing %s", errCollectionDrift, op.Field, fragment)
-		}
+		item := itemByFragment[strings.TrimSpace(strings.TrimPrefix(fragment, "#"))]
 		ordered = append(ordered, item)
 	}
 	if !collection.Range.Valid(len(snapshot.Content)) || collection.Range.Len() == 0 {
@@ -137,10 +134,7 @@ func (op reorderCollectionOp) apply(state *documentState) error {
 	nextStart := collection.Range.Start
 	for _, item := range ordered {
 		key := strings.TrimSpace(strings.TrimPrefix(item.Ref.Fragment, "#"))
-		block, ok := blockByFragment[key]
-		if !ok {
-			return fmt.Errorf("%w: invalid member span for %s", errCollectionDrift, item.Ref.String())
-		}
+		block := blockByFragment[key]
 		moved = append(moved, movedSpan{oldRange: rangeByFragment[key], newStart: nextStart})
 		nextStart += len(block)
 		b.WriteString(block)

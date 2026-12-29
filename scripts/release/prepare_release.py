@@ -8,13 +8,12 @@ from dataclasses import asdict, replace
 from datetime import datetime, timezone
 import json
 from pathlib import Path
-import re
 import shutil
 import subprocess
 import sys
 
 from collect_evidence import collect_release_evidence
-from evidence import GhGitHubClient
+from evidence import client_for_remote
 from notes import GenerationError, build_generation_packets
 from release_types import canonical_json
 from release_actions import (
@@ -151,8 +150,7 @@ def _github_client(root: Path):
     if shutil.which("gh") is None:
         return None
     remote = _git(root, "remote", "get-url", "origin").strip()
-    match = re.search(r"(?:github\.com[:/])([^/]+/[^/]+?)(?:\.git)?$", remote)
-    return GhGitHubClient(match.group(1)) if match else None
+    return client_for_remote(remote)
 
 
 def collect_evidence(root: Path, output: Path | None = None) -> dict:

@@ -2,24 +2,14 @@ package schema
 
 import (
 	"github.com/stretchr/testify/require"
-	"os"
-	"path/filepath"
 	"strings"
 	"testing"
 )
 
 const recordTestSource = `@source(shape: RECORD, paths: ["model/*.native"], select: "rows", key: {field: "id"}, title: ["name", "$key"], space: "test", logicalKind: "row")`
 
-func recordSchema(t *testing.T, sdl string) (*Schema, error) {
-	t.Helper()
-	root := t.TempDir()
-	dir := filepath.Join(root, ".rhizome/ontology")
-	require.NoError(t, os.MkdirAll(dir, 0755))
-	require.NoError(t, os.WriteFile(filepath.Join(dir, "schema.graphql"), []byte(sdl), 0644))
-	return LoadSchema(root)
-}
 func TestRecordBindingsCompileWithoutMarkdownInheritance(t *testing.T) {
-	schema, err := recordSchema(t, `type Row @node(locator: EMBEDDED) `+recordTestSource+` {
+	schema, err := loadSDL(t, `type Row @node(locator: EMBEDDED) `+recordTestSource+` {
   id: ID @field(path: "id")
   group: String @field(path: "group", fallback: MAPPING_KEY)
   refs: [Row!] @field(path: "refs") @references(to: ["Row"], mode: STRICT, values: BY_SHAPE, edge: {name: "uses"})
@@ -34,7 +24,7 @@ func TestRecordBindingsCompileWithoutMarkdownInheritance(t *testing.T) {
 	require.Equal(t, "BY_SHAPE", row.ByName["refs"].Record.References.Values)
 	require.Equal(t, "uses", row.ByName["refs"].Record.References.Edge.Name)
 	require.Nil(t, row.ByName["level"])
-	positional, err := recordSchema(t, `type Row @node(locator: EMBEDDED) `+strings.Replace(recordTestSource, `key: {field: "id"}`, `key: null`, 1)+` { id: ID @field(path: "id") }`)
+	positional, err := loadSDL(t, `type Row @node(locator: EMBEDDED) `+strings.Replace(recordTestSource, `key: {field: "id"}`, `key: null`, 1)+` { id: ID @field(path: "id") }`)
 	require.NoError(t, err)
 	require.True(t, positional.Types["Row"].Record.Key.Positional)
 }
@@ -69,11 +59,11 @@ func TestRecordBindingCompileErrorMatrix(t *testing.T) {
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			_, err := recordSchema(t, `type Row @node(locator: EMBEDDED) `+tt.source+` { `+tt.field+` }`)
+			_, err := loadSDL(t, `type Row @node(locator: EMBEDDED) `+tt.source+` { `+tt.field+` }`)
 			require.Error(t, err)
 		})
 	}
-	_, err := recordSchema(t, `type Row implements Section @node(locator: EMBEDDED) `+source+` { value: String @field(path: "id") }`)
+	_, err := loadSDL(t, `type Row implements Section @node(locator: EMBEDDED) `+source+` { value: String @field(path: "id") }`)
 	require.ErrorContains(t, err, "RECORD cannot implement Section")
 }
 func TestRecordSelectorAndTemplateGrammar(t *testing.T) {

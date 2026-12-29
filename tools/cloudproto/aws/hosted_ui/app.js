@@ -663,12 +663,7 @@
       return;
     }
 
-    const items = Array.isArray(res.data.results)
-      ? res.data.results
-      : (Array.isArray(res.data.handles) ? res.data.handles : []).map((h) => ({
-          handle: h,
-          stableHandle: stableHandleFor(h),
-        }));
+    const items = Array.isArray(res.data.results) ? res.data.results : [];
 
     state.results = items;
     if (state.selectedStableHandle) {

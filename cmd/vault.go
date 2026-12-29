@@ -8,7 +8,3 @@ func (commandOptions *vaultInvocationOptions) makeVaultCmd() *cobra.Command {
 		Short: "Manage vault selection and paths",
 	}
 }
-
-func (commandOptions *vaultInvocationOptions) registerVaultCommands(rootCmd, vaultCmd *cobra.Command) {
-	rootCmd.AddCommand(vaultCmd)
-}

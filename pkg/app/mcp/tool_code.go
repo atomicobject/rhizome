@@ -92,7 +92,7 @@ func CodeReferencesTool(config Config) func(context.Context, mcp.CallToolRequest
 			}
 			return respondJSON(resp, "marshal code_references failed")
 		}
-		anchor := codePayloadToAnchor(*base.Definition)
+		definition := base.Definition
 		includeDefinitions := boolArg(args, "includeDefinitions", true)
 		includeCallers := boolArg(args, "includeCallers", true)
 		includeCallees := boolArg(args, "includeCallees", true)
@@ -102,21 +102,21 @@ func CodeReferencesTool(config Config) func(context.Context, mcp.CallToolRequest
 			Confidence:   "high",
 			Coverage:     "indexed code anchors and calls edges",
 			EvidenceKind: "exact_code",
-			NextQueries:  defaultCodeNextQueries(anchor.FQN),
+			NextQueries:  defaultCodeNextQueries(definition.FQN),
 		}
 		if includeDefinitions {
 			resp.Definition = base.Definition
 			resp.Definitions = []CodeSymbolPayload{*base.Definition}
 		}
 		if includeCallers {
-			callers, err := store.CodeCallers(ctx, anchor.Lang, anchor.FQN, limit)
+			callers, err := store.CodeCallers(ctx, codeanchor.Lang(definition.Language), definition.FQN, limit)
 			if err != nil {
 				return mcp.NewToolResultError(fmt.Sprintf("callers lookup failed: %v", err)), nil
 			}
 			resp.Callers = codePayloads(config, callers, 0, 0)
 		}
 		if includeCallees {
-			callees, err := store.CodeCallees(ctx, anchor.Lang, anchor.FQN, limit)
+			callees, err := store.CodeCallees(ctx, codeanchor.Lang(definition.Language), definition.FQN, limit)
 			if err != nil {
 				return mcp.NewToolResultError(fmt.Sprintf("callees lookup failed: %v", err)), nil
 			}
@@ -172,19 +172,19 @@ func CodeSymbolContextTool(config Config) func(context.Context, mcp.CallToolRequ
 		if base.Status != "resolved" || base.Definition == nil {
 			return respondJSON(resp, "marshal code_symbol_context failed")
 		}
-		anchor := codePayloadToAnchor(*base.Definition)
-		callers, err := store.CodeCallers(ctx, anchor.Lang, anchor.FQN, 8)
+		definition := base.Definition
+		callers, err := store.CodeCallers(ctx, codeanchor.Lang(definition.Language), definition.FQN, 8)
 		if err != nil {
 			return mcp.NewToolResultError(fmt.Sprintf("callers lookup failed: %v", err)), nil
 		}
-		callees, err := store.CodeCallees(ctx, anchor.Lang, anchor.FQN, 8)
+		callees, err := store.CodeCallees(ctx, codeanchor.Lang(definition.Language), definition.FQN, 8)
 		if err != nil {
 			return mcp.NewToolResultError(fmt.Sprintf("callees lookup failed: %v", err)), nil
 		}
 		resp.Callers = codePayloads(config, callers, 0, 0)
 		resp.Callees = codePayloads(config, callees, 0, 0)
 		if boolArg(args, "includeTests", true) {
-			resp.Tests = findTestSnippets(config, firstNonEmpty(anchor.Symbol, anchor.FQN), 5, 12000)
+			resp.Tests = findTestSnippets(config, firstNonEmpty(definition.Symbol, definition.FQN), 5, 12000)
 		}
 		resp.Text = contextpack.TrimToBudget(renderCodeSymbolContext(resp), budget/2)
 		if resp.Text != renderCodeSymbolContext(resp) {
@@ -299,21 +299,6 @@ func codePayloads(config Config, anchors []codeanchor.IntelAnchor, contextLines,
 		out = append(out, payload)
 	}
 	return out
-}
-
-func codePayloadToAnchor(payload CodeSymbolPayload) codeanchor.IntelAnchor {
-	return codeanchor.IntelAnchor{
-		AnchorID:   payload.AnchorID,
-		Lang:       codeanchor.Lang(payload.Language),
-		Kind:       payload.Kind,
-		Path:       payload.Path,
-		Symbol:     payload.Symbol,
-		FQN:        payload.FQN,
-		Signature:  payload.Signature,
-		DocComment: payload.DocComment,
-		StartLine:  payload.StartLine,
-		EndLine:    payload.EndLine,
-	}
 }
 
 func defaultCodeNextQueries(symbol string) []string {

@@ -15,25 +15,22 @@ const LEGACY: &str = "folders.json";
 const SESSION: &str = "session.json";
 const PREFERENCES: &str = "preferences.json";
 
-#[derive(Clone, Debug, Deserialize, Serialize)]
+#[derive(Clone, Debug, Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct Folder {
     pub id: String,
     pub path: String,
     pub name: String,
-    #[serde(skip_serializing_if = "Option::is_none")]
     pub executable: Option<String>,
-    #[serde(skip_serializing_if = "Option::is_none")]
     pub last_opened: Option<u64>,
 }
 
 /// The version 1 folder library, read only for migration.
-#[derive(Clone, Debug, Default, Deserialize, Serialize)]
+#[derive(Clone, Debug, Default, Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct Registry {
     pub version: u8,
     pub folders: Vec<Folder>,
-    #[serde(skip_serializing_if = "Option::is_none")]
     pub global_executable: Option<String>,
 }
 

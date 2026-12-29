@@ -117,11 +117,10 @@ type NoteSyncer struct {
 	// for ontology-unavailable indexing paths.
 	RawEligibility RawNoteEmbeddingEligibilitySource
 
-	setupMu                sync.Mutex
-	schemaReady            bool
-	metaDimsKnown          bool
-	freshnessMu            sync.Mutex
-	pendingSourceHighWater time.Time
+	setupMu       sync.Mutex
+	schemaReady   bool
+	metaDimsKnown bool
+	syncFreshness
 }
 
 const (

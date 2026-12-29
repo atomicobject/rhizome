@@ -209,29 +209,7 @@ func (p *progressBar) SetLabelAndUpdate(label string, done, total int) {
 }
 
 func (p *progressBar) Update(done, total int) {
-	p.mu.Lock()
-	defer p.mu.Unlock()
-
-	if total < 0 {
-		total = 0
-	}
-	if done < 0 {
-		done = 0
-	} else if total > 0 && done > total {
-		done = total
-	}
-	p.lastDone = done
-	p.lastTotal = total
-
-	if !p.tty {
-		p.updateNonTTY(done, total)
-		return
-	}
-	if !p.shouldRenderTTY(done, total) {
-		return
-	}
-
-	p.renderLocked()
+	p.SetLabelAndUpdate("", done, total)
 }
 
 func (p *progressBar) Close() {
@@ -327,27 +305,16 @@ func (p *progressBar) renderLineLocked() string {
 		suffix = fmt.Sprintf(" %d/%d %3d%%", p.lastDone, p.lastTotal, percent)
 	}
 	barWidth := p.renderWidth(len(suffix))
-	filled := barWidth * p.lastDone / p.lastTotal
-	if filled > barWidth {
-		filled = barWidth
-	}
-	empty := barWidth - filled
-
 	var bar strings.Builder
-	switch {
-	case barWidth <= 0:
-	case p.lastDone >= p.lastTotal:
+	if p.lastDone >= p.lastTotal {
 		bar.WriteString(strings.Repeat("=", barWidth))
-	default:
+	} else {
+		filled := barWidth * p.lastDone / p.lastTotal
 		if filled > 0 {
 			bar.WriteString(strings.Repeat("=", filled))
 		}
-		if empty > 0 {
-			bar.WriteString(">")
-			if empty > 1 {
-				bar.WriteString(strings.Repeat(" ", empty-1))
-			}
-		}
+		bar.WriteString(">")
+		bar.WriteString(strings.Repeat(" ", barWidth-filled-1))
 	}
 	return fmt.Sprintf("\r%s [%s]%s", p.label, bar.String(), suffix)
 }
@@ -363,26 +330,14 @@ func shouldSuppressProgressLogLine(line string) bool {
 	}
 	// Use Contains so patterns match even when the log timestamp prefix is present
 	// (e.g. "2026/04/07 11:20:58 [index] ..." still contains "[index] ").
-	switch {
-	case strings.Contains(line, "[csharp index]"):
-		return true
-	case strings.Contains(line, "RebuildCallEdgesForPaths: "):
-		return true
-	case strings.Contains(line, "RebuildAllCallEdges: "):
-		return true
-	case strings.Contains(line, "[index] ") && strings.Contains(line, " writes="):
-		return true
-	case strings.Contains(line, "watcher: computing embeddings"):
-		return true
-	case strings.Contains(line, "watcher: embeddings complete"):
-		return true
-	case strings.Contains(line, "watcher: detected change"):
-		return true
-	case strings.Contains(line, "codeanchor: watcher ready"):
-		return true
-	default:
-		return false
-	}
+	return strings.Contains(line, "[csharp index]") ||
+		strings.Contains(line, "RebuildCallEdgesForPaths: ") ||
+		strings.Contains(line, "RebuildAllCallEdges: ") ||
+		(strings.Contains(line, "[index] ") && strings.Contains(line, " writes=")) ||
+		strings.Contains(line, "watcher: computing embeddings") ||
+		strings.Contains(line, "watcher: embeddings complete") ||
+		strings.Contains(line, "watcher: detected change") ||
+		strings.Contains(line, "codeanchor: watcher ready")
 }
 
 func (w *progressLogFilterWriter) Write(p []byte) (int, error) {

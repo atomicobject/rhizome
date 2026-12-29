@@ -134,11 +134,7 @@ func PlanIdentifierFieldRewrites(input IdentifierFieldRewriteInput) IdentifierFi
 			continue
 		}
 		rewrite := mapped[0]
-		replacement, ok := inboundReplacement(occurrence, rewrite)
-		if !ok {
-			diagnostics = append(diagnostics, occurrenceDiagnostic(IdentifierRewriteDiagnosticInvalidInput, occurrence, "structured value does not match its resolved old identity"))
-			continue
-		}
+		replacement, _ := inboundReplacement(occurrence, rewrite)
 		if replacement != occurrence.Value {
 			edits = append(edits, replacementEdit(occurrence, rewrite, replacement))
 		}

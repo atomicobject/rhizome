@@ -45,11 +45,8 @@ func (w *Writer) PrepareNamespace(request NamespaceRequest) (*Transaction, error
 		purpose.Git.Candidate = GitArtifact{Path: candidate, Hash: Hash(input.Candidate.Content), Mode: RepairModeBits(input.Candidate.Mode)}
 		purpose.GitMoves = append([]Rename(nil), input.Moves...)
 	}
-	receipt := filepath.Join(w.run.VaultPath, repairCompletionDirectory, strings.TrimPrefix(Hash([]byte(request.TransactionID)), "sha256:")+".json")
-	rel, err := filepath.Rel(w.run.VaultPath, receipt)
-	if err != nil {
-		return nil, err
-	}
+	rel := filepath.Join(repairCompletionDirectory, strings.TrimPrefix(Hash([]byte(request.TransactionID)), "sha256:")+".json")
+	receipt := filepath.Join(w.run.VaultPath, rel)
 	outcome := struct {
 		Decision        string          `json:"decision"`
 		TransactionID   string          `json:"transactionId,omitempty"`

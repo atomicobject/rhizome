@@ -11,6 +11,7 @@ import (
 	"fmt"
 	"io"
 	"io/fs"
+	"maps"
 	"math"
 	"os"
 	"path"
@@ -130,7 +131,7 @@ func Parse(rel string, data []byte) (Action, []string) {
 	if a.Inputs == nil {
 		a.Inputs = map[string]Input{}
 	}
-	for _, input := range sortedKeys(a.Inputs) {
+	for _, input := range slices.Sorted(maps.Keys(a.Inputs)) {
 		spec := a.Inputs[input]
 		if !inputNamePattern.MatchString(input) {
 			problems = append(problems, fmt.Sprintf("input %q must be lowercase words joined by hyphens", input))
@@ -244,7 +245,7 @@ func MissingPaths(repoRoot string, a Action) []string {
 // kind, missing required inputs, and values outside an enum. Values are
 // JSON-decoded: strings, float64 or int numbers, bools, and lists of strings.
 func (a Action) CheckInput(input map[string]any) error {
-	for _, name := range sortedKeys(input) {
+	for _, name := range slices.Sorted(maps.Keys(input)) {
 		spec, ok := a.Inputs[name]
 		if !ok {
 			return fmt.Errorf("%w: %s declares no input %q", ErrInvalidInput, a.ID, name)
@@ -253,7 +254,7 @@ func (a Action) CheckInput(input map[string]any) error {
 			return fmt.Errorf("%w: input %q %v", ErrInvalidInput, name, err)
 		}
 	}
-	for _, name := range sortedKeys(a.Inputs) {
+	for _, name := range slices.Sorted(maps.Keys(a.Inputs)) {
 		if _, ok := input[name]; a.Inputs[name].Required && !ok {
 			return fmt.Errorf("%w: input %q is required", ErrInvalidInput, name)
 		}
@@ -314,13 +315,4 @@ func (spec Input) check(value any) error {
 		return nil
 	}
 	return fmt.Errorf("has unknown kind %q", spec.Kind)
-}
-
-func sortedKeys[V any](m map[string]V) []string {
-	keys := make([]string, 0, len(m))
-	for k := range m {
-		keys = append(keys, k)
-	}
-	sort.Strings(keys)
-	return keys
 }

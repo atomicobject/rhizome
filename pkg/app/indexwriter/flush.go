@@ -11,25 +11,19 @@ import (
 	"github.com/atomicobject/rhizome/pkg/indexingperf"
 )
 
-func (q *Writer) flushCodeChunkBatch(ctx context.Context, jobs []codeindex.ItemChunksUpsert) error {
-	if len(jobs) == 0 {
-		return nil
-	}
-	rows := 0
+func (q *Writer) flushCodeChunkBatch(ctx context.Context, batch *queueBatch[codeindex.ItemChunksUpsert]) error {
+	chunkRows := 0
 	bytes := 0
-	for _, job := range jobs {
-		rows += len(job.Chunks)
+	for _, job := range batch.items {
+		chunkRows += len(job.Chunks)
 		bytes += estimateCodeChunkWrite(job.Chunks, job.Texts, job.Embeddings)
 	}
-	return q.flush(ctx, rows, bytes, func(ctx context.Context) error {
-		return q.handlers.ApplyCodeItemChunkBatch(ctx, jobs)
+	return q.flush(ctx, chunkRows, bytes, func(ctx context.Context) error {
+		return q.handlers.ApplyCodeItemChunkBatch(ctx, batch.items)
 	})
 }
 
 func (q *Writer) flushNoteMetaBatch(ctx context.Context, batch *queueBatch[embeddings.NoteFileInfo]) error {
-	if batch == nil || len(batch.items) == 0 {
-		return nil
-	}
 	indexingperf.AddCount(ctx, indexingperf.NoteplanWritebackMetaFlushCount, 1)
 	indexingperf.ObserveSample(ctx, indexingperf.NoteplanWritebackMetaBatchRows, int64(batch.rows))
 	indexingperf.ObserveSample(ctx, indexingperf.NoteplanWritebackMetaBatchBytes, int64(batch.bytes))
@@ -43,12 +37,6 @@ func (q *Writer) flushNoteMetaBatch(ctx context.Context, batch *queueBatch[embed
 }
 
 func (q *Writer) flushNoteMetadataDeltas(ctx context.Context, batch *queueBatch[noteMetadataDeltaWrite]) error {
-	if batch == nil || len(batch.items) == 0 {
-		return nil
-	}
-	if q.handlers.ApplyNoteMetadataDelta == nil {
-		return fmt.Errorf("note metadata delta queue not initialized")
-	}
 	indexingperf.AddCount(ctx, noteMetadataFlushCountName, 1)
 	indexingperf.ObserveSample(ctx, noteMetadataBatchRowsName, int64(batch.rows))
 	indexingperf.ObserveSample(ctx, noteMetadataBatchBytesName, int64(batch.bytes))
@@ -58,7 +46,6 @@ func (q *Writer) flushNoteMetadataDeltas(ctx context.Context, batch *queueBatch[
 		indexingperf.SetGauge(ctx, noteMetadataQueueDepthName, 0)
 	}()
 	for _, item := range batch.items {
-		item := item
 		if err := q.flush(ctx, noteMetadataDeltaRows(item.delta), estimateNoteMetadataDelta(item.delta), func(ctx context.Context) error {
 			return q.handlers.ApplyNoteMetadataDelta(ctx, item.delta)
 		}); err != nil {
@@ -68,26 +55,17 @@ func (q *Writer) flushNoteMetadataDeltas(ctx context.Context, batch *queueBatch[
 	return nil
 }
 
-func (q *Writer) flushNoteChunkSyncBatch(ctx context.Context, items []embeddings.NoteChunkSync) error {
-	if len(items) == 0 {
-		return nil
-	}
-	rows := 0
-	bytes := 0
-	for _, item := range items {
-		rows += noteChunkSyncRows(item)
-		bytes += estimateNoteChunkSyncWrite(item)
-	}
+func (q *Writer) flushNoteChunkSyncBatch(ctx context.Context, batch *queueBatch[embeddings.NoteChunkSync]) error {
 	indexingperf.AddCount(ctx, indexingperf.NoteembedWritebackChunkFlushCount, 1)
-	indexingperf.ObserveSample(ctx, indexingperf.NoteembedWritebackChunkBatchRows, int64(rows))
-	indexingperf.ObserveSample(ctx, indexingperf.NoteembedWritebackChunkBatchBytes, int64(bytes))
+	indexingperf.ObserveSample(ctx, indexingperf.NoteembedWritebackChunkBatchRows, int64(batch.rows))
+	indexingperf.ObserveSample(ctx, indexingperf.NoteembedWritebackChunkBatchBytes, int64(batch.bytes))
 	started := time.Now()
 	defer func() {
 		indexingperf.ObserveLatency(ctx, indexingperf.NoteembedWritebackChunkFlush, time.Since(started))
 		indexingperf.SetGauge(ctx, indexingperf.NoteembedWritebackChunkQueueDepth, 0)
 	}()
-	return q.flush(ctx, rows, bytes, func(ctx context.Context) error {
-		return q.handlers.ApplyNoteChunkSyncBatch(ctx, items)
+	return q.flush(ctx, batch.rows, batch.bytes, func(ctx context.Context) error {
+		return q.handlers.ApplyNoteChunkSyncBatch(ctx, batch.items)
 	})
 }
 
@@ -104,13 +82,6 @@ func (q *Writer) applyCodeIndexBatch(ctx context.Context, batch []codeanchor.Cod
 		afterStarted := time.Now()
 		err := fn(ctx, batch)
 		indexingperf.ObserveLatency(ctx, indexingperf.CodepersistWriterAfter, time.Since(afterStarted))
-		return err
-	}
-	return nil
-}
-
-func (q *Writer) applyNoteIndexBatch(ctx context.Context, batch []codeanchor.NoteIndexWork) error {
-	if err := q.handlers.ApplyNoteIndexBatch(ctx, batch); err != nil {
 		return err
 	}
 	return nil
@@ -141,9 +112,6 @@ func (q *Writer) flush(ctx context.Context, rows, bytes int, apply func(context.
 }
 
 func (q *Writer) flushIntelChunkBatch(ctx context.Context, batch *intelChunkBatch) error {
-	if batch == nil || batch.rows == 0 {
-		return nil
-	}
 	owners := append([]string(nil), batch.ownerIDs...)
 	chunks := append([]codeanchor.IntelChunk(nil), batch.chunks...)
 	family := batch.family
@@ -162,17 +130,11 @@ func (q *Writer) flushIntelChunkBatch(ctx context.Context, batch *intelChunkBatc
 }
 
 func (q *Writer) flushOntologyNodeWrites(ctx context.Context, batch *queueBatch[ontologyNodeWrite]) error {
-	if batch == nil || batch.rows == 0 {
-		return nil
-	}
 	writes := append([]ontologyNodeWrite(nil), batch.items...)
 	return q.flush(ctx, batch.rows, batch.bytes, func(ctx context.Context) error {
 		for _, write := range writes {
 			if err := ctx.Err(); err != nil {
 				return err
-			}
-			if q.handlers.ApplyOntologyNodeReadModel == nil {
-				return fmt.Errorf("ontology node queue not initialized")
 			}
 			if err := q.handlers.ApplyOntologyNodeReadModel(ctx, write.model); err != nil {
 				return err
@@ -183,14 +145,8 @@ func (q *Writer) flushOntologyNodeWrites(ctx context.Context, batch *queueBatch[
 }
 
 func (q *Writer) flushValidationState(ctx context.Context, batch *queueBatch[ValidationStateWrite]) error {
-	if batch == nil || batch.rows == 0 {
-		return nil
-	}
 	writes := append([]ValidationStateWrite(nil), batch.items...)
 	return q.flush(ctx, batch.rows, batch.bytes, func(ctx context.Context) error {
-		if q.handlers.ApplyValidationState == nil {
-			return fmt.Errorf("validation state queue not initialized")
-		}
 		for _, write := range writes {
 			if err := ctx.Err(); err != nil {
 				return err

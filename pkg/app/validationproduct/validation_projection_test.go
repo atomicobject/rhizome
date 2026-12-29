@@ -12,9 +12,7 @@ import (
 	"time"
 
 	"github.com/atomicobject/rhizome/internal/testkit"
-	codeanchor "github.com/atomicobject/rhizome/pkg/anchors"
 	"github.com/atomicobject/rhizome/pkg/app/indexwriter"
-	"github.com/atomicobject/rhizome/pkg/embeddings"
 	"github.com/atomicobject/rhizome/pkg/indexingperf"
 	"github.com/atomicobject/rhizome/pkg/ontology"
 	"github.com/atomicobject/rhizome/pkg/paths"
@@ -210,39 +208,10 @@ func TestRefreshValidationProjectionInvalidSchemaPreservesOntologySnapshotAndSem
 	}
 	first, err := RefreshValidationProjection(ctx, request)
 	require.NoError(t, err)
-	nodes, err := first.Runtime.Store.OntologyNodesByPaths(ctx, []string{"notes/one.md"})
+	nodeID, chunkID := seedValidationProjectionOntologySemanticRows(t, first)
+	_, err = first.Runtime.Store.DB().ExecContext(ctx, `UPDATE intel_chunks SET start_byte = 0, end_byte = 8 WHERE chunk_id = ?`, chunkID)
 	require.NoError(t, err)
-	require.NotEmpty(t, nodes)
-	node := nodes[0]
-	require.NoError(t, first.Runtime.Store.ReplaceIntelChunks(ctx, []string{node.NodeID}, []codeanchor.IntelChunk{{
-		ChunkID:     "validation-schema-invalid-chunk",
-		OwnerID:     node.NodeID,
-		OwnerType:   "ontology_node",
-		Ord:         0,
-		Granularity: "node_body",
-		ContentHash: "validation-schema-invalid-content",
-		StartByte:   0,
-		EndByte:     8,
-		UpdatedAt:   11,
-	}}))
-	require.NoError(t, first.Runtime.Store.UpsertEmbeddings(ctx, map[string]embeddings.Embedding{
-		"validation-schema-invalid-chunk": {1, 0, 0},
-	}))
-	require.NoError(t, first.Runtime.Store.UpsertOntologyNodeEmbeddingStates(ctx, []codeanchor.IntelOntologyNodeEmbeddingState{{
-		ChunkID:                  "validation-schema-invalid-chunk",
-		NodeID:                   node.NodeID,
-		NotePath:                 node.NotePath,
-		TypeName:                 node.TypeName,
-		NodeKind:                 node.NodeKind,
-		EmbeddingSchemaSignature: "validation-schema-signature",
-		NodeStructureFingerprint: node.StructuralFingerprint,
-		SourceContentHash:        "validation-source-hash",
-		ChunkTextHash:            "validation-schema-invalid-content",
-		ChunkGranularity:         "node_body",
-		Provider:                 "test",
-		Model:                    "deterministic",
-		UpdatedAt:                12,
-	}}))
+	assertValidationProjectionOntologySemanticRows(t, first, nodeID, chunkID)
 	tables := []string{
 		"ontology_note_assessments",
 		"ontology_note_state",
@@ -872,6 +841,11 @@ func TestRefreshValidationProjectionStaleMetadataBootstrapConvergesOntologyBeyon
 
 func writeValidationProjectionVault(t *testing.T) string {
 	t.Helper()
+	return writeProjectionVaultWithBody(t, "# One\n^OneBlock\n")
+}
+
+func writeProjectionVaultWithBody(t *testing.T, body string) string {
+	t.Helper()
 	root := t.TempDir()
 	require.NoError(t, os.MkdirAll(filepath.Join(root, ".rhizome", "ontology"), 0o755))
 	require.NoError(t, os.MkdirAll(filepath.Join(root, "notes"), 0o755))
@@ -880,7 +854,7 @@ type ExampleNote @node(paths: ["notes/*.md"]) {
   name: String!
 }
 `), 0o644))
-	require.NoError(t, os.WriteFile(filepath.Join(root, "notes", "one.md"), []byte("---\ntype: ExampleNote\nname: One\n---\n# One\n^OneBlock\n"), 0o644))
+	require.NoError(t, os.WriteFile(filepath.Join(root, "notes", "one.md"), []byte("---\ntype: ExampleNote\nname: One\n---\n"+body), 0o644))
 	return root
 }
 
@@ -896,31 +870,40 @@ func requireValidationProjectionIssue(t *testing.T, result *ValidationProjection
 	require.Failf(t, "missing validation projection issue", "path=%s code=%s issues=%v", notePath, code, result.Runtime.Issues)
 }
 
+func scanValidationProjectionRows(t *testing.T, result *ValidationProjectionResult, query string) []string {
+	t.Helper()
+	var snapshot []string
+	rows, err := result.Runtime.Store.DB().QueryContext(context.Background(), query)
+	require.NoError(t, err)
+	columns, err := rows.Columns()
+	require.NoError(t, err)
+	for rows.Next() {
+		values := make([]any, len(columns))
+		dest := make([]any, len(columns))
+		for i := range values {
+			dest[i] = &values[i]
+		}
+		require.NoError(t, rows.Scan(dest...))
+		for i, value := range values {
+			if bytes, ok := value.([]byte); ok {
+				values[i] = string(bytes)
+			}
+		}
+		snapshot = append(snapshot, fmt.Sprint(values...))
+	}
+	require.NoError(t, rows.Err())
+	require.NoError(t, rows.Close())
+	return snapshot
+}
+
 func snapshotValidationProjectionTables(t *testing.T, result *ValidationProjectionResult, tables []string) map[string][]string {
 	t.Helper()
 	out := make(map[string][]string, len(tables))
 	for _, table := range tables {
-		rows, err := result.Runtime.Store.DB().QueryContext(context.Background(), "SELECT * FROM "+table)
-		require.NoError(t, err)
-		columns, err := rows.Columns()
-		require.NoError(t, err)
-		for rows.Next() {
-			values := make([]any, len(columns))
-			dest := make([]any, len(columns))
-			for i := range values {
-				dest[i] = &values[i]
-			}
-			require.NoError(t, rows.Scan(dest...))
-			for i, value := range values {
-				if bytes, ok := value.([]byte); ok {
-					values[i] = string(bytes)
-				}
-			}
-			out[table] = append(out[table], fmt.Sprint(values...))
+		if rows := scanValidationProjectionRows(t, result, "SELECT * FROM "+table); len(rows) > 0 {
+			sort.Strings(rows)
+			out[table] = rows
 		}
-		require.NoError(t, rows.Err())
-		require.NoError(t, rows.Close())
-		sort.Strings(out[table])
 	}
 	return out
 }
@@ -945,26 +928,9 @@ func snapshotValidationProjectionRows(t *testing.T, result *ValidationProjection
 	}
 	out := make(map[string][]string, len(queries))
 	for name, query := range queries {
-		rows, err := result.Runtime.Store.DB().QueryContext(context.Background(), query)
-		require.NoError(t, err)
-		columns, err := rows.Columns()
-		require.NoError(t, err)
-		for rows.Next() {
-			values := make([]any, len(columns))
-			dest := make([]any, len(columns))
-			for i := range values {
-				dest[i] = &values[i]
-			}
-			require.NoError(t, rows.Scan(dest...))
-			for i, value := range values {
-				if bytes, ok := value.([]byte); ok {
-					values[i] = string(bytes)
-				}
-			}
-			out[name] = append(out[name], fmt.Sprint(values...))
+		if rows := scanValidationProjectionRows(t, result, query); len(rows) > 0 {
+			out[name] = rows
 		}
-		require.NoError(t, rows.Err())
-		require.NoError(t, rows.Close())
 	}
 	return out
 }

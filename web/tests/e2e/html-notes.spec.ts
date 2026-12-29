@@ -1,9 +1,13 @@
-import { expect, test } from "./fixtures";
+import { readFile } from "node:fs/promises";
+import { expect, test, type Page } from "./fixtures";
 import { chooseView, workspaceView } from "./workspaceView";
 
 test.describe.configure({ mode: "serial", timeout: 60_000 });
 
 const prototypeRoute = "/notes?note=reports%2Fprototype.html&noteQuery=mode%3Dwide#chart";
+
+const prototypeFrame = (page: Page) =>
+  page.frameLocator('iframe[title="Interactive HTML note: reports/prototype.html"]');
 
 test("runs an admitted HTML prototype in a retained isolated frame", async ({ page }) => {
   await page.goto(prototypeRoute);
@@ -32,9 +36,7 @@ test("runs an admitted HTML prototype in a retained isolated frame", async ({ pa
     .poll(async () => (await frameElement.boundingBox())!.height)
     .toBeGreaterThan(frameBounds!.height + 200);
 
-  const prototype = page.frameLocator(
-    'iframe[title="Interactive HTML note: reports/prototype.html"]',
-  );
+  const prototype = prototypeFrame(page);
 
   await expect(prototype.getByText("2 sales rows loaded")).toBeVisible();
   await prototype.locator("body").evaluate((body) => {
@@ -52,9 +54,7 @@ test("runs an admitted HTML prototype in a retained isolated frame", async ({ pa
 test("keeps Source clickable while the HTML preview starts refreshing", async ({ page }) => {
   await page.goto(prototypeRoute);
 
-  const prototype = page.frameLocator(
-    'iframe[title="Interactive HTML note: reports/prototype.html"]',
-  );
+  const prototype = prototypeFrame(page);
 
   await expect(prototype.getByText("2 sales rows loaded")).toBeVisible();
   await expect(page.getByText("Loading prototype…", { exact: true })).toBeHidden();
@@ -159,9 +159,7 @@ test("keeps the HTML document usable with expanded metadata in a short viewport"
 test("requires a parent action and preserves generated CSV bytes", async ({ page }) => {
   await page.goto(prototypeRoute);
 
-  const prototype = page.frameLocator(
-    'iframe[title="Interactive HTML note: reports/prototype.html"]',
-  );
+  const prototype = prototypeFrame(page);
 
   await prototype.getByRole("button", { name: "Try invalid CSV export" }).click();
   await expect(prototype.locator("body")).toHaveAttribute("data-invalid-export-result", "rejected");
@@ -178,19 +176,13 @@ test("requires a parent action and preserves generated CSV bytes", async ({ page
   const download = await downloadPromise;
   expect(download.suggestedFilename()).toBe("sales.csv");
   await expect(prototype.locator("body")).toHaveAttribute("data-export-result", "accepted");
-  const stream = await download.createReadStream();
-  const chunks: Buffer[] = [];
-
-  for await (const chunk of stream) chunks.push(Buffer.from(chunk));
-  expect(Buffer.concat(chunks).toString("utf8")).toBe("region,amount\nNorth,42\nWest,58");
+  expect(await readFile(await download.path(), "utf8")).toBe("region,amount\nNorth,42\nWest,58");
 });
 
 test("intercepts ordinary blob download links for parent approval", async ({ page }) => {
   await page.goto(prototypeRoute);
 
-  const prototype = page.frameLocator(
-    'iframe[title="Interactive HTML note: reports/prototype.html"]',
-  );
+  const prototype = prototypeFrame(page);
 
   await prototype.getByRole("link", { name: "Prepare CSV link export" }).click();
   await expect(page.getByText("sales-from-link.csv · 30 B")).toBeVisible();
@@ -199,19 +191,13 @@ test("intercepts ordinary blob download links for parent approval", async ({ pag
   await page.getByRole("button", { name: "Download" }).click();
   const download = await downloadPromise;
   expect(download.suggestedFilename()).toBe("sales-from-link.csv");
-  const stream = await download.createReadStream();
-  const chunks: Buffer[] = [];
-
-  for await (const chunk of stream) chunks.push(Buffer.from(chunk));
-  expect(Buffer.concat(chunks).toString("utf8")).toBe("region,amount\nNorth,42\nWest,58");
+  expect(await readFile(await download.path(), "utf8")).toBe("region,amount\nNorth,42\nWest,58");
 });
 
 test("routes HTML links through retained note tabs", async ({ page }) => {
   await page.goto(prototypeRoute);
 
-  const prototype = page.frameLocator(
-    'iframe[title="Interactive HTML note: reports/prototype.html"]',
-  );
+  const prototype = prototypeFrame(page);
 
   await prototype.getByRole("link", { name: "Read the static report" }).click();
   await expect(page).toHaveURL(/note=reports%2Ftyped-report\.html/);
@@ -252,7 +238,7 @@ test("a quote from an isolated HTML note keeps the note path and rendered text",
   page,
 }) => {
   await page.goto("/notes?note=reports%2Fprototype.html");
-  const note = page.frameLocator('iframe[title="Interactive HTML note: reports/prototype.html"]');
+  const note = prototypeFrame(page);
   const reading = note.getByText("2 sales rows loaded", { exact: true });
   await expect(reading).toBeVisible();
   await reading.click({ clickCount: 3 });

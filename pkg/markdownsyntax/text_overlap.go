@@ -26,9 +26,6 @@ func SplitTextWithOverlap(body string, maxChars, overlap int) []string {
 			break
 		}
 		start = end - overlap
-		if start < 0 {
-			start = 0
-		}
 	}
 	return parts
 }

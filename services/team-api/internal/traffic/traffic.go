@@ -128,9 +128,6 @@ func New(cfg Config, l ledger.Ledger, runtime core.RuntimeSource, rec *diagnosti
 	if l == nil || runtime == nil {
 		return nil, errors.New("traffic: ledger and runtime source are required")
 	}
-	if now == nil {
-		now = time.Now
-	}
 	voyageBase, err := baseURL(cfg.VoyageBaseURL, DefaultVoyageBaseURL)
 	if err != nil {
 		return nil, err

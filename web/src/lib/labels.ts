@@ -107,3 +107,10 @@ export function vaultLabel(name: string): string {
       .at(-1) || name
   );
 }
+
+/** Cuts at a code point and marks the cut. */
+export function clip(value: string, max: number): string {
+  const characters = Array.from(value);
+
+  return characters.length > max ? `${characters.slice(0, max - 1).join("")}…` : value;
+}

@@ -154,20 +154,15 @@ func TestSafetyDeadlineBudgetAndCleanupDisarm(t *testing.T) {
 	if snap.Requests != trials.MaxRequests || snap.Transferred != 4 {
 		t.Fatalf("unexpected shared budget snapshot: %+v", snap)
 	}
-	cleanupObservedDisarmed := false
-	err := trials.WithCleanup(
-		shared,
-		func() error { return shared.Check(trials.BudgetCheck{Attempt: true}) },
-		func() error {
-			cleanupObservedDisarmed = shared.Snapshot().Cleanup
-			return shared.Check(trials.BudgetCheck{Attempt: true, Size: 1024})
-		},
-	)
-	if !errors.Is(err, trials.ErrBudgetExceeded) {
+	if err := shared.Check(trials.BudgetCheck{Attempt: true}); !errors.Is(err, trials.ErrBudgetExceeded) {
 		t.Fatalf("expected budget failure from workload, got %v", err)
 	}
-	if !cleanupObservedDisarmed {
-		t.Fatal("WithCleanup must disarm limits before running inner cleanup")
+	shared.BeginCleanup()
+	if !shared.Snapshot().Cleanup {
+		t.Fatal("BeginCleanup must disarm limits")
+	}
+	if err := shared.Check(trials.BudgetCheck{Attempt: true, Size: 1024}); err != nil {
+		t.Fatalf("cleanup blocked by exhausted budget: %v", err)
 	}
 }
 
@@ -211,7 +206,7 @@ func TestOpenGuardDocumentOrderingReplayAndRevocation(t *testing.T) {
 	t.Run("wrong_document_never_reaches_key", func(t *testing.T) {
 		reg := trials.NewRecipientRegistry()
 		key := &fakeKeyWrapper{}
-		g, err := reg.NewOpenGuard(verify, key, nil)
+		g, err := reg.NewOpenGuard(verify, key)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -229,7 +224,7 @@ func TestOpenGuardDocumentOrderingReplayAndRevocation(t *testing.T) {
 	t.Run("release_cannot_precede_challenge", func(t *testing.T) {
 		reg := trials.NewRecipientRegistry()
 		key := &fakeKeyWrapper{}
-		g, err := reg.NewOpenGuard(verify, key, nil)
+		g, err := reg.NewOpenGuard(verify, key)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -247,7 +242,7 @@ func TestOpenGuardDocumentOrderingReplayAndRevocation(t *testing.T) {
 	t.Run("replay_after_new_generation", func(t *testing.T) {
 		reg := trials.NewRecipientRegistry()
 		key := &fakeKeyWrapper{}
-		g1, _ := reg.NewOpenGuard(verify, key, nil)
+		g1, _ := reg.NewOpenGuard(verify, key)
 		if err := g1.Attest(t.Context(), []byte("nonce"), []byte("doc"), []byte("pub")); err != nil {
 			t.Fatal(err)
 		}
@@ -261,7 +256,7 @@ func TestOpenGuardDocumentOrderingReplayAndRevocation(t *testing.T) {
 			t.Fatal(err)
 		}
 
-		g2, _ := reg.NewOpenGuard(verify, key, nil)
+		g2, _ := reg.NewOpenGuard(verify, key)
 		if err := g2.Attest(t.Context(), []byte("nonce"), []byte("doc"), []byte("pub")); !errors.Is(err, hosted.ErrDenied) {
 			t.Fatalf("expected repeated recipient key rejected across generations, got %v", err)
 		}
@@ -273,7 +268,7 @@ func TestOpenGuardDocumentOrderingReplayAndRevocation(t *testing.T) {
 	t.Run("revocation_while_waiting_for_kms", func(t *testing.T) {
 		reg := trials.NewRecipientRegistry()
 		key := &fakeKeyWrapper{}
-		g, _ := reg.NewOpenGuard(verify, key, nil)
+		g, _ := reg.NewOpenGuard(verify, key)
 		if err := g.Attest(t.Context(), []byte("nonce"), []byte("doc"), []byte("pub")); err != nil {
 			t.Fatal(err)
 		}

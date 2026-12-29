@@ -158,8 +158,6 @@ func (c *ReadinessCoordinator) BackgroundIndexer(ctx context.Context, noteMetada
 	}
 	if indexErr == nil {
 		c.runStartupValidation(validationCtx, live)
-	}
-	if indexErr == nil {
 		c.markIndexReady()
 	}
 	return indexErr

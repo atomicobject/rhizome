@@ -20,7 +20,7 @@ func TestTSIndexer_DefaultExportAliasKeepsDeclarationMetadata(t *testing.T) {
 				path := filepath.Join(root, "Thing"+ext)
 				content := []byte("/** declaration documentation */\nexport default " + declaration)
 				require.NoError(t, os.WriteFile(path, content, 0o644))
-				summary, err := NewTSIndexerWithRoot(root).IndexFile(content, codeRefFromRoot(t, root, path))
+				summary, err := NewTSIndexerWithRoot(root).IndexFile(content, codeRef(t, root, path))
 				require.NoError(t, err)
 				var named []Symbol
 				for _, symbol := range summary.Symbols {

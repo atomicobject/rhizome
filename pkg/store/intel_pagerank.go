@@ -78,12 +78,7 @@ func (s *Store) TopModuleAnchorIDsByPaths(ctx context.Context, paths []string, l
 		limit = 25
 	}
 
-	holders := strings.Repeat("?,", len(paths))
-	holders = strings.TrimSuffix(holders, ",")
-	args := make([]any, 0, len(paths)+1)
-	for _, p := range paths {
-		args = append(args, p)
-	}
+	holders, args := placeholders(paths)
 	args = append(args, limit)
 
 	query := fmt.Sprintf(`

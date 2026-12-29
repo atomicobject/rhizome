@@ -66,7 +66,6 @@ test("production validation publishes coherent scoped diagnostics", async ({ pag
   await page.goto("/notes/issues");
   await expect(page.getByRole("region", { name: "Problems", exact: true })).toBeVisible();
   await expect(problems(page).locator(".rz-answer")).toContainText(/No issues|\d+ issues?/);
-  await page.screenshot({ path: test.info().outputPath("validation-production.png") });
 
   const metrics = await page.evaluate(() => {
     const resources = performance
@@ -131,7 +130,6 @@ test("clean, stale, and failed validation stay calm and distinct at both desktop
     expect(header?.width).toBe(panel?.width);
     expect(name?.x).toBe(sentence?.x);
     await expect(check.locator(".rz-row-title")).toHaveCSS("font-size", "14px");
-    await page.screenshot({ path: test.info().outputPath(`validation-clean-${width}.png`) });
   }
 
   state = { ...state, health: "stale" };
@@ -278,7 +276,6 @@ test("filesystem changes refresh Problems and manual refresh publishes another g
       )
       .toBeGreaterThan(current.publishedGeneration);
     await expect(refreshButton).toBeEnabled();
-    await page.screenshot({ path: test.info().outputPath("validation-refresh.png") });
   } finally {
     await writeFile(notePath, original);
     await expect

@@ -136,14 +136,13 @@ func TestEventsAndStatusCarryTheIndexGeneration(t *testing.T) {
 	require.Equal(t, valBefore, event.ValidationGeneration)
 	require.Equal(t, event.Generation, srv.status(ctx).Generation)
 
-	capabilities, err := srv.publicCapabilities(ctx)
-	require.NoError(t, err)
+	capabilities := srv.publicCapabilities(ctx)
 	require.Equal(t, event.Generation, capabilities.Index.Generation)
 
 	// Validation events keep the content generation unchanged and carry the
 	// updated validationGeneration.
 	contentAfter := event.Generation
-	_, err = fixture.intelStore.SetValidationRunning(ctx)
+	_, err := fixture.intelStore.SetValidationRunning(ctx)
 	require.NoError(t, err)
 	srv.NotifyGlobalEvent(appruntime.GlobalEventValidateChanged, nil)
 	valEvent := <-events

@@ -29,9 +29,6 @@ func appendFrontmatterFieldSource(content string, fmRange ByteRange, rootIndent 
 
 func patchFrontmatterBlockList(content string, lines []frontmatterSourceLine, keyLine frontmatterKeyLine, field *ontoschema.Field, values []string, asLinks bool) (string, error) {
 	lineIndex := frontmatterLineIndex(lines, keyLine.line.start)
-	if lineIndex < 0 {
-		return content, fmt.Errorf("unsupported target: invalid frontmatter list span for %s", field.Name)
-	}
 	info, err := frontmatterBlockListInfo(lines, lineIndex)
 	if err != nil {
 		return content, err

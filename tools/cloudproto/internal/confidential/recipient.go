@@ -2,6 +2,7 @@ package confidential
 
 import (
 	"bufio"
+	"cmp"
 	"context"
 	"encoding/base64"
 	"encoding/json"
@@ -128,9 +129,7 @@ func startProcessRecipient(binaryPath string, args ...string) (*ProcessRecipient
 }
 
 func (r *ProcessRecipient) Prepare(ctx context.Context) ([]byte, error) {
-	if ctx == nil {
-		ctx = context.Background()
-	}
+	ctx = cmp.Or(ctx, context.Background())
 	if err := ctx.Err(); err != nil {
 		return nil, err
 	}
@@ -174,9 +173,7 @@ func (r *ProcessRecipient) Prepare(ctx context.Context) ([]byte, error) {
 }
 
 func (r *ProcessRecipient) Bind(ctx context.Context, run, vault string) error {
-	if ctx == nil {
-		ctx = context.Background()
-	}
+	ctx = cmp.Or(ctx, context.Background())
 	if err := ctx.Err(); err != nil {
 		return err
 	}
@@ -220,9 +217,7 @@ func (r *ProcessRecipient) Bind(ctx context.Context, run, vault string) error {
 }
 
 func (r *ProcessRecipient) Attest(ctx context.Context, nonce [32]byte) ([]byte, []byte, error) {
-	if ctx == nil {
-		ctx = context.Background()
-	}
+	ctx = cmp.Or(ctx, context.Background())
 	if err := ctx.Err(); err != nil {
 		return nil, nil, err
 	}
@@ -273,9 +268,7 @@ func (r *ProcessRecipient) Attest(ctx context.Context, nonce [32]byte) ([]byte, 
 
 func (r *ProcessRecipient) Unwrap(ctx context.Context, envelope []byte) ([32]byte, error) {
 	var zero [32]byte
-	if ctx == nil {
-		ctx = context.Background()
-	}
+	ctx = cmp.Or(ctx, context.Background())
 	if err := ctx.Err(); err != nil {
 		return zero, err
 	}
@@ -325,20 +318,7 @@ func (r *ProcessRecipient) Unwrap(ctx context.Context, envelope []byte) ([32]byt
 func (r *ProcessRecipient) Close() error {
 	r.mu.Lock()
 	defer r.mu.Unlock()
-	if r.closed {
-		return nil
-	}
-	r.closed = true
-	if r.stdin != nil {
-		_ = r.stdin.Close()
-	}
-	if r.cmd != nil && r.cmd.Process != nil {
-		_ = r.cmd.Process.Kill()
-	}
-	if r.waitCh != nil {
-		<-r.waitCh
-		r.waitCh = nil
-	}
+	r.terminateLocked()
 	return nil
 }
 
@@ -347,16 +327,12 @@ func (r *ProcessRecipient) terminateLocked() {
 		return
 	}
 	r.closed = true
-	if r.stdin != nil {
-		_ = r.stdin.Close()
+	if r.cmd == nil {
+		return
 	}
-	if r.cmd != nil && r.cmd.Process != nil {
-		_ = r.cmd.Process.Kill()
-	}
-	if r.waitCh != nil {
-		<-r.waitCh
-		r.waitCh = nil
-	}
+	_ = r.stdin.Close()
+	_ = r.cmd.Process.Kill()
+	<-r.waitCh
 }
 
 func (r *ProcessRecipient) roundTripLocked(ctx context.Context, payload []byte) ([]byte, error) {
@@ -374,13 +350,11 @@ func (r *ProcessRecipient) roundTripLocked(ctx context.Context, payload []byte) 
 
 	proc := r.cmd.Process
 	stopCancel := context.AfterFunc(ctx, func() {
-		if proc != nil {
-			_ = proc.Kill()
-		}
+		_ = proc.Kill()
 	})
 	defer stopCancel()
 
-	if err := writeAll(r.stdin, frame); err != nil {
+	if _, err := r.stdin.Write(frame); err != nil {
 		r.terminateLocked()
 		if ctx.Err() != nil {
 			return nil, ctx.Err()

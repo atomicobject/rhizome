@@ -320,25 +320,12 @@ func writeFrame(w io.Writer, meta []byte, payload []byte) error {
 	binary.BigEndian.PutUint32(buf[0:4], uint32(len(meta)))
 	binary.BigEndian.PutUint32(buf[4:8], uint32(len(payload)))
 	copy(buf[frameHeaderBytes:], meta)
-	if err := writeAll(w, buf); err != nil {
+	if _, err := w.Write(buf); err != nil {
 		return err
 	}
 	if len(payload) > 0 {
-		return writeAll(w, payload)
-	}
-	return nil
-}
-
-func writeAll(w io.Writer, data []byte) error {
-	for len(data) > 0 {
-		n, err := w.Write(data)
-		if err != nil {
-			return err
-		}
-		if n == 0 {
-			return io.ErrShortWrite
-		}
-		data = data[n:]
+		_, err := w.Write(payload)
+		return err
 	}
 	return nil
 }

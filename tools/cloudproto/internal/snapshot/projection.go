@@ -236,7 +236,7 @@ func extractExpectedMarkdownSections(notePath string, body []byte) []expectedDoc
 		if endByte < startByte {
 			endByte = startByte
 		}
-		secBody := substringBytes(content, startByte, endByte)
+		secBody := sectionparse.SubstringBytes(content, startByte, endByte)
 		sum := sha256.Sum256([]byte(secBody))
 		out = append(out, expectedDocSection{
 			path:        notePath,
@@ -248,17 +248,4 @@ func extractExpectedMarkdownSections(notePath string, body []byte) []expectedDoc
 		})
 	}
 	return out
-}
-
-func substringBytes(s string, start, end int) string {
-	if start < 0 {
-		start = 0
-	}
-	if end > len(s) {
-		end = len(s)
-	}
-	if start >= end {
-		return ""
-	}
-	return s[start:end]
 }

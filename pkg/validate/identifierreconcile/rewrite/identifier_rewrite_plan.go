@@ -92,11 +92,11 @@ func validateIdentifierFieldPlanEdits(edits []StructuredFieldEdit) error {
 			continue
 		}
 		for right := left + 1; right < len(edits); right++ {
-			if edits[right].Operation == StructuredFieldEditAppend || fieldEditPhysicalPath(edits[left]) != fieldEditPhysicalPath(edits[right]) {
+			if edits[right].Operation == StructuredFieldEditAppend || canonicalNodeNotePath(edits[left].OwnerRef) != canonicalNodeNotePath(edits[right].OwnerRef) {
 				continue
 			}
 			if byteRangesOverlap(edits[left].Range, edits[right].Range) {
-				return fmt.Errorf("identifier field edits overlap in %s", fieldEditPhysicalPath(edits[left]))
+				return fmt.Errorf("identifier field edits overlap in %s", canonicalNodeNotePath(edits[left].OwnerRef))
 			}
 		}
 	}
@@ -127,10 +127,6 @@ func validateIdentifierFieldPlanEdit(edit StructuredFieldEdit) error {
 		return fmt.Errorf("identifier field edit operation %q is unsupported", edit.Operation)
 	}
 	return nil
-}
-
-func fieldEditPhysicalPath(edit StructuredFieldEdit) string {
-	return canonicalNodeNotePath(edit.OwnerRef)
 }
 
 func canonicalNodeNotePath(ref ontology.NodeRef) string {

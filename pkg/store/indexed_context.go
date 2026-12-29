@@ -30,7 +30,7 @@ func (s *Store) IndexedCodeNoteLinksForFile(ctx context.Context, codePath string
 	if err != nil {
 		return nil, err
 	}
-	limit = boundedIndexedContextLimit(limit)
+	limit = boundedPositive(limit, maxIndexedContextLinks)
 	rows, err := s.db.QueryContext(ctx, `
 		SELECT src_path, dst_path, COALESCE(lang, ''), COALESCE(label, ''),
 		       COALESCE(snippet, ''), updated_at
@@ -54,35 +54,26 @@ func (s *Store) IndexedCodeNoteLinksForSubtree(ctx context.Context, subtree stri
 	if err != nil {
 		return nil, err
 	}
-	limit = boundedIndexedContextLimit(limit)
-	if normalized == "" {
-		rows, err := s.db.QueryContext(ctx, `
-			SELECT src_path, dst_path, COALESCE(lang, ''), COALESCE(label, ''),
-			       COALESCE(snippet, ''), updated_at
-			FROM doc_links
-			WHERE src_type = 'code' AND dst_kind = 'note'
-			ORDER BY src_path, dst_path, COALESCE(label, ''), COALESCE(snippet, '')
-			LIMIT ?
-		`, limit)
-		if err != nil {
-			return nil, err
-		}
-		defer rows.Close()
-		return scanIndexedCodeNoteLinks(rows)
+	limit = boundedPositive(limit, maxIndexedContextLinks)
+	scope := "1 = 1"
+	var args []any
+	if normalized != "" {
+		pattern := escapeLike(normalized) + "/%"
+		scope = `(
+			src_path = ? OR src_path LIKE ? ESCAPE '\'
+			OR dst_path = ? OR dst_path LIKE ? ESCAPE '\'
+		)`
+		args = []any{normalized, pattern, normalized, pattern}
 	}
-	pattern := escapeLike(normalized) + "/%"
+	args = append(args, limit)
 	rows, err := s.db.QueryContext(ctx, `
 		SELECT src_path, dst_path, COALESCE(lang, ''), COALESCE(label, ''),
 		       COALESCE(snippet, ''), updated_at
 		FROM doc_links
-		WHERE src_type = 'code' AND dst_kind = 'note'
-		  AND (
-		    src_path = ? OR src_path LIKE ? ESCAPE '\'
-		    OR dst_path = ? OR dst_path LIKE ? ESCAPE '\'
-		  )
+		WHERE src_type = 'code' AND dst_kind = 'note' AND `+scope+`
 		ORDER BY src_path, dst_path, COALESCE(label, ''), COALESCE(snippet, '')
 		LIMIT ?
-	`, normalized, pattern, normalized, pattern, limit)
+	`, args...)
 	if err != nil {
 		return nil, err
 	}
@@ -195,29 +186,21 @@ func (s *Store) IndexedRationaleForSubtree(ctx context.Context, subtree string, 
 		return nil, err
 	}
 	limit = boundedPositive(limit, maxIndexedContextRationale)
-	if normalized == "" {
-		rows, err := s.db.QueryContext(ctx, `
-			SELECT rationale_id, path, COALESCE(symbol_fqn, ''), kind, content,
-			       start_line, end_line
-			FROM intel_rationale
-			ORDER BY path, start_line, rationale_id
-			LIMIT ?
-		`, limit)
-		if err != nil {
-			return nil, err
-		}
-		defer rows.Close()
-		return scanIndexedRationale(rows)
+	scope := "1 = 1"
+	var args []any
+	if normalized != "" {
+		scope = `path = ? OR path LIKE ? ESCAPE '\'`
+		args = []any{normalized, escapeLike(normalized) + "/%"}
 	}
-	pattern := escapeLike(normalized) + "/%"
+	args = append(args, limit)
 	rows, err := s.db.QueryContext(ctx, `
 		SELECT rationale_id, path, COALESCE(symbol_fqn, ''), kind, content,
 		       start_line, end_line
 		FROM intel_rationale
-		WHERE path = ? OR path LIKE ? ESCAPE '\'
+		WHERE `+scope+`
 		ORDER BY path, start_line, rationale_id
 		LIMIT ?
-	`, normalized, pattern, limit)
+	`, args...)
 	if err != nil {
 		return nil, err
 	}
@@ -339,18 +322,14 @@ func (s *Store) IndexedOntologySummary(ctx context.Context, providerHash string,
 	for _, count := range summary.TypeCounts {
 		typeNames = append(typeNames, count.TypeName)
 	}
-	placeholders := strings.TrimSuffix(strings.Repeat("?,", len(typeNames)), ",")
-	args := make([]any, 0, len(typeNames)+1)
-	for _, typeName := range typeNames {
-		args = append(args, typeName)
-	}
+	holders, args := placeholders(typeNames)
 	args = append(args, maxExamples)
 	exampleRows, err := s.db.QueryContext(ctx, `
 		WITH ranked AS (
 			SELECT nt.type_name, nt.note_path,
 			       ROW_NUMBER() OVER (PARTITION BY nt.type_name ORDER BY nt.note_path) AS ordinal
 			FROM ontology_note_types nt
-			WHERE nt.type_name IN (`+placeholders+`)
+			WHERE nt.type_name IN (`+holders+`)
 		)
 		SELECT type_name, note_path
 		FROM ranked
@@ -374,19 +353,7 @@ func (s *Store) IndexedOntologySummary(ctx context.Context, providerHash string,
 	return summary, exampleRows.Err()
 }
 
-type indexedCodeNoteRows interface {
-	Next() bool
-	Scan(dest ...any) error
-	Err() error
-}
-
-type indexedRows interface {
-	Next() bool
-	Scan(dest ...any) error
-	Err() error
-}
-
-func scanIndexedCodeNoteLinks(rows indexedCodeNoteRows) ([]codeanchor.IndexedCodeNoteLink, error) {
+func scanIndexedCodeNoteLinks(rows *sql.Rows) ([]codeanchor.IndexedCodeNoteLink, error) {
 	out := make([]codeanchor.IndexedCodeNoteLink, 0)
 	for rows.Next() {
 		var link codeanchor.IndexedCodeNoteLink
@@ -398,7 +365,7 @@ func scanIndexedCodeNoteLinks(rows indexedCodeNoteRows) ([]codeanchor.IndexedCod
 	return out, rows.Err()
 }
 
-func scanIndexedRationale(rows indexedRows) ([]codeanchor.IndexedRationale, error) {
+func scanIndexedRationale(rows *sql.Rows) ([]codeanchor.IndexedRationale, error) {
 	out := make([]codeanchor.IndexedRationale, 0)
 	for rows.Next() {
 		var rationale codeanchor.IndexedRationale
@@ -418,7 +385,7 @@ func scanIndexedRationale(rows indexedRows) ([]codeanchor.IndexedRationale, erro
 	return out, rows.Err()
 }
 
-func scanIndexedCodeEdges(rows indexedRows) ([]codeanchor.IndexedCodeEdge, error) {
+func scanIndexedCodeEdges(rows *sql.Rows) ([]codeanchor.IndexedCodeEdge, error) {
 	out := make([]codeanchor.IndexedCodeEdge, 0)
 	for rows.Next() {
 		var edge codeanchor.IndexedCodeEdge
@@ -447,10 +414,6 @@ func normalizeIndexedContextSubtree(raw string) (string, error) {
 		return "", fmt.Errorf("normalize indexed context subtree: %w", err)
 	}
 	return normalized.String(), nil
-}
-
-func boundedIndexedContextLimit(limit int) int {
-	return boundedPositive(limit, maxIndexedContextLinks)
 }
 
 func boundedPositive(value, maximum int) int {

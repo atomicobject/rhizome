@@ -36,9 +36,6 @@ type codePreparedTask struct {
 }
 
 func (t *codePreparedTask) pipelineProviderCalls() int {
-	if t == nil {
-		return 0
-	}
 	return t.missingProviderCalls
 }
 
@@ -64,21 +61,15 @@ func (o *codePipelineOwner) pipelineReadyAt() time.Time { return o.prepared.read
 func (o *codePipelineOwner) pipelinePending() int       { return o.pending }
 func (o *codePipelineOwner) pipelineSetPending(n int)   { o.pending = n }
 func (o *codePipelineOwner) pipelineDoneCalls() int {
-	if o == nil || o.prepared == nil {
-		return 0
-	}
 	return o.prepared.missingProviderCalls
 }
 
-type codeEmbeddingPipeline struct {
-	preparedCh chan *codePreparedTask
-	stage      *preparedEmbedStage[codeindex.AnchorID, *codePreparedTask, *codePipelineOwner, codePipelineJob]
-}
+type codeEmbeddingPipeline = preparedEmbedStage[codeindex.AnchorID, *codePreparedTask, *codePipelineOwner, codePipelineJob]
 
 // newCodeEmbeddingPipelineWithNode wires code embedding through a shared node
 // when the embedding runtime has found a compatible provider lane.
 func newCodeEmbeddingPipelineWithNode(ctx context.Context, provider embeddings.Provider, sharedNode *SharedEmbeddingNode, maxConcurrent int, globalSem chan struct{}, opts EmbedPackerOptions) *codeEmbeddingPipeline {
-	stage := newPreparedEmbedStage(
+	return newPreparedEmbedStage(
 		ctx,
 		provider,
 		sharedNode,
@@ -126,14 +117,6 @@ func newCodeEmbeddingPipelineWithNode(ctx context.Context, provider embeddings.P
 			return nil
 		},
 	)
-	return &codeEmbeddingPipeline{preparedCh: stage.preparedCh, stage: stage}
-}
-
-func (p *codeEmbeddingPipeline) run(finalize func(*codePipelineOwner) error) error {
-	if p == nil || p.stage == nil {
-		return nil
-	}
-	return p.stage.run(finalize)
 }
 
 func (s *Syncer) processTasksPipelined(ctx context.Context, plan SyncPlan, itemWriter func(context.Context, codeindex.AnchorID, string, embeddings.Embedding) error, intelWriter intelEmbeddingSubmitter, writebackBatcher *codeWritebackBatcher) error {

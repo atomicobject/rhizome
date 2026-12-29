@@ -158,10 +158,6 @@ func NewWatcher(service *Service, noteRoots, codeRoots []string, sourceFactory N
 
 // NewWatcherWithOptions configures a watcher with optional exclusions.
 func NewWatcherWithOptions(service *Service, noteRoots, codeRoots []string, sourceFactory NoteSourceFactory, opts ...WatcherOption) (*Watcher, error) {
-	return newWatcher(service, noteRoots, codeRoots, sourceFactory, opts...)
-}
-
-func newWatcher(service *Service, noteRoots, codeRoots []string, sourceFactory NoteSourceFactory, opts ...WatcherOption) (*Watcher, error) {
 	// Absolutize and filter roots
 	absNoteRoots := normalizeRoots(noteRoots)
 	absCodeRoots := normalizeRoots(codeRoots)

@@ -3,7 +3,6 @@ package operations
 import (
 	"context"
 	"fmt"
-	"os"
 	"strings"
 
 	"github.com/atomicobject/rhizome/pkg/markdownsyntax"
@@ -32,105 +31,60 @@ func runTagMutations(ctx context.Context, notes []string, processor fileMutation
 // processDeleteFile handles deletion of tags from a single file
 func processDeleteFile(vaultPaths paths.VaultPaths, tagsToDelete []string, dryRun bool) fileMutationProcessor {
 	return func(ctx context.Context, notePath string) fileMutation {
-		select {
-		case <-ctx.Done():
-			return fileMutation{err: ctx.Err()}
-		default:
-		}
-
-		rel, abs, err := paths.ResolveNotePathInputWithVaultPaths(vaultPaths, paths.EnsureNoteExtension(notePath, ".md").String())
-		if err != nil || rel == "" || abs == "" {
-			if err == nil {
-				err = fmt.Errorf("invalid note path %q", notePath)
-			}
+		source, err := readMutationSource(ctx, vaultPaths, notePath)
+		if err != nil {
 			return fileMutation{err: err}
 		}
-		data, err := os.ReadFile(abs.String())
-		if err != nil {
-			// Skip files we can't read, don't treat as fatal error
+		if source.readErr != nil {
 			return fileMutation{}
 		}
-		content := string(data)
 
-		newContent, changed := obsidian.RemoveTags(content, tagsToDelete)
+		newContent, changed := obsidian.RemoveTags(source.content, tagsToDelete)
 		if !changed {
 			return fileMutation{}
 		}
 
-		result := fileMutation{
-			notesTouched: true,
-			changes:      make(map[string]int),
-			fileChanged:  rel.String(),
-		}
-
-		// Track which tags were actually changed in this file
-		for _, tag := range tagsToDelete {
-			if hasTag(content, tag) {
-				result.changes[tag] = 1
-			}
-		}
-
-		// Write the file if not dry run
-		if !dryRun {
-			if err := publishFileMutation(ctx, vaultPaths, rel, abs, notePath, content, newContent); err != nil {
-				return fileMutation{err: err}
-			}
-		}
-
-		return result
+		return finishTagMutation(ctx, vaultPaths, notePath, source, newContent, tagsToDelete, dryRun)
 	}
 }
 
 // processRenameFile handles renaming of tags in a single file
 func processRenameFile(vaultPaths paths.VaultPaths, fromTags []string, toTag string, dryRun bool) fileMutationProcessor {
 	return func(ctx context.Context, notePath string) fileMutation {
-		select {
-		case <-ctx.Done():
-			return fileMutation{err: ctx.Err()}
-		default:
-		}
-
-		rel, abs, err := paths.ResolveNotePathInputWithVaultPaths(vaultPaths, paths.EnsureNoteExtension(notePath, ".md").String())
-		if err != nil || rel == "" || abs == "" {
-			if err == nil {
-				err = fmt.Errorf("invalid note path %q", notePath)
-			}
+		source, err := readMutationSource(ctx, vaultPaths, notePath)
+		if err != nil {
 			return fileMutation{err: err}
 		}
-		data, err := os.ReadFile(abs.String())
-		if err != nil {
-			// Skip files we can't read, don't treat as fatal error
+		if source.readErr != nil {
 			return fileMutation{}
 		}
-		content := string(data)
 
-		newContent, changed := obsidian.ReplaceTags(content, fromTags, toTag)
+		newContent, changed := obsidian.ReplaceTags(source.content, fromTags, toTag)
 		if !changed {
 			return fileMutation{}
 		}
 
-		result := fileMutation{
-			notesTouched: true,
-			changes:      make(map[string]int),
-			fileChanged:  rel.String(),
-		}
-
-		// Track which tags were actually changed in this file
-		for _, tag := range fromTags {
-			if hasTag(content, tag) {
-				result.changes[tag] = 1
-			}
-		}
-
-		// Write the file if not dry run
-		if !dryRun {
-			if err := publishFileMutation(ctx, vaultPaths, rel, abs, notePath, content, newContent); err != nil {
-				return fileMutation{err: err}
-			}
-		}
-
-		return result
+		return finishTagMutation(ctx, vaultPaths, notePath, source, newContent, fromTags, dryRun)
 	}
+}
+
+func finishTagMutation(ctx context.Context, vaultPaths paths.VaultPaths, notePath string, source mutationSource, newContent string, tags []string, dryRun bool) fileMutation {
+	result := fileMutation{
+		notesTouched: true,
+		changes:      make(map[string]int),
+		fileChanged:  source.rel.String(),
+	}
+	for _, tag := range tags {
+		if hasTag(source.content, tag) {
+			result.changes[tag] = 1
+		}
+	}
+	if !dryRun {
+		if err := publishFileMutation(ctx, vaultPaths, source.rel, source.abs, notePath, source.content, newContent); err != nil {
+			return fileMutation{err: err}
+		}
+	}
+	return result
 }
 
 func tagMutationInputs(ctx context.Context, vault repoconfig.VaultManager, note obsidian.NoteReader, dryRun bool) (paths.VaultPaths, []string, func(), error) {
@@ -181,7 +135,7 @@ func hasTag(content, tag string) bool {
 	frontmatter, err := markdownsyntax.ExtractFrontmatter(content)
 	if err == nil && frontmatter != nil {
 		if tags, ok := frontmatter["tags"]; ok {
-			tagList := normalizeFrontmatterTags(tags)
+			tagList := markdownsyntax.NormalizeTags(tags)
 			for _, fmTag := range tagList {
 				if markdownsyntax.NormalizeTag(fmTag) == normalizedTag {
 					return true
@@ -205,61 +159,18 @@ func hasTag(content, tag string) bool {
 	return false
 }
 
-// normalizeFrontmatterTags normalizes tag values from various formats into a clean string slice
-// This is a local copy of the normalizeTags function from obsidian package
-func normalizeFrontmatterTags(tags interface{}) []string {
-	var result []string
-
-	switch t := tags.(type) {
-	case string:
-		// Handle comma-separated tags directly in a string
-		for _, tag := range strings.Split(t, ",") {
-			if tag = strings.TrimSpace(tag); tag != "" {
-				result = append(result, tag)
-			}
-		}
-	case []interface{}:
-		// Process array of tags, potentially nested
-		for _, item := range t {
-			// Recursively normalize each item in the array and append
-			result = append(result, normalizeFrontmatterTags(item)...)
-		}
-	case []string:
-		// Handle simple string array
-		for _, tag := range t {
-			if tag = strings.TrimSpace(tag); tag != "" {
-				result = append(result, tag)
-			}
-		}
-	}
-
-	return result
-}
-
 // processAddFile handles addition of tags to a single file
 func processAddFile(vaultPaths paths.VaultPaths, tagsToAdd []string, dryRun bool) fileMutationProcessor {
 	return func(ctx context.Context, notePath string) fileMutation {
-		select {
-		case <-ctx.Done():
-			return fileMutation{err: ctx.Err()}
-		default:
-		}
-
-		rel, abs, err := paths.ResolveNotePathInputWithVaultPaths(vaultPaths, paths.EnsureNoteExtension(notePath, ".md").String())
-		if err != nil || rel == "" || abs == "" {
-			if err == nil {
-				err = fmt.Errorf("invalid note path %q", notePath)
-			}
+		source, err := readMutationSource(ctx, vaultPaths, notePath)
+		if err != nil {
 			return fileMutation{err: err}
 		}
-		data, err := os.ReadFile(abs.String())
-		if err != nil {
-			// Skip files we can't read, don't treat as fatal error
+		if source.readErr != nil {
 			return fileMutation{}
 		}
-		content := string(data)
 
-		newContent, changed := obsidian.AddTags(content, tagsToAdd)
+		newContent, changed := obsidian.AddTags(source.content, tagsToAdd)
 		if !changed {
 			return fileMutation{}
 		}
@@ -267,20 +178,19 @@ func processAddFile(vaultPaths paths.VaultPaths, tagsToAdd []string, dryRun bool
 		result := fileMutation{
 			notesTouched: true,
 			changes:      make(map[string]int),
-			fileChanged:  rel.String(),
+			fileChanged:  source.rel.String(),
 		}
 
 		// Track which tags were actually added to this file
 		for _, tag := range tagsToAdd {
 			normalizedTag := normalizeTagForComparison(tag)
-			if !hasTag(content, tag) { // Tag wasn't present before
+			if !hasTag(source.content, tag) { // Tag wasn't present before
 				result.changes[normalizedTag] = 1
 			}
 		}
 
-		// Write the file if not dry run
 		if !dryRun {
-			if err := publishFileMutation(ctx, vaultPaths, rel, abs, notePath, content, newContent); err != nil {
+			if err := publishFileMutation(ctx, vaultPaths, source.rel, source.abs, notePath, source.content, newContent); err != nil {
 				return fileMutation{err: err}
 			}
 		}

@@ -56,15 +56,6 @@ func (s *NoteStore) ensureSchemaStatements() []string {
 	}
 }
 
-func (s *NoteStore) ensureSchemaNoLock(ctx context.Context, db schemaDB) error {
-	for _, stmt := range s.ensureSchemaStatements() {
-		if _, err := db.ExecContext(ctx, stmt); err != nil {
-			return err
-		}
-	}
-	return nil
-}
-
 func (s *NoteStore) resetDomainOn(ctx context.Context, db schemaDB, dropCache bool) error {
 	// Corrupt/legacy DBs can contain views shadowing table names.
 	// Include legacy emb_note_embeddings for backwards compatibility cleanup.

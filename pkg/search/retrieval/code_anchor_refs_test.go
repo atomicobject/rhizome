@@ -42,7 +42,6 @@ func HashText(s string) string {
 		store,
 		[]codeanchor.LanguageIndexer{codeanchor.NewGoIndexer()},
 		codeanchor.WithBasePath(root),
-		codeanchor.WithoutWarmCache(),
 		codeanchor.WithWriteAccess(),
 	)
 
@@ -120,7 +119,6 @@ func TestCodeAnchorRefsRetriever_ExpandsGlobToModuleAnchors(t *testing.T) {
 		store,
 		[]codeanchor.LanguageIndexer{codeanchor.NewGoIndexer()},
 		codeanchor.WithBasePath(root),
-		codeanchor.WithoutWarmCache(),
 		codeanchor.WithWriteAccess(),
 	)
 	for _, p := range codePaths {

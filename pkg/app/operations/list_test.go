@@ -291,59 +291,6 @@ func TestParseInputsWithExpression(t *testing.T) {
 	}
 }
 
-// MockVaultManager is a mock implementation of VaultManager
-type MockVaultManager struct {
-	mock.Mock
-}
-
-func (m *MockVaultManager) Path() (string, error) {
-	args := m.Called()
-	return args.String(0), args.Error(1)
-}
-
-func (m *MockVaultManager) DefaultName() (string, error) {
-	args := m.Called()
-	return args.String(0), args.Error(1)
-}
-
-func (m *MockVaultManager) SetDefaultName(name string) error {
-	args := m.Called(name)
-	return args.Error(0)
-}
-
-func (m *MockVaultManager) Definition() (obsidian.VaultDefinition, error) {
-	args := m.Called()
-	if args.Get(0) == nil {
-		return obsidian.VaultDefinition{}, args.Error(1)
-	}
-	return args.Get(0).(obsidian.VaultDefinition), args.Error(1)
-}
-
-// MockNoteReader is a mock implementation of NoteReader
-type MockNoteReader struct {
-	mock.Mock
-}
-
-func (m *MockNoteReader) GetContents(def obsidian.VaultDefinition, notePath string) (string, error) {
-	args := m.Called(def, notePath)
-	return args.String(0), args.Error(1)
-}
-
-func (m *MockNoteReader) GetNotesList(def obsidian.VaultDefinition) ([]string, error) {
-	args := m.Called(def)
-	return args.Get(0).([]string), args.Error(1)
-}
-
-func (m *MockNoteReader) GetModTime(def obsidian.VaultDefinition, notePath string) (time.Time, error) {
-	args := m.Called(def, notePath)
-	return args.Get(0).(time.Time), args.Error(1)
-}
-
-func (m *MockNoteReader) Title(path string) (string, bool) {
-	base := filepath.Base(path)
-	return strings.TrimSuffix(base, filepath.Ext(base)), true
-}
-
 func TestListFiles(t *testing.T) {
 	t.Parallel()
 	tests := []struct {
@@ -370,10 +317,6 @@ func TestListFiles(t *testing.T) {
 			setupMocks: func(v *mocks.VaultManager, n *mocks.NoteReader) {
 				v.On("Definition").Return(obsidian.VaultDefinition{Name: "test", Path: "/test/vault"}, nil)
 				n.On("GetNotesList", mock.Anything).Return([]string{"folder/note1.md", "note2.md", "note3.md", "note4.md"}, nil)
-				n.On("GetContents", mock.Anything, "folder/note1.md").Return("Regular content", nil).Maybe()
-				n.On("GetContents", mock.Anything, "note2.md").Return("---\ntags: [tag1]\n---\nContent", nil).Maybe()
-				n.On("GetContents", mock.Anything, "note3.md").Return("Content", nil).Maybe()
-				n.On("GetContents", mock.Anything, "note4.md").Return("Content with #tag1", nil).Maybe()
 			},
 			validateResponse: func(t *testing.T, files []string, err error) {
 				assert.NoError(t, err)
@@ -393,8 +336,6 @@ func TestListFiles(t *testing.T) {
 			setupMocks: func(v *mocks.VaultManager, n *mocks.NoteReader) {
 				v.On("Definition").Return(obsidian.VaultDefinition{Name: "test", Path: "/test/vault"}, nil)
 				n.On("GetNotesList", mock.Anything).Return([]string{"note1.md", "note2.md"}, nil)
-				n.On("GetContents", mock.Anything, "note1.md").Return("---\nOffice: AOGR\n---\n", nil).Maybe()
-				n.On("GetContents", mock.Anything, "note2.md").Return("---\nOffice: AORD\n---\n", nil).Maybe()
 			},
 			validateResponse: func(t *testing.T, files []string, err error) {
 				assert.NoError(t, err)
@@ -414,8 +355,6 @@ func TestListFiles(t *testing.T) {
 			setupMocks: func(v *mocks.VaultManager, n *mocks.NoteReader) {
 				v.On("Definition").Return(obsidian.VaultDefinition{Name: "test", Path: "/test/vault"}, nil)
 				n.On("GetNotesList", mock.Anything).Return([]string{"note1.md", "note2.md"}, nil)
-				n.On("GetContents", mock.Anything, "note1.md").Return("---\nOffice: [[AOGR|Grand Rapids]]\n---\n", nil).Maybe()
-				n.On("GetContents", mock.Anything, "note2.md").Return("---\nOffice: [[AORD]]\n---\n", nil).Maybe()
 			},
 			validateResponse: func(t *testing.T, files []string, err error) {
 				assert.NoError(t, err)
@@ -436,9 +375,6 @@ func TestListFiles(t *testing.T) {
 			setupMocks: func(v *mocks.VaultManager, n *mocks.NoteReader) {
 				v.On("Definition").Return(obsidian.VaultDefinition{Name: "test", Path: "/test/vault"}, nil)
 				n.On("GetNotesList", mock.Anything).Return([]string{"note1.md", "note2.md", "note3.md"}, nil)
-				n.On("GetContents", mock.Anything, "note1.md").Return("---\ntags: [tag1]\n---\nContent", nil).Maybe()
-				n.On("GetContents", mock.Anything, "note2.md").Return("Content with #tag2", nil).Maybe()
-				n.On("GetContents", mock.Anything, "note3.md").Return("Regular content", nil).Maybe()
 			},
 			validateResponse: func(t *testing.T, files []string, err error) {
 				assert.NoError(t, err)
@@ -458,8 +394,6 @@ func TestListFiles(t *testing.T) {
 			setupMocks: func(v *mocks.VaultManager, n *mocks.NoteReader) {
 				v.On("Definition").Return(obsidian.VaultDefinition{Name: "test", Path: "/test/vault"}, nil)
 				n.On("GetNotesList", mock.Anything).Return([]string{"note1.md", "note2.md"}, nil)
-				n.On("GetContents", mock.Anything, "note1.md").Return("---\ntags: [some-tag]\n---\nContent", nil).Maybe()
-				n.On("GetContents", mock.Anything, "note2.md").Return("Regular content", nil).Maybe()
 			},
 			validateResponse: func(t *testing.T, files []string, err error) {
 				assert.NoError(t, err)
@@ -699,8 +633,8 @@ func TestListFilesWithFuzzySearch(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			// Create mock vault and note managers
-			mockVault := &MockVaultManager{}
-			mockNote := &MockNoteReader{}
+			mockVault := &mocks.VaultManager{}
+			mockNote := &mocks.NoteReader{}
 			vaultDef := obsidian.VaultDefinition{Name: "test", Path: "/test/vault"}
 
 			// Setup mock expectations
@@ -800,8 +734,8 @@ func TestListFilesWithWikilinks(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			// Create mock vault and note managers
-			mockVault := &MockVaultManager{}
-			mockNote := &MockNoteReader{}
+			mockVault := &mocks.VaultManager{}
+			mockNote := &mocks.NoteReader{}
 			vaultDef := obsidian.VaultDefinition{Name: "test", Path: "/test/vault"}
 
 			// Setup vault definition
@@ -942,23 +876,13 @@ func TestListFilesWithSuppressedTags(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			// Create mock vault and note managers
-			mockVault := &MockVaultManager{}
-			mockNote := &MockNoteReader{}
+			mockVault := &mocks.VaultManager{}
+			mockNote := &mocks.NoteReader{}
 			vaultDef := obsidian.VaultDefinition{Name: "test", Path: "/test/vault"}
 
 			// Setup mock expectations
 			mockVault.On("Definition").Return(vaultDef, nil)
 			mockNote.On("GetNotesList", mock.Anything).Return(tt.files, nil)
-
-			// Setup content expectations for tag inputs
-			for _, input := range tt.inputs {
-				if input.Type == InputTypeTag {
-					for _, file := range tt.files {
-						content := tt.fileContents[file]
-						mockNote.On("GetContents", mock.Anything, file).Return(content, nil).Maybe()
-					}
-				}
-			}
 
 			// Setup content expectations for suppression filtering
 			if len(tt.suppressedTags) > 0 {
@@ -991,8 +915,8 @@ func TestListFilesWithSuppressedTags(t *testing.T) {
 
 func TestListFilesBacklinksIncludeEmptyTargets(t *testing.T) {
 	t.Parallel()
-	mockVault := &MockVaultManager{}
-	mockNote := &MockNoteReader{}
+	mockVault := &mocks.VaultManager{}
+	mockNote := &mocks.NoteReader{}
 	vaultDef := obsidian.VaultDefinition{Name: "test", Path: "/test/vault"}
 	mockVault.On("Definition").Return(vaultDef, nil)
 	mockNote.On("GetNotesList", mock.Anything).Return([]string{"target.md", "nolinks.md", "ref.md"}, nil)
@@ -1060,8 +984,8 @@ func TestListFilesBacklinksWithStorePreservesLiveFragments(t *testing.T) {
 
 func TestListFilesBacklinksRespectSuppressedTags(t *testing.T) {
 	t.Parallel()
-	mockVault := &MockVaultManager{}
-	mockNote := &MockNoteReader{}
+	mockVault := &mocks.VaultManager{}
+	mockNote := &mocks.NoteReader{}
 	vaultDef := obsidian.VaultDefinition{Name: "test", Path: "/test/vault"}
 	mockVault.On("Definition").Return(vaultDef, nil)
 	mockNote.On("GetNotesList", mock.Anything).Return([]string{"target.md", "ref-keep.md", "ref-hide.md"}, nil)
@@ -1219,7 +1143,6 @@ func TestListFilesFindResolvesFrontmatterAlias(t *testing.T) {
 	require.NoError(t, err)
 
 	for _, tok := range []string{"SPEC-001", "spec-001", "  SPEC-001  "} {
-		tok := tok
 		t.Run(tok, func(t *testing.T) {
 			matches, err := ListFiles(vault, note, ListParams{
 				Inputs:       []ListInput{{Type: InputTypeFind, Value: tok}},

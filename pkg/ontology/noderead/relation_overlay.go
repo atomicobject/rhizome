@@ -2,6 +2,7 @@ package noderead
 
 import (
 	"context"
+	"slices"
 	"sort"
 	"strings"
 	"unicode"
@@ -417,17 +418,8 @@ func (s *Scope) overlaySubtreeOutboundRelations(ctx context.Context, selection R
 }
 
 func relationTargetTypeAllowed(schema *ontoschema.Schema, actual string, concrete, interfaces []string) bool {
-	if len(concrete) > 0 {
-		allowed := false
-		for _, candidate := range concrete {
-			if actual == candidate {
-				allowed = true
-				break
-			}
-		}
-		if !allowed {
-			return false
-		}
+	if len(concrete) > 0 && !slices.Contains(concrete, actual) {
+		return false
 	}
 	for _, iface := range interfaces {
 		if ontoschema.TypeMatchesOrImplements(schema, actual, iface) {

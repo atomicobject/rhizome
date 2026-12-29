@@ -4,7 +4,6 @@ import (
 	"context"
 	"database/sql"
 	"errors"
-	"fmt"
 	"github.com/atomicobject/rhizome/pkg/ontology/readmodel"
 	sqlite3 "github.com/mattn/go-sqlite3"
 	"github.com/stretchr/testify/require"
@@ -223,41 +222,8 @@ func TestOntologyReadinessDirectSQLMutationInvalidatesProof(t *testing.T) {
 	ctx := context.Background()
 	store, delta := readinessFixture(t)
 	require.NoError(t, store.ApplyOntologyDelta(ctx, delta))
-	// These are the independently enumerated source/catalog boundaries. Cover
-	// each SQL event because tests and repair tools also write tables directly.
-	columns := map[string]string{
-		"notes": "title", "note_metadata_state": "notes_hash", "note_projection_state": "provider_version",
-		"note_projection_payloads": "payload_json", "property_keys": "property_name", "note_property_values": "value_text",
-		"note_tags": "tag_norm", "note_link_inputs": "lookup_key", "note_fragment_targets": "target_text",
-		"note_projection_diagnostics": "message", "graph_doc_edges": "kind", "ontology_schema_state": "schema_hash",
-		"ontology_note_assessments": "assessment_json", "ontology_note_state": "input_fingerprint",
-		"ontology_note_types": "type_name", "ontology_edges": "relation_name", "ontology_type_policies": "policy_json",
-		"ontology_nodes": "title", "ontology_node_field_values": "value_text", "ontology_node_field_value_dependencies": "target_input",
-	}
-	for table, column := range columns {
-		for _, event := range []string{"INSERT", "UPDATE", "DELETE"} {
-			t.Run(table+"/"+event, func(t *testing.T) {
-				tx, err := store.db.BeginTx(ctx, nil)
-				require.NoError(t, err)
-				defer func() { _ = tx.Rollback() }()
-				query := fmt.Sprintf("UPDATE %s SET %s = %s", table, column, column)
-				if event == "INSERT" {
-					query = fmt.Sprintf("INSERT OR REPLACE INTO %s SELECT * FROM %s", table, table)
-				} else if event == "DELETE" {
-					query = "DELETE FROM " + table
-				}
-				result, err := tx.ExecContext(ctx, query)
-				require.NoError(t, err)
-				changed, err := result.RowsAffected()
-				require.NoError(t, err)
-				require.Positive(t, changed, "fixture must exercise the trigger")
-				var proofs int
-				require.NoError(t, tx.QueryRowContext(ctx, `SELECT COUNT(*) FROM ontology_readiness`).Scan(&proofs))
-				require.Zero(t, proofs)
-			})
-		}
-	}
-	requireReadiness(t, store, true)
+	requireNoCheckpointRow(t, store)
+	requireDirectSQLInvalidatesReadiness(t, ctx, store)
 	require.NoError(t, store.SetBrokenLinksJSON(ctx, "[]"))
 	requireReadiness(t, store, true)
 }

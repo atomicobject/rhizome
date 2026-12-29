@@ -391,14 +391,6 @@
   border-bottom: 1px solid var(--border);
 }
 
-.notes-right-rail__title {
-  flex: 1;
-  margin: 0;
-  color: var(--text);
-  font-size: var(--fs-md);
-  font-weight: 600;
-}
-
 .notes-right-rail__close {
   display: inline-flex;
   flex: none;
@@ -933,14 +925,6 @@
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
-}
-
-@media (prefers-reduced-motion: reduce) {
-  .notes-tab,
-  .panel-resize::after {
-    scroll-behavior: auto;
-    transition: none;
-  }
 }
 
 /* ---- Field editor ----

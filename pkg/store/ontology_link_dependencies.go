@@ -45,63 +45,12 @@ func insertOntologyNodeLinkDependenciesTx(ctx context.Context, tx *sql.Tx, depen
 	return err
 }
 
-func nullableBool(v *bool) any {
-	if v == nil {
-		return nil
-	}
-	if *v {
-		return 1
-	}
-	return 0
-}
-
-func nullableInt64(v *int64) any {
-	if v == nil {
-		return nil
-	}
-	return *v
-}
-
-func nullableFloat64(v *float64) any {
-	if v == nil {
-		return nil
-	}
-	return *v
-}
-
-func nullableString(v *string) any {
-	if v == nil {
-		return nil
-	}
-	return *v
-}
-
 func deleteOntologyNodeFieldValuesForPathsTx(ctx context.Context, tx *sql.Tx, notePaths []string) error {
-	notePaths = normalizeNonEmptyStrings(notePaths)
-	for batch := range slices.Chunk(notePaths, 400) {
-		holders, args := placeholders(batch)
-		if _, err := tx.ExecContext(ctx, fmt.Sprintf(
-			`DELETE FROM ontology_node_field_values WHERE note_path IN (%s)`,
-			holders,
-		), args...); err != nil {
-			return err
-		}
-	}
-	return nil
+	return deleteOwnershipRowsByTextIDsTx(ctx, tx, "ontology_node_field_values", "note_path", "", normalizeNonEmptyStrings(notePaths))
 }
 
 func deleteOntologyNodeLinkDependenciesForPathsTx(ctx context.Context, tx *sql.Tx, notePaths []string) error {
-	notePaths = normalizeNonEmptyStrings(notePaths)
-	for batch := range slices.Chunk(notePaths, 400) {
-		holders, args := placeholders(batch)
-		if _, err := tx.ExecContext(ctx, fmt.Sprintf(
-			`DELETE FROM ontology_node_field_value_dependencies WHERE source_note_path IN (%s)`,
-			holders,
-		), args...); err != nil {
-			return err
-		}
-	}
-	return nil
+	return deleteOwnershipRowsByTextIDsTx(ctx, tx, "ontology_node_field_value_dependencies", "source_note_path", "", normalizeNonEmptyStrings(notePaths))
 }
 
 func (s *Store) OntologyNodeLinkDependencySources(ctx context.Context, resolvedTargetNotePaths, targetInputNorms []string) ([]string, error) {

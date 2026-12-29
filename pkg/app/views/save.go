@@ -78,7 +78,7 @@ func (s *Service) Save(ctx context.Context, id string, req SaveRequest) (SaveRes
 	if def.SourceSpec.Kind == viewconfig.SourceKindCustom {
 		return SaveResponse{}, fmt.Errorf("%w: custom view %s has no native layout to save", ErrInvalidRequest, id)
 	}
-	if fp := strings.TrimSpace(req.DefinitionFingerprint); fp != "" && fp != fingerprintDefinition(def) {
+	if fp := strings.TrimSpace(req.DefinitionFingerprint); fp != "" && fp != fingerprint(def) {
 		return SaveResponse{}, fmt.Errorf("%w: %s", ErrSaveConflict, id)
 	}
 	layout := savedLayout(req.State)

@@ -219,7 +219,6 @@ func refreshValidationProjectionWithHeldStore(
 		anchorService = codeanchor.NewServiceWithOptions(
 			store, nil,
 			codeanchor.WithBasePath(request.VaultPath),
-			codeanchor.WithoutWarmCache(),
 		)
 		handlers.ApplyNoteIndexBatch = func(ctx context.Context, works []codeanchor.NoteIndexWork) error {
 			notes := make([]codeanchor.NoteWithKeepLabels, 0, len(works))

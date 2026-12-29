@@ -311,12 +311,7 @@ fn finder_requests_decode_the_shell_contract() {
 }
 
 #[test]
-fn app_executable_decodes_and_canonicalizes_sidecar_path() {
-    assert!(matches!(
-        serde_json::from_value::<Action>(json!({"operation": "app-executable"})).unwrap(),
-        Action::AppExecutable
-    ));
-
+fn app_executable_path_resolves_the_sidecar() {
     let directory = tempfile::tempdir().unwrap();
     let binary = directory.path().join("rzm");
     std::fs::write(&binary, b"#!/bin/sh\n").unwrap();

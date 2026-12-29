@@ -81,7 +81,7 @@ func (r *LocalDocsRetriever) Retrieve(ctx context.Context, spec search.QuerySpec
 				Source:   "local_docs",
 				Details: map[string]string{
 					"seed":  seedPath,
-					"depth": strconvItoa(depth),
+					"depth": strconv.Itoa(depth),
 				},
 			}},
 			Type:       "note",
@@ -124,19 +124,12 @@ func (r *LocalDocsRetriever) Retrieve(ctx context.Context, spec search.QuerySpec
 
 type localDocMatch struct {
 	Path    string
-	Dir     string
 	Pattern string
 	Depth   int
 }
 
 func collectAncestorLocalDocMatches(startDir string, rootPaths paths.VaultPaths, patterns []string, maxEmpty int) []localDocMatch {
-	if startDir == "" {
-		return nil
-	}
 	root := rootPaths.Root()
-	if root == "" {
-		root = startDir
-	}
 	var docs []localDocMatch
 	emptyStreak := 0
 	depth := 0
@@ -184,10 +177,7 @@ func collectSubmoduleLocalDocMatches(dirPath string, rootPaths paths.VaultPaths,
 		if err != nil {
 			return nil
 		}
-		depth := 1
-		if rel != "." {
-			depth = len(strings.Split(filepath.ToSlash(rel), "/"))
-		}
+		depth := len(strings.Split(filepath.ToSlash(rel), "/"))
 		if depth > maxDepth {
 			return filepath.SkipDir
 		}
@@ -216,16 +206,11 @@ func findLocalDocMatchInDir(dir string, patterns []string, rootPaths paths.Vault
 			continue
 		}
 		relPath := filepath.ToSlash(candidate)
-		relDir := filepath.ToSlash(dir)
 		if rel, err := rootPaths.RelStrict(candidate); err == nil && rel.String() != "" {
 			relPath = rel.String()
 		}
-		if rel, err := rootPaths.RelStrict(dir); err == nil && rel.String() != "" {
-			relDir = rel.String()
-		}
 		return localDocMatch{
 			Path:    relPath,
-			Dir:     relDir,
 			Pattern: pattern,
 			Depth:   depth,
 		}, true
@@ -256,11 +241,6 @@ func safeJoinVaultPath(vaultPath, rel string) (string, bool) {
 
 func isSubdir(path string, rootPaths paths.VaultPaths) bool {
 	root := rootPaths.Root()
-	if root == "" {
-		return true
-	}
 	rel, err := filepath.Rel(root, path)
 	return err == nil && rel != ".." && !strings.HasPrefix(rel, ".."+string(filepath.Separator))
 }
-
-func strconvItoa(v int) string { return strconv.Itoa(v) }

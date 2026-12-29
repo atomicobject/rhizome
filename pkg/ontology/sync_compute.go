@@ -334,8 +334,8 @@ func computeOntologyJob(job noteSyncJob, schema *ontoschema.Schema, cache *obsid
 				structuralPairs[edge.SrcPath+"\x00"+edge.DstPath] = struct{}{}
 			}
 		case ontoschema.FieldKindNeighbor, ontoschema.FieldKindReverse:
-			fieldAssessments = append(fieldAssessments, emptyFieldAssessment(field))
-			relationAssessments = append(relationAssessments, emptyRelationAssessment(field))
+			fieldAssessments = append(fieldAssessments, baseFieldAssessment(field))
+			relationAssessments = append(relationAssessments, baseRelationAssessment(field))
 			relationByName[field.Name] = &relationAssessments[len(relationAssessments)-1]
 		case ontoschema.FieldKindSection:
 			fieldAssessment, fieldIssues := assessSectionField(&resolvedDoc, noteType, field, schema)

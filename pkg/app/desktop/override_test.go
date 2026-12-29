@@ -59,18 +59,11 @@ esac`)
 	require.True(t, repoexec.SameExecutablePath(bundled, setRes.Folder.Executable))
 
 	// Open runs the bundled Dev app binary without requiring checkout trust or touching .rhizome/config.yml.
-	var openedExe string
-	s.ensure = func(_ context.Context, opts appruntime.EnsureOptions) (appruntime.EnsureResult, error) {
-		openedExe = opts.Executable
-		return appruntime.EnsureResult{
-			Spawned: true,
-			Client:  &appruntime.Client{Manifest: appruntime.InstanceManifest{HTTPURL: "http://127.0.0.1:4567", Executable: opts.Executable}},
-			Health:  appruntime.Health{VaultPath: folder, Version: "v0.56.0", BuildID: opts.BuildID, PID: 123, Mode: appruntime.ModeHeadless},
-		}, nil
-	}
+	opened := recordRuntimeStart(s, folder, "v0.56.0")
 	_, err = s.Open(context.Background(), Request{Folder: folder})
 	require.NoError(t, err)
-	require.True(t, repoexec.SameExecutablePath(bundled, openedExe))
+	require.True(t, repoexec.SameExecutablePath(bundled, opened.Executable))
+	require.Equal(t, appruntime.BuildID("v0.56.0", bundled), opened.BuildID)
 
 	// Simulate dev-written generated-files.yml, then clear the override back to v0.56.0.
 	require.NoError(t, os.WriteFile(filepath.Join(folder, ".rhizome", "generated-files.yml"), []byte("version: 1\nwrittenBy:\n  version: v0.56.0\n  channel: dev\n  commit: eeeb788e4\nwritten:\n  AGENTS.md: deadbeef\n"), 0o644))

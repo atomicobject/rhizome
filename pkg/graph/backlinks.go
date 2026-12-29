@@ -40,7 +40,7 @@ func CollectBacklinksFromSources(
 		Edges: make([]GraphSnapshotEdge, 0),
 	}
 	for _, target := range targets {
-		path := normalizeGraphSnapshotPath(target)
+		path := NormalizeSnapshotPath(target)
 		if path == "" {
 			continue
 		}
@@ -52,7 +52,7 @@ func CollectBacklinksFromSources(
 	}
 	mdOpts := markdownsyntax.MdLinkOptions(options)
 	for _, entry := range sources {
-		sourcePath := normalizeGraphSnapshotPath(entry.Path)
+		sourcePath := NormalizeSnapshotPath(entry.Path)
 		if sourcePath == "" {
 			continue
 		}
@@ -70,30 +70,8 @@ func CollectBacklinksFromSources(
 		if len(suppressedTags) > 0 && containsSuppressedTags(tags, suppressedTags) {
 			continue
 		}
-		for _, detail := range markdownsyntax.ScanAllLinks(entry.Content, options, mdOpts) {
-			if (detail.LinkType == "wikilink" && !vaultDef.SupportsWikilinks()) ||
-				(detail.LinkType == "mdlink" && !vaultDef.SupportsMarkdownLinks()) {
-				continue
-			}
-			resolved, ok := resolveGraphSnapshotLink(cache, sourcePath, detail)
-			if !ok {
-				continue
-			}
-			target := normalizeGraphSnapshotPath(resolved.Path)
-			if target == "" || target == sourcePath {
-				continue
-			}
-			if _, wanted := targetSet[target]; !wanted {
-				continue
-			}
-			snapshot.Edges = append(snapshot.Edges, GraphSnapshotEdge{
-				Source:   sourcePath,
-				Target:   target,
-				LinkType: detail.LinkType,
-				Subtype:  markdownsyntax.BacklinkType(detail.Subtype),
-				Fragment: resolved.Fragment,
-			})
-		}
+		links := markdownsyntax.ScanAllLinks(entry.Content, options, mdOpts)
+		snapshot.appendLinks(vaultDef, cache, sourcePath, links, targetSet)
 	}
 	snapshot.Normalize()
 	return CollectBacklinksFromGraph(snapshot, targets, suppressedTags)

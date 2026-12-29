@@ -390,7 +390,7 @@ func (b *workspaceGraphBuilder) addRenderedOutline(focusedID string) []string {
 }
 
 func (b *workspaceGraphBuilder) addRenderedSectionNode(section RenderedSection, parentID, focusedID string) string {
-	ref := refFromRenderedSection(section)
+	ref := refFromSectionID(section.ID)
 	id := workspaceNodeIDForRef(ref)
 	node := b.ensureSectionLikeNode(id, ref, section, focusedID)
 	if parentID != "" && parentID != id {

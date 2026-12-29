@@ -152,12 +152,6 @@ func (r *Runner) Reservations() []string {
 	return slices.Clone(r.reservations)
 }
 
-func (r *Runner) ClearReservations() {
-	r.mu.Lock()
-	r.reservations = nil
-	r.mu.Unlock()
-}
-
 func (r *Runner) SetFloor(ctx context.Context, count int) error {
 	res, err := r.backend.Floor(ctx, count)
 	if err != nil {

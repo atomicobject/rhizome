@@ -323,9 +323,7 @@ confirm:
 func (r *initRun) applyRerunOptions(s setup) (setup, setup, error) {
 	before := s
 	cfg := &s.cfg
-	if _, err := normalizeLegacyAgenticEngineeringState(cfg); err != nil {
-		return before, s, err
-	}
+	normalizeLegacyAgenticEngineeringState(cfg)
 	if _, err := applyBinaryManagerOption(cfg, r.opts); err != nil {
 		return before, s, err
 	}
@@ -344,7 +342,7 @@ func (r *initRun) applyRerunOptions(s setup) (setup, setup, error) {
 		noticeSearchNotReady(r.opts.Stdout, provider, ready)
 	}
 	// The change list shows ejection and restore, so nothing prints here.
-	if _, err := applyStarterManagementOptions(cfg, r.opts, nil); err != nil {
+	if _, err := applyStarterManagementOptions(cfg, r.opts); err != nil {
 		return before, s, err
 	}
 	workflows, err := applyAddonOptions(cfg, s.workflows, suppressDefaultAddonsForExistingConfig(r.layout, *cfg), r.opts)

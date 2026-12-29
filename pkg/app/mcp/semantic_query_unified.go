@@ -204,12 +204,6 @@ func runResolvedSemanticQuery(ctx context.Context, cfg Config, tracker *sessionT
 		modeApplied = string(result.Request.Intent)
 	}
 	query := unifiedsearch.JoinQueryInputs(result.Request.Queries)
-	dedupeHits := func() int {
-		if tracker == nil {
-			return 0
-		}
-		return tracker.DedupeHits()
-	}
 
 	// Warning order: routing suggestions first, then the adapter's
 	// retrieval-configuration note, then runtime repair and control notes.
@@ -247,7 +241,7 @@ func runResolvedSemanticQuery(ctx context.Context, cfg Config, tracker *sessionT
 			ResolutionConfidence: result.Target.Confidence,
 			TargetCandidates:     result.Target.Candidates,
 			Warnings:             dedupeSemanticWarnings(warnings),
-			DedupeHits:           dedupeHits(),
+			DedupeHits:           tracker.DedupeHits(),
 			Query:                query,
 			TypeCounts:           map[string]int{},
 			Text:                 "Target resolution failed for this precision mode. Pass --path or choose one of the suggested candidates.",
@@ -360,9 +354,6 @@ func runResolvedSemanticQuery(ctx context.Context, cfg Config, tracker *sessionT
 		selectedGroups: map[string]int{},
 	}
 	for _, gr := range groupRanks {
-		if _, ok := selected[gr.idx]; ok {
-			continue
-		}
 		opts := optionsByIndex[gr.idx]
 		group := page[gr.idx]
 		groupKey, _ := groupKeyAndLabel(group.match)
@@ -391,7 +382,7 @@ func runResolvedSemanticQuery(ctx context.Context, cfg Config, tracker *sessionT
 		}
 	}
 
-	materialized := materializeSemanticBodies(ctx, cfg, intelStore, page, selected, optionsByIndex, anchorMeta, pageOffset)
+	materialized := materializeSemanticBodies(ctx, cfg, intelStore, page, selected, anchorMeta, pageOffset)
 	// Selected distinct bodies for one source share the final group decision.
 	// Filtering individual members here would lose that represented identity.
 	groupDedupe := make(map[string]bool)
@@ -572,7 +563,7 @@ func runResolvedSemanticQuery(ctx context.Context, cfg Config, tracker *sessionT
 		Profile:              policy.Profile,
 		Policy:               &policy,
 		SessionID:            sessionID,
-		DedupeHits:           dedupeHits(),
+		DedupeHits:           tracker.DedupeHits(),
 		Query:                query,
 		ModeApplied:          modeApplied,
 		ModeDetected:         modeDetected,

@@ -11,8 +11,7 @@ import (
 // IntelAnchors returns all stored intel anchors.
 func (s *Store) IntelAnchors(ctx context.Context) ([]codeanchor.IntelAnchor, error) {
 	rows, err := s.db.QueryContext(ctx, `
-                SELECT anchor_id, lang, kind, path, symbol, fqn, signature, doc_comment,
-                       start_byte, end_byte, start_line, end_line, fingerprint, updated_at
+                SELECT `+intelAnchorColumns+`
                 FROM intel_code_anchors
                 ORDER BY path, fqn, anchor_id
         `)
@@ -21,15 +20,7 @@ func (s *Store) IntelAnchors(ctx context.Context) ([]codeanchor.IntelAnchor, err
 	}
 	defer rows.Close()
 
-	var anchors []codeanchor.IntelAnchor
-	for rows.Next() {
-		var a codeanchor.IntelAnchor
-		if err := rows.Scan(&a.AnchorID, &a.Lang, &a.Kind, &a.Path, &a.Symbol, &a.FQN, &a.Signature, &a.DocComment, &a.StartByte, &a.EndByte, &a.StartLine, &a.EndLine, &a.Fingerprint, &a.UpdatedAt); err != nil {
-			return nil, err
-		}
-		anchors = append(anchors, a)
-	}
-	return anchors, rows.Err()
+	return scanCodeToolAnchors(rows)
 }
 
 // IntelAnchorMetas returns lightweight intel anchor metadata without doc/comment payloads.
@@ -67,33 +58,19 @@ func (s *Store) IntelAnchorsByPath(ctx context.Context, path string) ([]codeanch
 
 // IntelAnchorsByPaths returns intel anchors grouped by code path.
 func (s *Store) IntelAnchorsByPaths(ctx context.Context, paths []string) (map[string][]codeanchor.IntelAnchor, error) {
-	normalized := make([]string, 0, len(paths))
-	for _, path := range paths {
-		path = normalizeCodeLookupPath(path)
-		if path == "" {
-			continue
-		}
-		normalized = append(normalized, path)
-	}
-	paths = normalizeNonEmptyStrings(normalized)
+	paths = normalizeNonEmptyStrings(normalizeCodePathInputs(paths))
 	if len(paths) == 0 {
 		return map[string][]codeanchor.IntelAnchor{}, nil
 	}
 
-	holders := make([]string, len(paths))
-	args := make([]any, 0, len(paths))
-	for i, path := range paths {
-		holders[i] = "?"
-		args = append(args, path)
-	}
+	holders, args := placeholders(paths)
 
 	rows, err := s.db.QueryContext(ctx, fmt.Sprintf(`
-		SELECT anchor_id, lang, kind, path, symbol, fqn, signature, doc_comment,
-		       start_byte, end_byte, start_line, end_line, fingerprint, updated_at
+		SELECT `+intelAnchorColumns+`
 		FROM intel_code_anchors
 		WHERE path IN (%s)
 		ORDER BY path, fqn, anchor_id
-	`, strings.Join(holders, ",")), args...)
+	`, holders), args...)
 	if err != nil {
 		return nil, err
 	}
@@ -102,7 +79,7 @@ func (s *Store) IntelAnchorsByPaths(ctx context.Context, paths []string) (map[st
 	anchorsByPath := make(map[string][]codeanchor.IntelAnchor, len(paths))
 	for rows.Next() {
 		var a codeanchor.IntelAnchor
-		if err := rows.Scan(&a.AnchorID, &a.Lang, &a.Kind, &a.Path, &a.Symbol, &a.FQN, &a.Signature, &a.DocComment, &a.StartByte, &a.EndByte, &a.StartLine, &a.EndLine, &a.Fingerprint, &a.UpdatedAt); err != nil {
+		if err := scanIntelAnchor(rows.Scan, &a, nil); err != nil {
 			return nil, err
 		}
 		anchorsByPath[a.Path] = append(anchorsByPath[a.Path], a)
@@ -119,23 +96,12 @@ func (s *Store) CallAnchorsByPaths(ctx context.Context, paths []string, perPathL
 	if perFQNLimit <= 0 {
 		perFQNLimit = 3
 	}
-	normalized := make([]string, 0, len(paths))
-	for _, p := range paths {
-		p = normalizeCodeLookupPath(p)
-		if p == "" {
-			continue
-		}
-		normalized = append(normalized, p)
-	}
-	paths = normalizeNonEmptyStrings(normalized)
+	paths = normalizeNonEmptyStrings(normalizeCodePathInputs(paths))
 	if len(paths) == 0 {
 		return map[string][]codeanchor.IntelAnchor{}, nil
 	}
 
-	args := make([]any, len(paths))
-	for i, p := range paths {
-		args[i] = p
-	}
+	args := sliceAny(paths)
 
 	query := callAnchorsByPathsSQL(len(paths))
 
@@ -205,23 +171,7 @@ func readCallAnchors(rows *sql.Rows, perCallerLimit, perFQNLimit int) (map[strin
 	for rows.Next() {
 		var caller string
 		var anchor codeanchor.IntelAnchor
-		if err := rows.Scan(
-			&caller,
-			&anchor.AnchorID,
-			&anchor.Lang,
-			&anchor.Kind,
-			&anchor.Path,
-			&anchor.Symbol,
-			&anchor.FQN,
-			&anchor.Signature,
-			&anchor.DocComment,
-			&anchor.StartByte,
-			&anchor.EndByte,
-			&anchor.StartLine,
-			&anchor.EndLine,
-			&anchor.Fingerprint,
-			&anchor.UpdatedAt,
-		); err != nil {
+		if err := scanIntelAnchor(rows.Scan, &anchor, &caller); err != nil {
 			return nil, err
 		}
 		if len(out[caller]) >= perCallerLimit {

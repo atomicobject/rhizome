@@ -109,7 +109,3 @@ func repositoryCheckout(cwd string) (string, error) {
 	}
 	return "", errors.New("no Rhizome repository checkout found from the current directory")
 }
-
-func (commandOptions *vaultCommandOptions) registerRepositoryTrustCommands(rootCmd *cobra.Command) {
-	rootCmd.AddCommand(newRepositoryTrustCmd(), newRepositoryUntrustCmd(), newRepositoryUseCmd())
-}

@@ -2,11 +2,8 @@
 
 import { describe, expect, it } from "vitest";
 
-import {
-  NATIVE_EXPANSION_KEYS,
-  withExpansionChoice,
-  type ExpansionChoices,
-} from "./useRememberedExpansion";
+import { NATIVE_EXPANSION_KEYS } from "../viewPreferences/native";
+import { withExpansionChoice, type ExpansionChoices } from "./useRememberedExpansion";
 
 // The server's limits (pkg/app/userstate): 64 KiB per value, 128 KiB per instance.
 const MAX_VALUE_BYTES = 64 * 1024;

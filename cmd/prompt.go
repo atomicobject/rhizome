@@ -7,7 +7,6 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
-	"sync"
 
 	"github.com/atomicobject/rhizome/pkg/app/contextpack"
 	actions "github.com/atomicobject/rhizome/pkg/app/operations"
@@ -46,16 +45,12 @@ Examples:
 	`,
 		Args: cobra.ArbitraryArgs,
 		RunE: func(cmd *cobra.Command, args []string) error {
-			// Enable debug output if debug flag is set
-
-			// Check if any inputs were provided
 			if len(args) == 0 {
 				fmt.Fprintf(os.Stderr, "Error: at least one input is required\n")
 				fmt.Fprintf(os.Stderr, "Run 'rhizome prompt --help' for usage.\n")
 				return silentExitError{code: 1}
 			}
 
-			// If no vault name is provided, get the default vault name
 			if commandOptions.vaultName == "" {
 				vault := &repoconfig.Vault{Env: commandEnvFromContext(cmd.Context()).Config}
 				defaultName, err := vault.DefaultName()
@@ -68,40 +63,31 @@ Examples:
 			vault := repoconfig.Vault{Env: commandEnvFromContext(cmd.Context()).Config, Name: commandOptions.vaultName}
 			note := obsidian.Note{}
 
-			// Parse inputs using the helper function
 			inputs, expr, err := actions.ParseInputsWithExpression(args)
 			if err != nil {
 				fmt.Fprintf(os.Stderr, "Error: %s\n", err)
 				return silentExitError{code: 1}
 			}
 
-			// Configure suppressed tags
 			var suppressedTags []string
 			if !commandOptions.noSuppress {
 				// Default suppression
 				suppressedTags = append(suppressedTags, "no-prompt")
-				// Add any additional suppressed tags
 				suppressedTags = append(suppressedTags, commandOptions.suppressTags...)
 			} else if len(commandOptions.suppressTags) > 0 {
 				// Only use explicitly specified tags when --no-suppress is used
 				suppressedTags = commandOptions.suppressTags
 			}
 
-			// Create a map to track unique files
 			uniqueFiles := make(map[string]bool)
-			// Create a mutex to safely print files
-			var printMu sync.Mutex
 
-			// Get vault path
 			vaultPath, err := vault.Path()
 			if err != nil {
 				return err
 			}
 
-			// Buffer to store output
 			var output strings.Builder
 
-			// Print initial search message if in terminal mode
 			isTerminalMode := isTerminal()
 			if isTerminalMode {
 				fmt.Fprintf(os.Stderr, "Searching with: %q\n", strings.Join(args, " "))
@@ -110,7 +96,6 @@ Examples:
 				}
 			}
 
-			// Print the vault header
 			fmt.Fprintf(&output, "<obsidian-vault name=\"%s\">\n\n", commandOptions.vaultName)
 
 			type match struct {
@@ -120,8 +105,6 @@ Examples:
 			var matches []match
 
 			onMatch := func(file string) {
-				printMu.Lock()
-				defer printMu.Unlock()
 				if uniqueFiles[file] {
 					return
 				}
@@ -254,7 +237,6 @@ Examples:
 			}
 			fmt.Fprint(&output, "</obsidian-vault>")
 
-			// If terminal, copy to clipboard and notify on stderr
 			if isTerminalMode {
 				err := clipboard.WriteAll(output.String())
 				if err != nil {
@@ -262,7 +244,6 @@ Examples:
 				}
 				fmt.Fprintf(os.Stderr, "Copied %d files to clipboard in LLM-friendly format\n", len(uniqueFiles))
 			} else {
-				// If piped, print to stdout
 				fmt.Print(output.String())
 			}
 			return nil

@@ -1,5 +1,4 @@
-import { themedNodeHover } from "./sigmaRendererDisclosure";
-import { drawDisclosure } from "./sigmaRendererDisclosure";
+import { drawDisclosure, themedNodeHover } from "./sigmaRendererDisclosure";
 import { drawFolderLinks } from "./sigmaFolderLinks";
 import { drawTestEdges } from "./explorerGraph";
 import type { ExplorerNodeAttrs as SigmaNodeAttrs } from "./explorerGraph";
@@ -23,11 +22,15 @@ import { resolveCssColor } from "../lib/themeColors";
 import { CAMERA, type HoverInfo } from "./graphViewShared";
 import type { GraphNodeClickOptions } from "./useSigmaGraph";
 
-type SigmaRenderer = Sigma<SigmaNodeAttrs, SigmaEdgeAttrs>;
+export type SigmaRenderer = Sigma<SigmaNodeAttrs, SigmaEdgeAttrs>;
 
-type SigmaGraph = Graph<SigmaNodeAttrs, SigmaEdgeAttrs>;
+export type SigmaGraph = Graph<SigmaNodeAttrs, SigmaEdgeAttrs>;
 
-type GraphHoverInfo = HoverInfo & { nodeId?: string; resolvedType?: string; problemCount?: number };
+export type GraphHoverInfo = HoverInfo & {
+  nodeId?: string;
+  resolvedType?: string;
+  problemCount?: number;
+};
 
 const NodeImageProgram = createNodeImageProgram<SigmaNodeAttrs, SigmaEdgeAttrs>();
 
@@ -184,7 +187,6 @@ export function mountSigmaRenderer({
     context.clearRect(0, 0, width, height);
     drawFolderLinks(sigma, context, stateRef.current);
     drawTestEdges(sigma, context, resolveCssColor("var(--explorer-code)"));
-    context.strokeStyle = (colorsRef.current ?? readThemeColors()).label;
     context.lineWidth = 1.5;
     sigma.getGraph().forEachNode((id, attrs) => {
       const node = sigma.getNodeDisplayData(id);

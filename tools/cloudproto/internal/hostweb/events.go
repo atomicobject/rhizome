@@ -34,18 +34,11 @@ func (s *Server) handleEvents(w *sessionWriter, r *http.Request) {
 	}
 
 	h := w.Header()
+	s.writeSecurityHeaders(h, false)
 	h.Set("Content-Type", "text/event-stream; charset=utf-8")
 	h.Set("Cache-Control", "no-store, no-cache")
-	h.Set("Connection", "close")
 	h.Set("X-Accel-Buffering", "no")
-	h.Set("X-Content-Type-Options", "nosniff")
-	h.Set("X-Frame-Options", "DENY")
-	h.Set("Referrer-Policy", "no-referrer")
-	h.Set("Cross-Origin-Resource-Policy", "same-origin")
 	w.WriteHeader(http.StatusOK)
-
-	// Isolate backend panics after SSE headers are sent so only this subscriber disconnects.
-	defer func() { _ = recover() }()
 
 	rc := http.NewResponseController(w)
 	if err := writeSSEFrame(w, rc, initialEvent, initial, 500); err != nil {

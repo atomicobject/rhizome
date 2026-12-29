@@ -9,7 +9,6 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
-	"time"
 
 	"github.com/atomicobject/rhizome/internal/testkit"
 	"github.com/atomicobject/rhizome/pkg/notemeta"
@@ -333,7 +332,7 @@ type Item @node(locator: EMBEDDED) @source(shape: RECORD, paths: ["model/*.yaml"
 		Links:    obsidian.LinkTypeBoth,
 	}
 	queue := &recordingDeltaQueue{store: store}
-	reader := multiFormatNoteReader{Note: &obsidian.Note{}}
+	reader := &obsidian.Note{}
 	_, err = indexer.EnsureIndexed(ctx, vault, reader, store)
 	require.NoError(t, err)
 	initRes, err := syncPublishedPathsForTest(ctx, indexer, vault, reader, store, queue, nil, nil)
@@ -540,27 +539,4 @@ func assertFullFreshSnapshotParity(t *testing.T, ctx context.Context, root strin
 	wantJSON, err := json.Marshal(want)
 	require.NoError(t, err)
 	require.JSONEq(t, string(wantJSON), string(gotJSON), "vault %s incremental snapshot diverged from fresh full rebuild", root)
-}
-
-type multiFormatNoteReader struct {
-	*obsidian.Note
-}
-
-func (r multiFormatNoteReader) GetContents(cfg obsidian.VaultDefinition, noteName string) (string, error) {
-	if strings.HasSuffix(strings.ToLower(noteName), ".yaml") {
-		raw, err := os.ReadFile(filepath.Join(cfg.BasePath(), filepath.FromSlash(noteName)))
-		return string(raw), err
-	}
-	return r.Note.GetContents(cfg, noteName)
-}
-
-func (r multiFormatNoteReader) GetModTime(cfg obsidian.VaultDefinition, noteName string) (time.Time, error) {
-	if strings.HasSuffix(strings.ToLower(noteName), ".yaml") {
-		info, err := os.Stat(filepath.Join(cfg.BasePath(), filepath.FromSlash(noteName)))
-		if err != nil {
-			return time.Time{}, err
-		}
-		return info.ModTime(), nil
-	}
-	return r.Note.GetModTime(cfg, noteName)
 }

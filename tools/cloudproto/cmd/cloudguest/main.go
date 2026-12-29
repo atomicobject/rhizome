@@ -104,9 +104,6 @@ func runGuest(ctx context.Context, args []string, in io.Reader, out io.Writer, o
 
 	tmpDir := os.Getenv("TMPDIR")
 	verifyScratch := opts.verifyScratch
-	if verifyScratch == nil {
-		verifyScratch = confidential.VerifyScratch
-	}
 	if err := verifyScratch(tmpDir); err != nil {
 		return fmt.Errorf("cloudguest: scratch verification failed: %w", err)
 	}
@@ -115,9 +112,6 @@ func runGuest(ctx context.Context, args []string, in io.Reader, out io.Writer, o
 	}
 
 	recipientPath := opts.recipientPath
-	if recipientPath == "" {
-		recipientPath = liveRecipientPath
-	}
 
 	if pooled {
 		recipient, err := confidential.StartPooledProcessRecipient(recipientPath)

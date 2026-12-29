@@ -45,6 +45,21 @@ function makeTempVault(t, prefix = 'ao-kb-graph-') {
   return root;
 }
 
+function makeReadsVault(t, prefix) {
+  const root = makeTempVault(t, prefix);
+  cpSync(new URL('lib/', readsDir), join(root, '.rhizome/modules/kb/scripts/reads/lib'), {
+    recursive: true,
+  });
+  cpSync(scriptLibDir, join(root, '.rhizome/modules/kb/scripts/lib'), { recursive: true });
+  cpSync(viewsLibDir, join(root, '.rhizome/modules/kb/views/knowledge/lib'), { recursive: true });
+  return root;
+}
+
+async function runReadWith(rzm, scriptName, inputObj) {
+  const code = readFileSync(new URL(scriptName, readsDir), 'utf8');
+  return await new AsyncFunction('input', 'rzm', code)(inputObj, rzm);
+}
+
 test('YAML serializer & parser round-trip all 6 record types, nested provenance, multiline strings, and Tier 2 collections', () => {
   const doc = {
     items: [
@@ -589,17 +604,7 @@ test('link, cite, supersede, standalone query, standalone traverse, and standalo
 });
 
 test('5 code-mode read scripts (inquire, thin-ice, workflow-audit, behavior-audit, invariant-coverage) paginate, scope, and report coverage honestly', async (t) => {
-  const root = makeTempVault(t, 'ao-reads-modeling-');
-  cpSync(new URL('lib/', readsDir), join(root, '.rhizome/modules/kb/scripts/reads/lib'), {
-    recursive: true,
-  });
-  cpSync(scriptLibDir, join(root, '.rhizome/modules/kb/scripts/lib'), { recursive: true });
-  cpSync(viewsLibDir, join(root, '.rhizome/modules/kb/views/knowledge/lib'), { recursive: true });
-  mkdirSync(join(root, '.rhizome/modules/kb/bindings'), { recursive: true });
-  writeFileSync(
-    join(root, '.rhizome/modules/kb/bindings/selection.json'),
-    JSON.stringify({ formatVersion: 1, mode: 'native', accountRoot: '.', product: null }),
-  );
+  const root = makeReadsVault(t, 'ao-reads-modeling-');
 
   const mockData = {
     kbItem: [
@@ -694,10 +699,7 @@ test('5 code-mode read scripts (inquire, thin-ice, workflow-audit, behavior-audi
     },
   };
 
-  const runRead = async (scriptName, inputObj) => {
-    const code = readFileSync(new URL(scriptName, readsDir), 'utf8');
-    return await new AsyncFunction('input', 'rzm', code)(inputObj, rzm);
-  };
+  const runRead = (script, input) => runReadWith(rzm, script, input);
 
   const prevCwd = process.cwd();
   process.chdir(root);
@@ -993,6 +995,33 @@ test('CLI ergonomic aliases (inline JSON --input, traverse --depth), audit --emi
   assert.ok(scaleAuditParsed.judgePacket);
 });
 
+const runChildApply = (root, file, expectedHash, itemId, name) =>
+  new Promise((resolvePromise) => {
+    const payload = JSON.stringify({
+      items: [{ id: itemId, kind: 'workflow', name }],
+    });
+    const child = execFile(
+      process.execPath,
+      [
+        kbGraphScript,
+        'apply',
+        '--root',
+        root,
+        '--file',
+        file,
+        '--expected-hash',
+        expectedHash,
+        '--input',
+        payload,
+      ],
+      { encoding: 'utf8', timeout: 30_000 },
+      (err, stdout, stderr) => {
+        resolvePromise({ err, stdout, stderr });
+      },
+    );
+    child.stdin?.end();
+  });
+
 test('S1: concurrent apply calls with same --expected-hash serialize via per-file lock with zero lost updates', async (t) => {
   const root = makeTempVault(t, 'ao-kb-s1-lock-');
   const seed = await applyModelBatch(root, {
@@ -1004,36 +1033,9 @@ test('S1: concurrent apply calls with same --expected-hash serialize via per-fil
   });
   assert.equal(seed.ok, true);
 
-  const runChildApply = (itemId, name) =>
-    new Promise((resolvePromise) => {
-      const payload = JSON.stringify({
-        items: [{ id: itemId, kind: 'workflow', name }],
-      });
-      const child = execFile(
-        process.execPath,
-        [
-          kbGraphScript,
-          'apply',
-          '--root',
-          root,
-          '--file',
-          'model/race.yaml',
-          '--expected-hash',
-          seed.revisionHash,
-          '--input',
-          payload,
-        ],
-        { encoding: 'utf8', timeout: 30_000 },
-        (err, stdout, stderr) => {
-          resolvePromise({ err, stdout, stderr });
-        },
-      );
-      child.stdin?.end();
-    });
-
   const [r1, r2] = await Promise.all([
-    runChildApply('wf-winner-a', 'Writer A'),
-    runChildApply('wf-winner-b', 'Writer B'),
+    runChildApply(root, 'model/race.yaml', seed.revisionHash, 'wf-winner-a', 'Writer A'),
+    runChildApply(root, 'model/race.yaml', seed.revisionHash, 'wf-winner-b', 'Writer B'),
   ]);
 
   const outcomes = [r1, r2];
@@ -1122,36 +1124,9 @@ test('S1 Round 3 regression: two concurrent apply processes racing on a dead-PID
   const lockPath = join(root, 'model/stale-race.yaml.lock');
   writeFileSync(lockPath, JSON.stringify({ pid: deadPid, token: 'dead-race-token', acquiredAt: Date.now() - 10_000 }));
 
-  const runChildApply = (itemId, name) =>
-    new Promise((resolvePromise) => {
-      const payload = JSON.stringify({
-        items: [{ id: itemId, kind: 'workflow', name }],
-      });
-      const child = execFile(
-        process.execPath,
-        [
-          kbGraphScript,
-          'apply',
-          '--root',
-          root,
-          '--file',
-          'model/stale-race.yaml',
-          '--expected-hash',
-          seed.revisionHash,
-          '--input',
-          payload,
-        ],
-        { encoding: 'utf8', timeout: 30_000 },
-        (err, stdout, stderr) => {
-          resolvePromise({ err, stdout, stderr });
-        },
-      );
-      child.stdin?.end();
-    });
-
   const [r1, r2] = await Promise.all([
-    runChildApply('wf-takeover-a', 'Writer A'),
-    runChildApply('wf-takeover-b', 'Writer B'),
+    runChildApply(root, 'model/stale-race.yaml', seed.revisionHash, 'wf-takeover-a', 'Writer A'),
+    runChildApply(root, 'model/stale-race.yaml', seed.revisionHash, 'wf-takeover-b', 'Writer B'),
   ]);
 
   const outcomes = [r1, r2];
@@ -1927,17 +1902,7 @@ test('S8: supersede fails cleanly when --old is not in --file or --new is missin
 });
 
 test('S9: semantic-only inquire.js falls back to lexical text query with supplied terms and never returns unrelated browse rows', async (t) => {
-  const root = makeTempVault(t, 'ao-kb-s9-inquire-');
-  cpSync(new URL('lib/', readsDir), join(root, '.rhizome/modules/kb/scripts/reads/lib'), {
-    recursive: true,
-  });
-  cpSync(scriptLibDir, join(root, '.rhizome/modules/kb/scripts/lib'), { recursive: true });
-  cpSync(viewsLibDir, join(root, '.rhizome/modules/kb/views/knowledge/lib'), { recursive: true });
-  mkdirSync(join(root, '.rhizome/modules/kb/bindings'), { recursive: true });
-  writeFileSync(
-    join(root, '.rhizome/modules/kb/bindings/selection.json'),
-    JSON.stringify({ formatVersion: 1, mode: 'native', accountRoot: '.', product: null }),
-  );
+  const root = makeReadsVault(t, 'ao-kb-s9-inquire-');
 
   const seenQueries = [];
   const mockData = {
@@ -1985,10 +1950,7 @@ test('S9: semantic-only inquire.js falls back to lexical text query with supplie
     },
   };
 
-  const runRead = async (inputObj) => {
-    const code = readFileSync(new URL('inquire.js', readsDir), 'utf8');
-    return await new AsyncFunction('input', 'rzm', code)(inputObj, rzm);
-  };
+  const runRead = (input) => runReadWith(rzm, 'inquire.js', input);
 
   const prevCwd = process.cwd();
   process.chdir(root);
@@ -2567,17 +2529,7 @@ test('Windows CI regression: CLI subcommands that do not read stdin exit promptl
 
 test('PR #207 field-test regressions: client audience strips reads/thin-ice.js report & all reads/*.js, GraphQL reads suppress false NON_MONOTONIC_ORDER, and audit --verify-quotes groups timestamp locators + supports --model-only', async (t) => {
   // --- Part A: Code-mode reads/*.js (Bug 1 + Bug 2) ---
-  const readsRoot = makeTempVault(t, 'ao-reads-field-fixes-');
-  cpSync(new URL('lib/', readsDir), join(readsRoot, '.rhizome/modules/kb/scripts/reads/lib'), {
-    recursive: true,
-  });
-  cpSync(scriptLibDir, join(readsRoot, '.rhizome/modules/kb/scripts/lib'), { recursive: true });
-  cpSync(viewsLibDir, join(readsRoot, '.rhizome/modules/kb/views/knowledge/lib'), { recursive: true });
-  mkdirSync(join(readsRoot, '.rhizome/modules/kb/bindings'), { recursive: true });
-  writeFileSync(
-    join(readsRoot, '.rhizome/modules/kb/bindings/selection.json'),
-    JSON.stringify({ formatVersion: 1, mode: 'native', accountRoot: '.', product: null }),
-  );
+  const readsRoot = makeReadsVault(t, 'ao-reads-field-fixes-');
 
   const mockData = {
     kbItem: [
@@ -2639,10 +2591,7 @@ test('PR #207 field-test regressions: client audience strips reads/thin-ice.js r
     },
   };
 
-  const runRead = async (scriptName, inputObj) => {
-    const code = readFileSync(new URL(scriptName, readsDir), 'utf8');
-    return await new AsyncFunction('input', 'rzm', code)(inputObj, rzm);
-  };
+  const runRead = (script, input) => runReadWith(rzm, script, input);
 
   const secretTokens = [
     'comp-secret',
@@ -2907,21 +2856,7 @@ test('PR #207 council fixes: quoted convention predicates, non-verbose audit cap
   assert.equal(verboseAudit.quoteVerification.issuesTruncated, false);
 
   // 3. Code-mode reads: multi-product scope, client source & hydrated relation scrubbing, semantic-first per-root, body hydration, workflowId filtering, packetOnly, byte budgets
-  const readsRoot = makeTempVault(t, 'ao-reads-council-');
-  cpSync(new URL('lib/', readsDir), join(readsRoot, '.rhizome/modules/kb/scripts/reads/lib'), {
-    recursive: true,
-  });
-  cpSync(scriptLibDir, join(readsRoot, '.rhizome/modules/kb/scripts/lib'), { recursive: true });
-  cpSync(viewsLibDir, join(readsRoot, '.rhizome/modules/kb/views/knowledge/lib'), { recursive: true });
-  mkdirSync(join(readsRoot, '.rhizome/modules/kb/bindings'), { recursive: true });
-  writeFileSync(
-    join(readsRoot, '.rhizome/modules/kb/bindings/selection.json'),
-    JSON.stringify({ formatVersion: 1, mode: 'native', accountRoot: '.', product: null }),
-  );
-  writeFileSync(
-    join(readsRoot, '.rhizome/modules/kb/bindings/knowledge-manifest.json'),
-    JSON.stringify({ status: 'ready', context: { products: ['a', 'b', 'c'] } }),
-  );
+  const readsRoot = makeReadsVault(t, 'ao-reads-council-');
 
   const mockData = {
     source: [
@@ -3045,10 +2980,7 @@ test('PR #207 council fixes: quoted convention predicates, non-verbose audit cap
     },
   };
 
-  const runRead = async (scriptName, inputObj) => {
-    const code = readFileSync(new URL(scriptName, readsDir), 'utf8');
-    return await new AsyncFunction('input', 'rzm', code)(inputObj, rzm);
-  };
+  const runRead = (script, input) => runReadWith(rzm, script, input);
 
   const prevCwd = process.cwd();
   process.chdir(readsRoot);
@@ -3137,21 +3069,7 @@ test('PR #207 council fixes: quoted convention predicates, non-verbose audit cap
 });
 
 test('Council Round 2 regressions: client inquire/workflow Source & Tier 2 & body scrubbing and exact enforceByteBudget', async (t) => {
-  const readsRoot = makeTempVault(t, 'ao-reads-round2-');
-  cpSync(new URL('lib/', readsDir), join(readsRoot, '.rhizome/modules/kb/scripts/reads/lib'), {
-    recursive: true,
-  });
-  cpSync(scriptLibDir, join(readsRoot, '.rhizome/modules/kb/scripts/lib'), { recursive: true });
-  cpSync(viewsLibDir, join(readsRoot, '.rhizome/modules/kb/views/knowledge/lib'), { recursive: true });
-  mkdirSync(join(readsRoot, '.rhizome/modules/kb/bindings'), { recursive: true });
-  writeFileSync(
-    join(readsRoot, '.rhizome/modules/kb/bindings/selection.json'),
-    JSON.stringify({ formatVersion: 1, mode: 'native', accountRoot: '.', product: null }),
-  );
-  writeFileSync(
-    join(readsRoot, '.rhizome/modules/kb/bindings/knowledge-manifest.json'),
-    JSON.stringify({ status: 'ready', context: { products: ['a', 'b'] } }),
-  );
+  const readsRoot = makeReadsVault(t, 'ao-reads-round2-');
 
   const mockData = {
     source: [
@@ -3276,10 +3194,7 @@ test('Council Round 2 regressions: client inquire/workflow Source & Tier 2 & bod
     },
   };
 
-  const runRead = async (scriptName, inputObj) => {
-    const code = readFileSync(new URL(scriptName, readsDir), 'utf8');
-    return await new AsyncFunction('input', 'rzm', code)(inputObj, rzm);
-  };
+  const runRead = (script, input) => runReadWith(rzm, script, input);
 
   const prevCwd = process.cwd();
   process.chdir(readsRoot);
@@ -3445,21 +3360,7 @@ test('Council Round 2 regressions: client inquire/workflow Source & Tier 2 & bod
 });
 
 test('Council Round 3 regressions: fail-closed client redaction on incomplete source lookup and Tier 2 projectSensitivity alias', async (t) => {
-  const readsRoot = makeTempVault(t, 'ao-reads-round3-');
-  cpSync(new URL('lib/', readsDir), join(readsRoot, '.rhizome/modules/kb/scripts/reads/lib'), {
-    recursive: true,
-  });
-  cpSync(scriptLibDir, join(readsRoot, '.rhizome/modules/kb/scripts/lib'), { recursive: true });
-  cpSync(viewsLibDir, join(readsRoot, '.rhizome/modules/kb/views/knowledge/lib'), { recursive: true });
-  mkdirSync(join(readsRoot, '.rhizome/modules/kb/bindings'), { recursive: true });
-  writeFileSync(
-    join(readsRoot, '.rhizome/modules/kb/bindings/selection.json'),
-    JSON.stringify({ formatVersion: 1, mode: 'native', accountRoot: '.', product: null }),
-  );
-  writeFileSync(
-    join(readsRoot, '.rhizome/modules/kb/bindings/knowledge-manifest.json'),
-    JSON.stringify({ status: 'ready', context: { products: ['a'] } }),
-  );
+  const readsRoot = makeReadsVault(t, 'ao-reads-round3-');
 
   // Public records reference `s-unread-page2` / `unread-secret-deck`, which is NOT on page 1
   // of `source` (simulating a confidential source on an unread page or lost to an error).
@@ -3757,11 +3658,6 @@ test('Council Round 3 regressions: fail-closed client redaction on incomplete so
     },
   });
 
-  const runReadWith = async (rzm, scriptName, inputObj) => {
-    const code = readFileSync(new URL(scriptName, readsDir), 'utf8');
-    return await new AsyncFunction('input', 'rzm', code)(inputObj, rzm);
-  };
-
   const prevCwd = process.cwd();
   process.chdir(readsRoot);
   try {
@@ -3929,20 +3825,9 @@ test('Council Round 3 regressions: fail-closed client redaction on incomplete so
 });
 
 test('Greptile P1/P2 regressions: enforceByteBudget updates judgePacket truncation metadata and focused behavior-audit retains disconnected parent-linked states', async (t) => {
-  const readsRoot = makeTempVault(t, 'ao-reads-greptile-');
-  cpSync(new URL('lib/', readsDir), join(readsRoot, '.rhizome/modules/kb/scripts/reads/lib'), {
-    recursive: true,
-  });
-  cpSync(scriptLibDir, join(readsRoot, '.rhizome/modules/kb/scripts/lib'), { recursive: true });
-  cpSync(viewsLibDir, join(readsRoot, '.rhizome/modules/kb/views/knowledge/lib'), { recursive: true });
-  mkdirSync(join(readsRoot, '.rhizome/modules/kb/bindings'), { recursive: true });
-  writeFileSync(
-    join(readsRoot, '.rhizome/modules/kb/bindings/selection.json'),
-    JSON.stringify({ formatVersion: 1, mode: 'native', accountRoot: '.', product: null }),
-  );
+  const readsRoot = makeReadsVault(t, 'ao-reads-greptile-');
 
   // 1. enforceByteBudget trimming judgePacket must update meta.bounds, packetTruncated, and discloseTruncation.
-  const readLib = await import(new URL('lib/kb-read.mjs', readsDir));
   const manyClaims = Array.from({ length: 12 }, (_, i) => ({
     id: `cl-${i + 1}`,
     headline: `Claim ${i + 1} with substantial descriptive payload text to force trimming`,
@@ -3974,7 +3859,7 @@ test('Greptile P1/P2 regressions: enforceByteBudget updates judgePacket truncati
       },
     },
   };
-  const trimmed = readLib.enforceByteBudget(sampleEnvelope, { maxBytes: 1800 });
+  const trimmed = enforceByteBudget(sampleEnvelope, { maxBytes: 1800 });
   assert.equal(trimmed.outputTruncated, true);
   assert.ok(trimmed.judgePacket.authoredSummary.claims.length < manyClaims.length);
   assert.equal(
@@ -3993,7 +3878,7 @@ test('Greptile P1/P2 regressions: enforceByteBudget updates judgePacket truncati
   ];
   longClaimEnvelope.judgePacket.meta.bounds.claims = { included: 1, total: 1, truncated: false };
   const origLen = Buffer.byteLength(JSON.stringify(longClaimEnvelope), 'utf8');
-  const stringOnlyTrimmed = readLib.enforceByteBudget(longClaimEnvelope, { maxBytes: origLen - 200 });
+  const stringOnlyTrimmed = enforceByteBudget(longClaimEnvelope, { maxBytes: origLen - 200 });
   assert.equal(stringOnlyTrimmed.outputTruncated, true);
   assert.equal(stringOnlyTrimmed.judgePacket.authoredSummary.claims.length, 1, 'array length stayed 1');
   assert.ok(stringOnlyTrimmed.judgePacket.authoredSummary.claims[0].statement.endsWith('…'));
@@ -4032,8 +3917,7 @@ test('Greptile P1/P2 regressions: enforceByteBudget updates judgePacket truncati
   const prevCwd = process.cwd();
   process.chdir(readsRoot);
   try {
-    const code = readFileSync(new URL('behavior-audit.js', readsDir), 'utf8');
-    const res = await new AsyncFunction('input', 'rzm', code)({ behaviorId: 'beh-1' }, rzm);
+    const res = await runReadWith(rzm, 'behavior-audit.js', { behaviorId: 'beh-1' });
     assert.deepEqual(res.orphanNodeIds, ['st-nested-orphan', 'st-orphan'], 'disconnected direct and nested descendant states must stay in orphanNodeIds');
     assert.equal(res.summary.orphanNodeCount, 2);
     assert.ok(res.nodes.some((n) => n.id === 'st-orphan'), 'disconnected parent-linked state must stay in nodes');
@@ -4054,17 +3938,7 @@ test('Greptile P1/P2 regressions: enforceByteBudget updates judgePacket truncati
 });
 
 test('Greptile P1 security regression: incomplete client source lookup strips unread Source IDs from subjectIds/objectIds across thin-ice, inquire, and workflow-audit while keeping visible non-source IDs', async (t) => {
-  const readsRoot = makeTempVault(t, 'ao-reads-greptile-p1-source-ids-');
-  cpSync(new URL('lib/', readsDir), join(readsRoot, '.rhizome/modules/kb/scripts/reads/lib'), {
-    recursive: true,
-  });
-  cpSync(scriptLibDir, join(readsRoot, '.rhizome/modules/kb/scripts/lib'), { recursive: true });
-  cpSync(viewsLibDir, join(readsRoot, '.rhizome/modules/kb/views/knowledge/lib'), { recursive: true });
-  mkdirSync(join(readsRoot, '.rhizome/modules/kb/bindings'), { recursive: true });
-  writeFileSync(
-    join(readsRoot, '.rhizome/modules/kb/bindings/selection.json'),
-    JSON.stringify({ formatVersion: 1, mode: 'native', accountRoot: '.', product: null }),
-  );
+  const readsRoot = makeReadsVault(t, 'ao-reads-greptile-p1-source-ids-');
 
   const mockData = {
     source: [
@@ -4175,11 +4049,6 @@ test('Greptile P1 security regression: incomplete client source lookup strips un
     },
   });
 
-  const runRead = async (rzm, scriptName, inputObj) => {
-    const code = readFileSync(new URL(scriptName, readsDir), 'utf8');
-    return await new AsyncFunction('input', 'rzm', code)(inputObj, rzm);
-  };
-
   const prevCwd = process.cwd();
   process.chdir(readsRoot);
   try {
@@ -4187,7 +4056,7 @@ test('Greptile P1 security regression: incomplete client source lookup strips un
       const rzm = makeRzm(sourceMode);
 
       // 1. thin-ice.js
-      const thin = await runRead(rzm, 'thin-ice.js', { audience: 'client' });
+      const thin = await runReadWith(rzm, 'thin-ice.js', { audience: 'client' });
       assert.equal(thin.clientRedactionIncomplete, true, `thin-ice (${sourceMode})`);
       const thinClaim = thin.judgePacket.authoredSummary.claims.find((c) => c.id === 'cl-poly-risk');
       assert.ok(thinClaim, `thin-ice (${sourceMode}): public claim must survive`);
@@ -4205,7 +4074,7 @@ test('Greptile P1 security regression: incomplete client source lookup strips un
       assert.equal(JSON.stringify(thin.judgePacket.deterministicAudit.findings).includes('s-unread-secret'), false);
 
       // 2. inquire.js (both compact and verbose)
-      const inqCompact = await runRead(rzm, 'inquire.js', {
+      const inqCompact = await runReadWith(rzm, 'inquire.js', {
         query: 'checkout',
         audience: 'client',
         roots: ['kbItem', 'kbClaim'],
@@ -4216,7 +4085,7 @@ test('Greptile P1 security regression: incomplete client source lookup strips un
       assert.deepEqual(inqHit.objectIds, ['item-pub']);
       assert.equal(JSON.stringify(inqCompact).includes('s-unread-secret'), false);
 
-      const inqVerbose = await runRead(rzm, 'inquire.js', {
+      const inqVerbose = await runReadWith(rzm, 'inquire.js', {
         query: 'checkout',
         audience: 'client',
         roots: ['kbClaim'],
@@ -4231,13 +4100,13 @@ test('Greptile P1 security regression: incomplete client source lookup strips un
       assert.equal(JSON.stringify(inqVerbose).includes('s-unread-secret'), false);
 
       // 3. workflow-audit.js (both compact and verbose)
-      const wfCompact = await runRead(rzm, 'workflow-audit.js', { audience: 'client' });
+      const wfCompact = await runReadWith(rzm, 'workflow-audit.js', { audience: 'client' });
       const wfStepCompact = wfCompact.workflows[0].steps.find((s) => s.id === 'item-pub');
       assert.ok(wfStepCompact);
       assert.deepEqual(wfStepCompact.challengingClaimIds, ['cl-poly-risk']);
       assert.equal(JSON.stringify(wfCompact).includes('s-unread-secret'), false);
 
-      const wfVerbose = await runRead(rzm, 'workflow-audit.js', { audience: 'client', verbose: true });
+      const wfVerbose = await runReadWith(rzm, 'workflow-audit.js', { audience: 'client', verbose: true });
       const wfStepVerbose = wfVerbose.workflows[0].steps.find((s) => s.id === 'item-pub');
       assert.ok(wfStepVerbose);
       assert.deepEqual(wfStepVerbose.challengingClaims[0].subjectIds, ['comp-pub']);
@@ -4250,17 +4119,7 @@ test('Greptile P1 security regression: incomplete client source lookup strips un
 });
 
 test('Compact default output budgets: inquire.js defaults to 14 KB + compact hits and workflow-audit.js returns compact steps unless verbose: true', async (t) => {
-  const readsRoot = makeTempVault(t, 'ao-reads-compact-budgets-');
-  cpSync(new URL('lib/', readsDir), join(readsRoot, '.rhizome/modules/kb/scripts/reads/lib'), {
-    recursive: true,
-  });
-  cpSync(scriptLibDir, join(readsRoot, '.rhizome/modules/kb/scripts/lib'), { recursive: true });
-  cpSync(viewsLibDir, join(readsRoot, '.rhizome/modules/kb/views/knowledge/lib'), { recursive: true });
-  mkdirSync(join(readsRoot, '.rhizome/modules/kb/bindings'), { recursive: true });
-  writeFileSync(
-    join(readsRoot, '.rhizome/modules/kb/bindings/selection.json'),
-    JSON.stringify({ formatVersion: 1, mode: 'native', accountRoot: '.', product: null }),
-  );
+  const readsRoot = makeReadsVault(t, 'ao-reads-compact-budgets-');
 
   const longStatement = `Checkout invariant statement: ${'detailed-evidence-rationale '.repeat(20)}`;
   const manyClaims = Array.from({ length: 40 }, (_, i) => ({
@@ -4356,10 +4215,7 @@ test('Compact default output budgets: inquire.js defaults to 14 KB + compact hit
     },
   };
 
-  const runRead = async (scriptName, inputObj) => {
-    const code = readFileSync(new URL(scriptName, readsDir), 'utf8');
-    return await new AsyncFunction('input', 'rzm', code)(inputObj, rzm);
-  };
+  const runRead = (script, input) => runReadWith(rzm, script, input);
 
   const prevCwd = process.cwd();
   process.chdir(readsRoot);

@@ -3,9 +3,7 @@ package cmd
 import vaultconfig "github.com/atomicobject/rhizome/pkg/vault/config"
 
 import (
-	"bytes"
 	"context"
-	"errors"
 	"os"
 	"path/filepath"
 	"testing"
@@ -20,18 +18,16 @@ import (
 	ontologyquery "github.com/atomicobject/rhizome/pkg/ontology/query"
 	semdb "github.com/atomicobject/rhizome/pkg/store"
 	"github.com/atomicobject/rhizome/pkg/vault/obsidian"
-	"github.com/spf13/cobra"
 	"github.com/stretchr/testify/require"
 )
 
-func TestPrintOntologyRuntimeError_AllowsNilRuntime(t *testing.T) {
-	t.Parallel()
+func TestOntologyValidateCommandReportsInvalidSchema(t *testing.T) {
+	vault := setupAgentTestVault(t, map[string]string{".rhizome/ontology/schema.graphql": "type Bad {"})
 
-	cmd := &cobra.Command{}
-	cmd.SetOut(&bytes.Buffer{})
-
-	err := errors.New("boom")
-	require.ErrorIs(t, printOntologyRuntimeError(cmd, nil, err), err)
+	stdout, stderr, err := runRootCLI(t, vaultconfig.WithEnv(t.Context(), vault.env), []string{"ontology", "validate", "--vault", vault.name})
+	require.EqualError(t, err, "ontology validation failed with 1 issue(s)")
+	require.Empty(t, stderr)
+	require.Contains(t, stdout, "Issues:\n- [schema_invalid] <schema>: ")
 }
 
 func TestOntologyQueryRuntimeDocsForCodeRejectsEscapedPathBeforeRead(t *testing.T) {
@@ -40,7 +36,7 @@ func TestOntologyQueryRuntimeDocsForCodeRejectsEscapedPathBeforeRead(t *testing.
 	root := t.TempDir()
 	provider := queryProvidersForTest(&ontologyQueryRuntime{
 		live: &bootstrap.LiveRuntime{VaultDef: obsidian.VaultDefinition{Path: root}},
-	})
+	}, nil)
 
 	pack, err := provider.DocsForCode(context.Background(), ontologyquery.CodeRuntimeRequest{Path: "../outside.go"})
 	require.Error(t, err)
@@ -99,7 +95,7 @@ code-anchors:
 	provider := queryProvidersForTest(&ontologyQueryRuntime{
 		live:       live,
 		noteReader: &obsidian.Note{},
-	})
+	}, nil)
 	pack, err := provider.DocsForCode(ctx, ontologyquery.CodeRuntimeRequest{Path: "pkg/thing.go", First: 10})
 	require.NoError(t, err)
 	require.Contains(t, pack.Notes, ontologyquery.RuntimePath{
@@ -122,7 +118,7 @@ func TestOntologyQueryRuntimeTestsForCodeRejectsEscapedPath(t *testing.T) {
 	root := t.TempDir()
 	provider := queryProvidersForTest(&ontologyQueryRuntime{
 		live: &bootstrap.LiveRuntime{VaultDef: obsidian.VaultDefinition{Path: root}},
-	})
+	}, nil)
 
 	pack, err := provider.TestsForCode(context.Background(), ontologyquery.CodeRuntimeRequest{Path: "../outside.go"})
 	require.NoError(t, err)
@@ -151,9 +147,8 @@ code-anchors:
 `), 0o644))
 
 	provider := queryProvidersForTest(&ontologyQueryRuntime{
-		live:              &bootstrap.LiveRuntime{VaultDef: obsidian.VaultDefinition{Path: root}},
-		noteFormatRuntime: &formats,
-	})
+		live: &bootstrap.LiveRuntime{VaultDef: obsidian.VaultDefinition{Path: root}},
+	}, &formats)
 
 	pack, err := provider.CodeForNote(context.Background(), ontologyquery.CodeRuntimeRequest{
 		Path:  "docs/code-anchors/runtime.md",
@@ -186,9 +181,8 @@ func TestOntologyQueryRuntimeCodeForNoteWarnsWhenNoAnchorsFound(t *testing.T) {
 	require.NoError(t, os.WriteFile(notePath, []byte("# Plain note\n\nNo code anchors here.\n"), 0o644))
 
 	provider := queryProvidersForTest(&ontologyQueryRuntime{
-		live:              &bootstrap.LiveRuntime{VaultDef: obsidian.VaultDefinition{Path: root}},
-		noteFormatRuntime: &formats,
-	})
+		live: &bootstrap.LiveRuntime{VaultDef: obsidian.VaultDefinition{Path: root}},
+	}, &formats)
 
 	pack, err := provider.CodeForNote(context.Background(), ontologyquery.CodeRuntimeRequest{
 		Path:  "docs/notes/plain.md",
@@ -219,7 +213,7 @@ code-anchors:
 
 	provider := queryProvidersForTest(&ontologyQueryRuntime{
 		live: &bootstrap.LiveRuntime{VaultDef: obsidian.VaultDefinition{Path: root}},
-	})
+	}, nil)
 	pack, err := provider.CodeForNote(context.Background(), ontologyquery.CodeRuntimeRequest{Path: "notes/runtime.md"})
 	require.NoError(t, err)
 	require.Empty(t, pack.Code)
@@ -244,9 +238,8 @@ code-anchors:
 	invalid := noteformat.Runtime{}
 
 	provider := queryProvidersForTest(&ontologyQueryRuntime{
-		live:              &bootstrap.LiveRuntime{VaultDef: obsidian.VaultDefinition{Path: root}},
-		noteFormatRuntime: &invalid,
-	})
+		live: &bootstrap.LiveRuntime{VaultDef: obsidian.VaultDefinition{Path: root}},
+	}, &invalid)
 	pack, err := provider.CodeForNote(context.Background(), ontologyquery.CodeRuntimeRequest{Path: "notes/runtime.md"})
 	require.NoError(t, err)
 	require.Empty(t, pack.Code)
@@ -271,9 +264,8 @@ code-anchors:
 	require.NoError(t, err)
 
 	provider := queryProvidersForTest(&ontologyQueryRuntime{
-		live:              &bootstrap.LiveRuntime{VaultDef: obsidian.VaultDefinition{Root: root, Includes: []string{"notes/*.html"}}},
-		noteFormatRuntime: &formats,
-	})
+		live: &bootstrap.LiveRuntime{VaultDef: obsidian.VaultDefinition{Root: root, Includes: []string{"notes/*.html"}}},
+	}, &formats)
 	pack, err := provider.CodeForNote(context.Background(), ontologyquery.CodeRuntimeRequest{Path: "notes/runtime.html"})
 	require.NoError(t, err)
 	require.Empty(t, pack.Code)
@@ -302,9 +294,8 @@ code-anchors:
 	require.NoError(t, err)
 
 	provider := queryProvidersForTest(&ontologyQueryRuntime{
-		live:              &bootstrap.LiveRuntime{VaultDef: obsidian.VaultDefinition{Root: root, Includes: []string{"notes/*.future"}}},
-		noteFormatRuntime: &formats,
-	})
+		live: &bootstrap.LiveRuntime{VaultDef: obsidian.VaultDefinition{Root: root, Includes: []string{"notes/*.future"}}},
+	}, &formats)
 	pack, err := provider.CodeForNote(context.Background(), ontologyquery.CodeRuntimeRequest{Path: "notes/runtime.future"})
 	require.NoError(t, err)
 	require.Empty(t, pack.Code)
@@ -347,14 +338,14 @@ func futureNoteDescriptor() noteformat.Descriptor {
 func TestOntologyQueryRuntimeAuthoringGuideRequiresType(t *testing.T) {
 	t.Parallel()
 
-	provider := queryProvidersForTest(&ontologyQueryRuntime{})
+	provider := queryProvidersForTest(&ontologyQueryRuntime{}, nil)
 	guide, err := provider.AuthoringGuide(context.Background(), ontologyquery.OntologyAuthoringGuideRequest{Type: ""})
 	require.NoError(t, err)
 	require.False(t, guide.Available)
 	require.Equal(t, "type_required", guide.Warnings[0].Code)
 }
 
-func queryProvidersForTest(rt *ontologyQueryRuntime) *runtimeproviders.Providers {
+func queryProvidersForTest(rt *ontologyQueryRuntime, formatOverride *noteformat.Runtime) *runtimeproviders.Providers {
 	deps := ontologyquery.Deps{NoteReader: rt.noteReader}
 	var anchors *codeanchor.Service
 	if rt.live != nil {
@@ -370,8 +361,8 @@ func queryProvidersForTest(rt *ontologyQueryRuntime) *runtimeproviders.Providers
 	if rt.runtime != nil && rt.runtime.Store != nil {
 		deps.Store = rt.runtime.Store
 	}
-	if rt.noteFormatRuntime != nil {
-		deps.NoteFormats = *rt.noteFormatRuntime
+	if formatOverride != nil {
+		deps.NoteFormats = *formatOverride
 	}
 	return runtimeproviders.New(rt.schema, rt.execSchema, deps, anchors)
 }

@@ -35,12 +35,8 @@ func DevAppExecutable(env vaultconfig.Env) (string, bool) {
 func devAppCandidates(home string) []string {
 	switch runtime.GOOS {
 	case "darwin":
-		dirs := []string{"/Applications"}
-		if home != "" {
-			dirs = append(dirs, filepath.Join(home, "Applications"))
-		}
 		var candidates []string
-		for _, dir := range dirs {
+		for _, dir := range macAppDirs(home) {
 			candidates = append(candidates, filepath.Join(dir, "Rhizome Dev.app", "Contents", "MacOS", ExecutableName()))
 		}
 		return candidates

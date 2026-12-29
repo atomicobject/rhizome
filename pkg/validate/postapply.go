@@ -59,9 +59,7 @@ func (r *PostApplyRefreshResult) Close() error {
 		return nil
 	}
 	r.closeState.once.Do(func() {
-		if r.closeState.fn != nil {
-			r.closeState.err = r.closeState.fn()
-		}
+		r.closeState.err = r.closeState.fn()
 	})
 	return r.closeState.err
 }

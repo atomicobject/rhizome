@@ -10,7 +10,6 @@ type fileState struct {
 	Absolute        string
 	OriginalPath    string
 	Internal        bool
-	Omit            bool
 	OriginalExists  bool
 	OriginalContent []byte `json:"-"`
 	OriginalMode    os.FileMode

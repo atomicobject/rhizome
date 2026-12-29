@@ -202,11 +202,7 @@ func writePointer(output string, payload []byte) error {
 }
 
 func generateModule(description DescribeResponse) string {
-	selected := make([]string, 0, len(description.Operations))
-	for _, operation := range description.Operations {
-		selected = append(selected, operation.Name)
-	}
-	selectedJSON, _ := json.Marshal(selected)
+	selectedJSON, _ := json.Marshal(description.Selected)
 	module := strings.ReplaceAll(clientModuleTemplate, "__CONTRACT_HASH__", description.ContractHash)
 	module = strings.ReplaceAll(module, "__SELECTED__", string(selectedJSON))
 	module = strings.ReplaceAll(module, "__DEFAULT_CALL_TIMEOUT_MS__", strconv.Itoa(defaultCallTimeoutMS))

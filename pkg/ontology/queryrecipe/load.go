@@ -9,6 +9,7 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"strings"
 
 	"github.com/atomicobject/rhizome/pkg/vault/assetroots"
@@ -296,19 +297,7 @@ func parseMarkdownRecipes(path, content string) ([]Recipe, []Issue) {
 }
 
 func isRecipeFence(info string) bool {
-	fields := strings.Fields(info)
-	if len(fields) == 0 {
-		return false
-	}
-	if fields[0] == "query-recipe" {
-		return true
-	}
-	for _, field := range fields {
-		if field == "query-recipe" {
-			return true
-		}
-	}
-	return false
+	return slices.Contains(strings.Fields(info), "query-recipe")
 }
 
 func decodeRecipeYAML(data []byte, source Source) (Recipe, *Issue) {

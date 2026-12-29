@@ -147,9 +147,6 @@ func (r *validationSnapshotNoteReader) Title(path string) (string, bool) {
 }
 
 func (r *validationSnapshotNoteReader) source(path string) (notemeta.NoteLinkSource, bool) {
-	if r == nil || r.snapshot == nil {
-		return notemeta.NoteLinkSource{}, false
-	}
 	normalized, err := paths.CleanNotePath(path)
 	if err == nil {
 		if source, ok := r.snapshot.byPath[normalized.String()]; ok {

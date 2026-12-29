@@ -234,7 +234,7 @@ func sealRawIdentifierLinkDiscoveryWithMembersForTest(t *testing.T, rewrites []i
 	t.Helper()
 	canonical, err := canonicalRepairRewriteSet(rewrites)
 	require.NoError(t, err)
-	rewriteFingerprint, err := repairRewriteSetFingerprint(canonical)
+	rewriteFingerprint, err := discoveryFingerprint(canonical)
 	require.NoError(t, err)
 	snapshot := identifierLinkDiscoverySnapshot{
 		SourceFingerprint:   sourcePreconditionFingerprint(sources),
@@ -244,7 +244,7 @@ func sealRawIdentifierLinkDiscoveryWithMembersForTest(t *testing.T, rewrites []i
 		Plans:               append([]identifierrewrite.StructuredLinkRewritePlan(nil), plans...),
 		ReviewPlans:         append([]identifierrewrite.IdentifierReviewCandidatePlan(nil), reviewPlans...),
 	}
-	sealed, err := identifierLinkDiscoveryFingerprint(snapshot)
+	sealed, err := discoveryFingerprint(snapshot)
 	require.NoError(t, err)
 	return &IdentifierLinkDiscovery{
 		sourceFingerprint: snapshot.SourceFingerprint, sourcePreconditions: snapshot.SourcePreconditions,

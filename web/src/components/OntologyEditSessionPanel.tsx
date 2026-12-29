@@ -53,11 +53,9 @@ export function OntologyEditSessionPanel({
           ? ["Staging…", hasChanges ? "dirty" : "idle"]
           : session?.status === "rebased"
             ? ["Rebased", "dirty"]
-            : hasStagedChanges
+            : hasChanges
               ? ["Unsaved changes", "dirty"]
-              : hasLocalDrafts
-                ? ["Unsaved changes", "dirty"]
-                : ["Editing", "idle"];
+              : ["Editing", "idle"];
 
   const messageKey = JSON.stringify([
     error,

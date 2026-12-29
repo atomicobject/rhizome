@@ -4,7 +4,6 @@ import (
 	"context"
 	"database/sql"
 	"sort"
-	"strings"
 )
 
 // NoteLinkInputRow preserves unresolved provider lookup identity so namespace
@@ -46,26 +45,17 @@ func insertNoteLinkInputs(ctx context.Context, tx *sql.Tx, noteIDs map[string]in
 func (s *Store) NoteLinkInputSources(ctx context.Context, keys []string) ([]string, error) {
 	keys = normalizeNonEmptyStrings(keys)
 	result := map[string]struct{}{}
-	for start := 0; start < len(keys); start += sqliteValuesBatchMaxParams {
-		batch := keys[start:min(start+sqliteValuesBatchMaxParams, len(keys))]
-		holders := strings.TrimSuffix(strings.Repeat("?,", len(batch)), ",")
-		rows, err := s.db.QueryContext(ctx, `SELECT DISTINCT n.path FROM note_link_inputs i JOIN notes n ON n.id=i.note_id WHERE i.lookup_key IN (`+holders+`)`, sliceAny(batch)...)
-		if err != nil {
-			return nil, err
+	if err := queryPathBatches(ctx, s.db, keys, `
+		SELECT DISTINCT n.path FROM note_link_inputs i JOIN notes n ON n.id=i.note_id WHERE i.lookup_key IN (%s)
+	`, func(rows *sql.Rows) error {
+		var path string
+		if err := rows.Scan(&path); err != nil {
+			return err
 		}
-		for rows.Next() {
-			var path string
-			if err := rows.Scan(&path); err != nil {
-				rows.Close()
-				return nil, err
-			}
-			result[path] = struct{}{}
-		}
-		err = rows.Err()
-		rows.Close()
-		if err != nil {
-			return nil, err
-		}
+		result[path] = struct{}{}
+		return nil
+	}); err != nil {
+		return nil, err
 	}
 	out := make([]string, 0, len(result))
 	for path := range result {

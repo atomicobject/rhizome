@@ -3,14 +3,11 @@
 package integration
 
 import (
-	"encoding/json"
-	"strings"
-
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 
-	"github.com/atomicobject/rhizome/pkg/app/agentcode"
 	"github.com/stretchr/testify/require"
 )
 
@@ -25,18 +22,7 @@ func TestPersistentClientObservesIndexReplacement(t *testing.T) {
 	require.NoError(t, os.WriteFile(configPath, []byte(strings.Replace(string(config), "code:\n", "code:\n  enabled: true\n", 1)), 0o644))
 	indexed := runProgressiveCommand(t, binary, fixture.vault, "index")
 	require.NoError(t, indexed.err, "stdout=%s stderr=%s", indexed.stdout, indexed.stderr)
-	generated := runProgressiveCommand(t, binary, fixture.vault, "agent", "code", "generate", "--operation", "code_symbol", "--output", t.TempDir())
-	require.NoError(t, generated.err, "%s", generated.stderr)
-	var manifest agentcode.Manifest
-	require.NoError(t, json.Unmarshal([]byte(generated.stdout), &manifest))
-	script := filepath.Join(t.TempDir(), "index-freshness.mjs")
-	require.NoError(t, os.WriteFile(script, []byte(indexFreshnessScript), 0o644))
-	result := runNode(t, node, fixture.vault, map[string]string{
-		"PROGRESSIVE_MODULE": manifest.ModulePath,
-		"PROGRESSIVE_BINARY": binary,
-		"PROGRESSIVE_VAULT":  manifest.VaultPath,
-	}, script)
-	require.NoError(t, result.err, "stdout=%s stderr=%s", result.stdout, result.stderr)
+	fixture.runPersistent(t, node, binary, indexFreshnessScript, nil, "code_symbol")
 }
 
 const indexFreshnessScript = `import assert from "node:assert/strict";

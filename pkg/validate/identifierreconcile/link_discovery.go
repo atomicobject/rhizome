@@ -45,7 +45,7 @@ func (d *IdentifierLinkDiscovery) validatedSnapshotFor(rewrites []identifierrewr
 	if err != nil {
 		return nil, err
 	}
-	wantedRewriteFingerprint, err := repairRewriteSetFingerprint(canonical)
+	wantedRewriteFingerprint, err := discoveryFingerprint(canonical)
 	if err != nil {
 		return nil, err
 	}
@@ -141,7 +141,7 @@ func (d *IdentifierLinkDiscovery) validatedSnapshotFor(rewrites []identifierrewr
 		snapshot.ProvenanceDecisions = append(snapshot.ProvenanceDecisions, *decision)
 	}
 
-	actual, err := identifierLinkDiscoveryFingerprint(*snapshot)
+	actual, err := discoveryFingerprint(*snapshot)
 	if err != nil {
 		return nil, err
 	}
@@ -276,13 +276,4 @@ func sourcePreconditionFingerprint(sources []SourcePrecondition) string {
 	encoded, _ := json.Marshal(canonical)
 	sum := sha256.Sum256(encoded)
 	return hex.EncodeToString(sum[:])
-}
-
-func identifierLinkDiscoveryFingerprint(snapshot identifierLinkDiscoverySnapshot) (string, error) {
-	encoded, err := json.Marshal(snapshot)
-	if err != nil {
-		return "", err
-	}
-	sum := sha256.Sum256(encoded)
-	return hex.EncodeToString(sum[:]), nil
 }

@@ -60,6 +60,7 @@ func repoRoot(t *testing.T) string {
 
 func ensureBuiltAuthImages(t *testing.T) (normalTag, alwaysAllowTag string) {
 	t.Helper()
+	root := repoRoot(t)
 	testImagesOnce.Do(func() {
 		var suffix [6]byte
 		if _, err := rand.Read(suffix[:]); err != nil {
@@ -70,11 +71,6 @@ func ensureBuiltAuthImages(t *testing.T) (normalTag, alwaysAllowTag string) {
 		normal := fmt.Sprintf("rzm-cloudproto-auth-test:%s-normal", tagID)
 		always := fmt.Sprintf("rzm-cloudproto-auth-test:%s-always-allow", tagID)
 
-		root, err := filepath.Abs(filepath.Join("..", "..", "..", ".."))
-		if err != nil {
-			testImagesErr = err
-			return
-		}
 		cmd := exec.Command("./tools/cloudproto/build-auth.sh", normal, always)
 		cmd.Dir = root
 		out, err := cmd.CombinedOutput()

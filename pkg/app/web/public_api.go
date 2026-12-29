@@ -12,6 +12,7 @@ import (
 	"io"
 	"net/http"
 	"path"
+	"slices"
 	"strings"
 	"time"
 
@@ -66,12 +67,7 @@ func (s *Server) handlePublicCapabilities(w http.ResponseWriter, r *http.Request
 		writePublicError(w, http.StatusMethodNotAllowed, PublicErrorMethodNotAllowed, errors.New("method not allowed"))
 		return
 	}
-	resp, err := s.publicCapabilities(r.Context())
-	if err != nil {
-		writePublicError(w, http.StatusInternalServerError, PublicErrorInternal, err)
-		return
-	}
-	writeJSON(w, http.StatusOK, resp)
+	writeJSON(w, http.StatusOK, s.publicCapabilities(r.Context()))
 }
 
 func (s *Server) handlePublicValidate(w http.ResponseWriter, r *http.Request) {
@@ -95,7 +91,7 @@ func (s *Server) handlePublicQueryRecipes(w http.ResponseWriter, r *http.Request
 		writeJSON(w, http.StatusOK, PublicQueryRecipeListResponse{Recipes: recipes, Issues: issues})
 		return
 	}
-	recipeID, action, err := parsePublicQueryRecipePath(clean)
+	recipeID, action, err := parsePublicResourcePath(clean, "/api/v1/query-recipes/", "query recipe")
 	if err != nil {
 		writePublicError(w, http.StatusBadRequest, PublicErrorBadRequest, err)
 		return
@@ -117,12 +113,29 @@ func (s *Server) handlePublicQueryRecipes(w http.ResponseWriter, r *http.Request
 	writeJSON(w, http.StatusOK, recipe)
 }
 
+func decodeOptionalPublicJSON(w http.ResponseWriter, r *http.Request, target any) bool {
+	body, err := io.ReadAll(r.Body)
+	if err != nil {
+		writePublicError(w, http.StatusBadRequest, PublicErrorBadRequest, err)
+		return false
+	}
+	if strings.TrimSpace(string(body)) == "" {
+		return true
+	}
+	if err := json.Unmarshal(body, target); err != nil {
+		writePublicError(w, http.StatusBadRequest, PublicErrorBadRequest, err)
+		_ = r.Body.Close()
+		return false
+	}
+	return true
+}
+
 func (s *Server) handlePublicQueryRecipeExecute(w http.ResponseWriter, r *http.Request) {
 	if r.Method != http.MethodPost {
 		writePublicError(w, http.StatusMethodNotAllowed, PublicErrorMethodNotAllowed, errors.New("method not allowed"))
 		return
 	}
-	recipeID, action, err := parsePublicQueryRecipePath(path.Clean(r.URL.Path))
+	recipeID, action, err := parsePublicResourcePath(path.Clean(r.URL.Path), "/api/v1/query-recipes/", "query recipe")
 	if err != nil {
 		writePublicError(w, http.StatusBadRequest, PublicErrorBadRequest, err)
 		return
@@ -131,19 +144,11 @@ func (s *Server) handlePublicQueryRecipeExecute(w http.ResponseWriter, r *http.R
 		writePublicError(w, http.StatusNotFound, PublicErrorNotFound, errors.New("query recipe action not found"))
 		return
 	}
-	body, err := io.ReadAll(r.Body)
-	if err != nil {
-		writePublicError(w, http.StatusBadRequest, PublicErrorBadRequest, err)
+	var req PublicQueryRecipeExecuteRequest
+	if !decodeOptionalPublicJSON(w, r, &req) {
 		return
 	}
 	defer r.Body.Close()
-	var req PublicQueryRecipeExecuteRequest
-	if len(strings.TrimSpace(string(body))) > 0 {
-		if err := json.Unmarshal(body, &req); err != nil {
-			writePublicError(w, http.StatusBadRequest, PublicErrorBadRequest, err)
-			return
-		}
-	}
 	recipes, loadIssues := s.queryRecipeCatalog()
 	result, issues, err := s.executePublicQueryRecipe(r.Context(), recipes, loadIssues, recipeID, req.Inputs)
 	if err != nil {
@@ -171,20 +176,11 @@ func (s *Server) handlePublicEditSessions(w http.ResponseWriter, r *http.Request
 		writePublicError(w, http.StatusMethodNotAllowed, PublicErrorMethodNotAllowed, errors.New("method not allowed"))
 		return
 	}
-	body, err := io.ReadAll(r.Body)
-	if err != nil {
-		writePublicError(w, http.StatusBadRequest, PublicErrorBadRequest, err)
+	var req OntologyEditSessionCreateRequest
+	if !decodeOptionalPublicJSON(w, r, &req) {
 		return
 	}
 	defer r.Body.Close()
-
-	var req OntologyEditSessionCreateRequest
-	if len(strings.TrimSpace(string(body))) > 0 {
-		if err := json.Unmarshal(body, &req); err != nil {
-			writePublicError(w, http.StatusBadRequest, PublicErrorBadRequest, err)
-			return
-		}
-	}
 
 	resp, err := s.createOntologyEditSessionResponse(r.Context(), req)
 	if err != nil {
@@ -195,7 +191,7 @@ func (s *Server) handlePublicEditSessions(w http.ResponseWriter, r *http.Request
 }
 
 func (s *Server) handlePublicEditSessionByID(w http.ResponseWriter, r *http.Request) {
-	sessionID, action, err := parsePublicEditSessionPath(path.Clean(r.URL.Path))
+	sessionID, action, err := parsePublicResourcePath(path.Clean(r.URL.Path), "/api/v1/edit-sessions/", "edit session")
 	if err != nil {
 		writePublicError(w, http.StatusBadRequest, PublicErrorBadRequest, err)
 		return
@@ -241,19 +237,11 @@ func (s *Server) handlePublicEditSessionByID(w http.ResponseWriter, r *http.Requ
 		}
 		writeJSON(w, http.StatusOK, resp)
 	case action == "preview" && r.Method == http.MethodPost:
-		body, readErr := io.ReadAll(r.Body)
-		if readErr != nil {
-			writePublicError(w, http.StatusBadRequest, PublicErrorBadRequest, readErr)
+		var req OntologyEditSessionPreviewRequest
+		if !decodeOptionalPublicJSON(w, r, &req) {
 			return
 		}
 		defer r.Body.Close()
-		var req OntologyEditSessionPreviewRequest
-		if len(strings.TrimSpace(string(body))) > 0 {
-			if err := json.Unmarshal(body, &req); err != nil {
-				writePublicError(w, http.StatusBadRequest, PublicErrorBadRequest, err)
-				return
-			}
-		}
 		resp, previewErr := s.previewOntologyEditSessionResponse(r.Context(), sessionID, req)
 		if previewErr != nil {
 			writePublicEditError(w, previewErr)
@@ -265,19 +253,11 @@ func (s *Server) handlePublicEditSessionByID(w http.ResponseWriter, r *http.Requ
 		}
 		writeJSON(w, http.StatusOK, resp)
 	case action == "diff" && r.Method == http.MethodPost:
-		body, readErr := io.ReadAll(r.Body)
-		if readErr != nil {
-			writePublicError(w, http.StatusBadRequest, PublicErrorBadRequest, readErr)
+		var req OntologyEditSessionPreviewRequest
+		if !decodeOptionalPublicJSON(w, r, &req) {
 			return
 		}
 		defer r.Body.Close()
-		var req OntologyEditSessionPreviewRequest
-		if len(strings.TrimSpace(string(body))) > 0 {
-			if err := json.Unmarshal(body, &req); err != nil {
-				writePublicError(w, http.StatusBadRequest, PublicErrorBadRequest, err)
-				return
-			}
-		}
 		resp, diffErr := s.diffOntologyEditSessionResponse(r.Context(), sessionID, req.Snapshot)
 		if diffErr != nil {
 			writePublicEditError(w, diffErr)
@@ -285,19 +265,11 @@ func (s *Server) handlePublicEditSessionByID(w http.ResponseWriter, r *http.Requ
 		}
 		writeJSON(w, http.StatusOK, resp)
 	case action == "commit" && r.Method == http.MethodPost:
-		body, readErr := io.ReadAll(r.Body)
-		if readErr != nil {
-			writePublicError(w, http.StatusBadRequest, PublicErrorBadRequest, readErr)
+		var req OntologyEditSessionCommitRequest
+		if !decodeOptionalPublicJSON(w, r, &req) {
 			return
 		}
 		defer r.Body.Close()
-		var req OntologyEditSessionCommitRequest
-		if len(strings.TrimSpace(string(body))) > 0 {
-			if err := json.Unmarshal(body, &req); err != nil {
-				writePublicError(w, http.StatusBadRequest, PublicErrorBadRequest, err)
-				return
-			}
-		}
 		resp, commitErr := s.commitOntologyEditSessionResponse(r.Context(), sessionID, req)
 		writePublicEditCommit(w, resp, commitErr)
 	default:
@@ -310,16 +282,12 @@ func (s *Server) handleOpenAPIYAML(w http.ResponseWriter, r *http.Request) {
 		writePublicError(w, http.StatusMethodNotAllowed, PublicErrorMethodNotAllowed, errors.New("method not allowed"))
 		return
 	}
-	if len(embeddedOpenAPIYAML) == 0 {
-		writePublicError(w, http.StatusNotFound, PublicErrorNotFound, errors.New("openapi document not found"))
-		return
-	}
 	w.Header().Set("Content-Type", "application/yaml; charset=utf-8")
 	w.WriteHeader(http.StatusOK)
 	_, _ = w.Write(embeddedOpenAPIYAML)
 }
 
-func (s *Server) publicCapabilities(ctx context.Context) (PublicCapabilitiesResponse, error) {
+func (s *Server) publicCapabilities(ctx context.Context) PublicCapabilitiesResponse {
 	status := s.status(ctx)
 	querySchema, queryErr := s.querySchema()
 	recipes, recipeIssues := s.queryRecipeCatalog()
@@ -353,6 +321,25 @@ func (s *Server) publicCapabilities(ctx context.Context) (PublicCapabilitiesResp
 	viewGeneration := generation
 	if viewErr == nil {
 		viewGeneration = configuredViewsGeneration(viewCatalog)
+	}
+	streamedKinds := []string{
+		appruntime.GlobalEventValidateChanged,
+		appruntime.GlobalEventIndexChanged,
+		appruntime.GlobalEventIndexProgress,
+		appruntime.GlobalEventNodeChanged,
+		appruntime.GlobalEventValidationInvalidated,
+		appruntime.GlobalEventSchemaInvalidated,
+		appruntime.GlobalEventQueryRecipeInvalidated,
+		appruntime.GlobalEventIndexInvalidated,
+		appruntime.GlobalEventCapabilitiesInvalidated,
+		appruntime.GlobalEventEditSessionInvalidated,
+		appruntime.GlobalEventViewsChanged,
+		appruntime.GlobalEventViewPreferencesChanged,
+	}
+	nodeStreamedKinds := []string{
+		PublicNodeEventUpdated,
+		PublicNodeEventStale,
+		PublicNodeEventDeleted,
 	}
 	resp := PublicCapabilitiesResponse{
 		RhizomeVersion: version.Version,
@@ -410,42 +397,9 @@ func (s *Server) publicCapabilities(ctx context.Context) (PublicCapabilitiesResp
 				appruntime.GlobalEventEditSessionInvalidated,
 				appruntime.GlobalEventViewsChanged,
 			},
-			StreamedKinds: []string{
-				appruntime.GlobalEventValidateChanged,
-				appruntime.GlobalEventIndexChanged,
-				appruntime.GlobalEventIndexProgress,
-				appruntime.GlobalEventNodeChanged,
-				appruntime.GlobalEventValidationInvalidated,
-				appruntime.GlobalEventSchemaInvalidated,
-				appruntime.GlobalEventQueryRecipeInvalidated,
-				appruntime.GlobalEventIndexInvalidated,
-				appruntime.GlobalEventCapabilitiesInvalidated,
-				appruntime.GlobalEventEditSessionInvalidated,
-				appruntime.GlobalEventViewsChanged,
-				appruntime.GlobalEventViewPreferencesChanged,
-			},
-			NodeStreamedKinds: []string{
-				PublicNodeEventUpdated,
-				PublicNodeEventStale,
-				PublicNodeEventDeleted,
-			},
-			SupportedKinds: []string{
-				appruntime.GlobalEventValidateChanged,
-				appruntime.GlobalEventIndexChanged,
-				appruntime.GlobalEventIndexProgress,
-				appruntime.GlobalEventNodeChanged,
-				appruntime.GlobalEventValidationInvalidated,
-				appruntime.GlobalEventSchemaInvalidated,
-				appruntime.GlobalEventQueryRecipeInvalidated,
-				appruntime.GlobalEventIndexInvalidated,
-				appruntime.GlobalEventCapabilitiesInvalidated,
-				appruntime.GlobalEventEditSessionInvalidated,
-				appruntime.GlobalEventViewsChanged,
-				appruntime.GlobalEventViewPreferencesChanged,
-				PublicNodeEventUpdated,
-				PublicNodeEventStale,
-				PublicNodeEventDeleted,
-			},
+			StreamedKinds:     streamedKinds,
+			NodeStreamedKinds: nodeStreamedKinds,
+			SupportedKinds:    slices.Concat(streamedKinds, nodeStreamedKinds),
 		},
 		QueryRecipes: PublicQueryRecipeInfo{
 			Available:  len(recipes) > 0 || len(recipeIssues) == 0,
@@ -547,7 +501,7 @@ func (s *Server) publicCapabilities(ctx context.Context) (PublicCapabilitiesResp
 	if queryErr != nil {
 		resp.GraphQL.SchemaHash = ""
 	}
-	return resp, nil
+	return resp
 }
 
 func publicProviderState(available bool) PublicProviderState {
@@ -599,42 +553,23 @@ func (s *Server) executePublicQueryRecipe(ctx context.Context, recipes []queryre
 	return result, nil, err
 }
 
-func parsePublicQueryRecipePath(urlPath string) (recipeID string, action string, err error) {
-	const prefix = "/api/v1/query-recipes/"
-	if !strings.HasPrefix(urlPath, prefix) {
-		return "", "", errors.New("invalid query recipe route")
+func parsePublicResourcePath(urlPath, prefix, label string) (id, action string, err error) {
+	rest, ok := strings.CutPrefix(urlPath, prefix)
+	if !ok {
+		return "", "", fmt.Errorf("invalid %s route", label)
 	}
-	rest := strings.Trim(strings.TrimPrefix(urlPath, prefix), "/")
-	parts := strings.Split(rest, "/")
-	if len(parts) == 0 || strings.TrimSpace(parts[0]) == "" {
+	parts := strings.Split(strings.Trim(rest, "/"), "/")
+	id = strings.TrimSpace(parts[0])
+	if id == "" {
 		return "", "", errMissing("id")
 	}
 	if len(parts) > 2 {
-		return "", "", errors.New("invalid query recipe route")
+		return "", "", fmt.Errorf("invalid %s route", label)
 	}
 	if len(parts) == 2 {
 		action = strings.TrimSpace(parts[1])
 	}
-	return strings.TrimSpace(parts[0]), action, nil
-}
-
-func parsePublicEditSessionPath(urlPath string) (sessionID string, action string, err error) {
-	const prefix = "/api/v1/edit-sessions/"
-	if !strings.HasPrefix(urlPath, prefix) {
-		return "", "", errors.New("invalid edit session route")
-	}
-	rest := strings.Trim(strings.TrimPrefix(urlPath, prefix), "/")
-	parts := strings.Split(rest, "/")
-	if len(parts) == 0 || strings.TrimSpace(parts[0]) == "" {
-		return "", "", errMissing("id")
-	}
-	if len(parts) > 2 {
-		return "", "", errors.New("invalid edit session route")
-	}
-	if len(parts) == 2 {
-		action = strings.TrimSpace(parts[1])
-	}
-	return strings.TrimSpace(parts[0]), action, nil
+	return id, action, nil
 }
 
 func hashString(value string) string {
@@ -654,11 +589,7 @@ func writePublicErrorDetails(w http.ResponseWriter, status int, code string, err
 	if strings.TrimSpace(code) == "" {
 		code = publicErrorCodeForStatus(status)
 	}
-	resp := ErrorResponse{Error: err.Error(), Code: code}
-	if details != nil {
-		resp.Details = details
-	}
-	writeJSON(w, status, resp)
+	writeJSON(w, status, ErrorResponse{Error: err.Error(), Code: code, Details: details})
 }
 
 func publicErrorCodeForStatus(status int) string {

@@ -402,9 +402,5 @@ func missingPrerequisiteResult(
 		result.Evidence = append(result.Evidence, evidence)
 		return result
 	}
-	result.Outcome = CheckOutcomeBlocked
-	result.Summary = summary
-	result.PreparationCommand = descriptor.PreparationCommand
-	result.Evidence = append(result.Evidence, evidence)
-	return result
+	return blockedResult(result, summary, descriptor.PreparationCommand, evidence)
 }

@@ -11,6 +11,7 @@ import {
 import type { OntologyEditFieldValue } from "../../api/types";
 import {
   clearPersistedEditorDraft,
+  parsePersistedList,
   readPersistedEditorDraft,
   type OntologyEditExpected,
   writePersistedEditorDraft,
@@ -28,7 +29,7 @@ type EditorProps = {
     value: OntologyEditFieldValue,
     preserveWhenOriginal?: boolean,
   ) => OntologyEditExpected | undefined;
-  onStage: (value: OntologyEditFieldValue) => boolean | void;
+  onStage: (value: OntologyEditFieldValue) => void;
 };
 
 function normalizedBooleanValue(value: string): string {
@@ -109,9 +110,7 @@ export function BooleanEditor({
           if (next === value) clearPersistedEditorDraft(vaultKey, operationTarget);
           else writePersistedEditorDraft(vaultKey, operationTarget, next, expected);
 
-          if (onStage(fieldValueFromScalar(next)) !== false) {
-            clearPersistedEditorDraft(vaultKey, operationTarget);
-          }
+          onStage(nextValue);
         }}
       >
         {!required ? <option value="">Not set</option> : null}
@@ -197,9 +196,7 @@ export function NumberEditor({
         return;
       }
 
-      if (stageRef.current(fieldValueFromScalar(next)) !== false) {
-        clearPersistedEditorDraft(vaultKey, operationTarget);
-      }
+      stageRef.current(fieldValueFromScalar(next));
     },
     [kind, operationTarget, required, vaultKey],
   );
@@ -236,10 +233,8 @@ export function NumberEditor({
     setError("");
     lastStaged.current = draft;
 
-    if (onStage(fieldValueFromScalar(draft)) !== false) {
-      clearPersistedEditorDraft(vaultKey, operationTarget);
-    }
-  }, [ariaLabel, currentInvalid, draft, kind, onStage, operationTarget, required, value, vaultKey]);
+    onStage(fieldValueFromScalar(draft));
+  }, [ariaLabel, currentInvalid, draft, kind, onStage, required, value]);
 
   if (!editing) {
     return (
@@ -332,18 +327,6 @@ function splitListInput(value: string): string[] {
     .filter(Boolean);
 }
 
-function parsePersistedList(value: string, fallback: string[]): string[] {
-  try {
-    const parsed: unknown = JSON.parse(value);
-
-    if (Array.isArray(parsed) && parsed.every((item) => item === String(item))) return parsed;
-  } catch {
-    // Text list drafts are not JSON, so keep the authored values for enum controls.
-  }
-
-  return fallback;
-}
-
 export function ListEditor({
   values,
   options,
@@ -424,9 +407,7 @@ export function ListEditor({
         JSON.stringify(next) !== JSON.stringify(valuesRef.current) ||
         lastStaged.current !== null
       ) {
-        if (stageRef.current({ kind: "list", items: next }) !== false) {
-          clearPersistedEditorDraft(vaultKey, operationTarget);
-        }
+        stageRef.current({ kind: "list", items: next });
       }
     },
     [operationTarget, required, vaultKey],
@@ -456,10 +437,8 @@ export function ListEditor({
     setError("");
     lastStaged.current = draft;
 
-    if (onStage({ kind: "list", items: next }) !== false) {
-      clearPersistedEditorDraft(vaultKey, operationTarget);
-    }
-  }, [ariaLabel, draft, onStage, operationTarget, required, values, vaultKey]);
+    onStage({ kind: "list", items: next });
+  }, [ariaLabel, draft, onStage, required, values]);
 
   if (!editing) {
     return (
@@ -501,9 +480,7 @@ export function ListEditor({
                     expected,
                   );
 
-                if (onStage({ kind: "list", items: next }) !== false) {
-                  clearPersistedEditorDraft(vaultKey, operationTarget);
-                }
+                onStage(nextValue);
               }}
             />
             {option}

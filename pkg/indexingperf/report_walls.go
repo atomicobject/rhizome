@@ -2,6 +2,7 @@ package indexingperf
 
 import (
 	"fmt"
+	"slices"
 	"sort"
 	"strings"
 	"time"
@@ -59,11 +60,8 @@ func (c *Collector) renderOverlaps() string {
 }
 
 func overlapUnionDuration(a, b []timeWindow) time.Duration {
-	if len(a) == 0 || len(b) == 0 {
-		return 0
-	}
-	aw := normalizeTimeWindows(a)
-	bw := normalizeTimeWindows(b)
+	aw := mergeTimeWindowsInPlace(slices.Clone(a))
+	bw := mergeTimeWindowsInPlace(slices.Clone(b))
 	var total time.Duration
 	i, j := 0, 0
 	for i < len(aw) && j < len(bw) {
@@ -81,19 +79,15 @@ func overlapUnionDuration(a, b []timeWindow) time.Duration {
 	return total
 }
 
-func normalizeTimeWindows(windows []timeWindow) []timeWindow {
-	if len(windows) == 0 {
-		return nil
-	}
-	sorted := append([]timeWindow(nil), windows...)
-	sort.Slice(sorted, func(i, j int) bool {
-		if sorted[i].StartedAt.Equal(sorted[j].StartedAt) {
-			return sorted[i].EndedAt.Before(sorted[j].EndedAt)
+func mergeTimeWindowsInPlace(windows []timeWindow) []timeWindow {
+	slices.SortFunc(windows, func(a, b timeWindow) int {
+		if cmp := a.StartedAt.Compare(b.StartedAt); cmp != 0 {
+			return cmp
 		}
-		return sorted[i].StartedAt.Before(sorted[j].StartedAt)
+		return a.EndedAt.Compare(b.EndedAt)
 	})
-	out := make([]timeWindow, 0, len(sorted))
-	for _, window := range sorted {
+	out := windows[:0]
+	for _, window := range windows {
 		if window.EndedAt.Before(window.StartedAt) {
 			window.EndedAt = window.StartedAt
 		}
@@ -176,28 +170,10 @@ func (c *Collector) phaseIntervalUnion(phase string, name MetricName) time.Durat
 }
 
 func unionDuration(windows []timeWindow) time.Duration {
-	if len(windows) == 0 {
-		return 0
-	}
-	sort.Slice(windows, func(i, j int) bool {
-		if windows[i].StartedAt.Equal(windows[j].StartedAt) {
-			return windows[i].EndedAt.Before(windows[j].EndedAt)
-		}
-		return windows[i].StartedAt.Before(windows[j].StartedAt)
-	})
-	cur := windows[0]
 	var total time.Duration
-	for _, w := range windows[1:] {
-		if !w.StartedAt.After(cur.EndedAt) {
-			if w.EndedAt.After(cur.EndedAt) {
-				cur.EndedAt = w.EndedAt
-			}
-			continue
-		}
-		total += cur.EndedAt.Sub(cur.StartedAt)
-		cur = w
+	for _, w := range mergeTimeWindowsInPlace(windows) {
+		total += w.EndedAt.Sub(w.StartedAt)
 	}
-	total += cur.EndedAt.Sub(cur.StartedAt)
 	return total
 }
 

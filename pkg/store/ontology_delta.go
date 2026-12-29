@@ -213,31 +213,19 @@ func (s *Store) OntologyNoteStatesByPaths(ctx context.Context, paths []string) (
 		return map[string]OntologyNoteStateRow{}, nil
 	}
 	out := make(map[string]OntologyNoteStateRow, len(paths))
-	for start := 0; start < len(paths); start += sqliteValuesBatchMaxParams {
-		end := min(start+sqliteValuesBatchMaxParams, len(paths))
-		batch := paths[start:end]
-		placeholders := strings.TrimSuffix(strings.Repeat("?,", len(batch)), ",")
-		rows, err := s.db.QueryContext(ctx, fmt.Sprintf(`
-			SELECT note_path, input_fingerprint, schema_hash, resolved_type, updated_at
-			FROM ontology_note_state
-			WHERE note_path IN (%s)
-		`, placeholders), sliceAny(batch)...)
-		if err != nil {
-			return nil, err
+	if err := queryPathBatches(ctx, s.db, paths, `
+		SELECT note_path, input_fingerprint, schema_hash, resolved_type, updated_at
+		FROM ontology_note_state
+		WHERE note_path IN (%s)
+	`, func(rows *sql.Rows) error {
+		var row OntologyNoteStateRow
+		if err := rows.Scan(&row.NotePath, &row.InputFingerprint, &row.SchemaHash, &row.ResolvedType, &row.UpdatedAt); err != nil {
+			return err
 		}
-		for rows.Next() {
-			var row OntologyNoteStateRow
-			if err := rows.Scan(&row.NotePath, &row.InputFingerprint, &row.SchemaHash, &row.ResolvedType, &row.UpdatedAt); err != nil {
-				rows.Close()
-				return nil, err
-			}
-			out[row.NotePath] = row
-		}
-		if err := rows.Err(); err != nil {
-			rows.Close()
-			return nil, err
-		}
-		rows.Close()
+		out[row.NotePath] = row
+		return nil
+	}); err != nil {
+		return nil, err
 	}
 	return out, nil
 }
@@ -283,7 +271,6 @@ func (s *Store) applyOntologyDelta(ctx context.Context, delta OntologyDelta, pre
 					scoped = &scopedReadinessContext{
 						Checkpoint:            cp,
 						VerifiedPaths:         verifiedPaths,
-						FullRebuild:           delta.FullRebuild,
 						ReconciliationMatches: cp.ReconciliationGeneration == generation,
 					}
 				}

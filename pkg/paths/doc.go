@@ -7,7 +7,7 @@ All paths stored in SQLite MUST be:
   - vault-root-relative (RelPath/NotePath/CodePath)
   - forward-slash separated
   - cleaned (no ./, no ..)
-  - notes: extension-neutral (NotePath)
+  - notes: preserve the authored extension (NotePath)
   - code: no suffix manipulation (CodePath)
 
 AbsPath is ONLY used for:
@@ -19,12 +19,6 @@ AbsPath is ONLY used for:
 
 On Windows, POSIX-style paths starting with "/" are preserved as-is
 (for test determinism). Real Windows paths go through standard resolution.
-
-# Migration
-
-Existing code should migrate from:
-  - obsidian.NormalizePath() → paths.Normalize()
-  - codeanchor.normalizePath() → paths.ToAbs() for I/O, paths.ToRel() for storage
 
 # Vault-aware helpers
 
@@ -54,8 +48,7 @@ Never persist AbsPath or use it as an index key.
 
 NotePath does not infer an extension. NormalizeNotePath performs only lexical
 normalization; CleanNotePath and strict VaultPaths/input helpers enforce a
-canonical vault-relative identity. NormalizeNote and its RelNote/ResolveNote
-family are deprecated Markdown compatibility helpers.
+canonical vault-relative identity.
 
 Docs:
   - [PathRef contract](docs/reference/domain/PathRef contract.md)

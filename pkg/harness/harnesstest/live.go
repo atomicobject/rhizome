@@ -65,3 +65,20 @@ func LiveQuestion(t testing.TB, driver harness.Harness, model, tool string) {
 		}
 	}
 }
+
+// AwaitEvent reads through the first event of the requested kind within one second.
+func AwaitEvent(t *testing.T, events <-chan harness.Event, kind harness.EventKind) harness.Event {
+	t.Helper()
+	timer := time.NewTimer(time.Second)
+	defer timer.Stop()
+	for {
+		select {
+		case event := <-events:
+			if event.Kind == kind {
+				return event
+			}
+		case <-timer.C:
+			t.Fatalf("timed out waiting for %s", kind)
+		}
+	}
+}

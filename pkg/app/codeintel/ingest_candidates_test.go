@@ -248,7 +248,6 @@ func TestIndexCandidates_UsesSuppliedLangWithoutDiscoveryOrExtensionChecks(t *te
 		store,
 		[]codeanchor.LanguageIndexer{codeanchor.NewGoIndexer()},
 		codeanchor.WithBasePath(root),
-		codeanchor.WithoutWarmCache(),
 	)
 	candidates := []FileCandidate{{
 		AbsPath: includedPath,
@@ -288,7 +287,6 @@ func TestIndexCandidates_ForceReadProcessesUnchangedCode(t *testing.T) {
 		store,
 		[]codeanchor.LanguageIndexer{codeanchor.NewGoIndexer()},
 		codeanchor.WithBasePath(root),
-		codeanchor.WithoutWarmCache(),
 	)
 	candidate := FileCandidate{AbsPath: path, RelPath: "src/main.go", ModTime: 1, Kind: FileKindCode, Lang: codeanchor.LangGo}
 
@@ -319,7 +317,6 @@ func TestIndexCandidates_MissingCandidateFailsWithoutMutation(t *testing.T) {
 		store,
 		[]codeanchor.LanguageIndexer{codeanchor.NewGoIndexer()},
 		codeanchor.WithBasePath(root),
-		codeanchor.WithoutWarmCache(),
 	)
 
 	result, err := IndexCandidates(context.Background(), svc, newCandidateTestWriter(t, svc), root, []FileCandidate{{
@@ -352,7 +349,6 @@ func TestIndexCandidates_BuildFailureFailsWithoutMutation(t *testing.T) {
 		store,
 		[]codeanchor.LanguageIndexer{failingLanguageIndexer{lang: codeanchor.LangGo, err: errors.New("parse failed")}},
 		codeanchor.WithBasePath(root),
-		codeanchor.WithoutWarmCache(),
 	)
 
 	result, err := IndexCandidates(context.Background(), svc, newCandidateTestWriter(t, svc), root, []FileCandidate{{
@@ -412,7 +408,6 @@ func TestIndexCandidates_RejectsWholeInvalidBatchBeforeMutation(t *testing.T) {
 				store,
 				[]codeanchor.LanguageIndexer{codeanchor.NewGoIndexer()},
 				codeanchor.WithBasePath(root),
-				codeanchor.WithoutWarmCache(),
 			)
 
 			_, err := IndexCandidates(context.Background(), svc, newCandidateTestWriter(t, svc), root, []FileCandidate{valid, tt.invalid}, nil)
@@ -452,7 +447,7 @@ func TestProcessMarkdownCandidatesWithSources_ParallelizesPreloadedSourcesAndCan
 
 	errCh := make(chan error, 1)
 	go func() {
-		errCh <- processMarkdownCandidatesWithSources(
+		errCh <- processMarkdownCandidatesWithSourcesOrdered(
 			context.Background(),
 			candidates,
 			sources,
@@ -462,7 +457,7 @@ func TestProcessMarkdownCandidatesWithSources_ParallelizesPreloadedSourcesAndCan
 			},
 			func(c FileCandidate) bool { return c.RelPath != "note-00.md" },
 			func(FileCandidate) { skipped.Add(1) },
-			func(FilePayload) error {
+			func(FilePayload) (struct{}, error) {
 				cur := active.Add(1)
 				for {
 					prev := maxActive.Load()
@@ -473,8 +468,9 @@ func TestProcessMarkdownCandidatesWithSources_ParallelizesPreloadedSourcesAndCan
 				entered <- struct{}{}
 				<-release
 				active.Add(-1)
-				return nil
+				return struct{}{}, nil
 			},
+			func(FilePayload, struct{}) error { return nil },
 		)
 	}()
 
@@ -494,19 +490,20 @@ func TestProcessMarkdownCandidatesWithSources_ParallelizesPreloadedSourcesAndCan
 	require.Equal(t, int64(count), completed.Load())
 
 	wantErr := errors.New("boom")
-	err := processMarkdownCandidatesWithSources(
+	err := processMarkdownCandidatesWithSourcesOrdered(
 		context.Background(),
 		candidates,
 		sources,
 		nil,
 		nil,
 		nil,
-		func(p FilePayload) error {
+		func(p FilePayload) (struct{}, error) {
 			if p.Candidate.RelPath == "note-01.md" {
-				return wantErr
+				return struct{}{}, wantErr
 			}
-			return nil
+			return struct{}{}, nil
 		},
+		func(FilePayload, struct{}) error { return nil },
 	)
 	require.ErrorIs(t, err, wantErr)
 }

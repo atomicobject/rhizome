@@ -10,25 +10,14 @@ import (
 	"io"
 	"os"
 	"path/filepath"
-	"strconv"
 	"strings"
-
-	"github.com/atomicobject/rhizome/tools/cloudproto/internal/readerwire"
 )
 
 const streamChunkBytes = 64 << 10
 
 type RelayOptions struct {
-	SocketPath   string
-	ObjectsDir   string
-	VsockPort    uint32
-	Bucket       string
-	Region       string
-	ObjectPrefix string
-	S3Endpoint   string
-	IdleTimeout  string
-	MaxLifetime  string
-	MaxFrames    int
+	SocketPath string
+	ObjectsDir string
 }
 
 func BuildRelayCommand(relayBin string, opts RelayOptions) ([]string, error) {
@@ -38,66 +27,15 @@ func BuildRelayCommand(relayBin string, opts RelayOptions) ([]string, error) {
 	if opts.SocketPath == "" || strings.ContainsRune(opts.SocketPath, '\x00') {
 		return nil, fmt.Errorf("%w: socket_path is required", ErrRelayValidation)
 	}
-	hasS3 := opts.Bucket != "" || opts.Region != "" || opts.ObjectPrefix != "" || opts.S3Endpoint != ""
-	if opts.ObjectsDir != "" && hasS3 {
-		return nil, fmt.Errorf("%w: objects_dir cannot be combined with S3 flags", ErrRelayValidation)
-	}
 
 	cmd := []string{relayBin, "--pooled", "--socket", opts.SocketPath}
-	if opts.VsockPort > 0 {
-		cmd = append(cmd, "--vsock-port", strconv.FormatUint(uint64(opts.VsockPort), 10))
-	}
 	if opts.ObjectsDir != "" {
 		if strings.ContainsRune(opts.ObjectsDir, '\x00') {
 			return nil, fmt.Errorf("%w: objects_dir is invalid", ErrRelayValidation)
 		}
 		cmd = append(cmd, "--objects", opts.ObjectsDir)
-	} else if hasS3 {
-		if opts.Bucket == "" || opts.Region == "" {
-			return nil, fmt.Errorf("%w: both bucket and region are required for S3 mode", ErrRelayValidation)
-		}
-		cmd = append(cmd, "--bucket", opts.Bucket, "--region", opts.Region)
-		if opts.ObjectPrefix != "" {
-			if err := validateObjectPrefix(opts.ObjectPrefix); err != nil {
-				return nil, err
-			}
-			cmd = append(cmd, "--object-prefix", opts.ObjectPrefix)
-		}
-		if opts.S3Endpoint != "" {
-			cmd = append(cmd, "--s3-endpoint", opts.S3Endpoint)
-		}
-	}
-	if opts.IdleTimeout != "" {
-		cmd = append(cmd, "--idle-timeout", opts.IdleTimeout)
-	}
-	if opts.MaxLifetime != "" {
-		cmd = append(cmd, "--max-lifetime", opts.MaxLifetime)
-	}
-	if opts.MaxFrames < 0 {
-		return nil, fmt.Errorf("%w: max_frames must be positive", ErrRelayValidation)
-	}
-	if opts.MaxFrames > 0 {
-		cmd = append(cmd, "--max-frames", strconv.Itoa(opts.MaxFrames))
 	}
 	return cmd, nil
-}
-
-func validateObjectPrefix(prefix string) error {
-	parts := strings.Split(prefix, "/")
-	for _, part := range parts {
-		if part == "" || part == "." || part == ".." {
-			return fmt.Errorf("%w: object_prefix contains invalid segment", ErrRelayValidation)
-		}
-		for i := 0; i < len(part); i++ {
-			c := part[i]
-			isAlpha := (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z')
-			isDigit := c >= '0' && c <= '9'
-			if !isAlpha && !isDigit && c != '-' && c != '_' && c != '.' {
-				return fmt.Errorf("%w: object_prefix contains invalid segment", ErrRelayValidation)
-			}
-		}
-	}
-	return nil
 }
 
 func openObjectsRoot(dir string) (*os.Root, string, error) {
@@ -185,14 +123,8 @@ func verifyStagedFile(root *os.Root, expectedDigest string, expectedSize int64) 
 }
 
 func stageImmutableObject(root *os.Root, data []byte, digest string) (bool, error) {
-	if _, err := readerwire.DecodeHex32(digest); err != nil {
-		return false, fmt.Errorf("%w: invalid sha256 digest", ErrRelayValidation)
-	}
-	fi, err := root.Lstat(digest)
+	_, err := root.Lstat(digest)
 	if err == nil {
-		if fi.Mode()&os.ModeSymlink != 0 {
-			return false, fmt.Errorf("%w: staged object target is a symlink", ErrRelayIntegrity)
-		}
 		if err := verifyStagedFile(root, digest, int64(len(data))); err != nil {
 			return false, err
 		}

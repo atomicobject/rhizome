@@ -15,6 +15,8 @@ type PlanHints struct {
 }
 
 // PlanToolCalls asks the LLM to propose tool calls for retrieval.
+// It leaves vault access, MCP state, and context packing to pkg/app/mcp
+// and pkg/app/agentapi so chat shares tool contracts with the CLI and MCP.
 func PlanToolCalls(ctx context.Context, provider llm.Provider, profile llm.ResolvedProfile, task string, instructions string, tools []ToolSpec, hints PlanHints) ([]ToolCall, error) {
 	if provider == nil {
 		return nil, fmt.Errorf("provider is nil")

@@ -90,9 +90,7 @@ func TestCompleteAndScopedPublicationConvergeWithoutUntouchedSourceReads(t *test
 	ctx := context.Background()
 	initial := f.publish(t, f.request)
 	require.True(t, initial.FullDiscovery)
-	for _, ticket := range initial.DerivedWork {
-		require.NoError(t, f.store.AckDerivedWork(ctx, []anchors.DerivedWork{ticket}))
-	}
+	require.NoError(t, f.store.AckDerivedWork(ctx, initial.DerivedWork))
 	original, err := f.store.CurrentNoteMetadataRowsByPaths(ctx, []string{"notes/target.md"})
 	require.NoError(t, err)
 	require.NoError(t, os.WriteFile(filepath.Join(f.root, "notes", "source.md"), []byte("# Source\nUpdated. See [[target]].\n"), 0600))
@@ -168,9 +166,7 @@ func TestPublicationExpandsRetiredTargetDependenciesBeforeAcknowledgement(t *tes
 	f, fresh := newFixture(t), newFixture(t)
 	ctx := context.Background()
 	initial := f.publish(t, f.request)
-	for _, ticket := range initial.DerivedWork {
-		require.NoError(t, f.store.AckDerivedWork(ctx, []anchors.DerivedWork{ticket}))
-	}
+	require.NoError(t, f.store.AckDerivedWork(ctx, initial.DerivedWork))
 	for _, fixture := range []*fixture{f, fresh} {
 		require.NoError(t, os.WriteFile(filepath.Join(fixture.root, ".rhizome", "ignore"), []byte("notes/target.md\n"), 0600))
 	}
@@ -277,9 +273,7 @@ func TestFullDiscoveryHashFirstSkipsUnchangedAndProjectsOnlyChanged(t *testing.T
 	initial := f.publish(t, f.request)
 	require.Equal(t, int64(3), projections.Load())
 	require.NotEmpty(t, initial.DerivedWork)
-	for _, ticket := range initial.DerivedWork {
-		require.NoError(t, f.store.AckDerivedWork(ctx, []anchors.DerivedWork{ticket}))
-	}
+	require.NoError(t, f.store.AckDerivedWork(ctx, initial.DerivedWork))
 
 	var seqBefore int64
 	require.NoError(t, f.store.DB().QueryRowContext(ctx, `SELECT COALESCE(SUM(generation), 0) FROM derived_work_sequence`).Scan(&seqBefore))
@@ -362,9 +356,7 @@ func TestDirectMetadataUpdateInvalidatesMarkdownIndexerVersionForHashFirstDiscov
 	ctx := context.Background()
 
 	initial := f.publish(t, f.request)
-	for _, ticket := range initial.DerivedWork {
-		require.NoError(t, f.store.AckDerivedWork(ctx, []anchors.DerivedWork{ticket}))
-	}
+	require.NoError(t, f.store.AckDerivedWork(ctx, initial.DerivedWork))
 
 	// Simulate a direct metadata save (e.g. validation projection) updating
 	// notes/untouched.md on disk and in note metadata without running note ingestion.
@@ -397,9 +389,7 @@ func TestFullDiscoveryWithReadyDerivedWorkDoesZeroReprojectionAndPreservesBackof
 	ctx := context.Background()
 
 	initial := f.publish(t, f.request)
-	for _, ticket := range initial.DerivedWork {
-		require.NoError(t, f.store.AckDerivedWork(ctx, []anchors.DerivedWork{ticket}))
-	}
+	require.NoError(t, f.store.AckDerivedWork(ctx, initial.DerivedWork))
 
 	// Simulate an active ready=1 path ticket with retry backoff from a failed
 	// embedding provider. Structural reconciliation is already complete.
@@ -507,9 +497,7 @@ type NoteDoc @node(paths: ["notes/*.md"]) {
 		res, err := indexcore.Publish(ctx, lease, req, discovery, service, store, writer, indexcore.PublishOptions{})
 		require.NoError(t, err)
 		require.NoError(t, writer.FlushAndWait(ctx))
-		for _, w := range res.DerivedWork {
-			require.NoError(t, store.AckDerivedWork(ctx, []anchors.DerivedWork{w}))
-		}
+		require.NoError(t, store.AckDerivedWork(ctx, res.DerivedWork))
 		return res
 	}
 	directSave := func(changed, deleted []string) {
@@ -629,9 +617,7 @@ func TestPublishOfflineSchemaChangeWithOwnershipExpansionActivatesAllOntologyTic
 	t.Cleanup(func() { _ = f.writer.Close() })
 
 	initial := f.publish(t, f.request)
-	for _, ticket := range initial.DerivedWork {
-		require.NoError(t, f.store.AckDerivedWork(ctx, []anchors.DerivedWork{ticket}))
-	}
+	require.NoError(t, f.store.AckDerivedWork(ctx, initial.DerivedWork))
 
 	// Link notes/source.md to src/pkg/util.py's code anchor so retiring the code
 	// file expands ownership to notes/source.md without changing note topology.
@@ -714,9 +700,7 @@ func TestDirectSaveIdenticalBytesFatalTransitionClearsStampAndRetiresArtifactsOn
 	// 1. Initial publish indexes notes/source.md as current with sections, anchors, and graph score.
 	f.request.NoteMetadata = buildIndexer("v1", "")
 	initial := f.publish(t, f.request)
-	for _, w := range initial.DerivedWork {
-		require.NoError(t, f.store.AckDerivedWork(ctx, []anchors.DerivedWork{w}))
-	}
+	require.NoError(t, f.store.AckDerivedWork(ctx, initial.DerivedWork))
 	_, err := f.store.DB().ExecContext(ctx, `INSERT OR REPLACE INTO graph_doc_scores(doc_path, doc_type, hub, authority, community, inbound, outbound, updated_at) VALUES ('notes/source.md', 'note', 1, 1, 'c', 0, 0, 1)`)
 	require.NoError(t, err)
 
@@ -897,9 +881,7 @@ func TestDirectSaveSemanticPreservingDeleteRetiresOrphanedEmbeddingStateAndNextF
 
 	initial := f.publish(t, f.request)
 	require.NoError(t, f.writer.FlushAndWait(ctx))
-	for _, ticket := range initial.DerivedWork {
-		require.NoError(t, f.store.AckDerivedWork(ctx, []anchors.DerivedWork{ticket}))
-	}
+	require.NoError(t, f.store.AckDerivedWork(ctx, initial.DerivedWork))
 
 	// Seed an ontology embedding state + chunk for notes/untouched.md.
 	nodes, err := f.store.OntologyNodesByPaths(ctx, []string{"notes/untouched.md"})

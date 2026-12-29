@@ -1,5 +1,6 @@
 import { expect, test, type Page } from "@playwright/test";
 
+import { h1 } from "./area-fixtures";
 import { area, content, leaf, list, overflows, record, row } from "./kb";
 
 /** A claim's own page, once its parts are listed. */
@@ -15,9 +16,6 @@ async function cited(page: Page, slug: string, source: string) {
 
   return leaf(page).getByRole("region", { name: /^The words it/ });
 }
-
-const h1 = (page: Page, name: string) =>
-  content(page).getByRole("heading", { level: 1, name, exact: true });
 
 /** The claim's words, above the parts of its record. */
 const HASH = "Rhizome does not check the words against their recorded hash.";

@@ -254,8 +254,7 @@ title: Sync
 
 func mustFindEmbeddedNodeByTitle(t *testing.T, snapshot *DocumentSnapshot, schema *ontoschema.Schema, title string) NodeRef {
 	t.Helper()
-	resolver, err := newProjectionResolver(snapshot, schema)
-	require.NoError(t, err)
+	resolver := newProjectionResolver(snapshot, schema)
 	for _, section := range allSections(snapshot.Sections) {
 		if section.Title == title {
 			return resolver.sectionNodeRef(section)

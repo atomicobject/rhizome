@@ -50,10 +50,10 @@ func buildCodeSimilarityRow(source, match codeanchor.IntelAnchor, embeddingScore
 		if typeLike {
 			weight = 0.06 * float64(len(sharedRefs))
 		}
-		score += minFloat(weight, 0.16)
+		score += min(weight, 0.16)
 	}
 	if len(sharedAncestors) > 0 {
-		score += minFloat(0.08*float64(len(sharedAncestors)), 0.16)
+		score += min(0.08*float64(len(sharedAncestors)), 0.16)
 	}
 	if strings.EqualFold(source.Kind, match.Kind) {
 		score += 0.03
@@ -378,13 +378,6 @@ func stableUniqueStrings(items []string) []string {
 
 func roundScore(v float64) float64 {
 	return float64(int(v*10000+0.5)) / 10000
-}
-
-func minFloat(a, b float64) float64 {
-	if a < b {
-		return a
-	}
-	return b
 }
 
 func codeSimilarityPairKey(left, right string) string {

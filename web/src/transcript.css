@@ -267,9 +267,6 @@ button.work-row {
 
 .work-row__failed {
   color: var(--accent-ink);
-}
-
-.work-row__failed {
   flex: none;
 }
 

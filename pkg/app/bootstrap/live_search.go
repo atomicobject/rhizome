@@ -5,7 +5,6 @@ import (
 	"log/slog"
 	"path/filepath"
 
-	"github.com/atomicobject/rhizome/pkg/diagnostics"
 	"github.com/atomicobject/rhizome/pkg/embedindex"
 	"github.com/atomicobject/rhizome/pkg/vault/watchhub"
 )
@@ -19,21 +18,20 @@ func (rt *LiveRuntime) initPhase1Search() {
 			rt.markWatchRootsReady()
 		}
 	}()
+	fail := func(err error) {
+		rt.searchErr.Store(&err)
+		close(rt.searchReady)
+		rt.startWorker(rt.initPhase2Semantic)
+	}
 	defer func() {
 		if r := recover(); r != nil {
-			err := fmt.Errorf("search init panic: %v", r)
-			rt.searchErr.Store(&err)
-			close(rt.searchReady)
 			// Continue to next phases so WaitFor* methods don't hang forever
-			rt.startWorker(rt.initPhase2Semantic)
+			fail(fmt.Errorf("search init panic: %v", r))
 		}
 	}()
 
 	if !rt.requirements.Includes(RuntimeCapabilitySearch) {
-		err := capabilityNotRequested(RuntimeCapabilitySearch)
-		rt.searchErr.Store(&err)
-		close(rt.searchReady)
-		rt.startWorker(rt.initPhase2Semantic)
+		fail(ErrCapabilityNotRequested{Capability: RuntimeCapabilitySearch})
 		return
 	}
 
@@ -43,10 +41,7 @@ func (rt *LiveRuntime) initPhase1Search() {
 	rt.codeCfg.Store(&codeCfg)
 	selectionPolicy, err := compileNoteSelectionPolicy(rt.VaultDef, rt.noteFormats, codeCfg)
 	if err != nil {
-		err = fmt.Errorf("compile ownership selection: %w", err)
-		rt.searchErr.Store(&err)
-		close(rt.searchReady)
-		rt.startWorker(rt.initPhase2Semantic)
+		fail(fmt.Errorf("compile ownership selection: %w", err))
 		return
 	}
 	rt.setNoteSelectionPolicy(selectionPolicy)
@@ -71,9 +66,7 @@ func (rt *LiveRuntime) initPhase1Search() {
 		}
 		hub, err := watchhub.NewHub(rt.VaultPath, hubOpts)
 		if err != nil {
-			if diagnostics.FromContext(rt.ctx) != nil {
-				rt.recordDiagnostic(slog.LevelWarn, "watchhub.unavailable", err)
-			}
+			rt.recordDiagnostic(slog.LevelWarn, "watchhub.unavailable", err)
 		} else {
 			rt.hub.Store(hub)
 			hub.Start(rt.ctx)

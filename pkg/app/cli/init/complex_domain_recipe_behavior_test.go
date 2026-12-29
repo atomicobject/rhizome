@@ -394,9 +394,7 @@ Candidate discussion mentions [[docs/specs/product/shipping]].
 `,
 	}
 	for path, content := range files {
-		target := filepath.Join(root, filepath.FromSlash(path))
-		require.NoError(t, os.MkdirAll(filepath.Dir(target), 0o755))
-		require.NoError(t, os.WriteFile(target, []byte(content), 0o644))
+		writeTestFile(t, root, path, content)
 	}
 	return root
 }

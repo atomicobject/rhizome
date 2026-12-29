@@ -305,14 +305,6 @@ func reapProcess(cmd *exec.Cmd, done <-chan struct{}) {
 }
 
 func waitChan(ch <-chan struct{}, timeout time.Duration) bool {
-	if timeout <= 0 {
-		select {
-		case <-ch:
-			return true
-		default:
-			return false
-		}
-	}
 	timer := time.NewTimer(timeout)
 	defer timer.Stop()
 	select {

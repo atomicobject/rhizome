@@ -8,6 +8,7 @@ import (
 	"github.com/atomicobject/rhizome/pkg/validate/identifierreconcile"
 	identifierrewrite "github.com/atomicobject/rhizome/pkg/validate/identifierreconcile/rewrite"
 
+	"slices"
 	"strings"
 )
 
@@ -92,7 +93,7 @@ func foldIdentifierAliasMirrorActions(check *CheckResult) {
 		redundantActions[action.ID] = struct{}{}
 		for bindingIndex := range payload.Bindings {
 			binding := &payload.Bindings[bindingIndex]
-			if !containsString(memberships, binding.MembershipKey) {
+			if !slices.Contains(memberships, binding.MembershipKey) {
 				continue
 			}
 			binding.Action.IssueKeys = sortedUnique(append(binding.Action.IssueKeys, action.IssueKeys...))
@@ -173,18 +174,7 @@ func mergeRepairPlans(generic *RepairPlan, identifierPlans []*RepairPlan) (*Repa
 		combined.FollowUps = append(combined.FollowUps, plan.FollowUps...)
 		combined.RequiresLeaseHeldReplan = combined.RequiresLeaseHeldReplan || plan.RequiresLeaseHeldReplan
 	}
-	combined.TotalCount = len(combined.Actions)
-	for _, action := range combined.Actions {
-		combined.IssueKeys = append(combined.IssueKeys, action.IssueKeys...)
-		switch action.Safety {
-		case FixSafetySafe:
-			combined.SafeCount++
-		case FixSafetyConfirm:
-			combined.ConfirmationCount++
-		case FixSafetyAgent:
-			combined.AgentCount++
-		}
-	}
+	recountRepairPlan(&combined)
 	finalized, err := FinalizeRepairPlan(combined)
 	if err != nil {
 		return nil, err
@@ -246,18 +236,7 @@ func buildRepairPlanFromActions(
 		operations = append(operations, supplemental...)
 	}
 	plan := RepairPlan{Actions: actions, Operations: operations}
-	for _, action := range actions {
-		plan.IssueKeys = append(plan.IssueKeys, action.IssueKeys...)
-		plan.TotalCount++
-		switch action.Safety {
-		case FixSafetySafe:
-			plan.SafeCount++
-		case FixSafetyConfirm:
-			plan.ConfirmationCount++
-		case FixSafetyAgent:
-			plan.AgentCount++
-		}
-	}
+	recountRepairPlan(&plan)
 	finalized, err := FinalizeRepairPlan(plan)
 	if err != nil {
 		return nil, err
@@ -277,8 +256,7 @@ func planExistingIdentifierBlockIDMigration(
 		switch edit.Kind {
 		case FixKindEnsureBlockID:
 			if ensure == nil {
-				copy := edit
-				ensure = &copy
+				ensure = &edit
 				continue
 			}
 		case FixKindRemoveBlockID:
@@ -290,11 +268,10 @@ func planExistingIdentifierBlockIDMigration(
 	if ensure == nil || len(removals) == 0 {
 		return RepairOperation{}, action.Edits, false, nil
 	}
-	before, abs, err := readNoteForFix(runCtx, ensure.NotePath)
+	before, _, err := readNoteForFix(runCtx, ensure.NotePath)
 	if err != nil {
 		return RepairOperation{}, nil, false, err
 	}
-	_ = abs
 	updated, changed, err := rewriteIdentifierFieldByBlockID(runCtx, ensure.NotePath, ensure.BlockID)
 	if err != nil {
 		return RepairOperation{}, nil, false, err
@@ -304,9 +281,7 @@ func planExistingIdentifierBlockIDMigration(
 		after = updated.content
 	}
 	for _, removal := range removals {
-		var removed bool
-		after, removed = removeExactBlockIDLine(after, removal.BlockID)
-		_ = removed
+		after, _ = removeExactBlockIDLine(after, removal.BlockID)
 	}
 	if after == before {
 		return RepairOperation{}, remaining, true, nil

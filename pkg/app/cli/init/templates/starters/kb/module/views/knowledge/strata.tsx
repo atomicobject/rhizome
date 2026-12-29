@@ -472,7 +472,6 @@ function StrataBody({ outline }: { outline: VaultOutline }) {
     !!span &&
     !!win &&
     win.end - win.start > Math.min(MIN_WINDOW_DAYS, span.end - span.start) + 0.05;
-  const canZoomOut = !!span && !!win && !isWholeSpan(win, span);
 
   const controls = (
     <Tools>
@@ -561,7 +560,7 @@ function StrataBody({ outline }: { outline: VaultOutline }) {
                     onZoomOut={() => handleCameraZoom(0.5, 1 / ZOOM_STEP, "key")}
                     onFit={fit}
                     canZoomIn={canZoomIn}
-                    canZoomOut={canZoomOut}
+                    canZoomOut={zoomed}
                   />
                 </>
               }

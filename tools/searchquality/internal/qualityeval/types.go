@@ -1,4 +1,3 @@
-// Package qualityeval evaluates frozen search result artifacts without running retrieval.
 package qualityeval
 
 import (

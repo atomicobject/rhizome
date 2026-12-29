@@ -445,31 +445,13 @@ func TestStarterDirectoriesGroupAssetsByDestination(t *testing.T) {
 	}
 }
 
-// TestStarterOntologySchemasAreTemplateNamed keeps files collision-safe while
-// allowing agentic-engineering's specification-domain schema to retain its
-// accurate historical `spec-driven.graphql` filename.
-func TestStarterOntologySchemasAreTemplateNamed(t *testing.T) {
+// The specification-domain schema keeps its historical filename after the starter rename.
+func TestAgenticEngineeringKeepsSpecDrivenSchemaName(t *testing.T) {
 	t.Parallel()
-	for _, template := range []string{templateAgenticEngineering} {
-		template := template
-		t.Run(template, func(t *testing.T) {
-			files, err := loadStarterOntologyTemplates(template)
-			require.NoError(t, err)
-			require.NotEmpty(t, files, "%s template should ship at least one .graphql", template)
-
-			for _, file := range files {
-				require.False(t, strings.EqualFold(file.Path, "schema.graphql"),
-					"starter %q must rename schema.graphql to a template-specific name to avoid cross-template collisions", template)
-				if template == templateAgenticEngineering {
-					require.Equal(t, "spec-driven.graphql", file.Path,
-						"the ontology remains specification-domain accurate after the starter rename")
-					continue
-				}
-				require.True(t, strings.HasPrefix(file.Path, template),
-					"starter %q ontology file %q should be prefixed with the template name", template, file.Path)
-			}
-		})
-	}
+	files, err := loadStarterOntologyTemplates(templateAgenticEngineering)
+	require.NoError(t, err)
+	require.Len(t, files, 1)
+	require.Equal(t, "spec-driven.graphql", files[0].Path)
 }
 
 // TestStarterTemplateScaffoldsHaveNoCrossTemplateConflicts walks every
@@ -554,42 +536,19 @@ func TestCoreRhizomeSkillRoutesToDirectFocusedReferences(t *testing.T) {
 	skills, err := loadSkillTemplates()
 	require.NoError(t, err)
 
-	skillBody := func(name string) string {
-		t.Helper()
-		for _, skill := range skills {
-			if skill.Name != name {
-				continue
-			}
-			for _, file := range skill.Files {
-				if file.Path == "SKILL.md" {
-					return string(file.Content)
-				}
-			}
-			t.Fatalf("skill %q missing SKILL.md", name)
-		}
-		t.Fatalf("core skill %q not found", name)
-		return ""
-	}
-
-	body := skillBody("rhizome")
+	rhizomeSkill := requireSkillTemplate(t, skills, "rhizome")
+	body := string(requireSkillTemplateFile(t, rhizomeSkill, "SKILL.md").Content)
 	require.Contains(t, body, "Classify, then route")
 	require.Contains(t, body, "rzm agent start --intent")
 	require.Contains(t, body, "rzm agent")
 	require.NotContains(t, body, "agent start --profile")
 	require.NotContains(t, body, "agent start --ontology")
 
-	var rhizomeSkill skilloverlay.Skill
-	foundRhizome := false
 	for _, skill := range skills {
 		if strings.HasPrefix(skill.Name, "rhizome") {
 			require.Equal(t, "rhizome", skill.Name, "retired core Rhizome skills must not remain installed")
 		}
-		if skill.Name == "rhizome" {
-			rhizomeSkill = skill
-			foundRhizome = true
-		}
 	}
-	require.True(t, foundRhizome)
 	expectedRefs := []string{
 		"automation.md",
 		"code-mode-details.md",

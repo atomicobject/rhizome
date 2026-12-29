@@ -126,12 +126,6 @@ func relatedTitlesSection(titles []string) string {
 
 func truncateDeterministic(s string, maxChars int) string {
 	s = strings.TrimSpace(s)
-	if s == "" {
-		return ""
-	}
-	if maxChars <= 0 {
-		return s
-	}
 	if RuneLen(s) <= maxChars {
 		return s
 	}
@@ -161,7 +155,7 @@ func codeSurfaceLabels(path, kind string) []string {
 	normalized := "/" + strings.ToLower(strings.Trim(strings.ReplaceAll(path, "\\", "/"), "/")) + "/"
 	kind = strings.ToLower(strings.TrimSpace(kind))
 	base := strings.TrimSuffix(normalized[strings.LastIndex(strings.TrimSuffix(normalized, "/"), "/")+1:], "/")
-	var labels []string
+	labels := []string{}
 	add := func(label string, matched bool) {
 		if matched {
 			labels = append(labels, label)
@@ -175,28 +169,10 @@ func codeSurfaceLabels(path, kind string) []string {
 	add("indexer", strings.Contains(normalized, "/indexing/") || strings.Contains(normalized, "/indexer/") || strings.HasPrefix(strings.ToLower(base), "indexer"))
 	add("validator", strings.Contains(normalized, "/validate/") || strings.HasPrefix(strings.ToLower(base), "validator"))
 	add("boundary-handler", kind == "route" || kind == "handler")
-	labels = stableUniqueInOrder(labels)
 	if len(labels) > 3 {
 		labels = labels[:3]
 	}
 	return labels
-}
-
-func stableUniqueInOrder(items []string) []string {
-	seen := make(map[string]struct{}, len(items))
-	out := make([]string, 0, len(items))
-	for _, item := range items {
-		item = strings.Join(strings.Fields(strings.TrimSpace(item)), " ")
-		if item == "" {
-			continue
-		}
-		if _, ok := seen[item]; ok {
-			continue
-		}
-		seen[item] = struct{}{}
-		out = append(out, item)
-	}
-	return out
 }
 
 func meaningfulStringLiterals(span string) []string {
@@ -222,11 +198,7 @@ func meaningfulStringLiterals(span string) []string {
 		}
 		out = append(out, lit)
 	}
-	out = stableNonEmpty(out)
-	if len(out) > namedSignalsMaxCount {
-		out = out[:namedSignalsMaxCount]
-	}
-	return out
+	return stableNonEmpty(out)
 }
 
 func literalLooksSemantic(lit string) bool {

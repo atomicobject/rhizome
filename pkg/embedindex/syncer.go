@@ -128,9 +128,6 @@ type queueEmbeddingWriter struct {
 }
 
 func (w queueEmbeddingWriter) UpsertEmbeddings(ctx context.Context, rows map[string]embeddings.Embedding) error {
-	if w.queue == nil {
-		return nil
-	}
 	return w.queue.SubmitIntelEmbeddings(ctx, rows)
 }
 
@@ -140,9 +137,6 @@ type directIntelEmbeddingSubmitter struct {
 }
 
 func (w directIntelEmbeddingSubmitter) Submit(rows map[string]embeddings.Embedding) error {
-	if w.writer == nil {
-		return nil
-	}
 	return w.writer.UpsertEmbeddings(w.ctx, rows)
 }
 
@@ -191,10 +185,14 @@ type Syncer struct {
 	// WriteQueue optionally routes hot write paths through a single writer lane.
 	WriteQueue SyncWriteQueue
 
-	setupMu                sync.Mutex
-	schemaReady            bool
-	metaDimsKnown          bool
-	freshnessMu            sync.Mutex
+	setupMu       sync.Mutex
+	schemaReady   bool
+	metaDimsKnown bool
+	syncFreshness
+}
+
+type syncFreshness struct {
+	mu                     sync.Mutex
 	pendingSourceHighWater time.Time
 }
 
@@ -208,7 +206,6 @@ const itemEmbeddingBatchSize = 50
 
 const codeFingerprintVersion = 3
 
-// Sync performs a single synchronization pass.
 // Sync plans and embeds code anchors. It observes ctx between the two phases
 // so a cancelled indexing job stops before the expensive one (SPEC-0104 US3).
 func (s *Syncer) Sync(ctx context.Context) error {

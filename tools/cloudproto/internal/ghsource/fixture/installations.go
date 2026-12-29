@@ -13,7 +13,7 @@ import (
 )
 
 func (f *Fixture) handleMintInstTokenLocked(reqID string, body []byte) apiResp {
-	if reqID != strconv.FormatInt(f.binding.InstallationID, 10) || f.installationDeleted {
+	if reqID != strconv.FormatInt(f.binding.InstallationID, 10) {
 		return f.jsonRespLocked(http.StatusNotFound, map[string]any{"message": "Not Found"}, nil)
 	}
 	if f.installationSuspended {
@@ -63,11 +63,9 @@ func (f *Fixture) handleMintInstTokenLocked(reqID string, body []byte) apiResp {
 		}
 	}
 	f.instTokens[tokVal] = &mintedInstToken{
-		token:          tokVal,
-		installationID: f.binding.InstallationID,
-		repoIDs:        repoSet,
-		permissions:    grantedPerms,
-		expiresAt:      expiresAt,
+		repoIDs:     repoSet,
+		permissions: grantedPerms,
+		expiresAt:   expiresAt,
 	}
 
 	var reposPayload []map[string]any
@@ -93,14 +91,12 @@ func (f *Fixture) handleMintInstTokenLocked(reqID string, body []byte) apiResp {
 func (f *Fixture) handleUserInstallationsLocked(u *fixtureUser, query url.Values) apiResp {
 	items := make([]map[string]any, 0, len(f.extraInstallations)+1)
 	items = append(items, f.extraInstallations...)
-	if u.inInstallation && !f.installationDeleted {
+	if u.inInstallation {
 		perms := map[string]string{"metadata": "read"}
 		if u.hasContentsPerm && f.hasInstContents {
 			perms["contents"] = u.contentsPermission
 		}
-		inst := f.installationPayloadLocked(perms)
-		inst["app_id"] = u.appID
-		items = append(items, inst)
+		items = append(items, f.installationPayloadLocked(perms))
 	}
 
 	page := 1
@@ -114,9 +110,6 @@ func (f *Fixture) handleUserInstallationsLocked(u *fixtureUser, query url.Values
 		}
 	}
 	pageSize := f.installationsPageSize
-	if pageSize < 1 {
-		pageSize = 1
-	}
 	start := (page - 1) * pageSize
 	if start > len(items) {
 		start = len(items)
@@ -140,12 +133,7 @@ func (f *Fixture) handleUserInstallationsLocked(u *fixtureUser, query url.Values
 	}, extra)
 }
 
-func zeroTime() time.Time { return time.Time{} }
-
 func (f *Fixture) syncHeadFromOriginLocked() {
-	if f.originDir == "" {
-		return
-	}
 	env := cleanGitEnv(f.gitHomeDir)
 	out, err := runOriginGit(f.gitBin, env, "--git-dir", f.originDir, "rev-parse", "--verify", ghsource.BindingRef(f.binding)+"^{commit}")
 	if err != nil {

@@ -1,9 +1,10 @@
 package schemadoc
 
 import (
-	"github.com/stretchr/testify/require"
-
+	"errors"
 	"testing"
+
+	"github.com/stretchr/testify/require"
 )
 
 func TestRenderMarkdown_InjectsNextIDWhenLookupProvided(t *testing.T) {
@@ -60,7 +61,7 @@ type Spec @node(paths: ["specs/*.md"]) {
 }
 `)
 	lookup := IDLookup(func(string) (string, bool, error) {
-		return "", false, errExample
+		return "", false, errors.New("lookup unavailable")
 	})
 	text, err := RenderGuideMarkdown(schema, GuideOptions{Types: []string{"Spec"}, LookupID: lookup})
 	require.NoError(t, err)

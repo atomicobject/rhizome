@@ -8,6 +8,7 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"time"
 )
 
@@ -292,9 +293,7 @@ func (s *Service) retain(ctx context.Context) {
 			kept = append(kept, r)
 			referenced[r.ID] = true
 		}
-		for i, j := 0, len(kept)-1; i < j; i, j = i+1, j-1 {
-			kept[i], kept[j] = kept[j], kept[i]
-		}
+		slices.Reverse(kept)
 		st.History = kept
 		if st.Running != nil {
 			referenced[st.Running.ID] = true

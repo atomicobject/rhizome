@@ -90,7 +90,6 @@ export async function renderView(load: () => Promise<ViewModule>, options: Rende
 
   if (options.preferenceSlot) invocation.preferenceSlot = options.preferenceSlot;
 
-  if (options.params) invocation.params = options.params;
   const removeInvocation = writeInvocation(invocation);
 
   installRoutes(http, options.routes ?? {});

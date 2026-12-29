@@ -72,9 +72,7 @@ func (h *Hub) markStale(ev StaleEvent) {
 		if sub == nil || sub.onStale == nil || !sub.active.Load() {
 			continue
 		}
-		if sub.active.Load() {
-			sub.onStale(h.context(), ev)
-		}
+		sub.onStale(h.context(), ev)
 	}
 }
 

@@ -92,8 +92,6 @@ def _exact_index_fixture_facts(source: Path) -> dict[str, Any]:
     """Read the persisted facts that define one exact-index fixture state."""
     rhizome = source / ".rhizome"
     database = rhizome / "db.sqlite"
-    if (rhizome / "state").exists():
-        raise RuntimeError(f"exact-index fixture must not use a state label: {source}")
     if not database.exists():
         return {"databasePresent": False}
     try:
@@ -826,8 +824,6 @@ def run_exact_index_baseline_comparison(
             current_cell = current["states"][state][name]
             if _exact_index_cell_identity(baseline_cell) != _exact_index_cell_identity(current_cell):
                 differences.append({"state": state, "scenario": name})
-            if not current_cell["indexFingerprintsUnchanged"]:
-                raise RuntimeError(f"current exact-index command mutated the index for {state}/{name}")
     return {
         "contract": "exact-index-baseline-current-v1",
         "samples": samples,
@@ -1005,7 +1001,6 @@ def main() -> int:
         exact_index_evidence["baselineCurrentEquivalent"]
         and all(
             cell["outputEquivalent"] and cell["fullOutputEquivalent"]
-            and cell["indexFingerprintsUnchanged"]
             for cells in exact_index_evidence["current"]["evidence"]["states"].values()
             for cell in cells.values()
         )

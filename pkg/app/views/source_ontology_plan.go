@@ -114,16 +114,10 @@ func (r defaultSourceResolver) planIndexedEmbeddedViewConstraints(ctx context.Co
 	return result
 }
 func (r defaultSourceResolver) viewFilterCanPush(ctx context.Context, noteType *ontoschema.NoteType, filter viewconfig.FilterSpec) bool {
-	if noteType == nil {
-		return false
-	}
 	_, ok := r.viewPlannerFor(noteType).BuildPredicate(ctx, filterToPushdownInput(filter))
 	return ok
 }
 func (r defaultSourceResolver) interfacePartialFieldWarnings(ctx context.Context, typeNames []string, req ExecuteRequest) []diag.Warning {
-	if len(typeNames) == 0 {
-		return nil
-	}
 	var warnings []diag.Warning
 	for _, filter := range req.Filters {
 		field := strings.TrimSpace(filter.Field)
@@ -158,9 +152,6 @@ func (r defaultSourceResolver) interfacePartialFieldWarnings(ctx context.Context
 	return warnings
 }
 func (r defaultSourceResolver) viewSortKeyCanPush(noteType *ontoschema.NoteType, sortItem viewconfig.SortSpec) bool {
-	if noteType == nil {
-		return pushdown.IsBuiltinFieldKey(sortItem.Field)
-	}
 	_, ok := r.viewPlannerFor(noteType).BuildSort(sortToPushdownInput(sortItem))
 	return ok
 }
@@ -223,9 +214,6 @@ func hasResidualConstraints(constraints SourceConstraints) bool {
 	return strings.TrimSpace(constraints.Search) != "" || len(constraints.Filters) > 0 || len(constraints.Sort) > 0
 }
 func capBoundWarnings(constraints SourceConstraints, limit int) []diag.Warning {
-	if !hasResidualConstraints(constraints) {
-		return nil
-	}
 	warnings := []diag.Warning{{Code: "view_residual_constraints_cap_bound", Message: fmt.Sprintf("residual table operations ran over a capped candidate set of %d rows", limit)}}
 	if strings.TrimSpace(constraints.Search) != "" {
 		warnings = append(warnings, diag.Warning{Code: "view_search_cap_bound", Message: fmt.Sprintf("search ran over a capped candidate set of %d rows", limit), Path: "search"})

@@ -3,7 +3,8 @@ package identifierreconcile
 import (
 	identifierrewrite "github.com/atomicobject/rhizome/pkg/validate/identifierreconcile/rewrite"
 	"github.com/atomicobject/rhizome/pkg/vault/obsidian"
-	"sort"
+	"maps"
+	"slices"
 )
 
 func singletonMembership(key string) []string { return []string{key} }
@@ -77,30 +78,5 @@ func addIntentMembership(index map[string]map[string]struct{}, physicalKey, memb
 }
 
 func sortedMemberships(input map[string]struct{}) []string {
-	out := make([]string, 0, len(input))
-	for key := range input {
-		out = append(out, key)
-	}
-	sort.Strings(out)
-	return out
-}
-
-func dedupeFieldIntents(input []FieldRepairIntent) []FieldRepairIntent {
-	out := input[:0]
-	for _, intent := range input {
-		if len(out) == 0 || jsonKey(out[len(out)-1].Edit) != jsonKey(intent.Edit) {
-			out = append(out, intent)
-		}
-	}
-	return out
-}
-
-func dedupeLinkIntents(input []LinkRepairIntent) []LinkRepairIntent {
-	out := input[:0]
-	for _, intent := range input {
-		if len(out) == 0 || jsonKey(out[len(out)-1].Edit) != jsonKey(intent.Edit) {
-			out = append(out, intent)
-		}
-	}
-	return out
+	return slices.Sorted(maps.Keys(input))
 }

@@ -12,7 +12,6 @@ import {
   traceColumns,
   traceRow,
   type LinkGraph,
-  type TraceColumn,
   type TraceColumns,
   type TreeNode,
 } from "./graph.ts";
@@ -47,10 +46,7 @@ type ColumnFacts = {
 };
 
 export type MatrixColumn = ColumnFacts &
-  (
-    | { kind: "member"; member: Member; relation: TraceColumn["relation"] }
-    | { kind: "outside"; link: MemberLink }
-  );
+  ({ kind: "member"; member: Member } | { kind: "outside"; link: MemberLink });
 
 export type MatrixRow = {
   record: GroupRecord;
@@ -98,7 +94,7 @@ function matrixColumns(model: GroupModel, layout: TraceColumns) {
   const members = layout.members.flatMap((column) => {
     const member = model.memberIndex.get(column.member);
 
-    return member ? [{ id: `member:${member.name}`, member, relation: column.relation }] : [];
+    return member ? [{ id: `member:${member.name}`, member }] : [];
   });
 
   return {

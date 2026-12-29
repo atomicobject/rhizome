@@ -2,8 +2,6 @@ package notemeta
 
 import (
 	"context"
-	"crypto/sha256"
-	"encoding/hex"
 	"errors"
 	"fmt"
 	"sort"
@@ -53,7 +51,7 @@ func (i Indexer) AcceptedSourceHashes(ctx context.Context, store *semdb.Store) (
 // whose bytes match its accepted hash skips the structural parse. Every other
 // note runs the full projection, which rejects invalid structure.
 func (i Indexer) BuildNoteLinkSources(ctx context.Context, vaultDef obsidian.VaultDefinition, noteMgr obsidian.NoteReader, accepted map[string]string) ([]NoteLinkSource, error) {
-	if _, err := i.runtime(); err != nil {
+	if _, err := i.FormatRuntime(); err != nil {
 		return nil, err
 	}
 	if noteMgr == nil {
@@ -100,12 +98,11 @@ func (i Indexer) ProjectNoteLinkSource(path, content string, mtime int64) (NoteL
 // ProjectNoteLinks is ProjectNoteLinkSource without the structure check, for
 // edits that must follow the links in notes whose structure is invalid.
 func (i Indexer) ProjectNoteLinks(path, content string) (NoteLinkSource, error) {
-	sum := sha256.Sum256([]byte(content))
-	return i.noteLinkSource(path, content, 0, hex.EncodeToString(sum[:]))
+	return i.noteLinkSource(path, content, 0, contentHash(content))
 }
 
 func (i Indexer) noteLinkSource(path, content string, mtime int64, acceptedHash string) (NoteLinkSource, error) {
-	if _, err := i.runtime(); err != nil {
+	if _, err := i.FormatRuntime(); err != nil {
 		return NoteLinkSource{}, err
 	}
 	source, err := i.authoredSource(path, content, mtime)

@@ -31,9 +31,6 @@ const X = <path d="M18 6 6 18M6 6l12 12" />;
 
 // ---- Hand-over: send, draft, or copy, falling back to copy where there is no chat.
 type Outcome = { ok: boolean; text: string; sent?: boolean };
-async function copyText(text: string) {
-  await navigator.clipboard.writeText(text);
-}
 function useHandOver() {
   const { sendToChat } = usePageNavigation();
   return async (text: string, how: "send" | "draft" | "copy"): Promise<Outcome> => {
@@ -46,7 +43,7 @@ function useHandOver() {
       }
     }
     try {
-      await copyText(text);
+      await navigator.clipboard.writeText(text);
       return { ok: true, text: how === "copy" ? "Copied" : "Copied, chat not available" };
     } catch {
       return { ok: false, text: "Could not copy" };

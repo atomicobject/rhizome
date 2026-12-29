@@ -92,14 +92,7 @@ func (m *Managed) ensureStack(
 		}
 	}
 
-	outputs, err := m.extractStackOutputs(stack)
-	if err != nil {
-		return nil, err
-	}
-	m.mu.Lock()
-	m.stackOutputs = cloneStringMap(outputs)
-	m.mu.Unlock()
-	return outputs, nil
+	return m.cacheStackOutputs(stack)
 }
 
 func (m *Managed) ensureStackOutputs(ctx context.Context) (map[string]string, error) {
@@ -118,17 +111,10 @@ func (m *Managed) ensureStackOutputs(ctx context.Context) (map[string]string, er
 	if stack == nil || (stack.StackStatus != cfntypes.StackStatusCreateComplete && stack.StackStatus != cfntypes.StackStatusUpdateComplete) {
 		return nil, errf(ErrManaged, "stack %s is not active; call Create() first", m.stackName)
 	}
-	outputs, err := m.extractStackOutputs(stack)
-	if err != nil {
-		return nil, err
-	}
-	m.mu.Lock()
-	m.stackOutputs = cloneStringMap(outputs)
-	m.mu.Unlock()
-	return outputs, nil
+	return m.cacheStackOutputs(stack)
 }
 
-func (m *Managed) extractStackOutputs(stack *cfntypes.Stack) (map[string]string, error) {
+func (m *Managed) cacheStackOutputs(stack *cfntypes.Stack) (map[string]string, error) {
 	outputs := make(map[string]string, len(stack.Outputs))
 	for _, o := range stack.Outputs {
 		outputs[aws.ToString(o.OutputKey)] = aws.ToString(o.OutputValue)
@@ -138,6 +124,9 @@ func (m *Managed) extractStackOutputs(stack *cfntypes.Stack) (map[string]string,
 			return nil, errf(ErrManaged, "stack %s missing required output %q", m.stackName, key)
 		}
 	}
+	m.mu.Lock()
+	m.stackOutputs = cloneStringMap(outputs)
+	m.mu.Unlock()
 	return outputs, nil
 }
 

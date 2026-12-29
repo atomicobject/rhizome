@@ -56,18 +56,9 @@ func classifyUnifiedDerivedScope(work []codeanchor.DerivedWork, unreadyRecovery 
 			}
 		}
 	}
-	for p := range noteSet {
-		scope.notePaths = append(scope.notePaths, p)
-	}
-	for p := range ontologySet {
-		scope.ontologyPaths = append(scope.ontologyPaths, p)
-	}
-	for p := range codeSet {
-		scope.codePaths = append(scope.codePaths, p)
-	}
-	sort.Strings(scope.notePaths)
-	sort.Strings(scope.ontologyPaths)
-	sort.Strings(scope.codePaths)
+	scope.notePaths = sortedScopePaths(noteSet)
+	scope.ontologyPaths = sortedScopePaths(ontologySet)
+	scope.codePaths = sortedScopePaths(codeSet)
 	return scope
 }
 
@@ -127,15 +118,7 @@ func partitionRecoveredNotePaths(snapshot noteownership.Snapshot, changed, delet
 			}
 		}
 	}
-	for p := range changedSet {
-		submitChanged = append(submitChanged, p)
-	}
-	for p := range deletedSet {
-		submitDeleted = append(submitDeleted, p)
-	}
-	sort.Strings(submitChanged)
-	sort.Strings(submitDeleted)
-	return submitChanged, submitDeleted
+	return sortedScopePaths(changedSet), sortedScopePaths(deletedSet)
 }
 
 func mergeCodeRefreshPaths(groups ...[]string) []string {
@@ -147,6 +130,10 @@ func mergeCodeRefreshPaths(groups ...[]string) []string {
 			}
 		}
 	}
+	return sortedScopePaths(seen)
+}
+
+func sortedScopePaths(seen map[string]struct{}) []string {
 	if len(seen) == 0 {
 		return nil
 	}

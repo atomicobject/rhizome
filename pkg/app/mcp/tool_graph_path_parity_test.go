@@ -267,7 +267,7 @@ func TestGraphPathParity_CodeCallEndpointOverlapAndCustomNoteLocator(t *testing.
 
 	db := store.DB()
 	// Anchors joined only by a code-code "calls" edge (not in files, doc_links, or mentions).
-	// One path also exists as a note section, so addGraphEndpointPaths keeps it as note-only.
+	// One path also exists as a note section, so addGraphEndpointPathsQuery keeps it as note-only.
 	_, err = db.ExecContext(ctx, `INSERT INTO intel_doc_sections(section_id, path, title, level, start_byte, end_byte, content, fingerprint, updated_at, ord) VALUES ('s-dual', 'dual/file.md', 'Dual', 1, 0, 1, 'x', 'h', 1, 0)`)
 	require.NoError(t, err)
 	_, err = db.ExecContext(ctx, `INSERT INTO intel_code_anchors(anchor_id, lang, kind, path, symbol, start_byte, end_byte, start_line, end_line, fingerprint, updated_at) VALUES ('a1', 'go', 'func', 'pkg/caller.go', 'A', 0, 1, 1, 1, 'h', 1), ('a2', 'go', 'func', 'dual/file.md', 'B', 0, 1, 1, 1, 'h', 1)`)

@@ -3,6 +3,7 @@ package confidential
 import (
 	"bufio"
 	"bytes"
+	"cmp"
 	"context"
 	"crypto/ecdh"
 	"crypto/ecdsa"
@@ -39,7 +40,6 @@ type PooledGuestConfig struct {
 	TmpDir             string
 	VerifyScratch      func(string) error
 	Now                func() time.Time
-	MaxConcurrent      int
 	// OnBeforeExec is an optional test hook invoked inside a request worker
 	// immediately before executing an authenticated operation. Leave nil in production.
 	OnBeforeExec func(ctx context.Context, seq uint64, operation, value string)
@@ -103,7 +103,6 @@ type PooledGuest struct {
 	tmpDir             string
 	verifyScratch      func(string) error
 	now                func() time.Time
-	maxConcurrent      int
 	onBeforeExec       func(ctx context.Context, seq uint64, operation, value string)
 
 	recipientKeyHash    [32]byte
@@ -142,13 +141,6 @@ func NewPooledGuest(cfg PooledGuestConfig) (*PooledGuest, error) {
 	nowFn := cfg.Now
 	if nowFn == nil {
 		nowFn = time.Now
-	}
-	maxConc := cfg.MaxConcurrent
-	if maxConc == 0 {
-		maxConc = readerwire.MaxConcurrentRequests
-	}
-	if maxConc < 1 || maxConc > readerwire.MaxConcurrentRequests {
-		return nil, fmt.Errorf("%w: max concurrent out of range", readerwire.ErrInvalidInput)
 	}
 
 	issuerCopy := make(ed25519.PublicKey, ed25519.PublicKeySize)
@@ -195,7 +187,6 @@ func NewPooledGuest(cfg PooledGuestConfig) (*PooledGuest, error) {
 		tmpDir:             cfg.TmpDir,
 		verifyScratch:      verifyScratch,
 		now:                nowFn,
-		maxConcurrent:      maxConc,
 		onBeforeExec:       cfg.OnBeforeExec,
 		e2eSessions:        make(map[string]*e2eSession),
 		cancels:            make(map[uint64]*inFlightRequest),
@@ -278,10 +269,7 @@ func (g *PooledGuest) ServeStdio(ctx context.Context, in io.Reader, out io.Write
 	if !g.served.CompareAndSwap(false, true) {
 		return fmt.Errorf("%w: pooled guest may only serve one lifetime", readerwire.ErrInvalidInput)
 	}
-	if ctx == nil {
-		ctx = context.Background()
-	}
-	sessionCtx, sessionCancel := context.WithCancel(ctx)
+	sessionCtx, sessionCancel := context.WithCancel(cmp.Or(ctx, context.Background()))
 	var wg sync.WaitGroup
 	defer func() {
 		sessionCancel()
@@ -297,7 +285,7 @@ func (g *PooledGuest) ServeStdio(ctx context.Context, in io.Reader, out io.Write
 	}
 
 	reader := bufio.NewReaderSize(in, 64<<10)
-	sem := make(chan struct{}, g.maxConcurrent)
+	sem := make(chan struct{}, readerwire.MaxConcurrentRequests)
 
 	for {
 		if err := sessionCtx.Err(); err != nil {

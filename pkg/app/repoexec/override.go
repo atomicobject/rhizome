@@ -72,6 +72,14 @@ type OverrideMissingError struct {
 	Target   string
 }
 
+func (p Plan) missingOverrideError() *OverrideMissingError {
+	return &OverrideMissingError{
+		Checkout: p.Override.Checkout,
+		Override: *p.Override,
+		Target:   p.OverrideTarget,
+	}
+}
+
 func (e *OverrideMissingError) Error() string {
 	target := e.Target
 	if target == "" {
@@ -122,8 +130,7 @@ func DefaultOverrideStore() (OverrideStore, error) {
 func SetOverrideStoreForTesting(store OverrideStore) func() {
 	overrideStoreMu.Lock()
 	prev := overrideStoreCustom
-	copyStore := store
-	overrideStoreCustom = &copyStore
+	overrideStoreCustom = &store
 	overrideStoreMu.Unlock()
 	return func() {
 		overrideStoreMu.Lock()

@@ -327,18 +327,12 @@ func (s *Service) collectIndexSignalsBestEffort(ctx context.Context, path string
 	// Existing calls.
 	if calls, err := s.store.CallsFromFile(ctx, path); err == nil {
 		for _, c := range calls {
-			if c.CalleeSymbol.Pkg == "" || c.CalleeSymbol.Name == "" {
-				continue
-			}
 			out.AddPair(c.CalleeSymbol.Pkg, c.CalleeSymbol.Name)
 		}
 	}
 	if refStore, ok := s.store.(intelRefStore); ok {
 		if refsByPath, err := refStore.SymbolRefsByPaths(ctx, []string{path}); err == nil {
 			for _, row := range refsByPath[path] {
-				if row.DstPkg == "" || row.DstName == "" {
-					continue
-				}
 				out.AddPair(row.DstPkg, row.DstName)
 			}
 		}
@@ -347,13 +341,13 @@ func (s *Service) collectIndexSignalsBestEffort(ctx context.Context, path string
 	// Existing symbols and their ancestors (for baseClass anchors).
 	if fqns, err := s.store.SymbolsByFile(ctx, path); err == nil && len(fqns) > 0 {
 		for _, fqn := range fqns {
-			pkg, name := splitFQN(fqn)
+			pkg, name := SplitFQN(fqn)
 			if pkg != "" && name != "" {
 				out.AddPair(pkg, name)
 			}
 			if anc, err := s.store.Ancestors(ctx, fqn); err == nil {
 				for _, a := range anc {
-					pkg, name := splitFQN(a)
+					pkg, name := SplitFQN(a)
 					if pkg != "" && name != "" {
 						out.AddPair(pkg, name)
 					}
@@ -381,21 +375,12 @@ func (s *Service) indexSignalsFromSummary(summary FileSummary) indexSignals {
 		annTypes: make(map[string]SymbolRef),
 	}
 	for _, sym := range summary.Symbols {
-		if sym.Pkg == "" || sym.Name == "" {
-			continue
-		}
 		out.AddPair(sym.Pkg, sym.Name)
 	}
 	for _, call := range summary.Calls {
-		if call.CalleeSymbol.Pkg == "" || call.CalleeSymbol.Name == "" {
-			continue
-		}
 		out.AddPair(call.CalleeSymbol.Pkg, call.CalleeSymbol.Name)
 	}
 	for _, member := range summary.MemberRefs {
-		if member.Sym.Pkg == "" || member.Sym.Name == "" {
-			continue
-		}
 		out.AddPair(member.Sym.Pkg, member.Sym.Name)
 	}
 	for _, ann := range summary.Annotations {

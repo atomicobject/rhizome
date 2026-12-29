@@ -120,7 +120,7 @@ var semverPattern = regexp.MustCompile(`^v?(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|
 // builds sharing the same base semver are incomparable (returns 0, false) because
 // divergent branches or dirty builds have no total order.
 func CompareBuilds(a, b BuildIdentity) (int, bool) {
-	order, ok := compareSemver(a.Version, b.Version)
+	order, ok := CompareSemver(strings.TrimSpace(a.Version), strings.TrimSpace(b.Version))
 	if !ok {
 		return 0, false
 	}
@@ -140,8 +140,10 @@ func CompareBuilds(a, b BuildIdentity) (int, bool) {
 	}
 }
 
-func compareSemver(a, b string) (int, bool) {
-	av, bv := semverPattern.FindStringSubmatch(strings.TrimSpace(a)), semverPattern.FindStringSubmatch(strings.TrimSpace(b))
+// CompareSemver orders release versions with an optional leading v.
+// It returns (0, false) for invalid versions, including padded input.
+func CompareSemver(a, b string) (int, bool) {
+	av, bv := semverPattern.FindStringSubmatch(a), semverPattern.FindStringSubmatch(b)
 	if av == nil || bv == nil {
 		return 0, false
 	}

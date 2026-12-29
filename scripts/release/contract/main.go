@@ -54,25 +54,20 @@ func evaluate(input request) (any, error) {
 			"actual_delivered": effortSectionBody(sections, "Actual Delivered"),
 			"deviations":       effortSectionBody(sections, "Deviations"),
 		}, nil
-	case "spec-metadata", "target-type", "spec-like":
-		path, content := "snapshot.md", input.Content
-		var schemaFiles map[string]string
-		if input.Kind != "spec-metadata" {
-			var target struct {
-				Path        string            `json:"path"`
-				Content     string            `json:"content"`
-				SchemaFiles map[string]string `json:"schema_files"`
-			}
-			if err := json.Unmarshal([]byte(content), &target); err != nil {
-				return nil, err
-			}
-			path, content = target.Path, target.Content
-			schemaFiles = target.SchemaFiles
+	case "target-type", "spec-like":
+		var target struct {
+			Path        string            `json:"path"`
+			Content     string            `json:"content"`
+			SchemaFiles map[string]string `json:"schema_files"`
 		}
+		if err := json.Unmarshal([]byte(input.Content), &target); err != nil {
+			return nil, err
+		}
+		path, content := target.Path, target.Content
 		var schema *ontoschema.Schema
-		if schemaFiles != nil {
+		if target.SchemaFiles != nil {
 			var err error
-			schema, err = loadTargetSchema(schemaFiles)
+			schema, err = loadTargetSchema(target.SchemaFiles)
 			if err != nil {
 				return nil, &snapshotSchemaError{fmt.Errorf("invalid snapshot ontology: %w", err)}
 			}
@@ -108,24 +103,21 @@ func evaluate(input request) (any, error) {
 				}
 			}
 		}
-		if input.Kind != "spec-metadata" {
-			if schemaFiles == nil {
-				schema, err = loadTargetSchema(nil)
-				if err != nil {
-					return nil, err
-				}
-			}
-			root := &ontology.RootDocumentSnapshot{NotePath: paths.NotePath(path), Metadata: metadata, RawSource: []byte(content), Projection: projection}
-			resolved, err := ontology.ProjectRootDocumentSnapshot(root, schema)
+		if target.SchemaFiles == nil {
+			schema, err = loadTargetSchema(nil)
 			if err != nil {
 				return nil, err
 			}
-			if input.Kind == "spec-like" {
-				return ontoschema.TypeMatchesOrImplements(schema, resolved.ResolvedType, "SpecLike"), nil
-			}
-			return resolved.ResolvedType, nil
 		}
-		return metadata, nil
+		root := &ontology.RootDocumentSnapshot{NotePath: paths.NotePath(path), Metadata: metadata, RawSource: []byte(content), Projection: projection}
+		resolved, err := ontology.ProjectRootDocumentSnapshot(root, schema)
+		if err != nil {
+			return nil, err
+		}
+		if input.Kind == "spec-like" {
+			return ontoschema.TypeMatchesOrImplements(schema, resolved.ResolvedType, "SpecLike"), nil
+		}
+		return resolved.ResolvedType, nil
 	default:
 		return nil, fmt.Errorf("unknown release contract: %q", input.Kind)
 	}

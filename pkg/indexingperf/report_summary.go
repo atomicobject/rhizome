@@ -78,7 +78,7 @@ func (c *Collector) RenderSummary() string {
 	phaseOrder = append(phaseOrder, extra...)
 	for _, phase := range phaseOrder {
 		span, hasSpan := c.spans[phase]
-		parts := c.phaseSummaryParts(phase)
+		parts := c.metricReportParts(phase, false, c.phaseDuration(phase))
 		parts = append(parts, c.phaseCoveragePartsLocked(phase)...)
 		if !hasSpan && len(parts) == 0 {
 			continue

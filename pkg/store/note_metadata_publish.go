@@ -48,32 +48,7 @@ func (s *Store) ReplaceNoteMetadataSnapshot(ctx context.Context, snapshot NoteMe
 		if _, err := tx.ExecContext(ctx, `DELETE FROM notes WHERE indexed_at > 0 AND indexed_at <> ?`, snapshot.State.LoadedAt); err != nil {
 			return err
 		}
-		propertyIDs, err := ensurePropertyKeys(ctx, tx, propertyNames(snapshot.PropertyValues), snapshot.State.LoadedAt)
-		if err != nil {
-			return err
-		}
-		if err := insertNotePropertyValues(ctx, tx, noteIDs, propertyIDs, snapshot.PropertyValues); err != nil {
-			return err
-		}
-		if err := insertNoteTags(ctx, tx, noteIDs, snapshot.Tags); err != nil {
-			return err
-		}
-		if err := insertNoteSearchTerms(ctx, tx, noteIDs, searchableProjectionMetadataRows(snapshot.Notes)); err != nil {
-			return err
-		}
-		if err := insertNoteFragmentTargets(ctx, tx, noteIDs, snapshot.FragmentTargets); err != nil {
-			return err
-		}
-		if err := insertNoteProjectionDiagnostics(ctx, tx, noteIDs, snapshot.ProjectionDiagnostics); err != nil {
-			return err
-		}
-		if err := insertNoteSearchRegions(ctx, tx, noteIDs, snapshot.SearchRegions); err != nil {
-			return err
-		}
-		if err := insertNoteProjectionPayloads(ctx, tx, noteIDs, snapshot.ProjectionPayloads); err != nil {
-			return err
-		}
-		if err := insertNoteLinkInputs(ctx, tx, noteIDs, snapshot.LinkInputs); err != nil {
+		if err := insertNoteMetadataRows(ctx, tx, noteIDs, snapshot); err != nil {
 			return err
 		}
 		if err := s.replaceAllNoteRegionFTSTx(ctx, tx, snapshot.Notes, snapshot.SearchRegions); err != nil {
@@ -86,13 +61,7 @@ func (s *Store) ReplaceNoteMetadataSnapshot(ctx context.Context, snapshot NoteMe
 			return err
 		}
 
-		if _, err := tx.ExecContext(ctx, `
-			INSERT INTO note_metadata_state(notes_hash, raw_notes_hash, loaded_at, ready)
-			VALUES (?, ?, ?, ?)
-		`, snapshot.State.NotesHash, snapshot.State.RawNotesHash, snapshot.State.LoadedAt, boolToInt(snapshot.State.Ready)); err != nil {
-			return err
-		}
-		return nil
+		return insertNoteMetadataState(ctx, tx, snapshot.State)
 	})
 }
 
@@ -186,32 +155,17 @@ func (s *Store) ApplyNoteMetadataDelta(ctx context.Context, delta NoteMetadataDe
 			}
 		}
 		if len(changedPaths) > 0 {
-			propertyIDs, err := ensurePropertyKeys(ctx, tx, propertyNames(delta.PropertyValues), targetState.LoadedAt)
-			if err != nil {
-				return err
-			}
-			if err := insertNotePropertyValues(ctx, tx, noteIDs, propertyIDs, delta.PropertyValues); err != nil {
-				return err
-			}
-			if err := insertNoteTags(ctx, tx, noteIDs, delta.Tags); err != nil {
-				return err
-			}
-			if err := insertNoteSearchTerms(ctx, tx, noteIDs, searchableProjectionMetadataRows(delta.Notes)); err != nil {
-				return err
-			}
-			if err := insertNoteFragmentTargets(ctx, tx, noteIDs, delta.FragmentTargets); err != nil {
-				return err
-			}
-			if err := insertNoteProjectionDiagnostics(ctx, tx, noteIDs, delta.ProjectionDiagnostics); err != nil {
-				return err
-			}
-			if err := insertNoteSearchRegions(ctx, tx, noteIDs, delta.SearchRegions); err != nil {
-				return err
-			}
-			if err := insertNoteProjectionPayloads(ctx, tx, noteIDs, delta.ProjectionPayloads); err != nil {
-				return err
-			}
-			if err := insertNoteLinkInputs(ctx, tx, noteIDs, delta.LinkInputs); err != nil {
+			if err := insertNoteMetadataRows(ctx, tx, noteIDs, NoteMetadataSnapshot{
+				State:                 targetState,
+				Notes:                 delta.Notes,
+				PropertyValues:        delta.PropertyValues,
+				Tags:                  delta.Tags,
+				FragmentTargets:       delta.FragmentTargets,
+				ProjectionDiagnostics: delta.ProjectionDiagnostics,
+				SearchRegions:         delta.SearchRegions,
+				ProjectionPayloads:    delta.ProjectionPayloads,
+				LinkInputs:            delta.LinkInputs,
+			}); err != nil {
 				return err
 			}
 		}
@@ -237,10 +191,7 @@ func (s *Store) ApplyNoteMetadataDelta(ctx context.Context, delta NoteMetadataDe
 		if _, err := tx.ExecContext(ctx, `DELETE FROM note_metadata_state`); err != nil {
 			return err
 		}
-		if _, err := tx.ExecContext(ctx, `
-			INSERT INTO note_metadata_state(notes_hash, raw_notes_hash, loaded_at, ready)
-			VALUES (?, ?, ?, ?)
-		`, targetState.NotesHash, targetState.RawNotesHash, targetState.LoadedAt, boolToInt(targetState.Ready)); err != nil {
+		if err := insertNoteMetadataState(ctx, tx, targetState); err != nil {
 			return err
 		}
 		if cp.Valid {
@@ -250,4 +201,41 @@ func (s *Store) ApplyNoteMetadataDelta(ctx context.Context, delta NoteMetadataDe
 		}
 		return nil
 	})
+}
+
+func insertNoteMetadataRows(ctx context.Context, tx *sql.Tx, noteIDs map[string]int64, snapshot NoteMetadataSnapshot) error {
+	propertyIDs, err := ensurePropertyKeys(ctx, tx, propertyNames(snapshot.PropertyValues), snapshot.State.LoadedAt)
+	if err != nil {
+		return err
+	}
+	if err := insertNotePropertyValues(ctx, tx, noteIDs, propertyIDs, snapshot.PropertyValues); err != nil {
+		return err
+	}
+	if err := insertNoteTags(ctx, tx, noteIDs, snapshot.Tags); err != nil {
+		return err
+	}
+	if err := insertNoteSearchTerms(ctx, tx, noteIDs, searchableProjectionMetadataRows(snapshot.Notes)); err != nil {
+		return err
+	}
+	if err := insertNoteFragmentTargets(ctx, tx, noteIDs, snapshot.FragmentTargets); err != nil {
+		return err
+	}
+	if err := insertNoteProjectionDiagnostics(ctx, tx, noteIDs, snapshot.ProjectionDiagnostics); err != nil {
+		return err
+	}
+	if err := insertNoteSearchRegions(ctx, tx, noteIDs, snapshot.SearchRegions); err != nil {
+		return err
+	}
+	if err := insertNoteProjectionPayloads(ctx, tx, noteIDs, snapshot.ProjectionPayloads); err != nil {
+		return err
+	}
+	return insertNoteLinkInputs(ctx, tx, noteIDs, snapshot.LinkInputs)
+}
+
+func insertNoteMetadataState(ctx context.Context, tx *sql.Tx, state NoteMetadataState) error {
+	_, err := tx.ExecContext(ctx, `
+		INSERT INTO note_metadata_state(notes_hash, raw_notes_hash, loaded_at, ready)
+		VALUES (?, ?, ?, ?)
+	`, state.NotesHash, state.RawNotesHash, state.LoadedAt, boolToInt(state.Ready))
+	return err
 }

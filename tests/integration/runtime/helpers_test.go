@@ -5,11 +5,9 @@ package integration
 import (
 	"bytes"
 	"context"
-	"fmt"
 	"os"
 	"os/exec"
 	"path/filepath"
-	"runtime"
 	"strconv"
 	"strings"
 	"sync"
@@ -24,47 +22,13 @@ import (
 
 const commandTimeout = 3 * time.Minute
 
-var (
-	binaryOnce sync.Once
-	binaryPath string
-	binaryErr  error
-	binaryDir  string
-)
-
 func TestMain(m *testing.M) {
-	code := m.Run()
-	if binaryDir != "" {
-		_ = os.RemoveAll(binaryDir)
-	}
-	os.Exit(code)
+	os.Exit(fixture.RunWithRzmBinary(m))
 }
 
-// rzmBinary builds the real binary once per package run, or reuses
-// RZM_TEST_BINARY.
 func rzmBinary(t *testing.T) string {
 	t.Helper()
-	binaryOnce.Do(func() {
-		if prebuilt, ok := fixture.PrebuiltBinary(); ok {
-			binaryPath = prebuilt
-			return
-		}
-		binaryDir, binaryErr = os.MkdirTemp("", "rzm-runtime-integration-")
-		if binaryErr != nil {
-			return
-		}
-		name := "rzm"
-		if runtime.GOOS == "windows" {
-			name += ".exe"
-		}
-		binaryPath = filepath.Join(binaryDir, name)
-		build := exec.Command("go", "build", "-mod=vendor", "-tags", "fts5", "-o", binaryPath, ".")
-		build.Dir = fixture.RepoRoot(t)
-		if output, err := build.CombinedOutput(); err != nil {
-			binaryErr = fmt.Errorf("go build: %w: %s", err, output)
-		}
-	})
-	require.NoError(t, binaryErr)
-	return binaryPath
+	return fixture.RzmBinary(t)
 }
 
 type runtimeVault struct {
@@ -107,6 +71,22 @@ func newRuntimeVaultIn(t *testing.T, home, extraConfig string) *runtimeVault {
 	// Runtimes are detached; stop this vault's before its directory is removed.
 	t.Cleanup(vault.stopRuntime)
 	return vault
+}
+
+func (v *runtimeVault) holdIndexLock() (string, func() error) {
+	v.t.Helper()
+	path := filepath.Join(v.root, ".rhizome", "index.lock")
+	release, acquired, err := indexlock.TryAcquire(path)
+	require.NoError(v.t, err)
+	require.True(v.t, acquired)
+	return path, release
+}
+
+func (v *runtimeVault) write(rel, contents string) {
+	v.t.Helper()
+	path := filepath.Join(v.root, filepath.FromSlash(rel))
+	require.NoError(v.t, os.MkdirAll(filepath.Dir(path), 0o755))
+	require.NoError(v.t, os.WriteFile(path, []byte(contents), 0o644))
 }
 
 func (v *runtimeVault) environment(extra map[string]string) []string {

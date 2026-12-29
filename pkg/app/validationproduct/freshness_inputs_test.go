@@ -6,7 +6,6 @@ import (
 	"io"
 	"io/fs"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"sync/atomic"
 	"testing"
@@ -40,9 +39,34 @@ func openFreshnessVault(t *testing.T, root string, files map[string]string) (obs
 	return vaultDef, store
 }
 
+func newFreshnessRunner(t *testing.T, vaultDef obsidian.VaultDefinition, store *semdb.Store) func() bool {
+	t.Helper()
+	metadata := testProjectionNoteMetadata(t)
+	return func() bool {
+		t.Helper()
+		coord := NewRefreshCoordinator(RefreshCoordinatorOptions{
+			Store: store, VaultDef: vaultDef, NoteMetadata: metadata, MaxIssues: 100,
+		})
+		ran, err := coord.RefreshIfStale(t.Context())
+		require.NoError(t, err)
+		return ran
+	}
+}
+
+func newFreshnessSnapshotRunner(t *testing.T, vaultDef obsidian.VaultDefinition, store *semdb.Store) func() (bool, semdb.ValidationStateSnapshot) {
+	t.Helper()
+	runFresh := newFreshnessRunner(t, vaultDef, store)
+	return func() (bool, semdb.ValidationStateSnapshot) {
+		t.Helper()
+		ran := runFresh()
+		read, err := store.GetValidationStateSnapshot(t.Context())
+		require.NoError(t, err)
+		return ran, read
+	}
+}
+
 func TestRefreshIfStaleOfflineFlipNonNoteAttachmentAndIgnoredNote(t *testing.T) {
 	t.Parallel()
-	ctx := t.Context()
 	root := t.TempDir()
 	vaultDef, store := openFreshnessVault(t, root, map[string]string{
 		".rhizome/config.yml": "notes:\n  includes: ['notes/*.md']\n  links: both\nvalidation:\n  brokenLinks:\n    placeholders: strict\n",
@@ -50,19 +74,7 @@ func TestRefreshIfStaleOfflineFlipNonNoteAttachmentAndIgnoredNote(t *testing.T) 
 		"notes/a.md":          "# A\n\nSee [[report.pdf]] and [[ref#Target]].\n",
 		"ignored/ref.md":      "# OldSec\n",
 	})
-	metadata := testProjectionNoteMetadata(t)
-
-	runFresh := func() (bool, semdb.ValidationStateSnapshot) {
-		t.Helper()
-		coord := NewRefreshCoordinator(RefreshCoordinatorOptions{
-			Store: store, VaultDef: vaultDef, NoteMetadata: metadata, MaxIssues: 100,
-		})
-		ran, err := coord.RefreshIfStale(ctx)
-		require.NoError(t, err)
-		read, err := store.GetValidationStateSnapshot(ctx)
-		require.NoError(t, err)
-		return ran, read
-	}
+	runFresh := newFreshnessSnapshotRunner(t, vaultDef, store)
 
 	ran, snap1 := runFresh()
 	require.True(t, ran)
@@ -87,44 +99,24 @@ func TestRefreshIfStaleOfflineFlipNonNoteAttachmentAndIgnoredNote(t *testing.T) 
 
 func TestRefreshIfStaleOfflineFlipNestedGitRepoIndexAndShallow(t *testing.T) {
 	t.Parallel()
-	ctx := t.Context()
 	repoRoot := t.TempDir()
-	runGit := func(args ...string) {
-		t.Helper()
-		cmd := exec.Command("git", append([]string{"-C", repoRoot}, args...)...)
-		cmd.Env = append(os.Environ(),
-			"GIT_AUTHOR_NAME=Test", "GIT_AUTHOR_EMAIL=test@example.com",
-			"GIT_COMMITTER_NAME=Test", "GIT_COMMITTER_EMAIL=test@example.com",
-		)
-		out, err := cmd.CombinedOutput()
-		require.NoError(t, err, "git %v: %s", args, string(out))
-	}
-	runGit("init")
+	runGit(t, repoRoot, nil, "init")
 	vaultRoot := filepath.Join(repoRoot, "docs", "vault")
 	vaultDef, store := openFreshnessVault(t, vaultRoot, map[string]string{
 		".rhizome/config.yml": "notes:\n  includes: ['notes/*.md']\n  links: both\n",
 		"notes/a.md":          "# A\n\nSee [[Missing]].\n",
 	})
-	runGit("add", "docs/vault/notes/a.md", "docs/vault/.rhizome/config.yml")
-	runGit("commit", "-m", "initial")
+	runGit(t, repoRoot, nil, "add", "docs/vault/notes/a.md", "docs/vault/.rhizome/config.yml")
+	runGit(t, repoRoot, nil, "commit", "-m", "initial")
 
-	metadata := testProjectionNoteMetadata(t)
-	runFresh := func() bool {
-		t.Helper()
-		coord := NewRefreshCoordinator(RefreshCoordinatorOptions{
-			Store: store, VaultDef: vaultDef, NoteMetadata: metadata, MaxIssues: 100,
-		})
-		ran, err := coord.RefreshIfStale(ctx)
-		require.NoError(t, err)
-		return ran
-	}
+	runFresh := newFreshnessRunner(t, vaultDef, store)
 
 	require.True(t, runFresh())
 	require.False(t, runFresh(), "unchanged nested git vault must reuse snapshot")
 
 	// Staging a file changes .git/index in parent repo without changing HEAD.
 	writeFixtureFile(t, repoRoot, "staged.txt", "content\n")
-	runGit("add", "staged.txt")
+	runGit(t, repoRoot, nil, "add", "staged.txt")
 	require.True(t, runFresh(), "offline .git/index change must force revalidation")
 	require.False(t, runFresh())
 
@@ -135,24 +127,12 @@ func TestRefreshIfStaleOfflineFlipNestedGitRepoIndexAndShallow(t *testing.T) {
 
 func TestRefreshIfStaleOfflineFlipStarterTemplateYAML(t *testing.T) {
 	t.Parallel()
-	ctx := t.Context()
 	root := t.TempDir()
 	vaultDef, store := openFreshnessVault(t, root, map[string]string{
 		".rhizome/config.yml":            "notes:\n  includes: ['**/*.md']\n  links: both\nvalidation:\n  brokenLinks:\n    placeholders: strict\n",
 		"starters/demo/agents/AGENTS.md": "See [[Recipient]].\n",
 	})
-	metadata := testProjectionNoteMetadata(t)
-	runFresh := func() (bool, semdb.ValidationStateSnapshot) {
-		t.Helper()
-		coord := NewRefreshCoordinator(RefreshCoordinatorOptions{
-			Store: store, VaultDef: vaultDef, NoteMetadata: metadata, MaxIssues: 100,
-		})
-		ran, err := coord.RefreshIfStale(ctx)
-		require.NoError(t, err)
-		read, err := store.GetValidationStateSnapshot(ctx)
-		require.NoError(t, err)
-		return ran, read
-	}
+	runFresh := newFreshnessSnapshotRunner(t, vaultDef, store)
 
 	ran, snap1 := runFresh()
 	require.True(t, ran)
@@ -169,7 +149,6 @@ func TestRefreshIfStaleOfflineFlipStarterTemplateYAML(t *testing.T) {
 
 func TestRefreshIfStaleOfflineFlipCodeScanWhenCodeDisabled(t *testing.T) {
 	t.Parallel()
-	ctx := t.Context()
 	root := t.TempDir()
 	vaultDef, store := openFreshnessVault(t, root, map[string]string{
 		".rhizome/config.yml":              "notes:\n  includes: ['notes/*.md']\ncode:\n  enabled: false\n  scan: ['scripts/*.sh']\nvalidation:\n  brokenLinks:\n    placeholders: strict\n",
@@ -177,16 +156,7 @@ func TestRefreshIfStaleOfflineFlipCodeScanWhenCodeDisabled(t *testing.T) {
 		"notes/a.md":                       "# A\n",
 		"scripts/check.sh":                 "#!/bin/sh\necho ok\n",
 	})
-	metadata := testProjectionNoteMetadata(t)
-	runFresh := func() bool {
-		t.Helper()
-		coord := NewRefreshCoordinator(RefreshCoordinatorOptions{
-			Store: store, VaultDef: vaultDef, NoteMetadata: metadata, MaxIssues: 100,
-		})
-		ran, err := coord.RefreshIfStale(ctx)
-		require.NoError(t, err)
-		return ran
-	}
+	runFresh := newFreshnessRunner(t, vaultDef, store)
 
 	require.True(t, runFresh())
 	require.False(t, runFresh())
@@ -204,16 +174,7 @@ func TestRefreshIfStaleOfflineFlipOntologyReadiness(t *testing.T) {
 		".rhizome/ontology/schema.graphql": "type Doc @node(paths: [\"notes/*.md\"]) { title: String }\n",
 		"notes/a.md":                       "---\ntitle: A\n---\n# A\n",
 	})
-	metadata := testProjectionNoteMetadata(t)
-	runFresh := func() bool {
-		t.Helper()
-		coord := NewRefreshCoordinator(RefreshCoordinatorOptions{
-			Store: store, VaultDef: vaultDef, NoteMetadata: metadata, MaxIssues: 100,
-		})
-		ran, err := coord.RefreshIfStale(ctx)
-		require.NoError(t, err)
-		return ran
-	}
+	runFresh := newFreshnessRunner(t, vaultDef, store)
 
 	require.True(t, runFresh())
 	require.False(t, runFresh())

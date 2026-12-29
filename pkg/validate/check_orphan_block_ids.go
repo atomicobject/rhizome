@@ -168,10 +168,7 @@ func RunOrphanBlockIDs(ctx context.Context, runCtx RunContext) CheckResult {
 			class := OrphanClassRemovable
 			var nearMatches []string
 			for brokenID := range broken {
-				if brokenID == id {
-					continue
-				}
-				if levenshteinAtMost(brokenID, id, fuzzyNearMatchDistance) {
+				if LevenshteinAtMost(brokenID, id, fuzzyNearMatchDistance) {
 					nearMatches = append(nearMatches, brokenID)
 				}
 			}
@@ -378,17 +375,8 @@ func standaloneBlockIDFact(content string, target noteformat.FragmentTargetFact)
 	return strings.TrimSpace(content[start:end]) == "^"+strings.TrimPrefix(target.Text, "^")
 }
 
-func splitFragment(target string) (string, string) {
-	idx := strings.Index(target, "#")
-	if idx < 0 {
-		return target, ""
-	}
-	return target[:idx], target[idx+1:]
-}
-
-// levenshteinAtMost reports whether the edit distance between a and b is no
-// more than the given limit.
-func levenshteinAtMost(a, b string, limit int) bool {
+// LevenshteinAtMost reports whether the byte edit distance between a and b is at most limit.
+func LevenshteinAtMost(a, b string, limit int) bool {
 	if absInt(len(a)-len(b)) > limit {
 		return false
 	}

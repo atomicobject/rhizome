@@ -11,27 +11,15 @@ import (
 	"github.com/atomicobject/rhizome/pkg/vault/obsidian"
 )
 
-// expandDirectoryFileSeeds expands directory seeds into representative files (via PageRank
-// if intel is available, with an optional filesystem fallback). Limits depth and honors
-// vault ignore rules when fallback is allowed.
+// expandDirectoryFileSeeds selects indexed files by PageRank, then by path
+// prefix if PageRank finds none. Without indexed files it keeps the directory
+// seed. Both policies avoid walking the filesystem.
 //
-// Expansion strategy (in order):
-//  1. If intel store available: use TopCodePathsByPageRankPrefix (high-centrality files)
-//  2. When policy allows it, fallback to a filesystem walk (max depth 3, uses unified ignore
-//     matcher + vault excludes). Indexed-only callers preserve the unresolved directory seed.
-//
-// Limits: maxFilesPerDir defaults to 12, clamped to spec.Limits.Total if provided.
-// Also derives top anchor handles from expanded files (max 10, or maxFilesPerDir/2).
-//
-// Fragments: directory-expanded files get Fragments: ["dirseed"] for debugging.
+// Plan caps each directory at 12 files or the smaller positive result limit.
+// Derived files carry the "dirseed" fragment. Each directory contributes up to
+// 10 module anchors after its files.
 // See [Search - Seed expansion strategies](docs/reference/analysis/Search - Seed expansion strategies.md) for details.
 func expandDirectoryFileSeeds(ctx context.Context, seeds []knowledge.Handle, vaultDef obsidian.VaultDefinition, intelStore *semdb.Store, maxFilesPerDir int, policy DirectorySeedExpansionPolicy) []knowledge.Handle {
-	if len(seeds) == 0 {
-		return nil
-	}
-	if maxFilesPerDir <= 0 {
-		maxFilesPerDir = 12
-	}
 	vaultPath := vaultDef.BasePath()
 	vaultPaths, _ := paths.NewVaultPaths(vaultPath)
 
@@ -64,16 +52,14 @@ func expandDirectoryFileSeeds(ctx context.Context, seeds []knowledge.Handle, vau
 			if info, err := os.Stat(ref.Abs.String()); err == nil && info.IsDir() {
 				expanded := directorySeedFiles(ctx, ref.Abs.String(), vaultDef, intelStore, maxFilesPerDir, policy)
 				if len(expanded) > 0 {
-					derivedPaths := make([]string, 0, len(expanded))
 					for _, rel := range expanded {
-						derivedPaths = append(derivedPaths, rel)
 						derived := knowledge.FileHandle(rel)
 						derived.Fragments = []string{"dirseed"}
 						add(derived)
 					}
 					if intelStore != nil {
 						maxAnchors := min(10, max(2, maxFilesPerDir/2))
-						if ids, err := intelStore.TopModuleAnchorIDsByPaths(ctx, derivedPaths, maxAnchors); err == nil && len(ids) > 0 {
+						if ids, err := intelStore.TopModuleAnchorIDsByPaths(ctx, expanded, maxAnchors); err == nil && len(ids) > 0 {
 							for _, id := range ids {
 								add(knowledge.AnchorHandle(id))
 							}
@@ -90,14 +76,7 @@ func expandDirectoryFileSeeds(ctx context.Context, seeds []knowledge.Handle, vau
 }
 
 func directorySeedFiles(ctx context.Context, absDir string, vaultDef obsidian.VaultDefinition, intelStore *semdb.Store, maxFiles int, policy DirectorySeedExpansionPolicy) []string {
-	if maxFiles <= 0 {
-		return nil
-	}
 	vaultPath := vaultDef.BasePath()
-	if strings.TrimSpace(vaultPath) == "" {
-		// Best-effort filesystem fallback still requires a vault root so we can return stable, relative seeds.
-		return nil
-	}
 	vaultPaths, _ := paths.NewVaultPaths(vaultPath)
 
 	// The indexed code paths are the ownership boundary. Do not inspect the
@@ -116,27 +95,15 @@ func directorySeedFiles(ctx context.Context, absDir string, vaultDef obsidian.Va
 			}
 		}
 	}
-	if policy == DirectorySeedExpansionIndexedOnly {
-		return nil
-	}
-
 	return nil
 }
 
 // expandNoteSeedsFromDocLinks derives note seeds from code→note doc links for file seeds.
 //
 // Queries DocLinksFromCodePath for each file seed (and files within directory seeds).
-// Limits expansion to prevent explosion: default 50 total note handles, 10 per path.
+// Plan caps expansion at 50 note handles, with up to 10 per path.
 // Deduplicates by the authored typed note path.
-//
-// Returns nil if store is nil or no seeds provided.
 func expandNoteSeedsFromDocLinks(ctx context.Context, seeds []knowledge.Handle, store *semdb.Store, vaultPath string, limit int) []knowledge.Handle {
-	if store == nil || len(seeds) == 0 {
-		return nil
-	}
-	if limit <= 0 {
-		limit = 50
-	}
 	vaultPaths, _ := paths.NewVaultPaths(vaultPath)
 	seen := make(map[string]struct{}, len(seeds))
 	for _, s := range seeds {
@@ -211,18 +178,10 @@ func expandNoteSeedsFromDocLinks(ctx context.Context, seeds []knowledge.Handle, 
 // expandAnchorSeedsFromFiles derives anchor seeds from files via intel store lookup.
 //
 // Expands directory seeds into their contained files first (via FilesByPathPrefix),
-// then queries IntelAnchorsByPath for each file path. Limits expansion: default 120
-// total anchor handles. Deduplicates by anchor ID.
-//
-// Returns nil if store is nil or no file seeds provided.
+// then queries IntelAnchorsByPath for each file path. Plan caps expansion at
+// 120 handles, deduplicated by anchor ID.
 func expandAnchorSeedsFromFiles(ctx context.Context, seeds []knowledge.Handle, store *semdb.Store, vaultPath string, limit int) []knowledge.Handle {
-	if store == nil || len(seeds) == 0 {
-		return nil
-	}
 	vaultPaths, _ := paths.NewVaultPaths(vaultPath)
-	if limit <= 0 {
-		limit = 120
-	}
 
 	seen := make(map[string]struct{}, len(seeds))
 	for _, s := range seeds {

@@ -1914,9 +1914,6 @@ class InstallScriptContractTest(unittest.TestCase):
         tag_path.write_text(release)
         return httpd, base_url
 
-    def _platform_key(self) -> str:
-        return self._platform_dir().replace("-", "/")
-
     def _platform_dir(self) -> str:
         system = platform.system()
         machine = platform.machine().lower()

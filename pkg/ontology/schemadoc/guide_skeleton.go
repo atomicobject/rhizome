@@ -6,9 +6,8 @@ import (
 	"strings"
 )
 
-// skeletonWithID renders the same skeleton as skeleton, but prefills the
-// preferred-identifier field with suggestedID when the type declares one.
-// Pass an empty suggestedID to keep the historical blank-id behavior.
+// skeletonWithID renders a skeleton with suggestedID in the preferred identifier
+// field when declared. An empty suggestedID leaves the field blank.
 func skeletonWithID(schema *ontoschema.Schema, noteType *guideType, suggestedID string) string {
 	if noteType == nil {
 		return "---\n---"
@@ -151,8 +150,6 @@ func renderHeading(level ontoschema.SectionLevel, heading string) string {
 	switch level {
 	case ontoschema.SectionLevelH1:
 		hashes = "#"
-	case ontoschema.SectionLevelH2:
-		hashes = "##"
 	case ontoschema.SectionLevelH3:
 		hashes = "###"
 	case ontoschema.SectionLevelH4:

@@ -3,7 +3,6 @@ package identifierreconcile
 import (
 	"fmt"
 	"github.com/atomicobject/rhizome/pkg/ontology"
-	ontoschema "github.com/atomicobject/rhizome/pkg/ontology/schema"
 	"github.com/atomicobject/rhizome/pkg/paths"
 	identifierrewrite "github.com/atomicobject/rhizome/pkg/validate/identifierreconcile/rewrite"
 	"github.com/atomicobject/rhizome/pkg/vault/obsidian"
@@ -83,23 +82,12 @@ func rewriteMatchesNode(rewrite identifierrewrite.IdentifierRewrite, node Canoni
 }
 
 func validDerivedRepair(parent, child identifierrewrite.IdentifierRewrite) bool {
-	oldSuffix, ok := derivedSuffix(child.OldIdentifier, parent.OldIdentifier)
+	oldSuffix, ok := identifierrewrite.BoundedIdentifierSuffix(child.OldIdentifier, parent.OldIdentifier)
 	if !ok {
 		return false
 	}
-	newSuffix, ok := derivedSuffix(child.NewIdentifier, parent.NewIdentifier)
+	newSuffix, ok := identifierrewrite.BoundedIdentifierSuffix(child.NewIdentifier, parent.NewIdentifier)
 	return ok && oldSuffix == newSuffix
-}
-
-func derivedSuffix(child, parent string) (string, bool) {
-	child = ontoschema.NormalizeIdentifierSemanticValue(child)
-	parent = ontoschema.NormalizeIdentifierSemanticValue(parent)
-	if !strings.HasPrefix(child, parent) || len(child) == len(parent) {
-		return "", false
-	}
-	suffix := child[len(parent):]
-	r, _ := utf8.DecodeRuneInString(suffix)
-	return suffix, !unicode.IsLetter(r) && !unicode.IsDigit(r)
 }
 
 func sameRepairRef(left, right ontology.NodeRef) bool {
@@ -177,9 +165,9 @@ func linkPathRepairTransition(edit identifierrewrite.StructuredLinkEdit, rewrite
 	authoredBase := path.Base(strings.ReplaceAll(edit.Expected, "\\", "/"))
 	oldBase := path.Base(rewrite.OldRef.NotePath)
 	newBase := path.Base(rewrite.NewRef.NotePath)
-	authoredStem, authoredHasExtension := stripRepairMarkdownExtension(authoredBase)
-	oldStem, _ := stripRepairMarkdownExtension(oldBase)
-	newStem, _ := stripRepairMarkdownExtension(newBase)
+	authoredStem, authoredHasExtension := identifierrewrite.StripMarkdownExtension(authoredBase)
+	oldStem, _ := identifierrewrite.StripMarkdownExtension(oldBase)
+	newStem, _ := identifierrewrite.StripMarkdownExtension(newBase)
 	if authoredBase == "" || oldBase == "" || newBase == "" || !strings.EqualFold(authoredStem, oldStem) {
 		return false
 	}
@@ -188,13 +176,6 @@ func linkPathRepairTransition(edit identifierrewrite.StructuredLinkEdit, rewrite
 		writtenNewBase = newStem
 	}
 	return edit.Replacement == strings.TrimSuffix(edit.Expected, authoredBase)+writtenNewBase
-}
-
-func stripRepairMarkdownExtension(value string) (string, bool) {
-	if len(value) >= 3 && strings.EqualFold(value[len(value)-3:], ".md") {
-		return value[:len(value)-3], true
-	}
-	return value, false
 }
 
 func semanticRepairTransition(expected, replacement string, rewrite identifierrewrite.IdentifierRewrite) bool {
@@ -305,9 +286,6 @@ func validateRequiredFieldObligations(component CollisionRepairIntent, rewrites 
 	}
 	sort.Ints(rootIndices)
 	for _, index := range rootIndices {
-		if index < 0 || index >= len(rewrites) {
-			return fmt.Errorf("root rewrite index is outside the rewrite union")
-		}
 		rewrite := rewrites[index]
 		if rewrite.Mode == identifierrewrite.IdentifierRewriteAliasRemoval {
 			if !hasAliasObligation(component.AliasEdits, rewrite, identifierrewrite.StructuredFieldEditRemove) {

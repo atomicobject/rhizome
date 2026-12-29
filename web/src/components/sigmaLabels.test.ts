@@ -5,6 +5,23 @@ import { installFakeWebGL } from "../test/fakeWebGL";
 import { expect, it, vi } from "vitest";
 import { createLabelPainter, outwardSpots } from "./sigmaLabels";
 
+function stubMeasureText(context: CanvasRenderingContext2D) {
+  vi.spyOn(context, "measureText").mockImplementation((text) => ({
+    width: text.length * 8,
+    actualBoundingBoxAscent: 0,
+    actualBoundingBoxDescent: 0,
+    actualBoundingBoxLeft: 0,
+    actualBoundingBoxRight: 0,
+    fontBoundingBoxAscent: 0,
+    fontBoundingBoxDescent: 0,
+    alphabeticBaseline: 0,
+    hangingBaseline: 0,
+    ideographicBaseline: 0,
+    emHeightAscent: 0,
+    emHeightDescent: 0,
+  }));
+}
+
 it("keeps labels on the outward side with labels within 8px", () => {
   for (const [dx, dy] of [
     [1, 0],
@@ -104,20 +121,7 @@ it.each([false, true])(
         zIndex: 0,
         type: "circle",
       }));
-      vi.spyOn(context, "measureText").mockImplementation((text) => ({
-        width: text.length * 8,
-        actualBoundingBoxAscent: 0,
-        actualBoundingBoxDescent: 0,
-        actualBoundingBoxLeft: 0,
-        actualBoundingBoxRight: 0,
-        fontBoundingBoxAscent: 0,
-        fontBoundingBoxDescent: 0,
-        alphabeticBaseline: 0,
-        hangingBaseline: 0,
-        ideographicBaseline: 0,
-        emHeightAscent: 0,
-        emHeightDescent: 0,
-      }));
+      stubMeasureText(context);
       const fillText = vi.spyOn(context, "fillText");
       const stroke = vi.spyOn(context, "stroke");
       const fillRect = vi.spyOn(context, "fillRect");
@@ -255,20 +259,7 @@ it("bounds placement work for 300 folders and preserves the PR-head positions", 
         type: "circle",
       };
     });
-    vi.spyOn(context, "measureText").mockImplementation((text) => ({
-      width: text.length * 8,
-      actualBoundingBoxAscent: 0,
-      actualBoundingBoxDescent: 0,
-      actualBoundingBoxLeft: 0,
-      actualBoundingBoxRight: 0,
-      fontBoundingBoxAscent: 0,
-      fontBoundingBoxDescent: 0,
-      alphabeticBaseline: 0,
-      hangingBaseline: 0,
-      ideographicBaseline: 0,
-      emHeightAscent: 0,
-      emHeightDescent: 0,
-    }));
+    stubMeasureText(context);
 
     const painter = createLabelPainter(
       () => sigma,

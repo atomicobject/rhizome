@@ -246,9 +246,6 @@ func (p *PolicyStateStore) Sync(ctx context.Context, stateDir string) error {
 			return fmt.Errorf("generate write_id for %s: %w", rel, err)
 		}
 		nChunks := (len(raw) + PolicyStateChunkBytes - 1) / PolicyStateChunkBytes
-		if len(raw) == 0 {
-			nChunks = 0
-		}
 		for i := range nChunks {
 			start := i * PolicyStateChunkBytes
 			end := min(start+PolicyStateChunkBytes, len(raw))

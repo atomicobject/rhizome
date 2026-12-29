@@ -145,10 +145,7 @@ func prepareDocumentForDoc(doc *noteDoc, schema *ontoschema.Schema, assessment *
 		}
 	}
 	if doc.Snapshot != nil {
-		resolver, err := newProjectionResolverForDoc(doc.Snapshot, schema, doc, assessment)
-		if err != nil {
-			return nil, err
-		}
+		resolver := newProjectionResolverForDoc(doc.Snapshot, schema, doc, assessment)
 		resolver.prepared = p
 		p.markdown = resolver
 	}
@@ -317,7 +314,7 @@ func (p *PreparedDocument) project(ref NodeRef, bound bool) (*NodeProjection, er
 	if p == nil || ref.NotePath != p.root.NotePath.String() {
 		return nil, fmt.Errorf("ref does not belong to prepared host")
 	}
-	if isRecordSelector(ref.Fragment) || strings.HasPrefix(ref.NodeID, "record-v1-") || strings.HasPrefix(ref.NodeID, "record-pos-v1-") {
+	if IsRecordSelector(ref.Fragment) || strings.HasPrefix(ref.NodeID, "record-v1-") || strings.HasPrefix(ref.NodeID, "record-pos-v1-") {
 		return p.projectRecord(ref, bound)
 	}
 	if p.markdown != nil {
@@ -421,7 +418,7 @@ func (p *PreparedDocument) Nodes() ([]*NodeProjection, error) {
 }
 
 func (p *PreparedDocument) SemanticParent(ref NodeRef) (NodeRef, bool, error) {
-	if isRecordSelector(ref.Fragment) {
+	if IsRecordSelector(ref.Fragment) {
 		record, err := p.recordForRef(ref)
 		if err != nil {
 			return NodeRef{}, false, err

@@ -2,41 +2,33 @@ package store
 
 import (
 	"context"
-	"fmt"
+	"database/sql"
 	codeanchor "github.com/atomicobject/rhizome/pkg/anchors"
-	"slices"
 )
 
-// IntelChunksByOwners returns chunks for the given owner IDs, ordered by owner_id then ord.
+// IntelChunksByOwners orders chunks by owner_id and ord within each batch of 100 owner IDs.
 func (s *Store) IntelChunksByOwners(ctx context.Context, ownerIDs []string) ([]codeanchor.IntelChunk, error) {
 	if len(ownerIDs) == 0 {
 		return nil, nil
 	}
 	var out []codeanchor.IntelChunk
-	for batch := range slices.Chunk(ownerIDs, 100) {
-		holders, args := placeholders(batch)
-		rows, err := s.db.QueryContext(ctx, fmt.Sprintf(`
+	err := queryInBatches(ctx, s.db, ownerIDs, 100, func(holders string, batch []any) (string, []any) {
+		return `
 			SELECT chunk_id, owner_id, owner_type, chunk_family, ord, granularity, breadcrumb, heading, content_hash, start_byte, end_byte, updated_at
 			FROM intel_chunks
-			WHERE owner_id IN (%s)
+			WHERE owner_id IN (` + holders + `)
 			ORDER BY owner_id, ord
-		`, holders), args...)
-		if err != nil {
-			return nil, err
+		`, batch
+	}, func(rows *sql.Rows) error {
+		var c codeanchor.IntelChunk
+		if err := rows.Scan(&c.ChunkID, &c.OwnerID, &c.OwnerType, &c.ChunkFamily, &c.Ord, &c.Granularity, &c.Breadcrumb, &c.Heading, &c.ContentHash, &c.StartByte, &c.EndByte, &c.UpdatedAt); err != nil {
+			return err
 		}
-		for rows.Next() {
-			var c codeanchor.IntelChunk
-			if err := rows.Scan(&c.ChunkID, &c.OwnerID, &c.OwnerType, &c.ChunkFamily, &c.Ord, &c.Granularity, &c.Breadcrumb, &c.Heading, &c.ContentHash, &c.StartByte, &c.EndByte, &c.UpdatedAt); err != nil {
-				_ = rows.Close()
-				return nil, err
-			}
-			out = append(out, c)
-		}
-		if err := rows.Err(); err != nil {
-			_ = rows.Close()
-			return nil, err
-		}
-		_ = rows.Close()
+		out = append(out, c)
+		return nil
+	})
+	if err != nil {
+		return nil, err
 	}
 	return out, nil
 }

@@ -39,7 +39,7 @@ func (s *Service) Assessment(ctx context.Context, notePath string) (*NoteAssessm
 	if !ok {
 		return nil, false, nil
 	}
-	assessment, err := decodeAssessment(row.AssessmentJSON)
+	assessment, err := AssessmentFromJSON(row.AssessmentJSON)
 	if err != nil || assessment == nil {
 		return nil, false, err
 	}

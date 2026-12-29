@@ -1,4 +1,4 @@
-package bootstrap
+package indexstore
 
 import (
 	"context"
@@ -8,11 +8,13 @@ import (
 	semdb "github.com/atomicobject/rhizome/pkg/store"
 )
 
-const codeIndexOpenRecoveryWindow = 30 * time.Second
-
-// Retry only an unpublished open within the recovery window. An in-flight
-// native SQLite call retains its own timeout and may outlast this window.
-func openIntelStoreWithRetry(ctx context.Context, recoveryWindow time.Duration, open func() (*semdb.Store, func(), error)) (*semdb.Store, func(), error) {
+// OpenWithRetry retries an unpublished index open only on SQLite contention.
+// A zero window allows one attempt. A native SQLite call can outlast the window.
+func OpenWithRetry(
+	ctx context.Context,
+	recoveryWindow time.Duration,
+	open func() (*semdb.Store, func(), error),
+) (*semdb.Store, func(), error) {
 	deadline := time.Now().Add(recoveryWindow)
 	delay := 100 * time.Millisecond
 	var lastErr error

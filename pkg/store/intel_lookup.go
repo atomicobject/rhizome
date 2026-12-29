@@ -59,9 +59,7 @@ func (s *Store) IntelAnchorsByFQNsLimited(ctx context.Context, fqns []string, li
 	}
 
 	query := fmt.Sprintf(`
-		SELECT
-			anchor_id, lang, kind, path, symbol, fqn, signature, doc_comment,
-			start_byte, end_byte, start_line, end_line, fingerprint, updated_at
+		SELECT `+intelAnchorColumns+`
 		FROM intel_code_anchors
 		WHERE %s
 		ORDER BY fqn, path, anchor_id
@@ -76,22 +74,7 @@ func (s *Store) IntelAnchorsByFQNsLimited(ctx context.Context, fqns []string, li
 	out := make(map[string][]codeanchor.IntelAnchor, len(unique))
 	for rows.Next() {
 		var anchor codeanchor.IntelAnchor
-		if err := rows.Scan(
-			&anchor.AnchorID,
-			&anchor.Lang,
-			&anchor.Kind,
-			&anchor.Path,
-			&anchor.Symbol,
-			&anchor.FQN,
-			&anchor.Signature,
-			&anchor.DocComment,
-			&anchor.StartByte,
-			&anchor.EndByte,
-			&anchor.StartLine,
-			&anchor.EndLine,
-			&anchor.Fingerprint,
-			&anchor.UpdatedAt,
-		); err != nil {
+		if err := scanIntelAnchor(rows.Scan, &anchor, nil); err != nil {
 			return nil, err
 		}
 		for _, input := range unique {
@@ -118,19 +101,7 @@ func (s *Store) IntelAnchorIDsByExactFQNsAndLang(ctx context.Context, lang strin
 	lang = strings.TrimSpace(lang)
 	indexingperf.AddCount(ctx, indexingperf.CalledgeCacheBuildFqnLookupInputCount, int64(len(fqns)))
 
-	seen := make(map[string]struct{}, len(fqns))
-	unique := make([]string, 0, len(fqns))
-	for _, f := range fqns {
-		f = strings.TrimSpace(f)
-		if f == "" {
-			continue
-		}
-		if _, ok := seen[f]; ok {
-			continue
-		}
-		seen[f] = struct{}{}
-		unique = append(unique, f)
-	}
+	unique := dedupeNonEmptyStrings(fqns)
 	if len(unique) == 0 {
 		return map[string][]string{}, nil
 	}
@@ -185,19 +156,7 @@ func (s *Store) IntelAnchorIDsByFQNsAndLang(ctx context.Context, lang string, fq
 		return nil, err
 	}
 
-	seen := make(map[string]struct{}, len(fqns))
-	unique := make([]string, 0, len(fqns))
-	for _, f := range fqns {
-		f = strings.TrimSpace(f)
-		if f == "" {
-			continue
-		}
-		if _, ok := seen[f]; ok {
-			continue
-		}
-		seen[f] = struct{}{}
-		unique = append(unique, f)
-	}
+	unique := dedupeNonEmptyStrings(fqns)
 
 	unresolved := make([]string, 0, len(unique))
 	for _, fqn := range unique {

@@ -62,17 +62,7 @@ type s3StoreConfig struct {
 	callTimeout      time.Duration
 }
 
-func newS3MailboxStore(cfg s3StoreConfig) (*s3MailboxStore, error) {
-	if cfg.creds == nil {
-		return nil, errors.New("credentials provider is required")
-	}
-	if cfg.maxTotalRequests <= 0 {
-		return nil, errors.New("max total S3 requests must be positive")
-	}
-	if cfg.callTimeout <= 0 {
-		cfg.callTimeout = 30 * time.Second
-	}
-
+func newS3Transport(loopback *loopbackEndpoint, callTimeout time.Duration) *http.Transport {
 	dialer := &net.Dialer{
 		Timeout:   10 * time.Second,
 		KeepAlive: 30 * time.Second,
@@ -86,11 +76,11 @@ func newS3MailboxStore(cfg s3StoreConfig) (*s3MailboxStore, error) {
 		MaxIdleConnsPerHost:   8,
 		IdleConnTimeout:       60 * time.Second,
 		TLSHandshakeTimeout:   10 * time.Second,
-		ResponseHeaderTimeout: cfg.callTimeout,
+		ResponseHeaderTimeout: callTimeout,
 		ExpectContinueTimeout: 1 * time.Second,
 	}
-	if cfg.loopback != nil {
-		pinnedHostPort := cfg.loopback.hostPort
+	if loopback != nil {
+		pinnedHostPort := loopback.hostPort
 		tr.DialContext = func(ctx context.Context, network, addr string) (net.Conn, error) {
 			if (network != "tcp" && network != "tcp4" && network != "tcp6") || addr != pinnedHostPort {
 				return nil, fmt.Errorf("%w: dial target mismatch", errPolicyViolation)
@@ -101,14 +91,10 @@ func newS3MailboxStore(cfg s3StoreConfig) (*s3MailboxStore, error) {
 		tr.DialContext = dialer.DialContext
 	}
 
-	policy := &policyTransport{
-		base:        tr,
-		bucket:      cfg.bucket,
-		region:      cfg.region,
-		vault:       cfg.vault,
-		loopback:    cfg.loopback,
-		maxRequests: cfg.maxTotalRequests,
-	}
+	return tr
+}
+
+func newS3Client(region regionName, creds aws.CredentialsProvider, loopback *loopbackEndpoint, policy http.RoundTripper) *s3.Client {
 	httpClient := &http.Client{
 		Transport: policy,
 		CheckRedirect: func(*http.Request, []*http.Request) error {
@@ -117,21 +103,44 @@ func newS3MailboxStore(cfg s3StoreConfig) (*s3MailboxStore, error) {
 	}
 
 	awsCfg := aws.Config{
-		Region:      string(cfg.region),
-		Credentials: cfg.creds,
+		Region:      string(region),
+		Credentials: creds,
 		HTTPClient:  httpClient,
 		Retryer: func() aws.Retryer {
 			return aws.NopRetryer{}
 		},
 	}
-	client := s3.NewFromConfig(awsCfg, func(o *s3.Options) {
+	return s3.NewFromConfig(awsCfg, func(o *s3.Options) {
 		o.RequestChecksumCalculation = aws.RequestChecksumCalculationWhenRequired
 		o.ResponseChecksumValidation = aws.ResponseChecksumValidationWhenRequired
-		if cfg.loopback != nil {
-			o.BaseEndpoint = aws.String(cfg.loopback.raw)
+		if loopback != nil {
+			o.BaseEndpoint = aws.String(loopback.raw)
 			o.UsePathStyle = true
 		}
 	})
+}
+
+func newS3MailboxStore(cfg s3StoreConfig) (*s3MailboxStore, error) {
+	if cfg.creds == nil {
+		return nil, errors.New("credentials provider is required")
+	}
+	if cfg.maxTotalRequests <= 0 {
+		return nil, errors.New("max total S3 requests must be positive")
+	}
+	if cfg.callTimeout <= 0 {
+		cfg.callTimeout = 30 * time.Second
+	}
+
+	tr := newS3Transport(cfg.loopback, cfg.callTimeout)
+	policy := &policyTransport{
+		base:        tr,
+		bucket:      cfg.bucket,
+		region:      cfg.region,
+		vault:       cfg.vault,
+		loopback:    cfg.loopback,
+		maxRequests: cfg.maxTotalRequests,
+	}
+	client := newS3Client(cfg.region, cfg.creds, cfg.loopback, policy)
 
 	return &s3MailboxStore{
 		client:     client,

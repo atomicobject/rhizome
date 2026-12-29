@@ -8,7 +8,6 @@ import (
 	"github.com/atomicobject/rhizome/pkg/ontology"
 	"github.com/atomicobject/rhizome/pkg/ontology/noderead"
 	"github.com/atomicobject/rhizome/pkg/ontology/pushdown"
-	ontologyquery "github.com/atomicobject/rhizome/pkg/ontology/query"
 	"github.com/atomicobject/rhizome/pkg/ontology/readmodel"
 	ontoschema "github.com/atomicobject/rhizome/pkg/ontology/schema"
 	"github.com/atomicobject/rhizome/pkg/ontology/viewconfig"
@@ -167,17 +166,7 @@ name: Bob
   label:: Follow up
   due:: 2026-05-09
 `)
-	store, err := sqlitefixture.Open(filepath.Join(root, ".rhizome", "db.sqlite"))
-	require.NoError(t, err)
-	t.Cleanup(func() {
-		_ = store.Close()
-	})
-	vaultDef := obsidian.VaultDefinition{Name: "view-fixture", Path: root, Links: obsidian.LinkTypeBoth}
-	runtime, err := ontologytest.Publish(ctx, testkit.NoteMetadataIndexer(t), vaultDef, &obsidian.Note{}, store)
-	require.NoError(t, err)
-	execSchema, err := ontologyquery.BuildExecutableSchema(runtime.Schema)
-	require.NoError(t, err)
-	service := New(ServiceOptions{VaultPath: root, VaultDef: vaultDef, NoteReader: &obsidian.Note{}, Store: store, Schema: runtime.Schema, ExecSchema: execSchema, QueryDeps: ontologyquery.Deps{VaultDef: vaultDef, NoteReader: &obsidian.Note{}, Store: store}, Views: []viewconfig.ViewDefinition{{APIVersion: viewconfig.APIVersion, ID: "actions", Name: "Actions", SourceSpec: viewconfig.SourceSpec{Kind: viewconfig.SourceKindOntologyType, Type: "ActionItem"}, Mount: viewconfig.MountSpec{Kind: viewconfig.MountKindStandalone}, Variants: viewconfig.VariantSet{Table: &viewconfig.TableVariant{Columns: []viewconfig.ViewColumn{{Field: "status"}, {Field: "done"}, {Field: "label"}, {Field: "due"}, {Field: "assignedTo"}}}}}}})
+	service, _ := indexTypeViewsFixture(t, root, viewconfig.ViewDefinition{APIVersion: viewconfig.APIVersion, ID: "actions", Name: "Actions", SourceSpec: viewconfig.SourceSpec{Kind: viewconfig.SourceKindOntologyType, Type: "ActionItem"}, Mount: viewconfig.MountSpec{Kind: viewconfig.MountKindStandalone}, Variants: viewconfig.VariantSet{Table: &viewconfig.TableVariant{Columns: []viewconfig.ViewColumn{{Field: "status"}, {Field: "done"}, {Field: "label"}, {Field: "due"}, {Field: "assignedTo"}}}}})
 	resp, err := service.Execute(ctx, "actions", ExecuteRequest{})
 	require.NoError(t, err)
 	require.Len(t, resp.Rows, 1)
@@ -261,17 +250,7 @@ name: Bob
   assignee:: [[people/bob]]
   due:: 2026-05-01
 `)
-	store, err := sqlitefixture.Open(filepath.Join(root, ".rhizome", "db.sqlite"))
-	require.NoError(t, err)
-	t.Cleanup(func() {
-		_ = store.Close()
-	})
-	vaultDef := obsidian.VaultDefinition{Name: "view-fixture", Path: root, Links: obsidian.LinkTypeBoth}
-	runtime, err := ontologytest.Publish(ctx, testkit.NoteMetadataIndexer(t), vaultDef, &obsidian.Note{}, store)
-	require.NoError(t, err)
-	execSchema, err := ontologyquery.BuildExecutableSchema(runtime.Schema)
-	require.NoError(t, err)
-	service := New(ServiceOptions{VaultPath: root, VaultDef: vaultDef, NoteReader: &obsidian.Note{}, Store: store, Schema: runtime.Schema, ExecSchema: execSchema, QueryDeps: ontologyquery.Deps{VaultDef: vaultDef, NoteReader: &obsidian.Note{}, Store: store}, Views: []viewconfig.ViewDefinition{{APIVersion: viewconfig.APIVersion, ID: "actions", Name: "Actions", SourceSpec: viewconfig.SourceSpec{Kind: viewconfig.SourceKindOntologyType, Type: "ActionItem"}, Mount: viewconfig.MountSpec{Kind: viewconfig.MountKindStandalone}, Variants: viewconfig.VariantSet{Table: &viewconfig.TableVariant{Columns: []viewconfig.ViewColumn{{Field: "title"}, {Field: "due"}}}}}}})
+	service, _ := indexTypeViewsFixture(t, root, viewconfig.ViewDefinition{APIVersion: viewconfig.APIVersion, ID: "actions", Name: "Actions", SourceSpec: viewconfig.SourceSpec{Kind: viewconfig.SourceKindOntologyType, Type: "ActionItem"}, Mount: viewconfig.MountSpec{Kind: viewconfig.MountKindStandalone}, Variants: viewconfig.VariantSet{Table: &viewconfig.TableVariant{Columns: []viewconfig.ViewColumn{{Field: "title"}, {Field: "due"}}}}})
 	resp, err := service.Execute(ctx, "actions", ExecuteRequest{Search: "task", Filters: []viewconfig.FilterSpec{{Field: "assignee", Op: "eq", Value: "people/alice"}, {Field: "title", Op: "contains", Value: "Later"}}, Sort: []viewconfig.SortSpec{{Field: "due", Direction: "asc"}, {Field: "notePath", Direction: "asc"}}, Page: PageRequest{First: 25}})
 	require.NoError(t, err)
 	require.True(t, resp.ConstraintPlan)
@@ -347,17 +326,7 @@ aliases:
 - [ ] Follow up #action-item
   assignee:: [[people/alice]]
 `)
-	store, err := sqlitefixture.Open(filepath.Join(root, ".rhizome", "db.sqlite"))
-	require.NoError(t, err)
-	t.Cleanup(func() {
-		_ = store.Close()
-	})
-	vaultDef := obsidian.VaultDefinition{Name: "view-fixture", Path: root, Links: obsidian.LinkTypeBoth}
-	runtime, err := ontologytest.Publish(ctx, testkit.NoteMetadataIndexer(t), vaultDef, &obsidian.Note{}, store)
-	require.NoError(t, err)
-	execSchema, err := ontologyquery.BuildExecutableSchema(runtime.Schema)
-	require.NoError(t, err)
-	service := New(ServiceOptions{VaultPath: root, VaultDef: vaultDef, NoteReader: &obsidian.Note{}, Store: store, Schema: runtime.Schema, ExecSchema: execSchema, QueryDeps: ontologyquery.Deps{VaultDef: vaultDef, NoteReader: &obsidian.Note{}, Store: store}, Views: []viewconfig.ViewDefinition{{APIVersion: viewconfig.APIVersion, ID: "actions", Name: "Actions", SourceSpec: viewconfig.SourceSpec{Kind: viewconfig.SourceKindOntologyType, Type: "ActionItem"}, Mount: viewconfig.MountSpec{Kind: viewconfig.MountKindStandalone}, Variants: viewconfig.VariantSet{Table: &viewconfig.TableVariant{Columns: []viewconfig.ViewColumn{{Field: "title"}, {Field: "assignee"}}}}}}})
+	service, _ := indexTypeViewsFixture(t, root, viewconfig.ViewDefinition{APIVersion: viewconfig.APIVersion, ID: "actions", Name: "Actions", SourceSpec: viewconfig.SourceSpec{Kind: viewconfig.SourceKindOntologyType, Type: "ActionItem"}, Mount: viewconfig.MountSpec{Kind: viewconfig.MountKindStandalone}, Variants: viewconfig.VariantSet{Table: &viewconfig.TableVariant{Columns: []viewconfig.ViewColumn{{Field: "title"}, {Field: "assignee"}}}}})
 	resp, err := service.Execute(ctx, "actions", ExecuteRequest{Filters: []viewconfig.FilterSpec{{Field: "assignee", Op: "eq", Value: "Alice Primary"}}})
 	require.NoError(t, err)
 	require.Equal(t, []string{"Follow up"}, rowTitles(resp.Rows))
@@ -409,17 +378,7 @@ name: Bob
 		body.WriteString(fmt.Sprintf("  due:: 2026-05-%02d\n", day))
 	}
 	writeSourceFixture(t, root, "notes/actions.md", body.String())
-	store, err := sqlitefixture.Open(filepath.Join(root, ".rhizome", "db.sqlite"))
-	require.NoError(t, err)
-	t.Cleanup(func() {
-		_ = store.Close()
-	})
-	vaultDef := obsidian.VaultDefinition{Name: "view-fixture", Path: root, Links: obsidian.LinkTypeBoth}
-	runtime, err := ontologytest.Publish(ctx, testkit.NoteMetadataIndexer(t), vaultDef, &obsidian.Note{}, store)
-	require.NoError(t, err)
-	execSchema, err := ontologyquery.BuildExecutableSchema(runtime.Schema)
-	require.NoError(t, err)
-	service := New(ServiceOptions{VaultPath: root, VaultDef: vaultDef, NoteReader: &obsidian.Note{}, Store: store, Schema: runtime.Schema, ExecSchema: execSchema, QueryDeps: ontologyquery.Deps{VaultDef: vaultDef, NoteReader: &obsidian.Note{}, Store: store}, Views: []viewconfig.ViewDefinition{{APIVersion: viewconfig.APIVersion, ID: "actions", Name: "Actions", SourceSpec: viewconfig.SourceSpec{Kind: viewconfig.SourceKindOntologyType, Type: "ActionItem"}, Mount: viewconfig.MountSpec{Kind: viewconfig.MountKindStandalone}, Variants: viewconfig.VariantSet{Table: &viewconfig.TableVariant{Columns: []viewconfig.ViewColumn{{Field: "title"}, {Field: "due"}}}}}}})
+	service, _ := indexTypeViewsFixture(t, root, viewconfig.ViewDefinition{APIVersion: viewconfig.APIVersion, ID: "actions", Name: "Actions", SourceSpec: viewconfig.SourceSpec{Kind: viewconfig.SourceKindOntologyType, Type: "ActionItem"}, Mount: viewconfig.MountSpec{Kind: viewconfig.MountKindStandalone}, Variants: viewconfig.VariantSet{Table: &viewconfig.TableVariant{Columns: []viewconfig.ViewColumn{{Field: "title"}, {Field: "due"}}}}})
 	resp, err := service.Execute(ctx, "actions", ExecuteRequest{Filters: []viewconfig.FilterSpec{{Field: "assignee", Op: "eq", Value: "people/alice"}}, Sort: []viewconfig.SortSpec{{Field: "due", Direction: "asc"}, {Field: "notePath", Direction: "asc"}}, Page: PageRequest{First: 3}})
 	require.NoError(t, err)
 	require.True(t, resp.ConstraintPlan)
@@ -449,17 +408,7 @@ type ActionItem implements Section
 
 - [ ] Target task #action-item
 `)
-	store, err := sqlitefixture.Open(filepath.Join(root, ".rhizome", "db.sqlite"))
-	require.NoError(t, err)
-	t.Cleanup(func() {
-		_ = store.Close()
-	})
-	vaultDef := obsidian.VaultDefinition{Name: "view-fixture", Path: root, Links: obsidian.LinkTypeBoth}
-	runtime, err := ontologytest.Publish(ctx, testkit.NoteMetadataIndexer(t), vaultDef, &obsidian.Note{}, store)
-	require.NoError(t, err)
-	execSchema, err := ontologyquery.BuildExecutableSchema(runtime.Schema)
-	require.NoError(t, err)
-	service := New(ServiceOptions{VaultPath: root, VaultDef: vaultDef, NoteReader: &obsidian.Note{}, Store: store, Schema: runtime.Schema, ExecSchema: execSchema, QueryDeps: ontologyquery.Deps{VaultDef: vaultDef, NoteReader: &obsidian.Note{}, Store: store}, Views: []viewconfig.ViewDefinition{{APIVersion: viewconfig.APIVersion, ID: "actions", Name: "Actions", SourceSpec: viewconfig.SourceSpec{Kind: viewconfig.SourceKindOntologyType, Type: "ActionItem"}, Mount: viewconfig.MountSpec{Kind: viewconfig.MountKindStandalone}, Variants: viewconfig.VariantSet{Table: &viewconfig.TableVariant{Columns: []viewconfig.ViewColumn{{Field: "title"}}}}}}})
+	service, _ := indexTypeViewsFixture(t, root, viewconfig.ViewDefinition{APIVersion: viewconfig.APIVersion, ID: "actions", Name: "Actions", SourceSpec: viewconfig.SourceSpec{Kind: viewconfig.SourceKindOntologyType, Type: "ActionItem"}, Mount: viewconfig.MountSpec{Kind: viewconfig.MountKindStandalone}, Variants: viewconfig.VariantSet{Table: &viewconfig.TableVariant{Columns: []viewconfig.ViewColumn{{Field: "title"}}}}})
 	resp, err := service.Execute(ctx, "actions", ExecuteRequest{Filters: []viewconfig.FilterSpec{{Field: "notePath", Op: "eq", Value: "notes/z-target.md"}}, Page: PageRequest{First: 10}})
 	require.NoError(t, err)
 	require.Equal(t, []viewconfig.FilterSpec{{Field: "notePath", Op: "eq", Value: "notes/z-target.md"}}, resp.PushedConstraints.Filters)
@@ -509,17 +458,7 @@ last-updated: 2026-05-03
 ---
 # Gamma
 `)
-	store, err := sqlitefixture.Open(filepath.Join(root, ".rhizome", "db.sqlite"))
-	require.NoError(t, err)
-	t.Cleanup(func() {
-		_ = store.Close()
-	})
-	vaultDef := obsidian.VaultDefinition{Name: "view-fixture", Path: root, Links: obsidian.LinkTypeBoth}
-	runtime, err := ontologytest.Publish(ctx, testkit.NoteMetadataIndexer(t), vaultDef, &obsidian.Note{}, store)
-	require.NoError(t, err)
-	execSchema, err := ontologyquery.BuildExecutableSchema(runtime.Schema)
-	require.NoError(t, err)
-	service := New(ServiceOptions{VaultPath: root, VaultDef: vaultDef, NoteReader: &obsidian.Note{}, Store: store, Schema: runtime.Schema, ExecSchema: execSchema, QueryDeps: ontologyquery.Deps{VaultDef: vaultDef, NoteReader: &obsidian.Note{}, Store: store}, Views: []viewconfig.ViewDefinition{{APIVersion: viewconfig.APIVersion, ID: "specs", Name: "Specs", SourceSpec: viewconfig.SourceSpec{Kind: viewconfig.SourceKindOntologyType, Type: "Spec"}, Mount: viewconfig.MountSpec{Kind: viewconfig.MountKindStandalone}, Variants: viewconfig.VariantSet{Table: &viewconfig.TableVariant{Columns: []viewconfig.ViewColumn{{Field: "status"}, {Field: "lastUpdated"}}}}}}})
+	service, _ := indexTypeViewsFixture(t, root, viewconfig.ViewDefinition{APIVersion: viewconfig.APIVersion, ID: "specs", Name: "Specs", SourceSpec: viewconfig.SourceSpec{Kind: viewconfig.SourceKindOntologyType, Type: "Spec"}, Mount: viewconfig.MountSpec{Kind: viewconfig.MountKindStandalone}, Variants: viewconfig.VariantSet{Table: &viewconfig.TableVariant{Columns: []viewconfig.ViewColumn{{Field: "status"}, {Field: "lastUpdated"}}}}})
 	resp, err := service.Execute(ctx, "specs", ExecuteRequest{Filters: []viewconfig.FilterSpec{{Field: "status", Op: "eq", Value: "active"}}, Sort: []viewconfig.SortSpec{{Field: "lastUpdated", Direction: "desc"}}})
 	require.NoError(t, err)
 	require.True(t, resp.ConstraintPlan)
@@ -594,17 +533,7 @@ due: 2026-05-08
 ---
 # Earlier B
 `)
-	store, err := sqlitefixture.Open(filepath.Join(root, ".rhizome", "db.sqlite"))
-	require.NoError(t, err)
-	t.Cleanup(func() {
-		_ = store.Close()
-	})
-	vaultDef := obsidian.VaultDefinition{Name: "view-fixture", Path: root, Links: obsidian.LinkTypeBoth}
-	runtime, err := ontologytest.Publish(ctx, testkit.NoteMetadataIndexer(t), vaultDef, &obsidian.Note{}, store)
-	require.NoError(t, err)
-	execSchema, err := ontologyquery.BuildExecutableSchema(runtime.Schema)
-	require.NoError(t, err)
-	service := New(ServiceOptions{VaultPath: root, VaultDef: vaultDef, NoteReader: &obsidian.Note{}, Store: store, Schema: runtime.Schema, ExecSchema: execSchema, QueryDeps: ontologyquery.Deps{VaultDef: vaultDef, NoteReader: &obsidian.Note{}, Store: store}, Views: []viewconfig.ViewDefinition{{APIVersion: viewconfig.APIVersion, ID: "work", Name: "Work", SourceSpec: viewconfig.SourceSpec{Kind: viewconfig.SourceKindOntologyInterface, Interface: "WorkItem"}, Mount: viewconfig.MountSpec{Kind: viewconfig.MountKindStandalone}, Variants: viewconfig.VariantSet{Table: &viewconfig.TableVariant{Columns: []viewconfig.ViewColumn{{Field: "status"}, {Field: "due"}}}}}}})
+	service, _ := indexTypeViewsFixture(t, root, viewconfig.ViewDefinition{APIVersion: viewconfig.APIVersion, ID: "work", Name: "Work", SourceSpec: viewconfig.SourceSpec{Kind: viewconfig.SourceKindOntologyInterface, Interface: "WorkItem"}, Mount: viewconfig.MountSpec{Kind: viewconfig.MountKindStandalone}, Variants: viewconfig.VariantSet{Table: &viewconfig.TableVariant{Columns: []viewconfig.ViewColumn{{Field: "status"}, {Field: "due"}}}}})
 	resp, err := service.Execute(ctx, "work", ExecuteRequest{Filters: []viewconfig.FilterSpec{{Field: "frontmatter.status", Op: "eq", Value: "active"}}, Sort: []viewconfig.SortSpec{{Field: "frontmatter.due", Direction: "asc"}}})
 	require.NoError(t, err)
 	require.True(t, resp.ConstraintPlan)
@@ -635,17 +564,7 @@ name: Knowledge-base migration phase 1
 ---
 # Knowledge-base migration phase 1
 `)
-	store, err := sqlitefixture.Open(filepath.Join(root, ".rhizome", "db.sqlite"))
-	require.NoError(t, err)
-	t.Cleanup(func() {
-		_ = store.Close()
-	})
-	vaultDef := obsidian.VaultDefinition{Name: "view-fixture", Path: root, Links: obsidian.LinkTypeBoth}
-	runtime, err := ontologytest.Publish(ctx, testkit.NoteMetadataIndexer(t), vaultDef, &obsidian.Note{}, store)
-	require.NoError(t, err)
-	execSchema, err := ontologyquery.BuildExecutableSchema(runtime.Schema)
-	require.NoError(t, err)
-	service := New(ServiceOptions{VaultPath: root, VaultDef: vaultDef, NoteReader: &obsidian.Note{}, Store: store, Schema: runtime.Schema, ExecSchema: execSchema, QueryDeps: ontologyquery.Deps{VaultDef: vaultDef, NoteReader: &obsidian.Note{}, Store: store}, Views: []viewconfig.ViewDefinition{{APIVersion: viewconfig.APIVersion, ID: "efforts", Name: "Efforts", SourceSpec: viewconfig.SourceSpec{Kind: viewconfig.SourceKindOntologyInterface, Interface: "Effort"}, Mount: viewconfig.MountSpec{Kind: viewconfig.MountKindStandalone}, Variants: viewconfig.VariantSet{Table: &viewconfig.TableVariant{Columns: []viewconfig.ViewColumn{{Field: "title"}}}}}}})
+	service, _ := indexTypeViewsFixture(t, root, viewconfig.ViewDefinition{APIVersion: viewconfig.APIVersion, ID: "efforts", Name: "Efforts", SourceSpec: viewconfig.SourceSpec{Kind: viewconfig.SourceKindOntologyInterface, Interface: "Effort"}, Mount: viewconfig.MountSpec{Kind: viewconfig.MountKindStandalone}, Variants: viewconfig.VariantSet{Table: &viewconfig.TableVariant{Columns: []viewconfig.ViewColumn{{Field: "title"}}}}})
 	resp, err := service.Execute(ctx, "efforts", ExecuteRequest{})
 	require.NoError(t, err)
 	require.Len(t, resp.Rows, 1)

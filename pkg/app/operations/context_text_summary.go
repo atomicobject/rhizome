@@ -12,17 +12,7 @@ import (
 	"github.com/atomicobject/rhizome/pkg/vault/obsidian"
 )
 
-func renderHeader(toolName, vaultName, vaultPath, profile string, budget int, bodyLen int, trimmed bool) string {
-	used := bodyLen
-	// Include a conservative join overhead for header separator.
-	used += 200
-	if used > budget {
-		used = budget
-	}
-	trimStr := "false"
-	if trimmed {
-		trimStr = "true"
-	}
+func renderHeader(toolName, vaultName, vaultPath, profile string, budget int, trimmed bool) string {
 	var b strings.Builder
 	b.WriteString("# Rhizome context\n\n")
 	b.WriteString(fmt.Sprintf("- tool: %s\n", toolName))
@@ -36,7 +26,7 @@ func renderHeader(toolName, vaultName, vaultPath, profile string, budget int, bo
 		b.WriteString(fmt.Sprintf("- profile: %s\n", profile))
 	}
 	b.WriteString(fmt.Sprintf("- budgetChars: %d\n", budget))
-	b.WriteString(fmt.Sprintf("- trimmed: %s\n", trimStr))
+	b.WriteString(fmt.Sprintf("- trimmed: %t\n", trimmed))
 	return strings.TrimSpace(b.String())
 }
 
@@ -152,28 +142,11 @@ func topAuthorityPaths(nodes map[string]vaultgraph.GraphNode, limit int) []strin
 	if len(nodes) == 0 || limit == 0 {
 		return nil
 	}
-	type pr struct {
-		path string
-		val  float64
-	}
-	list := make([]pr, 0, len(nodes))
+	list := make([]authorityPath, 0, len(nodes))
 	for p, n := range nodes {
-		list = append(list, pr{path: p, val: n.Authority})
+		list = append(list, authorityPath{path: p, authority: n.Authority})
 	}
-	sort.Slice(list, func(i, j int) bool {
-		if list[i].val == list[j].val {
-			return list[i].path < list[j].path
-		}
-		return list[i].val > list[j].val
-	})
-	if limit > 0 && len(list) > limit {
-		list = list[:limit]
-	}
-	out := make([]string, 0, len(list))
-	for _, item := range list {
-		out = append(out, item.path)
-	}
-	return out
+	return rankedAuthorityPaths(list, limit)
 }
 
 func renderKeyNotes(noteMgr obsidian.NoteReader, notePaths []string) string {

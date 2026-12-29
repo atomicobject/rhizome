@@ -19,7 +19,6 @@ import type {
   PublicNodeIdentityData,
 } from "./publicGraphQLTypes";
 import type {
-  AgentApprovalDecision,
   AgentHarnessKind,
   AgentRequestAnswer,
   AgentSendMessageResponse,
@@ -285,13 +284,7 @@ async function postJSONAllowConflict<TRequest extends object, TResponse>(
   url: string,
   body: TRequest,
 ): Promise<TResponse> {
-  const res = await fetch(url, {
-    method: "POST",
-    headers: {
-      "Content-Type": "application/json",
-    },
-    body: JSON.stringify(body),
-  });
+  const res = await fetch(url, postInit(body));
 
   if (!res.ok && res.status !== 409) {
     throw await apiErrorFromResponse(res, url);
@@ -824,11 +817,7 @@ export function findItems(
 
 /** Records an open for finder frecency. Frecency is optional, so failures are ignored. */
 export function recordFinderOpen(path: string): Promise<void> {
-  return fetch("/api/v1/find/opens", {
-    method: "POST",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ path }),
-  }).then(
+  return fetch("/api/v1/find/opens", postInit({ path })).then(
     () => undefined,
     () => undefined,
   );
@@ -1166,17 +1155,6 @@ export function replyToAgentPageRequest(
   return postJSON<AgentPageReply, unknown>(
     `/api/agent/sessions/${encodeURIComponent(sessionId)}/page-relay/${encodeURIComponent(requestId)}`,
     reply,
-  );
-}
-
-export function respondToAgentApproval(
-  sessionId: string,
-  requestId: string,
-  decision: AgentApprovalDecision,
-) {
-  return postJSON<{ decision: AgentApprovalDecision }, { responded: boolean }>(
-    `/api/agent/sessions/${encodeURIComponent(sessionId)}/approvals/${encodeURIComponent(requestId)}`,
-    { decision },
   );
 }
 

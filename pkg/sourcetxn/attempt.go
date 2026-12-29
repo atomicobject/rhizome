@@ -17,9 +17,8 @@ func repairAttemptID(run writerContext, requested string) (string, error) {
 	if err != nil {
 		return requested, nil
 	}
-	settled, err := sourceIsSettled(dir, m)
-	if err != nil || !settled {
-		return requested, err
+	if !sourceIsSettled(dir, m) {
+		return requested, nil
 	}
 	for {
 		var nonce [16]byte

@@ -28,7 +28,6 @@ func testService(t *testing.T) *Service {
 	t.Helper()
 	s, err := New(filepath.Join(t.TempDir(), "desktop"), vaultconfig.Env{HomeDir: t.TempDir()})
 	require.NoError(t, err)
-	s.env.HomeDir = t.TempDir()
 	// Selection must not depend on whether this machine has Rhizome Dev.
 	s.env.LookupEnv = func(key string) (string, bool) { return "", key == repoexec.DevAppEnv }
 	s.available = func() string { return "" }
@@ -406,18 +405,15 @@ func TestInspectSelectsTheDevAppFromTheInvocationEnvironment(t *testing.T) {
 		}
 		return "", false
 	}
-	for _, tc := range []struct {
-		pin   string
-		trust bool
-	}{{"", false}, {"v1.0.0", false}} {
-		folder := config(t, repoconfig.LocalRhizomeConfig{Version: tc.pin})
+	for _, pin := range []string{"", "v1.0.0"} {
+		folder := config(t, repoconfig.LocalRhizomeConfig{Version: pin})
 		require.NoError(t, os.WriteFile(filepath.Join(folder, "go.mod"), []byte("module github.com/atomicobject/rhizome\n"), 0o644))
 
 		info, err := s.Inspect(folder)
 		require.NoError(t, err)
 		require.Equal(t, "development", info.Authority)
 		require.Equal(t, devApp, info.Executable)
-		require.Equal(t, tc.trust, info.TrustRequired, "the app-owned Dev build needs no trust, even beside a pin; pin %q", tc.pin)
+		require.False(t, info.TrustRequired, "the app-owned Dev build needs no trust, even beside a pin; pin %q", pin)
 	}
 }
 

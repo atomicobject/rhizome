@@ -12,6 +12,7 @@ import (
 	"net/url"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"sync"
 	"time"
@@ -249,13 +250,7 @@ func validateHTMLViewerOrigins(contentTemplate, application string) error {
 		return errors.New("remote HTML content origin must be an absolute HTTPS origin")
 	}
 	labels := strings.Split(strings.ToLower(content.Hostname()), ".")
-	foundMarker := false
-	for _, label := range labels {
-		if label == marker {
-			foundMarker = true
-		}
-	}
-	if !foundMarker {
+	if !slices.Contains(labels, marker) {
 		return errors.New("HTML content origin {token} must occupy a complete hostname label")
 	}
 	app, err := url.Parse(application)
@@ -339,13 +334,7 @@ func (s *Server) isHTMLViewerHost(hostport string) bool {
 	}
 	pattern := strings.ToLower(parsed.Hostname())
 	labels := strings.Split(pattern, ".")
-	marker := -1
-	for index, label := range labels {
-		if label == "viewer-token" {
-			marker = index
-			break
-		}
-	}
+	marker := slices.Index(labels, "viewer-token")
 	if marker < 0 {
 		return false
 	}

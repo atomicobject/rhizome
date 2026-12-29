@@ -32,28 +32,27 @@ type PythonIndexer struct {
 var pythonTypeIdentRE = regexp.MustCompile(`[A-Za-z_][A-Za-z0-9_]*(?:\.[A-Za-z_][A-Za-z0-9_]*)*`)
 
 var pythonTypingWrappers = map[string]bool{
-	"Annotated":  true,
-	"Any":        true,
-	"Callable":   true,
-	"ClassVar":   true,
-	"Dict":       true,
-	"FrozenSet":  true,
-	"Generic":    true,
-	"Iterable":   true,
-	"Iterator":   true,
-	"List":       true,
-	"Literal":    true,
-	"Mapping":    true,
-	"Optional":   true,
-	"Protocol":   true,
-	"Self":       true,
-	"Sequence":   true,
-	"Set":        true,
-	"Tuple":      true,
-	"Type":       true,
-	"Union":      true,
-	"None":       true,
-	"typing.Any": true,
+	"Annotated": true,
+	"Any":       true,
+	"Callable":  true,
+	"ClassVar":  true,
+	"Dict":      true,
+	"FrozenSet": true,
+	"Generic":   true,
+	"Iterable":  true,
+	"Iterator":  true,
+	"List":      true,
+	"Literal":   true,
+	"Mapping":   true,
+	"Optional":  true,
+	"Protocol":  true,
+	"Self":      true,
+	"Sequence":  true,
+	"Set":       true,
+	"Tuple":     true,
+	"Type":      true,
+	"Union":     true,
+	"None":      true,
 }
 
 // pythonProtocolBases are base classes that indicate an interface/protocol type.
@@ -114,14 +113,10 @@ func (*PythonIndexer) ReverseIndexFallbacks(deltas DefDeltas) []ReverseIndexFall
 
 	fallbacks := make([]ReverseIndexFallback, 0, len(nameSuffixes))
 	for name, suffixes := range nameSuffixes {
-		if name == "" || len(suffixes) == 0 {
-			continue
-		}
-		suffixesCopy := suffixes
 		fallbacks = append(fallbacks, ReverseIndexFallback{
 			Ref: SymbolRef{Lang: LangPy, Name: name},
 			PathFilter: func(path string) bool {
-				return matchesDirSuffix(path, suffixesCopy)
+				return matchesDirSuffix(path, suffixes)
 			},
 		})
 	}
@@ -285,20 +280,11 @@ func pythonModuleDirSuffix(pkg string) string {
 }
 
 func matchesDirSuffix(path string, suffixes map[string]struct{}) bool {
-	if len(suffixes) == 0 {
-		return false
-	}
 	dir := filepath.ToSlash(filepath.Dir(path))
 	if dir == "." {
 		dir = ""
 	}
 	for suffix := range suffixes {
-		if suffix == "" {
-			if dir == "" {
-				return true
-			}
-			continue
-		}
 		if dir == suffix || strings.HasSuffix(dir, "/"+suffix) {
 			return true
 		}
@@ -353,26 +339,6 @@ func (p *PythonIndexer) processDefinition(node *sitter.Node, classStack []string
 					isProtocol = true
 				}
 			}
-		} else {
-			// Some grammars use argument_list without named field; scan children.
-			for i := uint(0); i < node.NamedChildCount(); i++ {
-				ch := node.NamedChild(i)
-				if ch != nil && ch.Kind() == "argument_list" {
-					ids := extractIdentifiers(ch, content)
-					for _, id := range ids {
-						parentPkg, parentName := resolveSymbolRef(id, pkg, imports)
-						parent := pythonFQN(parentPkg, nil, parentName)
-						summary.Supers = append(summary.Supers, SuperEdge{
-							ChildFQN:  fqn,
-							ParentFQN: parent,
-						})
-						// Check if parent is a protocol/ABC base.
-						if pythonProtocolBases[id] || pythonProtocolBases[parentName] || pythonProtocolBases[parent] {
-							isProtocol = true
-						}
-					}
-				}
-			}
 		}
 	}
 
@@ -410,10 +376,7 @@ func fillPythonSymbolMeta(sym *Symbol, decl *sitter.Node, content []byte) {
 	if sym == nil || decl == nil {
 		return
 	}
-	sym.StartByte = int64(decl.StartByte())
-	sym.EndByte = int64(decl.EndByte())
-	sym.StartLine = int64(decl.StartPosition().Row) + 1
-	sym.EndLine = int64(decl.EndPosition().Row) + 1
+	sym.StartByte, sym.EndByte, sym.StartLine, sym.EndLine = nodeSpan(decl)
 	sym.Signature = pythonSignature(content, int(decl.StartByte()))
 	sym.DocComment = pythonLeadingDocstring(decl, content)
 }
@@ -439,48 +402,21 @@ func (p *PythonIndexer) extractDataclassFields(classNode *sitter.Node, classStac
 		// Dataclass fields are: `name: Type` or `name: Type = default`
 		if child.Kind() == "expression_statement" {
 			expr := child.NamedChild(0)
-			if expr == nil {
+			if expr == nil || expr.Kind() != "assignment" {
 				continue
 			}
-
-			var fieldName, fieldType string
-			var fieldNode *sitter.Node
-
-			switch expr.Kind() {
-			case "assignment":
-				// Pattern: name: Type = value
-				left := expr.ChildByFieldName("left")
-				if left != nil && left.Kind() == "identifier" {
-					fieldName = nodeText(left, content)
-					fieldNode = expr
-					// Type annotation is on the left side for typed assignments.
-					if ann := expr.ChildByFieldName("type"); ann != nil {
-						fieldType = nodeText(ann, content)
-					}
-				}
-			case "type":
-				// Pattern: name: Type (no default)
-				// The tree-sitter node structure for `name: Type` is a "type" node.
-				nameNode := expr.NamedChild(0)
-				if nameNode != nil {
-					fieldName = nodeText(nameNode, content)
-					fieldNode = expr
-				}
-				if expr.NamedChildCount() > 1 {
-					typeNode := expr.NamedChild(1)
-					if typeNode != nil {
-						fieldType = nodeText(typeNode, content)
-					}
-				}
+			left := expr.ChildByFieldName("left")
+			if left == nil || left.Kind() != "identifier" {
+				continue
 			}
-
+			fieldName := nodeText(left, content)
 			if fieldName == "" || strings.HasPrefix(fieldName, "_") {
 				continue
 			}
 
 			fieldFQN := pythonFQN(pkg, newClassStack, fieldName)
 			fieldSig := fieldName
-			if fieldType != "" {
+			if fieldType := nodeText(expr.ChildByFieldName("type"), content); fieldType != "" {
 				fieldSig = fieldName + ": " + fieldType
 			}
 
@@ -493,12 +429,7 @@ func (p *PythonIndexer) extractDataclassFields(classNode *sitter.Node, classStac
 				FQN:      fieldFQN,
 				Exported: true,
 			}
-			if fieldNode != nil {
-				sym.StartByte = int64(fieldNode.StartByte())
-				sym.EndByte = int64(fieldNode.EndByte())
-				sym.StartLine = int64(fieldNode.StartPosition().Row) + 1
-				sym.EndLine = int64(fieldNode.EndPosition().Row) + 1
-			}
+			sym.StartByte, sym.EndByte, sym.StartLine, sym.EndLine = nodeSpan(expr)
 			sym.Signature = fieldSig
 			summary.Symbols = append(summary.Symbols, sym)
 		}
@@ -566,7 +497,7 @@ func parseReExports(raw string, currentPkg string) []reExport {
 		return nil
 	}
 	// Use the __init__.py resolver since this function is only called for __init__.py files.
-	module := resolveRelativeModuleForInitPy(currentPkg, origModule)
+	module := resolveRelativeModule(currentPkg, origModule, true)
 
 	importPart := strings.TrimSpace(strings.TrimPrefix(rest, origModule))
 	importPart = strings.TrimSpace(strings.TrimPrefix(importPart, "import"))
@@ -712,7 +643,7 @@ func (p *PythonIndexer) callSite(node *sitter.Node, content []byte, pkg string, 
 	if localTypeFQNs != nil && !strings.Contains(ident, ".") {
 		// Handle constructor-like calls on typed locals, e.g. `cls()` in a classmethod.
 		if typeFQN := strings.TrimSpace(localTypeFQNs[ident]); typeFQN != "" {
-			refPkg, refName := splitFQN(typeFQN)
+			refPkg, refName := SplitFQN(typeFQN)
 			if refPkg != "" && refName != "" {
 				return &CallSite{
 					CalleeSymbol: SymbolRef{
@@ -752,7 +683,7 @@ func (p *PythonIndexer) callSite(node *sitter.Node, content []byte, pkg string, 
 				}
 			}
 			if typeFQN != "" && method != "" {
-				refPkg, refName = splitFQN(typeFQN + "." + method)
+				refPkg, refName = SplitFQN(typeFQN + "." + method)
 			}
 		}
 	}
@@ -770,6 +701,12 @@ func (p *PythonIndexer) callSite(node *sitter.Node, content []byte, pkg string, 
 	return &CallSite{
 		CalleeSymbol: ref,
 	}
+}
+
+func pythonParameterParts(raw string) (name, annotation string) {
+	withoutDefault, _, _ := strings.Cut(strings.TrimLeft(raw, "*"), "=")
+	name, annotation, _ = strings.Cut(withoutDefault, ":")
+	return strings.TrimSpace(name), strings.TrimSpace(annotation)
 }
 
 func pythonLocalTypeFQNs(fn *sitter.Node, content []byte, pkg string, imports map[string]string, classStack []string) map[string]string {
@@ -797,28 +734,7 @@ func pythonLocalTypeFQNs(fn *sitter.Node, content []byte, pkg string, imports ma
 		if param == nil {
 			continue
 		}
-		raw := nodeText(param, content)
-		if raw == "" {
-			continue
-		}
-		raw = strings.TrimLeft(raw, "*")
-		raw = strings.TrimSpace(raw)
-		if raw == "" {
-			continue
-		}
-		// Strip defaults: `x: T = ...` or `x=...`.
-		rawNoDefault := strings.SplitN(raw, "=", 2)[0]
-		rawNoDefault = strings.TrimSpace(rawNoDefault)
-		if rawNoDefault == "" {
-			continue
-		}
-
-		namePart := rawNoDefault
-		typePart := ""
-		if colon := strings.Index(rawNoDefault, ":"); colon >= 0 {
-			namePart = strings.TrimSpace(rawNoDefault[:colon])
-			typePart = strings.TrimSpace(rawNoDefault[colon+1:])
-		}
+		namePart, typePart := pythonParameterParts(nodeText(param, content))
 		if namePart == "" || typePart == "" {
 			continue
 		}
@@ -851,7 +767,7 @@ func (p *PythonIndexer) extractFunctionTypeRefs(fn *sitter.Node, content []byte,
 			return
 		}
 		seen[fqn] = struct{}{}
-		refPkg, refName := splitFQN(fqn)
+		refPkg, refName := SplitFQN(fqn)
 		if refPkg == "" || refName == "" {
 			return
 		}
@@ -870,26 +786,9 @@ func (p *PythonIndexer) extractFunctionTypeRefs(fn *sitter.Node, content []byte,
 			if param == nil {
 				continue
 			}
-			raw := nodeText(param, content)
-			if raw == "" {
-				continue
-			}
-			raw = strings.TrimLeft(raw, "*")
-			raw = strings.TrimSpace(raw)
-			if raw == "" {
-				continue
-			}
-			// Strip defaults: `x: T = ...` or `x=...`.
-			rawNoDefault := strings.SplitN(raw, "=", 2)[0]
-			rawNoDefault = strings.TrimSpace(rawNoDefault)
-			if rawNoDefault == "" {
-				continue
-			}
-			if colon := strings.Index(rawNoDefault, ":"); colon >= 0 {
-				typePart := strings.TrimSpace(rawNoDefault[colon+1:])
-				if typePart != "" {
-					addTypeRef(typePart)
-				}
+			_, typePart := pythonParameterParts(nodeText(param, content))
+			if typePart != "" {
+				addTypeRef(typePart)
 			}
 		}
 	}
@@ -930,7 +829,7 @@ func pythonResolveTypeFQN(typeExpr string, defaultPkg string, imports map[string
 		if pythonTypingWrappers[refName] || refName == "None" {
 			continue
 		}
-		return normalizeSymbol(SymbolRef{Lang: LangPy, Pkg: refPkg, Name: refName})
+		return NormalizeSymbolRef(SymbolRef{Lang: LangPy, Pkg: refPkg, Name: refName})
 	}
 	return ""
 }
@@ -946,7 +845,7 @@ func collectDecorators(node *sitter.Node, content []byte, pkg string, imports ma
 		if name == "" {
 			continue
 		}
-		args := parseDecoratorArgsNode(ch, content)
+		args := parseDecoratorArgs(nodeText(ch, content))
 		refPkg, refName := resolveDecorator(name, pkg, imports)
 		out = append(out, AnnotationUse{
 			AnnSymbol: SymbolRef{
@@ -1282,12 +1181,7 @@ func parseImport(raw string, currentPkg string, aliases map[string]string, modul
 			return
 		}
 		origModule := fields[0]
-		var module string
-		if isInitPy {
-			module = resolveRelativeModuleForInitPy(currentPkg, origModule)
-		} else {
-			module = resolveRelativeModule(currentPkg, origModule)
-		}
+		module := resolveRelativeModule(currentPkg, origModule, isInitPy)
 		module = canonicalizeImportModule(currentPkg, module)
 		// Collect the module for import edges (before symbol name is appended).
 		if modules != nil && module != "" {
@@ -1350,9 +1244,6 @@ func canonicalizeImportModule(currentPkg, module string) string {
 }
 
 func resolveDecorator(name string, pkg string, imports map[string]string) (string, string) {
-	if idx := strings.Index(name, "("); idx > 0 {
-		name = name[:idx]
-	}
 	name = strings.TrimSpace(name)
 	if name == "" {
 		return pkg, name
@@ -1428,7 +1319,7 @@ var pythonBuiltins = map[string]bool{
 	"next":          true,
 }
 
-func resolveRelativeModule(currentPkg, mod string) string {
+func resolveRelativeModule(currentPkg, mod string, initPy bool) string {
 	if !strings.HasPrefix(mod, ".") {
 		return mod
 	}
@@ -1436,7 +1327,11 @@ func resolveRelativeModule(currentPkg, mod string) string {
 	for dots < len(mod) && mod[dots] == '.' {
 		dots++
 	}
-	trimmed := strings.TrimPrefix(mod, strings.Repeat(".", dots))
+	trimmed := mod[dots:]
+	// In __init__.py the module is the package itself, so climb one level less.
+	if initPy {
+		dots--
+	}
 	base := currentPkg
 	for i := 0; i < dots; i++ {
 		base = packageFromQualified(base)
@@ -1450,38 +1345,8 @@ func resolveRelativeModule(currentPkg, mod string) string {
 	return base + "." + trimmed
 }
 
-// resolveRelativeModuleForInitPy is like resolveRelativeModule but for __init__.py files.
-// In __init__.py, the module name is the package itself, so we go up (dots - 1) levels
-// instead of dots levels.
-func resolveRelativeModuleForInitPy(currentPkg, mod string) string {
-	if !strings.HasPrefix(mod, ".") {
-		return mod
-	}
-	dots := 0
-	for dots < len(mod) && mod[dots] == '.' {
-		dots++
-	}
-	trimmed := strings.TrimPrefix(mod, strings.Repeat(".", dots))
-	base := currentPkg
-	// For __init__.py, the module name is the package, so we go up (dots - 1) levels.
-	for i := 1; i < dots; i++ {
-		base = packageFromQualified(base)
-	}
-	if trimmed == "" {
-		return base
-	}
-	if base == "" {
-		return trimmed
-	}
-	return base + "." + trimmed
-}
-
 func decoratorName(dec *sitter.Node, content []byte) string {
-	nameNode := dec.ChildByFieldName("name")
-	if nameNode == nil && dec.NamedChildCount() > 0 {
-		nameNode = dec.NamedChild(0)
-	}
-	name := nodeText(nameNode, content)
+	name := nodeText(dec.NamedChild(0), content)
 	if name == "" {
 		return ""
 	}
@@ -1489,35 +1354,4 @@ func decoratorName(dec *sitter.Node, content []byte) string {
 		name = name[:idx]
 	}
 	return name
-}
-
-func parseDecoratorArgsNode(dec *sitter.Node, content []byte) map[string]string {
-	argsNode := dec.ChildByFieldName("arguments")
-	if argsNode == nil {
-		for i := uint(0); i < dec.NamedChildCount(); i++ {
-			child := dec.NamedChild(i)
-			if child != nil && child.Kind() == "argument_list" {
-				argsNode = child
-				break
-			}
-		}
-	}
-	if argsNode == nil {
-		return parseDecoratorArgs(nodeText(dec, content))
-	}
-	args := make(map[string]string)
-	for i := uint(0); i < argsNode.NamedChildCount(); i++ {
-		arg := argsNode.NamedChild(i)
-		if arg == nil {
-			continue
-		}
-		if arg.Kind() == "keyword_argument" {
-			key := nodeText(arg.ChildByFieldName("name"), content)
-			val := nodeText(arg.ChildByFieldName("value"), content)
-			if key != "" && val != "" {
-				args[key] = val
-			}
-		}
-	}
-	return args
 }

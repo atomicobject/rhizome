@@ -7,8 +7,6 @@ import (
 	"github.com/atomicobject/rhizome/pkg/vault/obsidian"
 	"github.com/atomicobject/rhizome/pkg/vault/repoconfig"
 	"github.com/stretchr/testify/require"
-	"os"
-	"path/filepath"
 	"testing"
 )
 
@@ -23,9 +21,7 @@ func TestRunUnifiedCoreIndexesCodeAddedAfterSetupWithoutFolderLimits(t *testing.
 	root := t.TempDir()
 	write := func(rel, content string) {
 		t.Helper()
-		path := filepath.Join(root, filepath.FromSlash(rel))
-		require.NoError(t, os.MkdirAll(filepath.Dir(path), 0o755))
-		require.NoError(t, os.WriteFile(path, []byte(content), 0o600))
+		writeTouchParityNote(t, root, rel, content)
 	}
 	write("docs/a.md", "# A\n")
 	require.NoError(t, repoconfig.SaveLocalConfig(root, repoconfig.LocalConfig{

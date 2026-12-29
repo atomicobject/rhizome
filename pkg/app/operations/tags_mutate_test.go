@@ -8,6 +8,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/atomicobject/rhizome/mocks"
 	"github.com/atomicobject/rhizome/pkg/vault/obsidian"
 	"github.com/atomicobject/rhizome/pkg/vault/repoconfig"
 	"github.com/stretchr/testify/assert"
@@ -128,7 +129,6 @@ func TestRenameTagsIntegration(t *testing.T) {
 		fromTags         []string
 		toTag            string
 		fileContent      string
-		expectedChanged  bool
 		shouldContain    []string
 		shouldNotContain []string
 	}{
@@ -142,7 +142,6 @@ tags: [work, personal]
 ---
 # Test Note
 Some content here.`,
-			expectedChanged:  true,
 			shouldContain:    []string{"office", "personal"},
 			shouldNotContain: []string{"work"},
 		},
@@ -153,7 +152,6 @@ Some content here.`,
 			fileContent: `# Test Note
 This is about #work and other things.
 More #work content here.`,
-			expectedChanged:  true,
 			shouldContain:    []string{"#office"},
 			shouldNotContain: []string{"#work"},
 		},
@@ -166,7 +164,6 @@ tags: [work, personal, job]
 ---
 # Test Note
 Some content here.`,
-			expectedChanged:  true,
 			shouldContain:    []string{"office", "personal"},
 			shouldNotContain: []string{"work", "job"},
 		},
@@ -179,7 +176,6 @@ tags: [work/frontend, work/backend, other]
 ---
 # Test Note
 Discussing #work/testing and #work/deployment but not #working.`,
-			expectedChanged:  true,
 			shouldContain:    []string{"project/frontend", "project/backend", "project/testing", "project/deployment", "#working"},
 			shouldNotContain: []string{"work/frontend", "work/backend", "#work/testing", "#work/deployment"},
 		},
@@ -187,14 +183,11 @@ Discussing #work/testing and #work/deployment but not #working.`,
 
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			// Create temporary directory
-			tempDir, err := os.MkdirTemp("", "obsidian-test-*")
-			assert.NoError(t, err)
-			defer os.RemoveAll(tempDir)
+			tempDir := t.TempDir()
 
 			// Create test file
 			testFile := filepath.Join(tempDir, "test.md")
-			err = os.WriteFile(testFile, []byte(tt.fileContent), 0644)
+			err := os.WriteFile(testFile, []byte(tt.fileContent), 0644)
 			assert.NoError(t, err)
 
 			// Create vault and note managers
@@ -205,23 +198,19 @@ Discussing #work/testing and #work/deployment but not #working.`,
 			summary, err := RenameTagsWithWorkers(t.Context(), vault, note, tt.fromTags, tt.toTag, false, 1)
 			assert.NoError(t, err)
 
-			if tt.expectedChanged {
-				assert.Greater(t, summary.NotesTouched, 0)
+			assert.Greater(t, summary.NotesTouched, 0)
 
-				// Read the modified file
-				modifiedContent, err := os.ReadFile(testFile)
-				assert.NoError(t, err)
-				contentStr := string(modifiedContent)
+			// Read the modified file
+			modifiedContent, err := os.ReadFile(testFile)
+			assert.NoError(t, err)
+			contentStr := string(modifiedContent)
 
-				// Check expected content
-				for _, shouldContain := range tt.shouldContain {
-					assert.Contains(t, contentStr, shouldContain, "Should contain: %s", shouldContain)
-				}
-				for _, shouldNotContain := range tt.shouldNotContain {
-					assert.NotContains(t, contentStr, shouldNotContain, "Should not contain: %s", shouldNotContain)
-				}
-			} else {
-				assert.Equal(t, 0, summary.NotesTouched)
+			// Check expected content
+			for _, shouldContain := range tt.shouldContain {
+				assert.Contains(t, contentStr, shouldContain, "Should contain: %s", shouldContain)
+			}
+			for _, shouldNotContain := range tt.shouldNotContain {
+				assert.NotContains(t, contentStr, shouldNotContain, "Should not contain: %s", shouldNotContain)
 			}
 		})
 	}
@@ -478,7 +467,7 @@ func TestTagMutations_VaultInputFailuresAndEmptyResults(t *testing.T) {
 			})
 			t.Run("vault failure precedes note listing", func(t *testing.T) {
 				failure := errors.New("vault unavailable")
-				vault := &MockVaultManager{}
+				vault := &mocks.VaultManager{}
 				vault.On("Definition").Return(obsidian.VaultDefinition{}, failure).Once()
 				summary, err := operation.run(vault, nil, []string{"old"})
 				require.ErrorIs(t, err, failure)
@@ -487,7 +476,7 @@ func TestTagMutations_VaultInputFailuresAndEmptyResults(t *testing.T) {
 				vault.AssertExpectations(t)
 			})
 			t.Run("invalid root precedes note listing", func(t *testing.T) {
-				vault := &MockVaultManager{}
+				vault := &mocks.VaultManager{}
 				vault.On("Definition").Return(obsidian.VaultDefinition{}, nil).Once()
 				summary, err := operation.run(vault, nil, []string{"old"})
 				require.EqualError(t, err, `invalid vault path ""`)
@@ -501,9 +490,9 @@ func TestTagMutations_VaultInputFailuresAndEmptyResults(t *testing.T) {
 				}
 				t.Run(name, func(t *testing.T) {
 					definition := obsidian.VaultDefinition{Path: t.TempDir()}
-					vault := &MockVaultManager{}
+					vault := &mocks.VaultManager{}
 					vault.On("Definition").Return(definition, nil).Once()
-					note := &MockNoteReader{}
+					note := &mocks.NoteReader{}
 					note.On("GetNotesList", definition).Return([]string(nil), listErr).Once()
 					summary, err := operation.run(vault, note, []string{"old"})
 					if listErr != nil {

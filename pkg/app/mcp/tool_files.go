@@ -2,7 +2,6 @@ package mcp
 
 import (
 	"context"
-	"encoding/json"
 	"fmt"
 	"io"
 	"log"
@@ -126,16 +125,12 @@ func FilesTool(config Config) func(context.Context, mcp.CallToolRequest) (*mcp.C
 
 			// Parse includeContent: true (default), false, or "compress"
 			includeContent = true
-			compressContent = false
 			if v, ok := args["includeContent"].(bool); ok {
 				includeContent = v
 			} else if v, ok := args["includeContent"].(string); ok {
 				switch strings.ToLower(v) {
 				case "compress":
-					includeContent = true
 					compressContent = true
-				case "true":
-					includeContent = true
 				case "false":
 					includeContent = false
 				}
@@ -386,6 +381,18 @@ func FilesTool(config Config) func(context.Context, mcp.CallToolRequest) (*mcp.C
 			remainingBudget = budgetChars
 		}
 		useDedupe := dedupe && tracker != nil
+		deliverContent := func(entry *FileEntry, key, fp, content string, truncated bool) {
+			if useDedupe && !tracker.Allow(key, fp) {
+				entry.ContentOmittedReason = contentOmittedDeduped
+				return
+			}
+			entry.Content = content
+			entry.ContentTruncated = truncated
+			if remainingBudget >= 0 {
+				remainingBudget -= len(content)
+			}
+			tracker.MarkSent(key, fp)
+		}
 
 		primarySet := make(map[string]struct{})
 		for _, p := range primaryMatches {
@@ -395,15 +402,7 @@ func FilesTool(config Config) func(context.Context, mcp.CallToolRequest) (*mcp.C
 
 		for _, file := range pageOrder {
 			fileType := fileTypes[file]
-			if fileType == "" {
-				continue
-			}
 			_, isPrimaryAuthoringPath := primaryAuthoringPaths[file]
-			if fileType == fileTypeNote && !isPrimaryAuthoringPath && !supportsMCPProjectedNoteFileSurface(config, file) {
-				// This path is still note-owned. Its provider does not make it
-				// available through this content surface.
-				continue
-			}
 
 			entry := FileEntry{
 				Path:     file,
@@ -481,27 +480,7 @@ func FilesTool(config Config) func(context.Context, mcp.CallToolRequest) (*mcp.C
 							if fp == "" || truncated {
 								fp = fingerprintText(candidate)
 							}
-							if useDedupe {
-								if tracker.Allow(key, fp) {
-									entry.Content = candidate
-									entry.ContentTruncated = truncated
-									if remainingBudget >= 0 {
-										remainingBudget -= len(candidate)
-									}
-									tracker.MarkSent(key, fp)
-								} else {
-									entry.ContentOmittedReason = contentOmittedDeduped
-								}
-							} else {
-								entry.Content = candidate
-								entry.ContentTruncated = truncated
-								if remainingBudget >= 0 {
-									remainingBudget -= len(candidate)
-								}
-								if tracker != nil {
-									tracker.MarkSent(key, fp)
-								}
-							}
+							deliverContent(&entry, key, fp, candidate, truncated)
 						}
 					}
 				}
@@ -537,27 +516,7 @@ func FilesTool(config Config) func(context.Context, mcp.CallToolRequest) (*mcp.C
 						} else {
 							key := "code:" + string(paths.NormalizeCode(file))
 							fp := fingerprintText(candidate)
-							if useDedupe {
-								if tracker.Allow(key, fp) {
-									entry.Content = candidate
-									entry.ContentTruncated = truncated
-									if remainingBudget >= 0 {
-										remainingBudget -= len(candidate)
-									}
-									tracker.MarkSent(key, fp)
-								} else {
-									entry.ContentOmittedReason = contentOmittedDeduped
-								}
-							} else {
-								entry.Content = candidate
-								entry.ContentTruncated = truncated
-								if remainingBudget >= 0 {
-									remainingBudget -= len(candidate)
-								}
-								if tracker != nil {
-									tracker.MarkSent(key, fp)
-								}
-							}
+							deliverContent(&entry, key, fp, candidate, truncated)
 						}
 					}
 				}
@@ -693,11 +652,6 @@ func FilesTool(config Config) func(context.Context, mcp.CallToolRequest) (*mcp.C
 			}
 		}
 
-		encoded, err := json.Marshal(response)
-		if err != nil {
-			return mcp.NewToolResultError(fmt.Sprintf("Error marshaling response: %s", err)), nil
-		}
-
-		return mcp.NewToolResultText(string(encoded)), nil
+		return respondJSON(response, "Error marshaling response")
 	}
 }

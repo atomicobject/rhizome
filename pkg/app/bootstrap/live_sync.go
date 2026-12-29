@@ -154,7 +154,7 @@ func (rt *LiveRuntime) sourceChanges(ctx context.Context, w *unifiedSemanticWatc
 		rel := notePath.String()
 		// Stored notes were admitted when indexed; only a new path needs the
 		// ownership selector.
-		if _, known := stored[rel]; !known && policy.admit != nil && !policy.admit(notePath) {
+		if _, known := stored[rel]; !known && !policy.admit(notePath) {
 			continue
 		}
 		if _, seen := selected[rel]; !seen {

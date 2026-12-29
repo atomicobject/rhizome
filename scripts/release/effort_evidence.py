@@ -466,8 +466,8 @@ def _canonical_contract(kind: str, content: str):
             raise ValueError(response["error"])
         if set(response) == {"result"}:
             value = response["result"]
-            if (kind == "workspace-id" and value is True) or (kind in {"note-discovery", "spec-like"} and isinstance(value, bool)) or (
-                kind == "spec-metadata" and isinstance(value, dict)
+            if (kind == "workspace-id" and value is True) or (
+                kind in {"note-discovery", "spec-like"} and isinstance(value, bool)
             ) or (kind == "target-type" and isinstance(value, str)) or (
                 kind == "effort-sections" and isinstance(value, dict)
                 and set(value) == {"actual_delivered", "deviations"}

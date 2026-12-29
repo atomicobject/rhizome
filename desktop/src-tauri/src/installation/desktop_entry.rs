@@ -1,6 +1,7 @@
 //! A per-user launcher for the durable AppImage, never its temporary mount.
 mod omarchy;
 
+use super::{message, sha256_hex};
 use sha2::{Digest, Sha256};
 use std::{
     fs::{self, File},
@@ -139,11 +140,7 @@ fn owned_entry(bytes: &[u8], home: &Path, identifier: &str, app_path: &Path) -> 
     else {
         return false;
     };
-    if hash.len() != 64
-        || !hash
-            .bytes()
-            .all(|value| value.is_ascii_digit() || (b'a'..=b'f').contains(&value))
-    {
+    if !sha256_hex(hash) {
         return false;
     }
     let named = text.contains("\nX-Rhizome-NamedIcon=true\n");
@@ -283,10 +280,6 @@ pub(crate) fn foreign_entry(path: &Path) -> String {
         "{} belongs to another installation or was edited. It was left in place.",
         path.display()
     )
-}
-
-fn message(error: impl std::fmt::Display) -> String {
-    error.to_string()
 }
 
 #[cfg(test)]

@@ -13,9 +13,36 @@ import (
 	semdb "github.com/atomicobject/rhizome/pkg/store"
 
 	"github.com/atomicobject/rhizome/pkg/indexstore"
+	"github.com/atomicobject/rhizome/pkg/vault/obsidian"
 	"github.com/atomicobject/rhizome/pkg/vault/version"
 	"github.com/mark3labs/mcp-go/mcp"
 )
+
+func notesMatchingInputs(config Config, inputs []string, reader func() obsidian.NoteReader) ([]string, string) {
+	if len(inputs) == 0 {
+		return nil, ""
+	}
+	parsed, expr, err := actions.ParseInputsWithExpression(inputs)
+	if err != nil {
+		return nil, fmt.Sprintf("Error parsing inputs: %s", err)
+	}
+	matchingFiles, err := actions.ListFiles(config.Vault, reader(), actions.ListParams{
+		Inputs:                parsed,
+		Expression:            expr,
+		MaxDepth:              0,
+		SkipAnchors:           false,
+		SkipEmbeds:            false,
+		AbsolutePaths:         false,
+		SuppressedTags:        []string{},
+		SessionStore:          config.GetIntelStore(),
+		MetadataStoreFallback: metadataStoreFallbackPolicy(config),
+	})
+	if err != nil {
+		return nil, fmt.Sprintf("Error filtering files: %s", err)
+	}
+	// ListFiles may return nil; keep a match with no notes distinct from an omitted match.
+	return append([]string{}, matchingFiles...), ""
+}
 
 // ListTagsTool implements the list_tags MCP tool.
 func ListTagsTool(config Config) func(context.Context, mcp.CallToolRequest) (*mcp.CallToolResult, error) {
@@ -30,33 +57,15 @@ func ListTagsTool(config Config) func(context.Context, mcp.CallToolRequest) (*mc
 			return mcp.NewToolResultError(err.Error()), nil
 		}
 
-		var scanNotes []string
-		if len(inputs) > 0 {
-			parsed, expr, err := actions.ParseInputsWithExpression(inputs)
-			if err != nil {
-				return mcp.NewToolResultError(fmt.Sprintf("Error parsing inputs: %s", err)), nil
-			}
-			note := withProjectedNoteFacts(ctx, config, resolveNoteReader(config))
-			matchingFiles, err := actions.ListFiles(config.Vault, note, actions.ListParams{
-				Inputs:                parsed,
-				Expression:            expr,
-				MaxDepth:              0,
-				SkipAnchors:           false,
-				SkipEmbeds:            false,
-				AbsolutePaths:         false,
-				SuppressedTags:        []string{},
-				SessionStore:          config.GetIntelStore(),
-				MetadataStoreFallback: metadataStoreFallbackPolicy(config),
-			})
-			if err != nil {
-				return mcp.NewToolResultError(fmt.Sprintf("Error filtering files: %s", err)), nil
-			}
-			// ListFiles may return nil; keep a match with no notes distinct from an omitted match.
-			scanNotes = append([]string{}, matchingFiles...)
+		reader := func() obsidian.NoteReader {
+			return withProjectedNoteFacts(ctx, config, resolveNoteReader(config))
+		}
+		scanNotes, errMsg := notesMatchingInputs(config, inputs, reader)
+		if errMsg != "" {
+			return mcp.NewToolResultError(errMsg), nil
 		}
 
-		note := withProjectedNoteFacts(ctx, config, resolveNoteReader(config))
-		tagSummaries, err := actions.Tags(config.Vault, note, actions.TagsOptions{Notes: scanNotes})
+		tagSummaries, err := actions.Tags(config.Vault, reader(), actions.TagsOptions{Notes: scanNotes})
 		if err != nil {
 			return mcp.NewToolResultError(fmt.Sprintf("Error listing tags: %s", err)), nil
 		}
@@ -92,21 +101,7 @@ func ListPropertiesTool(config Config) func(context.Context, mcp.CallToolRequest
 			return mcp.NewToolResultError(err.Error()), nil
 		}
 
-		onlyProps := make([]string, 0)
-		if raw, ok := args["only"]; ok {
-			switch v := raw.(type) {
-			case []interface{}:
-				for _, item := range v {
-					if s, ok := item.(string); ok {
-						onlyProps = append(onlyProps, s)
-					}
-				}
-			case []string:
-				onlyProps = v
-			case string:
-				onlyProps = append(onlyProps, v)
-			}
-		}
+		onlyProps := extractStringArray(args["only"])
 
 		valueLimit := 25
 		valueLimitSet := false
@@ -146,33 +141,13 @@ func ListPropertiesTool(config Config) func(context.Context, mcp.CallToolRequest
 			maxValues = valueLimit + 1
 		}
 
-		var scanNotes []string
-		if len(inputs) > 0 {
-			parsed, expr, err := actions.ParseInputsWithExpression(inputs)
-			if err != nil {
-				return mcp.NewToolResultError(fmt.Sprintf("Error parsing inputs: %s", err)), nil
-			}
-			note := resolveNoteReader(config)
-			matchingFiles, err := actions.ListFiles(config.Vault, note, actions.ListParams{
-				Inputs:                parsed,
-				Expression:            expr,
-				MaxDepth:              0,
-				SkipAnchors:           false,
-				SkipEmbeds:            false,
-				AbsolutePaths:         false,
-				SuppressedTags:        []string{},
-				SessionStore:          config.GetIntelStore(),
-				MetadataStoreFallback: metadataStoreFallbackPolicy(config),
-			})
-			if err != nil {
-				return mcp.NewToolResultError(fmt.Sprintf("Error filtering files: %s", err)), nil
-			}
-			// ListFiles may return nil; keep a match with no notes distinct from an omitted match.
-			scanNotes = append([]string{}, matchingFiles...)
+		reader := func() obsidian.NoteReader { return resolveNoteReader(config) }
+		scanNotes, errMsg := notesMatchingInputs(config, inputs, reader)
+		if errMsg != "" {
+			return mcp.NewToolResultError(errMsg), nil
 		}
 
-		note := resolveNoteReader(config)
-		summaries, err := actions.Properties(config.Vault, note, actions.PropertiesOptions{
+		summaries, err := actions.Properties(config.Vault, reader(), actions.PropertiesOptions{
 			ExcludeTags:           excludeTags,
 			Source:                source,
 			ValueLimit:            valueLimit,

@@ -145,15 +145,15 @@ func (p *Pool) vaultHasActiveClaimLocked(vault string) bool {
 	return false
 }
 
-// checkTeamQuotaLocked enforces active slot, memory, vCPU, and (optionally)
-// pending-start quotas before admitting a claim or launching capacity.
+// checkTeamQuotaLocked enforces active slot, memory, and vCPU quotas
+// before admitting a claim or launching capacity.
 //
 // Replacement claims (replacing == true) for a vault that already holds an
 // active claim are allowed at most +1 slot of replacement headroom above
 // MaxActiveSlots/MaxMemoryMiB/MaxVCPUs so handoff and recovery do not deadlock
-// when a team is at 100% of its steady-state quota. MaxPendingStarts is always
-// enforced strictly.
-func (p *Pool) checkTeamQuotaLocked(vault string, replacing bool, checkPendingStart bool) error {
+// when a team is at 100% of its steady-state quota. Pending starts have
+// a separate strict limit in checkTeamPendingStartQuotaLocked.
+func (p *Pool) checkTeamQuotaLocked(vault string, replacing bool) error {
 	team := p.teamForVault(vault)
 	quota := p.quotaForTeam(team)
 	if !quota.enabled() {
@@ -180,10 +180,6 @@ func (p *Pool) checkTeamQuotaLocked(vault string, replacing bool, checkPendingSt
 	if quota.MaxVCPUs > 0 && usage.VCPUs+vcpusPerSlot > quota.MaxVCPUs+extraSlots*vcpusPerSlot {
 		p.quotaRejections++
 		return fmt.Errorf("%w: team %q vcpus %d/%d", ErrTeamQuotaExceeded, team, usage.VCPUs, quota.MaxVCPUs)
-	}
-	if checkPendingStart && quota.MaxPendingStarts > 0 && usage.PendingStarts+1 > quota.MaxPendingStarts {
-		p.quotaRejections++
-		return fmt.Errorf("%w: team %q pending starts %d/%d", ErrTeamQuotaExceeded, team, usage.PendingStarts, quota.MaxPendingStarts)
 	}
 	return nil
 }

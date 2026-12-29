@@ -127,9 +127,6 @@ func collectIdentifierInventory(ctx context.Context, schema *ontoschema.Schema, 
 				continue
 			}
 			value := strings.TrimSpace(row.ValueText)
-			if value == "" {
-				continue
-			}
 			if _, ok := strategy.Parse(value); !ok {
 				continue
 			}

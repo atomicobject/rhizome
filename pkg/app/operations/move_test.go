@@ -8,39 +8,8 @@ import (
 
 	"github.com/atomicobject/rhizome/mocks"
 	actions "github.com/atomicobject/rhizome/pkg/app/operations"
-	"github.com/atomicobject/rhizome/pkg/vault/obsidian"
 	"github.com/stretchr/testify/assert"
 )
-
-type moveStubVault struct {
-	path    string
-	name    string
-	err     error
-	nameErr error
-}
-
-func (s moveStubVault) DefaultName() (string, error) {
-	if s.nameErr != nil {
-		return "", s.nameErr
-	}
-	if s.name != "" {
-		return s.name, nil
-	}
-	return "", nil
-}
-func (s moveStubVault) SetDefaultName(string) error { return nil }
-func (s moveStubVault) Path() (string, error) {
-	if s.err != nil {
-		return "", s.err
-	}
-	return s.path, nil
-}
-func (s moveStubVault) Definition() (obsidian.VaultDefinition, error) {
-	if s.err != nil {
-		return obsidian.VaultDefinition{}, s.err
-	}
-	return obsidian.VaultDefinition{Name: s.name, Path: s.path}, nil
-}
 
 func TestMoveNotes_SingleMoveNoBacklinks(t *testing.T) {
 	t.Parallel()
@@ -50,7 +19,7 @@ func TestMoveNotes_SingleMoveNoBacklinks(t *testing.T) {
 	}
 
 	uri := &mocks.MockUriManager{}
-	summary, err := actions.MoveNotes(moveStubVault{path: vaultDir}, uri, actions.MoveParams{
+	summary, err := actions.MoveNotes(namespaceVault{path: vaultDir}, uri, actions.MoveParams{
 		NoteMetadata: namespaceTestMetadata(t), PostApplyRefresher: namespaceTestRefresher(t, vaultDir),
 		Moves: []actions.MoveRequest{
 			{Source: "Note.md", Target: "Folder/Note.md"},
@@ -66,8 +35,6 @@ func TestMoveNotes_SingleMoveNoBacklinks(t *testing.T) {
 	assert.NoError(t, statErr)
 	_, oldErr := os.Stat(filepath.Join(vaultDir, "Note.md"))
 	assert.Error(t, oldErr)
-	uri.AssertNotCalled(t, "Construct")
-	uri.AssertNotCalled(t, "Execute")
 }
 
 func TestMoveNotes_BulkMoveWithBacklinks(t *testing.T) {
@@ -85,7 +52,7 @@ func TestMoveNotes_BulkMoveWithBacklinks(t *testing.T) {
 	}
 
 	uri := &mocks.MockUriManager{}
-	summary, err := actions.MoveNotes(moveStubVault{path: vaultDir}, uri, actions.MoveParams{
+	summary, err := actions.MoveNotes(namespaceVault{path: vaultDir}, uri, actions.MoveParams{
 		NoteMetadata: namespaceTestMetadata(t), PostApplyRefresher: namespaceTestRefresher(t, vaultDir),
 		Moves: []actions.MoveRequest{
 			{Source: "One", Target: "Dest/One"},
@@ -103,8 +70,6 @@ func TestMoveNotes_BulkMoveWithBacklinks(t *testing.T) {
 	assert.Contains(t, string(updated), "[[Dest/One]]")
 	assert.Contains(t, string(updated), "[[Dest/Two]]")
 	assert.Contains(t, string(updated), "(Dest/One.md)")
-	uri.AssertNotCalled(t, "Construct")
-	uri.AssertNotCalled(t, "Execute")
 }
 
 func TestMoveNotes_ShouldOpenSingle(t *testing.T) {
@@ -118,7 +83,7 @@ func TestMoveNotes_ShouldOpenSingle(t *testing.T) {
 	uri.On("Construct", "obsidian://open", map[string]string{"file": "Renamed.md", "vault": "vault"}).Return("obsidian://open?vault=vault&file=Renamed.md")
 	uri.On("Execute", "obsidian://open?vault=vault&file=Renamed.md").Return(nil)
 
-	_, err := actions.MoveNotes(moveStubVault{path: vaultDir, name: "vault"}, uri, actions.MoveParams{
+	_, err := actions.MoveNotes(namespaceVault{path: vaultDir, name: "vault"}, uri, actions.MoveParams{
 		NoteMetadata: namespaceTestMetadata(t), PostApplyRefresher: namespaceTestRefresher(t, vaultDir),
 		Moves:      []actions.MoveRequest{{Source: "Note.md", Target: "Renamed.md"}},
 		ShouldOpen: true,
@@ -139,7 +104,7 @@ func TestMoveNotes_DuplicateTargets(t *testing.T) {
 		t.Fatalf("write two: %v", err)
 	}
 
-	_, err := actions.MoveNotes(moveStubVault{path: vaultDir}, uri, actions.MoveParams{
+	_, err := actions.MoveNotes(namespaceVault{path: vaultDir}, uri, actions.MoveParams{
 		NoteMetadata: namespaceTestMetadata(t), PostApplyRefresher: namespaceTestRefresher(t, vaultDir),
 		Moves: []actions.MoveRequest{
 			{Source: "One", Target: "Dest/Note"},
@@ -184,7 +149,7 @@ func TestMoveNotes_BacklinkRewriteFolderSpecific(t *testing.T) {
 	}
 
 	uri := &mocks.MockUriManager{}
-	summary, err := actions.MoveNotes(moveStubVault{path: vaultDir}, uri, actions.MoveParams{
+	summary, err := actions.MoveNotes(namespaceVault{path: vaultDir}, uri, actions.MoveParams{
 		NoteMetadata: namespaceTestMetadata(t), PostApplyRefresher: namespaceTestRefresher(t, vaultDir),
 		Moves:           []actions.MoveRequest{{Source: "Folder/Note", Target: "Archive/Note"}},
 		UpdateBacklinks: true,
@@ -229,7 +194,7 @@ func TestMoveNotes_DuplicateBasenameSkipsBareLinks(t *testing.T) {
 	}
 
 	uri := &mocks.MockUriManager{}
-	summary, err := actions.MoveNotes(moveStubVault{path: vaultDir}, uri, actions.MoveParams{
+	summary, err := actions.MoveNotes(namespaceVault{path: vaultDir}, uri, actions.MoveParams{
 		NoteMetadata: namespaceTestMetadata(t), PostApplyRefresher: namespaceTestRefresher(t, vaultDir),
 		Moves:           []actions.MoveRequest{{Source: "Area/Old Note", Target: "Area/Renamed Note"}},
 		UpdateBacklinks: true,

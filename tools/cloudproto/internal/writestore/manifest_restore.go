@@ -142,24 +142,7 @@ func (m *ManifestService) OperatorRestore(ctx context.Context, req RestoreReques
 		}
 
 		// 2. Idempotency check on (ParticleID, OpID).
-		var (
-			existing  CommitRecord
-			sourceRev sql.NullInt64
-		)
-		err := tx.QueryRowContext(ctx, `
-			SELECT particle_id, seq, epoch, owner_vm, digest, parent_digest, version_id, op_id, source_revision
-			FROM commits
-			WHERE particle_id = ? AND op_id = ?`, req.ParticleID, req.OpID).Scan(
-			&existing.ParticleID,
-			&existing.Seq,
-			&existing.Epoch,
-			&existing.OwnerVM,
-			&existing.Digest,
-			&existing.ParentDigest,
-			&existing.VersionID,
-			&existing.OpID,
-			&sourceRev,
-		)
+		existing, sourceRev, err := readCommitByOpTx(ctx, tx, req.ParticleID, req.OpID)
 		if err == nil {
 			if !sourceRev.Valid ||
 				existing.ParticleID != req.ParticleID ||

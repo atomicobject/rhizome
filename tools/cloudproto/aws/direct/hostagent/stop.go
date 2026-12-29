@@ -6,6 +6,7 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"syscall"
 	"time"
@@ -17,15 +18,6 @@ func verifyOwnedByCurrentUser(fi os.FileInfo) bool {
 		return false
 	}
 	return st.Uid == uint32(os.Geteuid())
-}
-
-func hasExactArg(args []string, want string) bool {
-	for _, a := range args {
-		if a == want {
-			return true
-		}
-	}
-	return false
 }
 
 func hasExactArgPair(args []string, flagName, value string) bool {
@@ -60,7 +52,7 @@ func cmdlineContainsBounded(cmdline, needle string) bool {
 
 func procHasArg(info procInfo, want string) bool {
 	if len(info.Args) > 0 {
-		return hasExactArg(info.Args, want)
+		return slices.Contains(info.Args, want)
 	}
 	return cmdlineContainsBounded(info.Cmdline, want)
 }

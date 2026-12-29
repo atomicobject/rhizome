@@ -50,7 +50,7 @@ func normalizeEdits(edits []StructuredFieldEdit) ([]StructuredFieldEdit, []Ident
 			continue
 		}
 		for right := left + 1; right < len(out); right++ {
-			if out[right].Operation == StructuredFieldEditAppend || fieldEditPhysicalPath(out[left]) != fieldEditPhysicalPath(out[right]) {
+			if out[right].Operation == StructuredFieldEditAppend || canonicalNodeNotePath(out[left].OwnerRef) != canonicalNodeNotePath(out[right].OwnerRef) {
 				continue
 			}
 			if !byteRangesOverlap(out[left].Range, out[right].Range) {

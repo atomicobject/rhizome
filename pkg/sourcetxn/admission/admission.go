@@ -43,7 +43,7 @@ type CleanupName struct{ Digest, Decision string }
 func ParseCleanupName(name string) (CleanupName, bool, error) {
 	if strings.HasPrefix(name, CleanupPrefix) {
 		digest := strings.TrimPrefix(name, CleanupPrefix)
-		if !validDigest(digest) {
+		if !ValidDigest(digest) {
 			return CleanupName{}, true, fmt.Errorf("invalid repair cleanup tombstone %s", name)
 		}
 		return CleanupName{Digest: digest}, true, nil
@@ -51,7 +51,7 @@ func ParseCleanupName(name string) (CleanupName, bool, error) {
 	if strings.HasPrefix(name, NativeCleanupPrefix) {
 		for _, decision := range []string{"committed", "restored"} {
 			prefix := NativeCleanupPrefix + decision + "-"
-			if strings.HasPrefix(name, prefix) && validDigest(strings.TrimPrefix(name, prefix)) {
+			if strings.HasPrefix(name, prefix) && ValidDigest(strings.TrimPrefix(name, prefix)) {
 				return CleanupName{Digest: strings.TrimPrefix(name, prefix), Decision: decision}, true, nil
 			}
 		}
@@ -173,7 +173,8 @@ func readRegular(path string) ([]byte, error) {
 	return os.ReadFile(path)
 }
 
-func validDigest(value string) bool {
+// ValidDigest reports whether value is a 64-character lowercase hexadecimal journal digest.
+func ValidDigest(value string) bool {
 	if len(value) != 64 || value != strings.ToLower(value) {
 		return false
 	}

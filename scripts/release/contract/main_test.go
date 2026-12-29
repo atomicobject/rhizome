@@ -14,7 +14,7 @@ func TestEvaluateContentErrors(t *testing.T) {
 		kind, content, message string
 	}{
 		{"workspace-id", "EFF-0042", "DATETIME"},
-		{"spec-metadata", "---\ntype: [\n---\n", "invalid governing spec frontmatter"},
+		{"spec-like", `{"path":"snapshot.md","content":"---\ntype: [\n---\n"}`, "invalid governing spec frontmatter"},
 	} {
 		t.Run(test.kind, func(t *testing.T) {
 			_, err := evaluate(request{Kind: test.kind, Content: test.content})
@@ -29,13 +29,6 @@ func TestEvaluateCanonicalSnapshots(t *testing.T) {
 	value, err := evaluate(request{Kind: "workspace-id", Content: "EFF-2026-09-13-10-00"})
 	if err != nil || value != true {
 		t.Fatalf("valid workspace id: got %v, %v", value, err)
-	}
-	value, err = evaluate(request{Kind: "spec-metadata", Content: "---\ntype: TechnicalSpec\n---\n"})
-	if err != nil {
-		t.Fatal(err)
-	}
-	if metadata, ok := value.(map[string]any); !ok || metadata["type"] != "TechnicalSpec" {
-		t.Fatalf("valid spec metadata: got %#v", value)
 	}
 }
 
@@ -109,7 +102,7 @@ func TestSnapshotSchemaFailuresAreDistinctFromContentErrors(t *testing.T) {
 			}
 		}
 	}
-	_, err := evaluate(request{Kind: "spec-metadata", Content: "---\ntype: [\n---\n"})
+	_, err := evaluate(request{Kind: "spec-like", Content: `{"path":"snapshot.md","content":"---\ntype: [\n---\n"}`})
 	var schemaError *snapshotSchemaError
 	if err == nil || errors.As(err, &schemaError) {
 		t.Fatalf("expected ordinary metadata error, got %v", err)

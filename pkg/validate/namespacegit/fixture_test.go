@@ -220,30 +220,9 @@ func newFixture(t *testing.T) gitFixture {
 
 func cloneFixture(t *testing.T, f gitFixture) gitFixture {
 	t.Helper()
-	root := canonicalTemp(t)
-	err := filepath.WalkDir(f.root, func(name string, entry fs.DirEntry, err error) error {
-		if err != nil {
-			return err
-		}
-		rel, err := filepath.Rel(f.root, name)
-		if err != nil {
-			return err
-		}
-		info, err := os.Lstat(name)
-		if err != nil {
-			return err
-		}
-		if entry.IsDir() {
-			return os.MkdirAll(filepath.Join(root, rel), info.Mode().Perm())
-		}
-		body, err := os.ReadFile(name)
-		if err != nil {
-			return err
-		}
-		return os.WriteFile(filepath.Join(root, rel), body, info.Mode().Perm())
-	})
+	entries, err := captureTemplate(f.root)
 	require.NoError(t, err)
-	return gitFixture{root: root, global: f.global}
+	return gitFixture{root: materializeTemplate(t, entries), global: f.global}
 }
 
 func originalFiles(t *testing.T, root string, moves []namespacegit.Move) []namespacegit.File {

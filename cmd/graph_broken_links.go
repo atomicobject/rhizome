@@ -69,20 +69,17 @@ Use --skip-embeds to ignore embedded links.`,
 				return nil
 			}
 
-			// Group broken links by source file
 			bySource := make(map[string][]vaulthealth.BrokenLink)
 			for _, bl := range broken {
 				bySource[bl.Source] = append(bySource[bl.Source], bl)
 			}
 
-			// Sort source files
 			sources := make([]string, 0, len(bySource))
 			for src := range bySource {
 				sources = append(sources, src)
 			}
 			sort.Strings(sources)
 
-			// Determine limit
 			limit := commandOptions.brokenLinksLimit
 			if commandOptions.brokenLinksAll {
 				limit = 0 // 0 means no limit
@@ -101,7 +98,6 @@ Use --skip-embeds to ignore embedded links.`,
 						break
 					}
 
-					// Format the link display
 					linkDisplay := formatBrokenLink(bl)
 					fmt.Fprintf(cmd.OutOrStdout(), "    → %s\n", linkDisplay)
 					totalShown++
@@ -112,7 +108,6 @@ Use --skip-embeds to ignore embedded links.`,
 				}
 			}
 
-			// Show total count
 			fmt.Fprintf(cmd.OutOrStdout(), "\nTotal: %d broken link(s) in %d file(s)", len(broken), len(bySource))
 			if limit > 0 && totalShown < len(broken) {
 				fmt.Fprintf(cmd.OutOrStdout(), "  (showing %d of %d)", totalShown, len(broken))

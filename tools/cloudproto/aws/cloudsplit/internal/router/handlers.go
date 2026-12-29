@@ -73,7 +73,7 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		vc.inFlight++
 		vc.lastUsed = s.now()
 		s.mu.Unlock()
-		defer s.releaseClaim(vc)
+		defer s.releaseClaim(vc, nil)
 		sig, err := vc.client.SignModelTurn(r.Context(), req.Subject, digest, func(context.Context) error { return nil })
 		if err != nil {
 			fail(w, err)
@@ -269,30 +269,7 @@ func (s *Server) admit(vaultID string, permit wire.OuterPermit, reqBytes int64) 
 	vc.inFlight++
 	vc.lastUsed = now
 
-	released := false
-	release := func() {
-		var toRelease hosted.Claim
-		s.mu.Lock()
-		if !released {
-			released = true
-			if t := s.traffic[vaultID]; t != nil && t.inFlight > 0 {
-				t.inFlight--
-			}
-			if vc.inFlight > 0 {
-				vc.inFlight--
-			}
-			vc.lastUsed = s.now()
-			if vc.inFlight == 0 && vc.retired && !vc.released && vc.claim != nil {
-				vc.released = true
-				toRelease = vc.claim
-			}
-		}
-		s.mu.Unlock()
-		if toRelease != nil {
-			_ = toRelease.Release()
-		}
-	}
-	return vc, release, nil
+	return vc, func() { s.releaseClaim(vc, tr) }, nil
 }
 
 func (s *Server) chargeReplyBytes(vaultID string, n int64) {

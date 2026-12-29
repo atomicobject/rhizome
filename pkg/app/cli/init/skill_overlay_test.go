@@ -16,7 +16,6 @@ func TestLoadAllSkillTemplatesStripsAgenticEngineeringSlotMarkers(t *testing.T) 
 		for _, file := range requireSkillTemplate(t, skills, name).Files {
 			body := string(file.Content)
 			require.NotContains(t, body, "rzm:skill-slot")
-			require.NotContains(t, body, "/rzm:skill-slot")
 		}
 	}
 }
@@ -30,7 +29,6 @@ func TestLoadAllSkillTemplatesAppliesComplexDomainOverlays(t *testing.T) {
 		for _, file := range requireSkillTemplate(t, skills, name).Files {
 			body := string(file.Content)
 			require.NotContains(t, body, "rzm:skill-slot")
-			require.NotContains(t, body, "/rzm:skill-slot")
 		}
 	}
 
@@ -89,18 +87,11 @@ func requireSkillTemplateFile(t *testing.T, skill skilloverlay.Skill, filePath s
 	return skilloverlay.File{}
 }
 
-func manifestEntryTargets(manifest skilloverlay.Manifest) []string {
-	out := make([]string, 0, len(manifest.Entries))
-	for _, entry := range manifest.Entries {
-		out = append(out, entry.TargetSkill+":"+entry.Slot)
-	}
-	return out
-}
-
 func uniqueManifestEntryTargets(manifest skilloverlay.Manifest) []string {
 	seen := make(map[string]struct{}, len(manifest.Entries))
 	var targets []string
-	for _, target := range manifestEntryTargets(manifest) {
+	for _, entry := range manifest.Entries {
+		target := entry.TargetSkill + ":" + entry.Slot
 		if _, ok := seen[target]; ok {
 			continue
 		}

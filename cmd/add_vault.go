@@ -56,7 +56,6 @@ Options:
 				def.Path = args[1]
 			}
 
-			// Set link type if specified
 			if commandOptions.addVaultLinks != "" {
 				switch strings.ToLower(commandOptions.addVaultLinks) {
 				case "wikilinks", "wiki":

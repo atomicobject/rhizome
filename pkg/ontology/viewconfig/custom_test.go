@@ -7,16 +7,6 @@ import (
 	"testing"
 )
 
-func writeCustomView(t *testing.T, dir, name, body string) {
-	t.Helper()
-	if err := os.MkdirAll(dir, 0o755); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.WriteFile(filepath.Join(dir, name), []byte(body), 0o644); err != nil {
-		t.Fatal(err)
-	}
-}
-
 const customViewYAML = `apiVersion: rhizome.view.v1
 id: poc.board
 name: Board
@@ -39,10 +29,10 @@ func issueCodes(issues []Issue) map[string]string {
 func TestCustomViewLoadsAndValidates(t *testing.T) {
 	root := t.TempDir()
 	app := filepath.Join(root, "poc")
-	writeCustomView(t, app, "board.yaml", replaceEntry("board.tsx"))
-	writeCustomView(t, app, "board.tsx", "export default () => null")
+	writeViewFile(t, filepath.Join(app, "board.yaml"), replaceEntry("board.tsx"))
+	writeViewFile(t, filepath.Join(app, "board.tsx"), "export default () => null")
 	// Definitions inside node_modules belong to packages, not this vault.
-	writeCustomView(t, filepath.Join(app, "node_modules", "pkg"), "view.yaml", "id: nope")
+	writeViewFile(t, filepath.Join(app, "node_modules", "pkg", "view.yaml"), "id: nope")
 
 	views, issues := LoadPath(root)
 	if len(issues) != 0 || len(views) != 1 {
@@ -74,8 +64,8 @@ func TestCustomViewRejectsBadDefinitions(t *testing.T) {
 	for name, tc := range cases {
 		t.Run(name, func(t *testing.T) {
 			root := t.TempDir()
-			writeCustomView(t, root, "board.yaml", tc.yaml)
-			writeCustomView(t, root, "board.tsx", "export default () => null")
+			writeViewFile(t, filepath.Join(root, "board.yaml"), tc.yaml)
+			writeViewFile(t, filepath.Join(root, "board.tsx"), "export default () => null")
 			views, _ := LoadPath(root)
 			codes := issueCodes(Validate(views, ValidateOptions{}).Issues)
 			if _, ok := codes[tc.code]; !ok {
@@ -104,8 +94,8 @@ func replaceEntry(entry string) string {
 func TestCustomViewRejectsEntrySymlinkedOutOfItsFolder(t *testing.T) {
 	root := t.TempDir()
 	outside := filepath.Join(t.TempDir(), "board.tsx")
-	writeCustomView(t, filepath.Dir(outside), "board.tsx", "export default null")
-	writeCustomView(t, root, "board.yaml", replaceEntry("board.tsx"))
+	writeViewFile(t, outside, "export default null")
+	writeViewFile(t, filepath.Join(root, "board.yaml"), replaceEntry("board.tsx"))
 	if err := os.Symlink(outside, filepath.Join(root, "board.tsx")); err != nil {
 		t.Skip("symlinks unavailable")
 	}
@@ -117,8 +107,8 @@ func TestCustomViewRejectsEntrySymlinkedOutOfItsFolder(t *testing.T) {
 
 func TestCustomConfigurationLoadsJSONValues(t *testing.T) {
 	root := t.TempDir()
-	writeCustomView(t, root, "board.tsx", "export default () => null")
-	writeCustomView(t, root, "view.yaml", replaceEntry("board.tsx")+"configuration:\n  heading: Delivery\n  limit: 12\n  showGraph: true\n  columns: [title, status]\n")
+	writeViewFile(t, filepath.Join(root, "board.tsx"), "export default () => null")
+	writeViewFile(t, filepath.Join(root, "view.yaml"), replaceEntry("board.tsx")+"configuration:\n  heading: Delivery\n  limit: 12\n  showGraph: true\n  columns: [title, status]\n")
 	defs, issues := LoadPath(root)
 	if len(issues) != 0 || len(defs) != 1 {
 		t.Fatalf("load %v", issues)
@@ -134,8 +124,8 @@ func TestCustomConfigurationLoadsJSONValues(t *testing.T) {
 
 func TestAuthoredGeneratedFlagIsIgnored(t *testing.T) {
 	root := t.TempDir()
-	writeCustomView(t, root, "board.tsx", "export default () => null")
-	writeCustomView(t, root, "view.yaml", replaceEntry("board.tsx")+"generated: true\n")
+	writeViewFile(t, filepath.Join(root, "board.tsx"), "export default () => null")
+	writeViewFile(t, filepath.Join(root, "view.yaml"), replaceEntry("board.tsx")+"generated: true\n")
 	defs, issues := LoadPath(root)
 	if len(issues) != 0 || len(defs) != 1 {
 		t.Fatalf("load %v", issues)

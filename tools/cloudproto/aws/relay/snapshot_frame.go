@@ -4,7 +4,6 @@ import (
 	"bytes"
 	"encoding/json"
 	"errors"
-	"io"
 )
 
 type refTreeNode struct {
@@ -109,11 +108,7 @@ func (b *pieceBuilder) finish() []framePiece {
 
 func walkFrameValue(raw []byte, node *refTreeNode, b *pieceBuilder) error {
 	if node == nil {
-		var compact bytes.Buffer
-		if err := json.Compact(&compact, raw); err != nil {
-			return errors.New("invalid json value in frame")
-		}
-		b.writeBytes(compact.Bytes())
+		b.writeBytes(raw)
 		return nil
 	}
 	if node.ref != nil {
@@ -164,7 +159,7 @@ func walkFrameValue(raw []byte, node *refTreeNode, b *pieceBuilder) error {
 			}
 			first = false
 
-			keyJSON, err := marshalJSONStringLiteral(key)
+			keyJSON, err := marshalCompactJSON(key)
 			if err != nil {
 				return err
 			}
@@ -208,20 +203,5 @@ func walkFrameValue(raw []byte, node *refTreeNode, b *pieceBuilder) error {
 	default:
 		return errors.New("unexpected json delimiter")
 	}
-
-	if _, err := dec.Token(); err != io.EOF {
-		return errors.New("trailing token in json container")
-	}
 	return nil
-}
-
-func marshalJSONStringLiteral(s string) ([]byte, error) {
-	var buf bytes.Buffer
-	enc := json.NewEncoder(&buf)
-	enc.SetEscapeHTML(false)
-	if err := enc.Encode(s); err != nil {
-		return nil, err
-	}
-	out := buf.Bytes()
-	return bytes.TrimSuffix(out, []byte("\n")), nil
 }

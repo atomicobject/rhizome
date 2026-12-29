@@ -289,9 +289,6 @@ func repairFollowUpEvidenceSummary(followUp validate.RepairFollowUp) string {
 
 func identifierReconciliationSummary(result ValidationResult) string {
 	reconciliation := result.IdentifierReconciliation
-	if reconciliation == nil {
-		return ""
-	}
 	collisions := 0
 	fingerprint := ""
 	if reconciliation.Plan != nil {
@@ -308,9 +305,6 @@ func identifierReconciliationSummary(result ValidationResult) string {
 }
 
 func identifierReconciliationTimings(result ValidationResult) string {
-	if result.IdentifierReconciliation == nil {
-		return ""
-	}
 	timings := result.IdentifierReconciliation.Diagnostics.Timings
 	return fmt.Sprintf(
 		"inventory=%s; git-provenance=%s; reference-discovery=%s; transaction-construction=%s; apply=%s; post-validation=%s",

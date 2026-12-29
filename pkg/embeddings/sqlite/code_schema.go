@@ -95,15 +95,6 @@ func (s *CodeStore) ensureSchemaStatements() []string {
 	}
 }
 
-func (s *CodeStore) ensureSchemaNoLock(ctx context.Context, db schemaDB) error {
-	for _, stmt := range s.ensureSchemaStatements() {
-		if _, err := db.ExecContext(ctx, stmt); err != nil {
-			return err
-		}
-	}
-	return nil
-}
-
 func (s *CodeStore) resetDomainOn(ctx context.Context, db schemaDB, dropCache bool) error {
 	dropViews := []string{codeTableIndexMeta, tableItems, tableItemEmbeddings, codeTableChunkEmbeddings, tableChunkFTS, codeTableEmbeddingCache}
 	if !dropCache {

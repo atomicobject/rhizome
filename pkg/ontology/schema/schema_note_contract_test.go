@@ -1,8 +1,6 @@
 package schema
 
 import (
-	"os"
-	"path/filepath"
 	"strings"
 	"testing"
 
@@ -10,10 +8,7 @@ import (
 )
 
 func TestLoadSchema_AllowsAuthoredNoteInterfaceAsUniversalNoteFields(t *testing.T) {
-	root := t.TempDir()
-	dir := filepath.Join(root, ".rhizome", "ontology")
-	require.NoError(t, os.MkdirAll(dir, 0o755))
-	require.NoError(t, os.WriteFile(filepath.Join(dir, "schema.graphql"), []byte(`
+	schema, err := loadSDL(t, `
 interface Note {
   summary: String
   tags: [String!]
@@ -26,9 +21,7 @@ type Project @node(paths: ["projects/*.md"]) {
 type Scratch @node(paths: ["scratch/*.md"]) {
   title: String
 }
-`), 0o644))
-
-	schema, err := LoadSchema(root)
+`)
 	require.NoError(t, err)
 	require.True(t, schema.NoteInterfaceAuthored)
 	require.Contains(t, schema.Interfaces, "Note")
@@ -49,10 +42,7 @@ type Scratch @node(paths: ["scratch/*.md"]) {
 }
 
 func TestLoadSchema_AuthoredNoteInterfaceFieldsExtendObjectExtensions(t *testing.T) {
-	root := t.TempDir()
-	dir := filepath.Join(root, ".rhizome", "ontology")
-	require.NoError(t, os.MkdirAll(dir, 0o755))
-	require.NoError(t, os.WriteFile(filepath.Join(dir, "schema.graphql"), []byte(`
+	schema, err := loadSDL(t, `
 interface Note {
   summary: String
 }
@@ -64,9 +54,7 @@ type Project {
 extend type Project @node(paths: ["projects/*.md"]) {
   owner: String
 }
-`), 0o644))
-
-	schema, err := LoadSchema(root)
+`)
 	require.NoError(t, err)
 	project := schema.Types["Project"]
 	require.NotNil(t, project)
@@ -75,25 +63,16 @@ extend type Project @node(paths: ["projects/*.md"]) {
 }
 
 func TestLoadSchema_RejectsConcreteNoteType(t *testing.T) {
-	root := t.TempDir()
-	dir := filepath.Join(root, ".rhizome", "ontology")
-	require.NoError(t, os.MkdirAll(dir, 0o755))
-	require.NoError(t, os.WriteFile(filepath.Join(dir, "schema.graphql"), []byte(`
+	_, err := loadSDL(t, `
 type Note @node(paths: ["notes/*.md"]) {
   title: String
 }
-`), 0o644))
-
-	_, err := LoadSchema(root)
-	require.Error(t, err)
+`)
 	requireCompileError(t, err, "reserved_note_type")
 }
 
 func TestLoadSchema_RejectsRequiredNoteInterfaceFields(t *testing.T) {
-	root := t.TempDir()
-	dir := filepath.Join(root, ".rhizome", "ontology")
-	require.NoError(t, os.MkdirAll(dir, 0o755))
-	require.NoError(t, os.WriteFile(filepath.Join(dir, "schema.graphql"), []byte(`
+	_, err := loadSDL(t, `
 interface Note {
   summary: String!
 }
@@ -101,24 +80,16 @@ interface Note {
 type Project implements Note @node(paths: ["projects/*.md"]) {
   name: String!
 }
-`), 0o644))
-
-	_, err := LoadSchema(root)
-	require.Error(t, err)
+`)
 	requireCompileError(t, err, "note_field_required")
 }
 
 func TestLoadSchema_CompilesSingleSelectorFreeDefaultNoteType(t *testing.T) {
-	root := t.TempDir()
-	dir := filepath.Join(root, ".rhizome", "ontology")
-	require.NoError(t, os.MkdirAll(dir, 0o755))
-	require.NoError(t, os.WriteFile(filepath.Join(dir, "schema.graphql"), []byte(`
+	schema, err := loadSDL(t, `
 type GeneralNote @node(default: true) {
   title: String
 }
-`), 0o644))
-
-	schema, err := LoadSchema(root)
+`)
 	require.NoError(t, err)
 	require.Equal(t, "GeneralNote", schema.DefaultNoteType)
 	require.True(t, schema.Types["GeneralNote"].Default)
@@ -127,25 +98,16 @@ type GeneralNote @node(default: true) {
 }
 
 func TestLoadSchema_RejectsDefaultNoteWithSelectors(t *testing.T) {
-	root := t.TempDir()
-	dir := filepath.Join(root, ".rhizome", "ontology")
-	require.NoError(t, os.MkdirAll(dir, 0o755))
-	require.NoError(t, os.WriteFile(filepath.Join(dir, "schema.graphql"), []byte(`
+	_, err := loadSDL(t, `
 type GeneralNote @node(default: true, paths: ["notes/*.md"]) {
   title: String
 }
-`), 0o644))
-
-	_, err := LoadSchema(root)
-	require.Error(t, err)
+`)
 	requireCompileError(t, err, "default_node_selectors")
 }
 
 func TestLoadSchema_RejectsMultipleDefaultNoteTypes(t *testing.T) {
-	root := t.TempDir()
-	dir := filepath.Join(root, ".rhizome", "ontology")
-	require.NoError(t, os.MkdirAll(dir, 0o755))
-	require.NoError(t, os.WriteFile(filepath.Join(dir, "schema.graphql"), []byte(`
+	_, err := loadSDL(t, `
 type GeneralNote @node(default: true) {
   title: String
 }
@@ -153,18 +115,12 @@ type GeneralNote @node(default: true) {
 type OtherNote @node(default: true) {
   title: String
 }
-`), 0o644))
-
-	_, err := LoadSchema(root)
-	require.Error(t, err)
+`)
 	requireCompileError(t, err, "multiple_default_types")
 }
 
 func TestLoadSchema_CompilesNeighborFields(t *testing.T) {
-	root := t.TempDir()
-	dir := filepath.Join(root, ".rhizome", "ontology")
-	require.NoError(t, os.MkdirAll(dir, 0o755))
-	require.NoError(t, os.WriteFile(filepath.Join(dir, "graph.graphql"), []byte(`
+	schema, err := loadSDL(t, `
 type Decision @node(paths: ["notes/decisions/*.md"]) {
   name: String!
 }
@@ -173,9 +129,7 @@ type Project @node(paths: ["notes/projects/*.md"]) {
   name: String!
   decisions: [Decision!] @neighbors(direction: BOTH, type: "Decision")
 }
-`), 0o644))
-
-	schema, err := LoadSchema(root)
+`)
 	require.NoError(t, err)
 	project := schema.Types["Project"]
 	require.NotNil(t, project)
@@ -184,10 +138,7 @@ type Project @node(paths: ["notes/projects/*.md"]) {
 }
 
 func TestLoadSchema_CapturesDescriptionsAndContextInclude(t *testing.T) {
-	root := t.TempDir()
-	dir := filepath.Join(root, ".rhizome", "ontology")
-	require.NoError(t, os.MkdirAll(dir, 0o755))
-	require.NoError(t, os.WriteFile(filepath.Join(dir, "docs.graphql"), []byte(`
+	schema, err := loadSDL(t, `
 """
 Design note.
 
@@ -215,9 +166,7 @@ type Decision @node(paths: ["notes/decisions/*.md"]) {
 type Runbook @node(paths: ["notes/runbooks/*.md"]) {
   name: String!
 }
-`), 0o644))
-
-	schema, err := LoadSchema(root)
+`)
 	require.NoError(t, err)
 
 	design := schema.Types["Design"]
@@ -243,10 +192,7 @@ type Runbook @node(paths: ["notes/runbooks/*.md"]) {
 }
 
 func TestLoadSchema_CompilesDisplayHierarchyAndWorkspaceMembers(t *testing.T) {
-	root := t.TempDir()
-	dir := filepath.Join(root, ".rhizome", "ontology")
-	require.NoError(t, os.MkdirAll(dir, 0o755))
-	require.NoError(t, os.WriteFile(filepath.Join(dir, "workspace.graphql"), []byte(`
+	schema, err := loadSDL(t, `
 interface Effort @display(singular: "Effort", plural: "Efforts", group: "Delivery") {
   name: String!
 }
@@ -262,9 +208,7 @@ type Workspace implements Effort @node(paths: ["efforts/*.md"])
   plan: Material! @link @workspaceMember(label: "Implementation plan")
   materials: [Material!] @link @workspaceMember
 }
-`), 0o644))
-
-	schema, err := LoadSchema(root)
+`)
 	require.NoError(t, err)
 	require.Equal(t, "Delivery", schema.Interfaces["Effort"].DisplayGroup)
 	require.Equal(t, "Workspace", schema.Types["Material"].DisplayParent)
@@ -276,25 +220,16 @@ type Workspace implements Effort @node(paths: ["efforts/*.md"])
 }
 
 func TestLoadSchema_RejectsWorkspaceMemberOnNonLinkField(t *testing.T) {
-	root := t.TempDir()
-	dir := filepath.Join(root, ".rhizome", "ontology")
-	require.NoError(t, os.MkdirAll(dir, 0o755))
-	require.NoError(t, os.WriteFile(filepath.Join(dir, "bad.graphql"), []byte(`
+	_, err := loadSDL(t, `
 type Workspace @node(paths: ["efforts/*.md"]) {
   name: String! @workspaceMember(label: "Overview")
 }
-`), 0o644))
-
-	_, err := LoadSchema(root)
-	require.Error(t, err)
+`)
 	requireCompileError(t, err, "scalar_relation_directive")
 }
 
 func TestLoadSchema_RejectsWorkspaceMemberOnInterfaceField(t *testing.T) {
-	root := t.TempDir()
-	dir := filepath.Join(root, ".rhizome", "ontology")
-	require.NoError(t, os.MkdirAll(dir, 0o755))
-	require.NoError(t, os.WriteFile(filepath.Join(dir, "bad.graphql"), []byte(`
+	_, err := loadSDL(t, `
 interface Workspace {
   plan: Material! @link @workspaceMember(label: "Implementation plan")
 }
@@ -306,9 +241,6 @@ type Effort implements Workspace @node(paths: ["efforts/*.md"]) {
 type Material @node(paths: ["materials/*.md"]) {
   name: String!
 }
-`), 0o644))
-
-	_, err := LoadSchema(root)
-	require.Error(t, err)
+`)
 	requireCompileError(t, err, "interface_workspace_member")
 }

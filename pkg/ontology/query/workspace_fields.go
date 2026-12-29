@@ -240,11 +240,11 @@ func (e *executor) resolveWorkspaceStatus(item ontology.NodeStatus, set ast.Sele
 		case "hasWarnings":
 			out[key] = item.HasWarnings
 		case "validation":
-			out[key] = e.resolveSingleInt("issueCount", item.Validation.IssueCount, field.SelectionSet, append(path, key))
+			out[key] = e.resolveSingleField("issueCount", item.Validation.IssueCount, field.SelectionSet, append(path, key))
 		case "freshness":
-			out[key] = e.resolveSingleString("state", item.Freshness.State, field.SelectionSet, append(path, key))
+			out[key] = e.resolveSingleField("state", emptyNil(item.Freshness.State), field.SelectionSet, append(path, key))
 		case "session":
-			out[key] = e.resolveSingleString("state", item.Session.State, field.SelectionSet, append(path, key))
+			out[key] = e.resolveSingleField("state", emptyNil(item.Session.State), field.SelectionSet, append(path, key))
 		default:
 			e.addError(append(path, key), "field does not exist on NodeStatus")
 		}
@@ -252,26 +252,12 @@ func (e *executor) resolveWorkspaceStatus(item ontology.NodeStatus, set ast.Sele
 	return out
 }
 
-func (e *executor) resolveSingleInt(name string, value int, set ast.SelectionSet, path []string) map[string]any {
+func (e *executor) resolveSingleField(name string, value any, set ast.SelectionSet, path []string) map[string]any {
 	out := make(map[string]any)
 	e.eachSelectionField(set, func(field *ast.Field) {
 		key := responseKey(field)
 		if field.Name == name {
 			out[key] = value
-		} else if field.Name == "__typename" {
-			out[key] = field.ObjectDefinition.Name
-		} else {
-			e.addError(append(path, key), "unknown field")
-		}
-	})
-	return out
-}
-func (e *executor) resolveSingleString(name, value string, set ast.SelectionSet, path []string) map[string]any {
-	out := make(map[string]any)
-	e.eachSelectionField(set, func(field *ast.Field) {
-		key := responseKey(field)
-		if field.Name == name {
-			out[key] = emptyNil(value)
 		} else if field.Name == "__typename" {
 			out[key] = field.ObjectDefinition.Name
 		} else {

@@ -271,19 +271,11 @@ func TestBudgetUnknownLengthEOFAndConcurrencyHardBound(t *testing.T) {
 	t.Run("known_length_and_head_accounting_preserved", func(t *testing.T) {
 		b := NewBudget(time.Now())
 		b.limits = trials.NewLimits(trials.LimitsConfig{MaxBytes: 10})
-		closed := false
 		b.client.Transport = mockTransport(func(r *http.Request) (*http.Response, error) {
 			switch r.Method {
 			case http.MethodHead:
 				return &http.Response{StatusCode: 200, ContentLength: 1000, Body: http.NoBody}, nil
 			case http.MethodGet:
-				if r.URL.Path == "/too-big" {
-					return &http.Response{
-						StatusCode:    200,
-						ContentLength: 8,
-						Body:          &trackingReadCloser{data: bytes.Repeat([]byte("x"), 8)},
-					}, nil
-				}
 				return &http.Response{StatusCode: 200, ContentLength: 4, Body: io.NopCloser(strings.NewReader("1234"))}, nil
 			default:
 				t.Fatalf("unexpected method %s", r.Method)
@@ -320,8 +312,7 @@ func TestBudgetUnknownLengthEOFAndConcurrencyHardBound(t *testing.T) {
 		if resp, err := b.Do(overReq); !errors.Is(err, trials.ErrBudgetExceeded) || resp != nil {
 			t.Fatalf("expected immediate ErrBudgetExceeded for over-budget known response, got resp=%v err=%v", resp, err)
 		}
-		closed = overBody.closes.Load() == 1
-		if !closed {
+		if overBody.closes.Load() != 1 {
 			t.Fatalf("over-budget known response body was not closed (closes=%d)", overBody.closes.Load())
 		}
 	})

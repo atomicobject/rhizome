@@ -8,6 +8,7 @@ import (
 	"path/filepath"
 	"testing"
 
+	"github.com/atomicobject/rhizome/internal/testkit"
 	ontologytest "github.com/atomicobject/rhizome/internal/testkit/ontology"
 	"github.com/atomicobject/rhizome/pkg/diagnostics"
 	"github.com/atomicobject/rhizome/pkg/indexingperf"
@@ -28,11 +29,11 @@ func indexedValidationSnapshot(t *testing.T, files map[string]string) (semdb.Val
 	require.NoError(t, writeFixtureFiles(root, files))
 	store := openTestStore(t, root)
 	vaultDef := obsidian.VaultDefinition{Path: root, Links: obsidian.LinkTypeBoth}
-	_, err := testNoteMetadata(t).EnsureIndexed(context.Background(), vaultDef, &obsidian.Note{}, store)
+	_, err := testkit.NoteMetadataIndexer(t).EnsureIndexed(context.Background(), vaultDef, &obsidian.Note{}, store)
 	require.NoError(t, err)
-	runtime, err := ontologytest.Publish(context.Background(), testNoteMetadata(t), vaultDef, &obsidian.Note{}, store)
+	runtime, err := ontologytest.Publish(context.Background(), testkit.NoteMetadataIndexer(t), vaultDef, &obsidian.Note{}, store)
 	require.NoError(t, err)
-	snapshot, durationMs, err := IndexValidationSnapshot(context.Background(), testNoteMetadata(t), vaultDef, runtime, nil, 500, nil)
+	snapshot, durationMs, err := IndexValidationSnapshot(context.Background(), testkit.NoteMetadataIndexer(t), vaultDef, runtime, nil, 500, nil)
 	require.GreaterOrEqual(t, durationMs, int64(0))
 	return snapshot, err
 }
@@ -120,7 +121,7 @@ func TestIndexValidationSnapshotUsesPreparedRuntimeError(t *testing.T) {
 	vaultDef := obsidian.VaultDefinition{Path: root, Links: obsidian.LinkTypeBoth}
 
 	require.NoError(t, writeFixtureFiles(root, map[string]string{".rhizome/ontology/schema.graphql": "type Note @node { title: String }"}))
-	snapshot, durationMs, err := IndexValidationSnapshot(context.Background(), testNoteMetadata(t), vaultDef, nil, errors.New("prepared runtime failed"), 500, nil)
+	snapshot, durationMs, err := IndexValidationSnapshot(context.Background(), testkit.NoteMetadataIndexer(t), vaultDef, nil, errors.New("prepared runtime failed"), 500, nil)
 	require.NoError(t, err)
 	require.GreaterOrEqual(t, durationMs, int64(0))
 
@@ -145,7 +146,7 @@ func TestConfiguredDefaultValidationChecksLoadsOnlySelectedVaultRoot(t *testing.
 	}))
 	t.Chdir(unrelatedRoot)
 
-	prepared, err := Prepare(obsidian.VaultDefinition{Path: vaultRoot}, testNoteMetadata(t), nil, 500, nil)
+	prepared, err := Prepare(obsidian.VaultDefinition{Path: vaultRoot}, testkit.NoteMetadataIndexer(t), nil, 500, nil)
 	require.NoError(t, err)
 	assert.Equal(t, []string{validate.CheckOntology, validate.CheckIdentifiers}, prepared.Request.selection.Checks)
 }
@@ -194,7 +195,7 @@ func TestIndexValidationSnapshotWithFingerprintReusesPreparedAndPreFingerprint(t
 	}))
 	store := openTestStore(t, root)
 	vaultDef := obsidian.VaultDefinition{Path: root, Links: obsidian.LinkTypeBoth}
-	meta := testNoteMetadata(t)
+	meta := testkit.NoteMetadataIndexer(t)
 	_, err := meta.EnsureIndexed(ctx, vaultDef, &obsidian.Note{}, store)
 	require.NoError(t, err)
 	runtime, err := ontologytest.Publish(ctx, meta, vaultDef, &obsidian.Note{}, store)
@@ -249,7 +250,7 @@ func TestIndexValidationSnapshotEmitsDiagnosticsOnDriftAndError(t *testing.T) {
 
 		store := openTestStore(t, root)
 		vaultDef := obsidian.VaultDefinition{Path: root, Links: obsidian.LinkTypeBoth}
-		meta := testNoteMetadata(t)
+		meta := testkit.NoteMetadataIndexer(t)
 		_, err = meta.EnsureIndexed(ctx, vaultDef, &obsidian.Note{}, store)
 		require.NoError(t, err)
 		runtime, err := ontologytest.Publish(ctx, meta, vaultDef, &obsidian.Note{}, store)
@@ -294,7 +295,7 @@ func TestIndexValidationSnapshotEmitsDiagnosticsOnDriftAndError(t *testing.T) {
 		ctx := diagnostics.WithRecorder(t.Context(), recorder)
 
 		vaultDef := obsidian.VaultDefinition{Path: root, Links: obsidian.LinkTypeBoth}
-		_, _, err = IndexValidationSnapshot(ctx, testNoteMetadata(t), vaultDef, nil, nil, 500, nil)
+		_, _, err = IndexValidationSnapshot(ctx, testkit.NoteMetadataIndexer(t), vaultDef, nil, nil, 500, nil)
 		require.Error(t, err)
 
 		events, readErr := diagnostics.ReadEvents(root, diagnostics.Filter{Subsystem: "validation", Limit: 20})

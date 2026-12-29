@@ -147,9 +147,8 @@ func buildRepairReviewSelection(
 		return repairReviewSelection{}, newRepairReviewError(RepairReviewErrorAuthorityUnavailable, fmt.Sprintf("finalize selected repair plan: %v", err))
 	}
 	recountRepairPlan(&subset)
+	result.FixPlan = &subset
 	selectedResult := cloneRepairReviewResult(result)
-	selectedResult.FixPlan = &subset
-	selectedResult = cloneRepairReviewResult(selectedResult)
 	preview, err := previewRepairOperations(runCtx, subset.Operations)
 	if err != nil {
 		return repairReviewSelection{}, newRepairReviewError(RepairReviewErrorRevalidationRequired, err.Error())
@@ -261,8 +260,6 @@ func previewRepairOperations(runCtx RunContext, operations []RepairOperation) ([
 		} else if originalExists && !state.finalExists {
 			kind = RepairOperationDelete
 			after = nil
-		} else if !originalExists && state.finalExists {
-			before = nil
 		}
 		diff, _, err := textdiff.GenerateUnifiedDiff(string(before), string(after), state.rel)
 		if err != nil {

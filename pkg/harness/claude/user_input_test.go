@@ -15,7 +15,7 @@ func TestCapturedClaudeQuestion(t *testing.T) {
 			frames := harnesstest.ReadCapture(t, "testdata/question-"+name+"-2.1.333.golden.jsonl")
 			session, script, done := startCapturedClaudeTurn(t)
 			script.Push(string(frames[0].Recv))
-			event := awaitEvent(t, session.Events(), harness.EventUserInputRequested)
+			event := harnesstest.AwaitEvent(t, session.Events(), harness.EventUserInputRequested)
 			require.Len(t, event.Questions, 2)
 			first, second := event.Questions[0], event.Questions[1]
 			require.Equal(t, "Color", first.Header)
@@ -55,7 +55,7 @@ func TestClaudeQuestionCancellation(t *testing.T) {
 			frames := harnesstest.ReadCapture(t, "testdata/question-default-2.1.333.golden.jsonl")
 			session, script, done := startCapturedClaudeTurn(t)
 			script.Push(string(frames[0].Recv))
-			started := awaitEvent(t, session.Events(), harness.EventUserInputRequested)
+			started := harnesstest.AwaitEvent(t, session.Events(), harness.EventUserInputRequested)
 			switch cause {
 			case "vendor":
 				cancel, err := json.Marshal(message{Type: "control_cancel_request", RequestID: started.RequestID})
@@ -71,7 +71,7 @@ func TestClaudeQuestionCancellation(t *testing.T) {
 				require.NoError(t, script.Close())
 				require.ErrorIs(t, <-done, harness.ErrTransportClosed)
 			}
-			cancelled := awaitEvent(t, session.Events(), harness.EventUserInputRequested)
+			cancelled := harnesstest.AwaitEvent(t, session.Events(), harness.EventUserInputRequested)
 			require.Equal(t, harness.PhaseCancelled, cancelled.Phase)
 			require.Equal(t, started.RequestID, cancelled.RequestID)
 			require.Equal(t, started.TurnID, cancelled.TurnID)

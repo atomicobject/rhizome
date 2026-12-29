@@ -119,7 +119,6 @@ export function AttentionDock({
     if (next) focusRequest(rootID, { key: requestKey(next), index });
   };
 
-  if (!request) return null;
   const key = requestKey(request);
 
   // A root's own CLI subagent asks through the root, naming its item.

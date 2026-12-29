@@ -127,28 +127,25 @@ export function buildFolderTree(graph: FolderOverview): FolderTree {
 
   const affinity: FolderTree["affinity"] = new Map();
 
-  {
-    const folder = root;
-    const childOf = new Map<string, string>();
+  const childOf = new Map<string, string>();
 
-    for (const child of folder.folders)
-      for (const id of child.members) childOf.set(id, `folder:${child.path}`);
+  for (const child of root.folders)
+    for (const id of child.members) childOf.set(id, `folder:${child.path}`);
 
-    for (const file of folder.direct) childOf.set(file.id, file.id);
-    const weights = new Map<string, number>();
+  for (const file of root.direct) childOf.set(file.id, file.id);
+  const weights = new Map<string, number>();
 
-    for (const link of links) {
-      const a = childOf.get(link.source),
-        b = childOf.get(link.target);
+  for (const link of links) {
+    const a = childOf.get(link.source),
+      b = childOf.get(link.target);
 
-      if (a && b && a !== b) {
-        const key = JSON.stringify([a, b].sort());
-        weights.set(key, (weights.get(key) ?? 0) + link.noteCode * 3 + link.other);
-      }
+    if (a && b && a !== b) {
+      const key = JSON.stringify([a, b].sort());
+      weights.set(key, (weights.get(key) ?? 0) + link.noteCode * 3 + link.other);
     }
-
-    affinity.set(folder.path, weights);
   }
+
+  affinity.set(root.path, weights);
 
   return { root, folders, files, links, linkCounts, affinity, truncated: graph.truncated ?? false };
 }
@@ -156,19 +153,15 @@ export function buildFolderTree(graph: FolderOverview): FolderTree {
 export function initialOpenFolders(tree: FolderTree): Set<string> {
   const open = new Set([""]);
 
-  const visit = (folder: Folder) => {
-    for (const child of folder.folders) {
-      if (
-        child.folders.length &&
-        (child.notes + child.files > (tree.root.notes + tree.root.files) * 0.15 ||
-          child.notes > tree.root.notes * 0.2)
-      ) {
-        open.add(child.path);
-      }
+  for (const child of tree.root.folders) {
+    if (
+      child.folders.length &&
+      (child.notes + child.files > (tree.root.notes + tree.root.files) * 0.15 ||
+        child.notes > tree.root.notes * 0.2)
+    ) {
+      open.add(child.path);
     }
-  };
-
-  visit(tree.root);
+  }
 
   return open;
 }

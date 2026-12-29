@@ -1,6 +1,4 @@
-import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
-import type { PropsWithChildren } from "react";
+import { act, fireEvent, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import type {
@@ -10,6 +8,7 @@ import type {
   ViewTableRow,
 } from "../api/types";
 import { withFakeFetch } from "../test/fakeFetch";
+import { advance } from "../test/hoverPreview";
 import { renderWithQueryClient } from "../test/renderWithQueryClient";
 import type { EditCandidate } from "./ConfiguredTableCellHelpers";
 import { NodeEditableCell } from "./ConfiguredTableNodeEditor";
@@ -95,12 +94,6 @@ const linkedRow: ViewTableRow = {
   },
 };
 
-async function advancePreview(ms: number) {
-  await act(async () => {
-    await vi.advanceTimersByTimeAsync(ms);
-  });
-}
-
 describe("Configured relation previews", () => {
   const http = withFakeFetch();
 
@@ -115,23 +108,15 @@ describe("Configured relation previews", () => {
 
   it("shares hover, focus, Tab, blur, Escape, and accessibility behavior", async () => {
     http.json("GET", "/api/v1/nodes/preview", relationPreview);
-    const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
-
     const result = { ...actionItemTable(linkedRow, readOnlyAssignee), groups: [] };
 
-    function Wrapper({ children }: PropsWithChildren) {
-      return <QueryClientProvider client={client}>{children}</QueryClientProvider>;
-    }
-
-    render(<ConfiguredViewTable {...rendererProps({ execution: result })} />, {
-      wrapper: Wrapper,
-    });
+    renderWithQueryClient(<ConfiguredViewTable {...rendererProps({ execution: result })} />);
 
     const link = inSheet().getByRole("link", { name: "Alice Example" });
 
     fireEvent.mouseEnter(link);
-    await advancePreview(100);
-    await advancePreview(200);
+    await advance(100);
+    await advance(200);
 
     let card = screen.getByRole("region", { name: "Preview of Alice Example" });
     expect(link).toHaveAttribute("aria-describedby", card.id);
@@ -146,8 +131,8 @@ describe("Configured relation previews", () => {
     expect(screen.queryByRole("region", { name: "Preview of Alice Example" })).toBeNull();
 
     act(() => link.focus());
-    await advancePreview(100);
-    await advancePreview(200);
+    await advance(100);
+    await advance(200);
 
     card = screen.getByRole("region", { name: "Preview of Alice Example" });
     fireEvent.keyDown(link, { key: "Tab" });
@@ -155,7 +140,7 @@ describe("Configured relation previews", () => {
     fireEvent.keyDown(card, { key: "Tab", shiftKey: true });
     expect(link).toHaveFocus();
     fireEvent.blur(link);
-    await advancePreview(150);
+    await advance(150);
     expect(screen.queryByRole("region", { name: "Preview of Alice Example" })).toBeNull();
   });
 
@@ -163,8 +148,8 @@ describe("Configured relation previews", () => {
   async function openPreview() {
     const trigger = inSheet().getByRole("link", { name: "Alice Example" });
     act(() => trigger.focus());
-    await advancePreview(100);
-    await advancePreview(200);
+    await advance(100);
+    await advance(200);
 
     return trigger;
   }

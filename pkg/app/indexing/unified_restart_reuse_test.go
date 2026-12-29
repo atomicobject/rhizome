@@ -3,13 +3,10 @@ package indexing
 import (
 	"context"
 	"fmt"
-	"os"
-	"path/filepath"
 	"strings"
 	"testing"
 
 	"github.com/atomicobject/rhizome/internal/testkit"
-	"github.com/atomicobject/rhizome/pkg/indexingperf"
 	"github.com/atomicobject/rhizome/pkg/indexstore"
 	"github.com/atomicobject/rhizome/pkg/vault/repoconfig"
 	"github.com/stretchr/testify/require"
@@ -25,9 +22,7 @@ func TestSameBuildCatchUpReusesUnchangedEmbeddings(t *testing.T) {
 	root := t.TempDir()
 	write := func(rel, content string) {
 		t.Helper()
-		path := filepath.Join(root, filepath.FromSlash(rel))
-		require.NoError(t, os.MkdirAll(filepath.Dir(path), 0o755))
-		require.NoError(t, os.WriteFile(path, []byte(content), 0o600))
+		writeTouchParityNote(t, root, rel, content)
 	}
 	write(".rhizome/config.yml", "notes:\n  includes: [\"notes/*.md\"]\ncode:\n  enabled: true\n  goRoots: [src]\nnoteEmbeddings:\n  enabled: true\n  provider: test\n  model: test\n  dimensions: 8\ncodeEmbeddings:\n  enabled: true\n  provider: test\n  model: test\n  dimensions: 8\n")
 	write(".rhizome/ontology/schema.graphql", "type Decision @node(paths: [\"notes/decision-*.md\"]) { summary: String }\n")
@@ -41,17 +36,7 @@ func TestSameBuildCatchUpReusesUnchangedEmbeddings(t *testing.T) {
 	opts := UnifiedOptions{VaultPath: root, VaultDef: definition, NoteMetadata: testkit.NoteMetadataIndexer(t), SkipConfigPersistence: true}
 	providerTexts := func() (int64, map[string]int64) {
 		t.Helper()
-		collector := indexingperf.New()
-		require.NoError(t, runUnifiedCoreForTest(t, indexingperf.WithCollector(context.Background(), collector), opts))
-		var total int64
-		byPhase := map[string]int64{}
-		for _, counter := range collector.Snapshot().Counters {
-			if counter.Name == string(indexingperf.ProviderTexts) {
-				total += counter.Total
-				byPhase[counter.Phase] += counter.Total
-			}
-		}
-		return total, byPhase
+		return runAndCountProviderTexts(t, context.Background(), opts)
 	}
 
 	initial, _ := providerTexts()

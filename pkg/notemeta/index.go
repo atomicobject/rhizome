@@ -5,7 +5,6 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"sort"
-	"strconv"
 	"strings"
 	"time"
 
@@ -67,64 +66,22 @@ func LoadAliasMap(ctx context.Context, store *semdb.Store) (map[string][]string,
 
 func inlineRows(notePath, propertyName string, values []string) []semdb.NotePropertyValueRow {
 	propertyName = strings.ToLower(strings.TrimSpace(propertyName))
-	rows := make([]semdb.NotePropertyValueRow, 0, max(1, len(values)))
-	if len(values) == 0 {
-		return []semdb.NotePropertyValueRow{{
-			NotePath:     notePath,
-			PropertyName: strings.TrimSpace(propertyName),
-			Source:       semdb.NotePropertySourceInline,
-			ValueKind:    semdb.NotePropertyValueUnknown,
-		}}
-	}
+	rows := make([]semdb.NotePropertyValueRow, 0, len(values))
 	for idx, value := range values {
-		text, norm, kind := scalarMetadata(value)
+		info := obsidian.AnalyzePropertyValue(value)
+		text := strings.TrimSpace(value)
 		rows = append(rows, semdb.NotePropertyValueRow{
 			NotePath:     notePath,
 			PropertyName: strings.TrimSpace(propertyName),
 			Source:       semdb.NotePropertySourceInline,
 			ValueText:    text,
-			ValueNorm:    norm,
-			ValueKind:    kind,
+			ValueNorm:    NormalizePropertyValue(text),
+			ValueKind:    mapValueKind(info.ValueType),
 			IsList:       len(values) > 1,
 			ListOrdinal:  idx,
 		})
 	}
 	return rows
-}
-
-func scalarMetadata(raw any) (string, string, semdb.NotePropertyValueKind) {
-	switch current := raw.(type) {
-	case nil:
-		return "", "", semdb.NotePropertyValueUnknown
-	case bool:
-		text := strconv.FormatBool(current)
-		return text, NormalizePropertyValue(text), semdb.NotePropertyValueBool
-	case int:
-		text := strconv.Itoa(current)
-		return text, NormalizePropertyValue(text), semdb.NotePropertyValueInt
-	case int64:
-		text := strconv.FormatInt(current, 10)
-		return text, NormalizePropertyValue(text), semdb.NotePropertyValueInt
-	case float64:
-		text := strconv.FormatFloat(current, 'f', -1, 64)
-		return text, NormalizePropertyValue(text), semdb.NotePropertyValueFloat
-	case float32:
-		text := strconv.FormatFloat(float64(current), 'f', -1, 64)
-		return text, NormalizePropertyValue(text), semdb.NotePropertyValueFloat
-	case time.Time:
-		if current.Hour() != 0 || current.Minute() != 0 || current.Second() != 0 || current.Nanosecond() != 0 {
-			text := current.Format(time.RFC3339)
-			return text, NormalizePropertyValue(text), semdb.NotePropertyValueDateTime
-		}
-		text := current.Format("2006-01-02")
-		return text, NormalizePropertyValue(text), semdb.NotePropertyValueDate
-	case string:
-		info := obsidian.AnalyzePropertyValue(current)
-		text := strings.TrimSpace(current)
-		return text, NormalizePropertyValue(text), mapValueKind(info.ValueType)
-	default:
-		return "", "", semdb.NotePropertyValueUnknown
-	}
 }
 
 func mapValueKind(kind string) semdb.NotePropertyValueKind {

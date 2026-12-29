@@ -1,11 +1,6 @@
 package init
 
-import (
-	"github.com/atomicobject/rhizome/pkg/vault/repoconfig"
-	"strings"
-)
-
-// Utility functions
+import "strings"
 
 func splitList(input string) []string {
 	parts := strings.Split(input, ",")
@@ -26,20 +21,6 @@ func contains(list []string, v string) bool {
 		}
 	}
 	return false
-}
-
-// Summary functions
-
-func hasAnyCodeConfig(cfg repoconfig.LocalCodeConfig) bool {
-	return cfg.Enabled ||
-		len(cfg.Scan) > 0 ||
-		len(cfg.Ignore) > 0 ||
-		cfg.Python != nil ||
-		cfg.Go != nil ||
-		cfg.TypeScript != nil ||
-		cfg.JavaScript != nil ||
-		cfg.CSharp != nil ||
-		len(cfg.DisabledLanguages) > 0
 }
 
 func dedupePreserveOrder(values []string) []string {

@@ -36,10 +36,6 @@ function createFixture(t) {
   write(root, "pkg/app/web/openapi.yaml", "openapi: 3.0.0\n");
   write(root, "pkg/viewscript/importmap.json", "{}");
   write(root, "pkg/app/cli/init/templates/starters/demo/module/views/v.tsx", "view");
-  write(root, "scripts/licenses/generate.py", "# stub");
-  write(root, "vendor/modules.txt", "# modules");
-  write(root, "THIRD_PARTY_LICENSES.md", "# licenses");
-  write(root, "licenses/go/mod/LICENSE", "MIT");
   return root;
 }
 

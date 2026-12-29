@@ -15,7 +15,7 @@ func TestSpecDrivenSchema_ParsesCanonicalProductStoryCriteria(t *testing.T) {
 	t.Parallel()
 	root := t.TempDir()
 	installStarterOntologySchemas(t, root, templateAgenticEngineering)
-	writeTemplateNote(t, root, "docs/specs/product/search.md", `---
+	writeTestFile(t, root, "docs/specs/product/search.md", `---
 type: ProductSpec
 summary: Product search contract.
 id: SPEC-9000
@@ -106,7 +106,7 @@ func TestSpecDrivenSchema_ParsesRequirementsOnlyTechnicalSpec(t *testing.T) {
 	t.Parallel()
 	root := t.TempDir()
 	installStarterOntologySchemas(t, root, templateAgenticEngineering)
-	writeTemplateNote(t, root, "docs/specs/technical/indexing.md", `---
+	writeTestFile(t, root, "docs/specs/technical/indexing.md", `---
 type: TechnicalSpec
 summary: Technical indexing contract.
 id: SPEC-9001
@@ -152,7 +152,7 @@ func TestSpecDrivenSchema_ParsesEffortLifecycleSurface(t *testing.T) {
 	t.Parallel()
 	root := t.TempDir()
 	installStarterOntologySchemas(t, root, templateAgenticEngineering)
-	writeTemplateNote(t, root, "docs/efforts/search.md", `---
+	writeTestFile(t, root, "docs/efforts/search.md", `---
 type: EffortNote
 id: EFF-2026-06-01-12-00
 name: Search effort

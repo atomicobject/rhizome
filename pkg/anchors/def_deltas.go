@@ -125,6 +125,10 @@ func SymbolRefsFromSymbols(symbols []Symbol) []SymbolRef {
 		}
 		seen[key] = ref
 	}
+	return sortedSymbolRefs(seen)
+}
+
+func sortedSymbolRefs(seen map[string]SymbolRef) []SymbolRef {
 	refs := make([]SymbolRef, 0, len(seen))
 	for _, ref := range seen {
 		refs = append(refs, ref)
@@ -162,20 +166,7 @@ func SymbolRefsFromFQNs(fqns []string, lang Lang) []SymbolRef {
 	if len(seen) == 0 {
 		return nil
 	}
-	refs := make([]SymbolRef, 0, len(seen))
-	for _, ref := range seen {
-		refs = append(refs, ref)
-	}
-	sort.Slice(refs, func(i, j int) bool {
-		if refs[i].Lang != refs[j].Lang {
-			return refs[i].Lang < refs[j].Lang
-		}
-		if refs[i].Pkg != refs[j].Pkg {
-			return refs[i].Pkg < refs[j].Pkg
-		}
-		return refs[i].Name < refs[j].Name
-	})
-	return refs
+	return sortedSymbolRefs(seen)
 }
 
 func splitDefinitionFQN(fqn string, lang Lang) (pkg, name string, member bool) {
@@ -188,7 +179,7 @@ func splitDefinitionFQN(fqn string, lang Lang) (pkg, name string, member bool) {
 			return fqn[:sep], fqn[sep+1:], false
 		}
 	}
-	pkg, name = splitFQN(fqn)
+	pkg, name = SplitFQN(fqn)
 	return pkg, name, false
 }
 

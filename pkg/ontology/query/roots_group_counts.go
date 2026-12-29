@@ -8,6 +8,7 @@ import (
 	"strconv"
 	"time"
 
+	"github.com/atomicobject/rhizome/pkg/ontology/noderead"
 	ontoschema "github.com/atomicobject/rhizome/pkg/ontology/schema"
 	semdb "github.com/atomicobject/rhizome/pkg/store"
 	"github.com/vektah/gqlparser/v2/ast"
@@ -282,7 +283,7 @@ func (e *executor) groupKeySource(typeName string, fields map[string]*ontoschema
 		}
 	case field.Kind == ontoschema.FieldKindNeighbor && field.Scope != ontoschema.NeighborScopeSubtree && noteRoot:
 		provenance := make([]string, 0, 2)
-		for name := range directionProvenance(field.Direction) {
+		for name := range noderead.NeighborDirectionProvenance(field.Direction) {
 			provenance = append(provenance, name)
 		}
 		slices.Sort(provenance)

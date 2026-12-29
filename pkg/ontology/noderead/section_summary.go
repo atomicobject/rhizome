@@ -32,19 +32,7 @@ func (s *Scope) hydrateCatalogFieldsForMask(ctx context.Context, records []NodeR
 		st := states[i]
 		noteType := s.service.Schema.Types[record.TypeName]
 		if noteType == nil {
-			if mask.needTitleRole || mask.allCatalog {
-				st.titleRoleLoaded = true
-			}
-			if mask.allCatalog {
-				st.allCatalogLoaded = true
-			} else if len(mask.catalogFields) > 0 {
-				if st.catalogLoaded == nil {
-					st.catalogLoaded = map[string]bool{}
-				}
-				for _, name := range mask.catalogFields {
-					st.catalogLoaded[name] = true
-				}
-			}
+			st.markCatalogLoaded(mask)
 			continue
 		}
 
@@ -91,19 +79,7 @@ func (s *Scope) hydrateCatalogFieldsForMask(ctx context.Context, records []NodeR
 			fieldsByPath[record.Path] = names
 		} else {
 			// Nothing to fetch from SQL for this record; mark requested bits loaded.
-			if mask.needTitleRole || mask.allCatalog {
-				st.titleRoleLoaded = true
-			}
-			if mask.allCatalog {
-				st.allCatalogLoaded = true
-			} else if len(mask.catalogFields) > 0 {
-				if st.catalogLoaded == nil {
-					st.catalogLoaded = map[string]bool{}
-				}
-				for _, name := range mask.catalogFields {
-					st.catalogLoaded[name] = true
-				}
-			}
+			st.markCatalogLoaded(mask)
 		}
 	}
 	if len(selected) == 0 || len(wantedUnion) == 0 {
@@ -116,7 +92,7 @@ func (s *Scope) hydrateCatalogFieldsForMask(ctx context.Context, records []NodeR
 	}
 	sort.Strings(fieldNames)
 
-	indexed, err := s.indexedRecordFieldValues(ctx, selected, fieldNames)
+	indexed, err := s.IndexedRecordFieldValuesForFields(ctx, selected, fieldNames)
 	if err != nil {
 		return err
 	}
@@ -155,20 +131,24 @@ func (s *Scope) hydrateCatalogFieldsForMask(ctx context.Context, records []NodeR
 			}
 		}
 		st := states[i]
-		if mask.needTitleRole || mask.allCatalog {
-			st.titleRoleLoaded = true
-		}
-		if mask.allCatalog {
-			st.allCatalogLoaded = true
-			st.catalogLoaded = nil
-		} else if len(mask.catalogFields) > 0 {
-			if st.catalogLoaded == nil {
-				st.catalogLoaded = map[string]bool{}
-			}
-			for _, name := range mask.catalogFields {
-				st.catalogLoaded[name] = true
-			}
-		}
+		st.markCatalogLoaded(mask)
 	}
 	return nil
+}
+
+func (st *noteHydrateState) markCatalogLoaded(mask noteHydrateMask) {
+	if mask.needTitleRole || mask.allCatalog {
+		st.titleRoleLoaded = true
+	}
+	if mask.allCatalog {
+		st.allCatalogLoaded = true
+		st.catalogLoaded = nil
+	} else if len(mask.catalogFields) > 0 {
+		if st.catalogLoaded == nil {
+			st.catalogLoaded = map[string]bool{}
+		}
+		for _, name := range mask.catalogFields {
+			st.catalogLoaded[name] = true
+		}
+	}
 }

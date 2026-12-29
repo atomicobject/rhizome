@@ -30,7 +30,6 @@ type unifiedPostIndexOptions struct {
 	VaultPath        string
 	Vacuum           bool
 	CurrentScopeHash string
-	CodeEmbExplicit  bool
 	// SkipConfigPersistence mirrors UnifiedOptions.SkipConfigPersistence.
 	SkipConfigPersistence bool
 	// SkipMaintenance skips VACUUM/ANALYZE/PRAGMA optimize/integrity/checkpoint
@@ -48,7 +47,6 @@ func runUnifiedPostIndex(
 	progress *integratedProgress,
 	intelStore *semdb.Store,
 	writeQueue *indexwriter.Writer,
-	semanticResources *unifiedSemanticResources,
 	codeCfg codeanchor.Config,
 	embCfg embeddings.Config,
 	codeEmbCfg embeddings.Config,
@@ -84,7 +82,7 @@ func runUnifiedPostIndex(
 	progress.AdvanceTo("Saving index state", graphEnd)
 	if !opts.SkipConfigPersistence {
 		if codeEmbCfg.Enabled {
-			if err := persistCodeEmbeddingsConfig(opts.VaultPath, codeEmbCfg, opts.CodeEmbExplicit); err != nil {
+			if err := repoconfig.SaveCodeEmbeddingsConfig(opts.VaultPath, codeEmbCfg); err != nil {
 				return err
 			}
 		}

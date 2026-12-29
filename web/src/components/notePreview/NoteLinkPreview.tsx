@@ -65,11 +65,7 @@ function onNavigation() {
   for (const dismiss of Array.from(navigationDismissers)) dismiss();
 }
 
-function handleNavigationEngagement(engaged: boolean, close: () => void) {
-  setNavigationDismiss(close, engaged);
-}
-
-function setNavigationDismiss(dismiss: () => void, active: boolean) {
+function setNavigationDismiss(active: boolean, dismiss: () => void) {
   if (active) navigationDismissers.add(dismiss);
   else navigationDismissers.delete(dismiss);
 
@@ -402,7 +398,7 @@ export function useNotePreviewTrigger<T extends HTMLElement>({
   placement = "auto",
   placementBoundary,
 }: TriggerOptions<T>) {
-  const intent = useHoverIntent(handleNavigationEngagement);
+  const intent = useHoverIntent(setNavigationDismiss);
   const parent = useContext(ParentPreviewContext);
   const [anchor, setAnchor] = useState<Anchor | null>(null);
   const reactId = useId();

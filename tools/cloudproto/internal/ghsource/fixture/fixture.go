@@ -34,12 +34,10 @@ type Fixture struct {
 
 	mu                    sync.Mutex
 	currentOwnerID        int64
-	installationDeleted   bool
 	installationSuspended bool
 	installationContents  string
 	hasInstContents       bool
 	installationRepos     map[int64]bool
-	repoDeleted           bool
 	repoDisabled          bool
 
 	originDir             string
@@ -78,29 +76,11 @@ func NewWithOptions(binding hosted.Binding, bareOrigin string, opts Options) (*F
 	if err := ghsource.ValidateBinding(binding); err != nil {
 		return nil, fmt.Errorf("invalid binding: %w", err)
 	}
-	appID := opts.AppID
-	if appID == 0 {
-		appID = 1001
-	}
-	ownerLogin := opts.OwnerLogin
-	if ownerLogin == "" {
-		ownerLogin = "acme"
-	}
-	repoName := opts.RepoName
-	if repoName == "" {
-		repoName = "vault"
-	}
-	rateLimit := opts.RateLimit
-	if rateLimit == 0 {
-		rateLimit = 5000
-	}
+	const appID = 1001
+	const rateLimit = 5000
 	clock := opts.Clock
 	if clock == nil {
 		clock = time.Now
-	}
-	followOrigin := true
-	if opts.FollowOrigin != nil {
-		followOrigin = *opts.FollowOrigin
 	}
 
 	privKey, err := rsa.GenerateKey(rand.Reader, 2048)
@@ -121,10 +101,10 @@ func NewWithOptions(binding hosted.Binding, bareOrigin string, opts Options) (*F
 	f := &Fixture{
 		binding:               binding,
 		appID:                 appID,
-		ownerLogin:            ownerLogin,
-		repoName:              repoName,
+		ownerLogin:            "acme",
+		repoName:              "vault",
 		clock:                 clock,
-		gitBin:                resolveGitBin(opts.GitBin),
+		gitBin:                resolveGitBin(),
 		rsaPub:                &privKey.PublicKey,
 		appCreds:              appCreds,
 		gitHomeDir:            gitHome,
@@ -132,7 +112,7 @@ func NewWithOptions(binding hosted.Binding, bareOrigin string, opts Options) (*F
 		installationContents:  "read",
 		hasInstContents:       true,
 		installationRepos:     map[int64]bool{binding.RepoID: true},
-		followOrigin:          followOrigin,
+		followOrigin:          true,
 		knownCommits:          make(map[string]bool),
 		users:                 make(map[string]*fixtureUser),
 		usersByToken:          make(map[string]*fixtureUser),
@@ -144,17 +124,12 @@ func NewWithOptions(binding hosted.Binding, bareOrigin string, opts Options) (*F
 	}
 
 	if bareOrigin != "" {
-		if err := f.AttachOrigin(bareOrigin, followOrigin); err != nil {
+		if err := f.AttachOrigin(bareOrigin, f.followOrigin); err != nil {
 			_ = os.RemoveAll(gitHome)
 			return nil, err
 		}
 	}
-	if opts.Head != "" {
-		if err := f.SetHead(opts.Head, true); err != nil {
-			_ = os.RemoveAll(gitHome)
-			return nil, err
-		}
-	} else if f.originDir == "" {
+	if f.originDir == "" {
 		sum := sha1.Sum([]byte(fmt.Sprintf("init:%d:%d:%d:%s",
 			binding.InstallationID, binding.OwnerID, binding.RepoID, binding.Branch)))
 		initial := hex.EncodeToString(sum[:])
@@ -228,7 +203,6 @@ func (f *Fixture) AddUser(subject string, id int64) {
 		contentsPermission: "read",
 		hasContentsPerm:    true,
 		inInstallation:     true,
-		appID:              f.appID,
 		login:              fmt.Sprintf("user-%d", id),
 	}
 	f.mu.Lock()
@@ -307,9 +281,7 @@ func (f *Fixture) MintedInstallationTokens() []string {
 
 func randomHex(nBytes int) string {
 	buf := make([]byte, nBytes)
-	if _, err := rand.Read(buf); err != nil {
-		panic(err)
-	}
+	rand.Read(buf)
 	return hex.EncodeToString(buf)
 }
 

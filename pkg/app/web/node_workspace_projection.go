@@ -146,9 +146,6 @@ func nodeRefFromRequest(values url.Values) (ontology.NodeRef, error) {
 	if err != nil {
 		return ontology.NodeRef{}, err
 	}
-	if ref.IsZero() {
-		return ref, nil
-	}
 	ref.NodeID = strings.TrimSpace(values.Get("nodeId"))
 	ref.Structural = strings.TrimSpace(values.Get("structural"))
 	if kind := strings.TrimSpace(values.Get("kind")); kind != "" {
@@ -157,38 +154,16 @@ func nodeRefFromRequest(values url.Values) (ontology.NodeRef, error) {
 	return ref, nil
 }
 
-func (s *Server) buildNodeRenderedResponse(ctx context.Context, projection *ontology.NodeProjection, requestedRef string, resolvedType string, haveRenderedNote bool, renderedNote RenderedFileResponse, section *RenderedSection) *RenderedFileResponse {
-	if projection == nil {
-		return nil
-	}
+func (s *Server) buildNodeRenderedResponse(ctx context.Context, projection *ontology.NodeProjection, requestedRef string, resolvedType string, renderedNote RenderedFileResponse, section *RenderedSection) *RenderedFileResponse {
 	notePath := projection.Ref.NotePath
 	switch projection.Ref.Kind {
 	case ontology.NodeKindNote:
-		if haveRenderedNote {
-			full := renderedNote
-			full.Path = requestedRef
-			if strings.TrimSpace(full.ResolvedType) == "" {
-				full.ResolvedType = resolvedType
-			}
-			return &full
+		full := renderedNote
+		full.Path = requestedRef
+		if strings.TrimSpace(full.ResolvedType) == "" {
+			full.ResolvedType = resolvedType
 		}
-		full, err := s.readRenderedNote(ctx, notePath)
-		if err == nil {
-			full.Path = requestedRef
-			if strings.TrimSpace(full.ResolvedType) == "" {
-				full.ResolvedType = resolvedType
-			}
-			return &full
-		}
-		return &RenderedFileResponse{
-			Path:         requestedRef,
-			Title:        firstNonEmptyString(ontologyProjectionTitle(projection), notePath),
-			ResolvedType: resolvedType,
-			Content:      projection.Snapshot.Content,
-			Rendered:     projection.Snapshot.Content,
-			Links:        s.resolveMarkdownLinksCompat(notePath, projection.Snapshot.Content),
-			Embeds:       s.renderedEmbeds(ctx, notePath, projection.Snapshot.Content),
-		}
+		return &full
 	default:
 		markdown := projectionMarkdown(projection)
 		rendered := &RenderedFileResponse{
@@ -201,8 +176,8 @@ func (s *Server) buildNodeRenderedResponse(ctx context.Context, projection *onto
 			Embeds:       s.renderedEmbeds(ctx, notePath, markdown),
 		}
 		if section != nil {
-			rendered.Title = firstNonEmptyString(section.Title, rendered.Title)
-			rendered.ResolvedType = firstNonEmptyString(section.TypeName, rendered.ResolvedType)
+			rendered.Title = firstNonEmpty(section.Title, rendered.Title)
+			rendered.ResolvedType = firstNonEmpty(section.TypeName, rendered.ResolvedType)
 			rendered.Sections = []RenderedSection{*section}
 		}
 		return rendered
@@ -244,15 +219,6 @@ func applyWorkspaceAssessmentStatus(resp *NodeWorkspaceResponse, assessment *ont
 		}
 		resp.Collections[idx].Status.HasWarnings = issueCount > 0
 	}
-}
-
-func firstNonEmptyString(values ...string) string {
-	for _, value := range values {
-		if strings.TrimSpace(value) != "" {
-			return value
-		}
-	}
-	return ""
 }
 
 func assessmentIssueCount(assessment *ontology.NoteAssessment) int {

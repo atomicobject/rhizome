@@ -170,7 +170,7 @@ func setAssessmentRow(row *semdb.OntologyNoteAssessmentRow, assessment NoteAsses
 	row.TypeAmbiguous = flags.TypeAmbiguous
 }
 
-func decodeAssessment(raw string) (*NoteAssessment, error) {
+func AssessmentFromJSON(raw string) (*NoteAssessment, error) {
 	if strings.TrimSpace(raw) == "" {
 		return nil, nil
 	}
@@ -179,10 +179,6 @@ func decodeAssessment(raw string) (*NoteAssessment, error) {
 		return nil, err
 	}
 	return &assessment, nil
-}
-
-func AssessmentFromJSON(raw string) (*NoteAssessment, error) {
-	return decodeAssessment(raw)
 }
 
 func assessmentRowConsistent(row semdb.OntologyNoteAssessmentRow, assessment *NoteAssessment) bool {

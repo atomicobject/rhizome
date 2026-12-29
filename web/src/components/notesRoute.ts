@@ -19,6 +19,10 @@ export { normalizeNotePath } from "../lib/content";
 
 export const NOTES_ROOT_PATH = "/notes";
 
+export function isNotesPath(pathname: string): boolean {
+  return pathname === NOTES_ROOT_PATH || pathname.startsWith(`${NOTES_ROOT_PATH}/`);
+}
+
 const NOTES_ISSUES_SLUG = "issues";
 
 const NOTES_MODIFIED_SLUG = "modified";

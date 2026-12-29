@@ -90,7 +90,7 @@ func (s *Service) resolveHarness(ctx context.Context, def Definition) (harness.K
 // worktree run's directory is made later, so it is "".
 func (s *Service) sessionDir(def Definition) string {
 	if def.Land == taskdef.LandInPlace {
-		return s.hostCheckout()
+		return s.taskCheckout()
 	}
 	return ""
 }

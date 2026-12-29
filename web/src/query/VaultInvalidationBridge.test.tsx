@@ -6,7 +6,7 @@ import {
   type QueryKey,
 } from "@tanstack/react-query";
 import { act, render, waitFor } from "@testing-library/react";
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 
 import { queryKeys } from "../api/queryKeys";
 import { takeBatch } from "../diagnostics/clientMetrics";
@@ -15,20 +15,16 @@ import { getIndexProgress } from "./indexProgress";
 import { VaultInvalidationBridge } from "./VaultInvalidationBridge";
 import { subscribeVaultEvents, type VaultEvent } from "./vaultEvents";
 
-import { FakeEventSource } from "../test/fakeEventSource";
+import { FakeEventSource, withFakeEventSource } from "../test/fakeEventSource";
 import { withOtherPage } from "../test/otherPage";
 
 const page = withOtherPage();
 
-describe("VaultInvalidationBridge", () => {
-  beforeEach(() => {
-    FakeEventSource.instances.length = 0;
-    vi.stubGlobal("EventSource", FakeEventSource);
-  });
+withFakeEventSource();
 
+describe("VaultInvalidationBridge", () => {
   afterEach(() => {
     vi.useRealTimers();
-    vi.unstubAllGlobals();
   });
 
   const globalGraphKey = queryKeys.graph.global({ notesOnly: true });
@@ -338,8 +334,6 @@ describe("VaultInvalidationBridge", () => {
 });
 
 it("reads a view again when the index publishes during its first read", async () => {
-  FakeEventSource.instances.length = 0;
-  vi.stubGlobal("EventSource", FakeEventSource);
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   const answers: ((rows: string) => void)[] = [];
 
@@ -371,18 +365,10 @@ it("reads a view again when the index publishes during its first read", async ()
   } finally {
     view.unmount();
     client.clear();
-    vi.unstubAllGlobals();
   }
 });
 
 describe("validation snapshot pagination", () => {
-  beforeEach(() => {
-    FakeEventSource.instances.length = 0;
-    vi.stubGlobal("EventSource", FakeEventSource);
-  });
-
-  afterEach(() => vi.unstubAllGlobals());
-
   it.each(["index.changed", "validate.changed", "validation.invalidated"])(
     "keeps a clicked page in flight through %s while refreshing the envelope",
     async (event) => {

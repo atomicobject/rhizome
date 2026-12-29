@@ -65,15 +65,6 @@ func collectPrefetchedResolveResult(unique []string, result noderead.ResolveResu
 	return targets, noteViews
 }
 
-func (e *executor) resolveNodeRefTarget(ctx context.Context, target string) (ontology.NodeRef, bool, error) {
-	ref, _, ok, err := e.resolveNodeRefTargetCandidates(ctx, target)
-	return ref, ok, err
-}
-
-func (e *executor) resolveNodeRefTargetCandidates(ctx context.Context, target string) (ontology.NodeRef, []ontology.NodeRef, bool, error) {
-	return e.resolveNodeRefTargetCandidatesWithFields(ctx, target, nil)
-}
-
 func (e *executor) resolveNodeRefTargetCandidatesWithFields(ctx context.Context, target string, noteFields *noderead.NoteHydrateFields) (ontology.NodeRef, []ontology.NodeRef, bool, error) {
 	target = strings.TrimSpace(target)
 	if target == "" || e.loaders == nil || e.loaders.scope == nil {

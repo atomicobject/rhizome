@@ -15,7 +15,6 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
-	"runtime"
 	"strconv"
 	"strings"
 	"sync"
@@ -30,49 +29,17 @@ import (
 
 const ownerReason = "Managed by Model tool. Change it in Model tool."
 
-var (
-	binaryOnce sync.Once
-	binaryPath string
-	binaryDir  string
-	binaryErr  error
-	// servePort lets one parallel test at a time claim a port in the shared
-	// 7880-7899 range, from its probe until its runtime answers there.
-	servePort sync.Mutex
-)
+// servePort lets one parallel test at a time claim a port in the shared
+// 7880-7899 range, from its probe until its runtime answers there.
+var servePort sync.Mutex
 
 func TestMain(m *testing.M) {
-	code := m.Run()
-	if binaryDir != "" {
-		_ = os.RemoveAll(binaryDir)
-	}
-	os.Exit(code)
+	os.Exit(fixture.RunWithRzmBinary(m))
 }
 
 func rzmBinary(t *testing.T) string {
 	t.Helper()
-	binaryOnce.Do(func() {
-		if prebuilt, ok := fixture.PrebuiltBinary(); ok {
-			binaryPath = prebuilt
-			return
-		}
-		dir, err := os.MkdirTemp("", "rzm-aokb-integration-")
-		if err != nil {
-			binaryErr = err
-			return
-		}
-		binaryDir = dir
-		binaryPath = filepath.Join(dir, "rzm")
-		if runtime.GOOS == "windows" {
-			binaryPath += ".exe"
-		}
-		build := exec.Command("go", "build", "-mod=vendor", "-tags", "fts5", "-o", binaryPath, ".")
-		build.Dir = fixture.RepoRoot(t)
-		if output, err := build.CombinedOutput(); err != nil {
-			binaryErr = fmt.Errorf("go build: %w: %s", err, output)
-		}
-	})
-	require.NoError(t, binaryErr)
-	return binaryPath
+	return fixture.RzmBinary(t)
 }
 
 type aoKB struct {

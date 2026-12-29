@@ -120,15 +120,19 @@ else:
             self.probes += 1
             health = {key: manifest[key] for key in
                       ("vaultPath", "pid", "runId", "ready", "mode", "version", "buildId")}
-            if on_first_probe and self.probes == 1:
-                on_first_probe()
-                manifest["ready"] = True
-            if transition and self.probes == 1:
-                manifest.update(runId="0123456789abcdef", version=VERSION,
-                                buildId=self.expected_build)
-                next_manifest = manifest_path.with_suffix(".next")
-                write_json(next_manifest, manifest)
-                next_manifest.replace(manifest_path)
+            if self.probes == 1:
+                updates = {}
+                if on_first_probe:
+                    updates.update(on_first_probe() or {})
+                    manifest["ready"] = True
+                if transition:
+                    updates.update(runId="0123456789abcdef", version=VERSION,
+                                   buildId=self.expected_build)
+                if updates:
+                    manifest.update(updates)
+                    next_manifest = manifest_path.with_suffix(".next")
+                    write_json(next_manifest, manifest)
+                    next_manifest.replace(manifest_path)
             if wrong_identity:
                 health["runId"] = "different-runtime"
             return health
@@ -358,58 +362,21 @@ else:
         root = self.root / "late installation"
         digest = hashlib.sha256(self.executable.read_bytes()).hexdigest()
         image = root / "images" / digest / "rzm"
-        manifest_path = self.rhizome / "runtime.json"
-        probes = 0
-        expected_holder = []
 
-        def response():
-            nonlocal probes
-            probes += 1
-            manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
-            health = {
-                key: manifest[key]
-                for key in ("vaultPath", "pid", "runId", "ready", "mode", "version", "buildId")
-            }
-            if probes == 1:
-                image.parent.mkdir(parents=True, exist_ok=True)
-                image.write_bytes(self.executable.read_bytes())
-                image.chmod(0o700)
-                os.utime(image, ns=(1_800_000_000_987_654_321,) * 2)
-                expected = build_id(VERSION, image)
-                expected_holder.append(expected)
-                manifest.update(buildId=expected, executable=str(image), runId="0123456789abcdef")
-                next_manifest = manifest_path.with_suffix(".next")
-                write_json(next_manifest, manifest)
-                next_manifest.replace(manifest_path)
-            return health
+        def publish_image():
+            image.parent.mkdir(parents=True, exist_ok=True)
+            image.write_bytes(self.executable.read_bytes())
+            image.chmod(0o700)
+            os.utime(image, ns=(1_800_000_000_987_654_321,) * 2)
+            return {"buildId": build_id(VERSION, image), "executable": str(image),
+                    "runId": "0123456789abcdef"}
 
-        server = LoopbackServer(("127.0.0.1", 0), RuntimeServer)
-        self.addCleanup(server.server_close)
-        server.response = response
-        thread = threading.Thread(
-            target=server.serve_forever, kwargs={"poll_interval": 0.01}, daemon=True
-        )
-        thread.start()
-        self.addCleanup(thread.join)
-        self.addCleanup(server.shutdown)
-        write_json(
-            manifest_path,
-            {
-                "httpPort": server.server_port,
-                "vaultPath": str(self.vault),
-                "pid": os.getpid(),
-                "runId": "abcdef1234567890",
-                "ready": True,
-                "mode": "headless",
-                "version": VERSION,
-                "buildId": STALE_BUILD,
-                "executable": str(self.executable),
-            },
-        )
+        self.runtime(build=STALE_BUILD, on_first_probe=publish_image)
         result, output = self.verify(seconds="2", APP_OS="Linux", APP_INSTALLATION_ROOT=str(root))
         self.assertEqual(result, 0, output)
-        self.assertGreaterEqual(probes, 2)
-        self.assertIn(f"OK: {self.vault} serving {VERSION} ({expected_holder[0]})", output)
+        self.assertGreaterEqual(self.probes, 2)
+        expected = build_id(VERSION, image)
+        self.assertIn(f"OK: {self.vault} serving {VERSION} ({expected})", output)
 
     def test_linux_app_override_keeps_its_file_when_the_image_appears_later(self):
         self.session(self.window)

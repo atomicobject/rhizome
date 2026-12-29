@@ -74,7 +74,7 @@ func (e *executor) rootNoteFromArgs(ctx context.Context, args map[string]any) (*
 		return nil, fmt.Errorf("note(...) requires path or ref")
 	}
 	if rawPath := strings.TrimSpace(stringValue(args["path"])); rawPath != "" {
-		if ref, ok, err := e.resolveNodeRefTarget(ctx, rawPath); err != nil {
+		if ref, _, ok, err := e.resolveNodeRefTargetCandidatesWithFields(ctx, rawPath, nil); err != nil {
 			return nil, err
 		} else if ok {
 			if ref.Kind != "" && ref.Kind != ontology.NodeKindNote {
@@ -102,10 +102,6 @@ func (e *executor) rootNoteFromArgs(ctx context.Context, args map[string]any) (*
 		return nil, fmt.Errorf("note(ref:) requires a NOTE ref")
 	}
 	return e.rootNote(ctx, ref.NotePath)
-}
-
-func (e *executor) rootNode(ctx context.Context, input string) (*resolvedNode, error) {
-	return e.rootNodeWithFields(ctx, input, nil)
 }
 
 func (e *executor) rootNodeWithFields(ctx context.Context, input string, fields *noderead.NoteHydrateFields) (*resolvedNode, error) {
@@ -197,7 +193,7 @@ func (e *executor) resolveNodeRefString(ctx context.Context, input string) (onto
 	if ref, ok := explicitNodePathRefFromString(input); ok {
 		return ref, nil, nil
 	}
-	if ref, candidates, ok, err := e.resolveNodeRefTargetCandidates(ctx, input); err != nil || ok || len(candidates) > 1 {
+	if ref, candidates, ok, err := e.resolveNodeRefTargetCandidatesWithFields(ctx, input, nil); err != nil || ok || len(candidates) > 1 {
 		return ref, candidates, err
 	}
 	return nodeRefFromString(input), nil, nil

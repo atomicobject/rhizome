@@ -20,7 +20,6 @@ func TestResolveTemplateSetExpandsRequiresAndDefaultAddons(t *testing.T) {
 	resolved, err := resolveTemplateSet([]string{templateAgenticEngineering}, repoconfig.WorkflowTemplateAddons{}, registry)
 	require.NoError(t, err)
 	require.Equal(t, []string{templateCore, templateAgenticEngineering, templateActionItems}, resolved.Effective)
-	require.Equal(t, []string{templateAgenticEngineering}, resolved.Explicit)
 	require.Equal(t, templateCauseExplicit, resolved.Causes[templateAgenticEngineering])
 	require.Equal(t, templateCauseRequired, resolved.Causes[templateCore])
 	require.Equal(t, templateCauseDefaultAddon, resolved.Causes[templateActionItems])
@@ -52,7 +51,6 @@ func TestResolveTemplateSetExplicitSpecDrivenAndComplexDomainDedupes(t *testing.
 
 	resolved, err := resolveTemplateSet([]string{templateAgenticEngineering, templateComplexDomain}, repoconfig.WorkflowTemplateAddons{}, registry)
 	require.NoError(t, err)
-	require.Equal(t, []string{templateAgenticEngineering, templateComplexDomain}, resolved.Explicit)
 	require.Equal(t, []string{templateCore, templateAgenticEngineering, templateComplexDomain}, resolved.Effective)
 	require.Equal(t, templateCauseExplicit, resolved.Causes[templateAgenticEngineering])
 	require.Equal(t, templateCauseExplicit, resolved.Causes[templateComplexDomain])

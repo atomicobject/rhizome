@@ -1,6 +1,7 @@
 package cmd
 
 import (
+	"cmp"
 	"fmt"
 	actions "github.com/atomicobject/rhizome/pkg/app/operations"
 	"sort"
@@ -83,29 +84,9 @@ func printTopNodes(cmd *cobra.Command, analysis *vaultgraph.GraphAnalysis, limit
 		return
 	}
 
-	type nodeRank struct {
-		path      string
-		title     string
-		hub       float64
-		authority float64
-		inbound   int
-		outbound  int
-		community string
-		tags      []string
-	}
-
-	var nodes []nodeRank
+	nodes := make([]vaultgraph.GraphNode, 0, len(analysis.Nodes))
 	for _, n := range analysis.Nodes {
-		nodes = append(nodes, nodeRank{
-			path:      n.Path,
-			title:     n.Title,
-			hub:       n.Hub,
-			authority: n.Authority,
-			inbound:   n.Inbound,
-			outbound:  n.Outbound,
-			community: n.Community,
-			tags:      n.Tags,
-		})
+		nodes = append(nodes, n)
 	}
 
 	max := limit
@@ -116,82 +97,49 @@ func printTopNodes(cmd *cobra.Command, analysis *vaultgraph.GraphAnalysis, limit
 		max = len(nodes)
 	}
 
-	// Top by Authority (cornerstone concepts)
-	topAuthority := append([]nodeRank{}, nodes...)
-	sort.Slice(topAuthority, func(i, j int) bool {
-		if topAuthority[i].authority == topAuthority[j].authority {
-			return topAuthority[i].path < topAuthority[j].path
+	printTop := func(heading string, compare func(a, b *vaultgraph.GraphNode) int, details func(vaultgraph.GraphNode) string) {
+		sort.Slice(nodes, func(i, j int) bool {
+			if order := compare(&nodes[i], &nodes[j]); order != 0 {
+				return order > 0
+			}
+			return nodes[i].Path < nodes[j].Path
+		})
+		fmt.Fprintf(cmd.OutOrStdout(), "Top %d by %s:\n", max, heading)
+		for i := 0; i < max; i++ {
+			fmt.Fprintf(cmd.OutOrStdout(), "  %d) %s %s\n", i+1, nodes[i].Path, details(nodes[i]))
 		}
-		return topAuthority[i].authority > topAuthority[j].authority
-	})
-	fmt.Fprintf(cmd.OutOrStdout(), "Top %d by authority (cornerstone concepts):\n", max)
-	for i := 0; i < max; i++ {
-		n := topAuthority[i]
-		tagStr := ""
-		if len(n.tags) > 0 {
-			tagStr = fmt.Sprintf(" tags:%s", strings.Join(n.tags, ","))
+		if !showAll && len(nodes) > max {
+			fmt.Fprintf(cmd.OutOrStdout(), "  ... (%d more)\n", len(nodes)-max)
 		}
-		fmt.Fprintf(cmd.OutOrStdout(), "  %d) %s auth=%.4f hub=%.4f in=%d out=%d community=%s%s\n", i+1, n.path, n.authority, n.hub, n.inbound, n.outbound, n.community, tagStr)
 	}
-	if !showAll && len(topAuthority) > max {
-		fmt.Fprintf(cmd.OutOrStdout(), "  ... (%d more)\n", len(topAuthority)-max)
+	tagSuffix := func(n vaultgraph.GraphNode) string {
+		if len(n.Tags) == 0 {
+			return ""
+		}
+		return " tags:" + strings.Join(n.Tags, ",")
 	}
-	fmt.Fprintln(cmd.OutOrStdout())
 
-	// Top by Hub (index/MOC notes)
-	topHub := append([]nodeRank{}, nodes...)
-	sort.Slice(topHub, func(i, j int) bool {
-		if topHub[i].hub == topHub[j].hub {
-			return topHub[i].path < topHub[j].path
-		}
-		return topHub[i].hub > topHub[j].hub
-	})
-	fmt.Fprintf(cmd.OutOrStdout(), "Top %d by hub (index/MOC notes):\n", max)
-	for i := 0; i < max; i++ {
-		n := topHub[i]
-		tagStr := ""
-		if len(n.tags) > 0 {
-			tagStr = fmt.Sprintf(" tags:%s", strings.Join(n.tags, ","))
-		}
-		fmt.Fprintf(cmd.OutOrStdout(), "  %d) %s hub=%.4f auth=%.4f in=%d out=%d community=%s%s\n", i+1, n.path, n.hub, n.authority, n.inbound, n.outbound, n.community, tagStr)
-	}
-	if !showAll && len(topHub) > max {
-		fmt.Fprintf(cmd.OutOrStdout(), "  ... (%d more)\n", len(topHub)-max)
-	}
+	printTop("authority (cornerstone concepts)",
+		func(a, b *vaultgraph.GraphNode) int { return cmp.Compare(a.Authority, b.Authority) },
+		func(n vaultgraph.GraphNode) string {
+			return fmt.Sprintf("auth=%.4f hub=%.4f in=%d out=%d community=%s%s", n.Authority, n.Hub, n.Inbound, n.Outbound, n.Community, tagSuffix(n))
+		})
 	fmt.Fprintln(cmd.OutOrStdout())
-
-	// Top by inbound links
-	topInbound := append([]nodeRank{}, nodes...)
-	sort.Slice(topInbound, func(i, j int) bool {
-		if topInbound[i].inbound == topInbound[j].inbound {
-			return topInbound[i].path < topInbound[j].path
-		}
-		return topInbound[i].inbound > topInbound[j].inbound
-	})
-	fmt.Fprintf(cmd.OutOrStdout(), "Top %d by inbound links:\n", max)
-	for i := 0; i < max; i++ {
-		n := topInbound[i]
-		fmt.Fprintf(cmd.OutOrStdout(), "  %d) %s in=%d out=%d auth=%.4f hub=%.4f community=%s\n", i+1, n.path, n.inbound, n.outbound, n.authority, n.hub, n.community)
-	}
-	if !showAll && len(topInbound) > max {
-		fmt.Fprintf(cmd.OutOrStdout(), "  ... (%d more)\n", len(topInbound)-max)
-	}
+	printTop("hub (index/MOC notes)",
+		func(a, b *vaultgraph.GraphNode) int { return cmp.Compare(a.Hub, b.Hub) },
+		func(n vaultgraph.GraphNode) string {
+			return fmt.Sprintf("hub=%.4f auth=%.4f in=%d out=%d community=%s%s", n.Hub, n.Authority, n.Inbound, n.Outbound, n.Community, tagSuffix(n))
+		})
 	fmt.Fprintln(cmd.OutOrStdout())
-
-	// Top by outbound links
-	topOutbound := append([]nodeRank{}, nodes...)
-	sort.Slice(topOutbound, func(i, j int) bool {
-		if topOutbound[i].outbound == topOutbound[j].outbound {
-			return topOutbound[i].path < topOutbound[j].path
-		}
-		return topOutbound[i].outbound > topOutbound[j].outbound
-	})
-	fmt.Fprintf(cmd.OutOrStdout(), "Top %d by outbound links:\n", max)
-	for i := 0; i < max; i++ {
-		n := topOutbound[i]
-		fmt.Fprintf(cmd.OutOrStdout(), "  %d) %s out=%d in=%d auth=%.4f hub=%.4f community=%s\n", i+1, n.path, n.outbound, n.inbound, n.authority, n.hub, n.community)
-	}
-	if !showAll && len(topOutbound) > max {
-		fmt.Fprintf(cmd.OutOrStdout(), "  ... (%d more)\n", len(topOutbound)-max)
-	}
+	printTop("inbound links",
+		func(a, b *vaultgraph.GraphNode) int { return cmp.Compare(a.Inbound, b.Inbound) },
+		func(n vaultgraph.GraphNode) string {
+			return fmt.Sprintf("in=%d out=%d auth=%.4f hub=%.4f community=%s", n.Inbound, n.Outbound, n.Authority, n.Hub, n.Community)
+		})
+	fmt.Fprintln(cmd.OutOrStdout())
+	printTop("outbound links",
+		func(a, b *vaultgraph.GraphNode) int { return cmp.Compare(a.Outbound, b.Outbound) },
+		func(n vaultgraph.GraphNode) string {
+			return fmt.Sprintf("out=%d in=%d auth=%.4f hub=%.4f community=%s", n.Outbound, n.Inbound, n.Authority, n.Hub, n.Community)
+		})
 }

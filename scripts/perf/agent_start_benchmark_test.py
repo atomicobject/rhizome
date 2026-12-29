@@ -497,7 +497,6 @@ class AgentStartBenchmarkTest(unittest.TestCase):
                 "notes": ["next"], "vaultContext": {"text": "minimal guidance"},
                 "diagnostics": {"operations": operations},
             })
-            rich_operations = [dict(operation) for operation in operations]
             rich_payload = json.dumps({
                 "sessionId": "volatile", "surfaceCommand": "rzm agent surface",
                 "notes": ["next"], "vaultContext": {
@@ -510,7 +509,7 @@ class AgentStartBenchmarkTest(unittest.TestCase):
                     "typeCounts": [{"typeName": "Spec", "count": 20}],
                 },
                 "diagnostics": {
-                    "operations": rich_operations,
+                    "operations": operations,
                     "phases": [
                         {"label": "agent_start.note.crawl", "count": 0, "durationMs": 0},
                         {"label": "agent_start.coderef.discovery_read", "count": 0, "durationMs": 0},

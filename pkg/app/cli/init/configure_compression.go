@@ -18,23 +18,8 @@ func warnCompressionReadiness(env vaultconfig.Env, cfg repoconfig.LocalConfig, o
 	}
 	provider := credentials.ActiveCompressionProvider(&cfg)
 	if provider != "" && llm.APIKeyForProvider(env, provider) == "" {
-		envVar := providerEnvVar(provider)
+		envVar := strings.ToUpper(provider) + "_API_KEY"
 		fmt.Fprintf(out, "%s: compression enabled but %s is not set.\n", styleWarn(out, "Warning"), envVar)
-	}
-}
-
-func providerEnvVar(provider string) string {
-	switch strings.ToLower(provider) {
-	case "cerebras":
-		return "CEREBRAS_API_KEY"
-	case "openai":
-		return "OPENAI_API_KEY"
-	case "anthropic":
-		return "ANTHROPIC_API_KEY"
-	case "gemini":
-		return "GEMINI_API_KEY"
-	default:
-		return strings.ToUpper(provider) + "_API_KEY"
 	}
 }
 

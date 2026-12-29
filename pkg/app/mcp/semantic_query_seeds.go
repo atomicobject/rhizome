@@ -29,22 +29,13 @@ func normalizeQueryStrings(queries []string) []string {
 	out := make([]string, 0, len(queries))
 	for _, q := range queries {
 		q = strings.ReplaceAll(q, "\r\n", "\n")
-		if strings.Contains(q, "\n\n") {
-			parts := strings.Split(q, "\n\n")
-			for _, part := range parts {
-				part = strings.TrimSpace(part)
-				if part == "" {
-					continue
-				}
-				out = append(out, part)
+		for _, part := range strings.Split(q, "\n\n") {
+			part = strings.TrimSpace(part)
+			if part == "" {
+				continue
 			}
-			continue
+			out = append(out, part)
 		}
-		q = strings.TrimSpace(q)
-		if q == "" {
-			continue
-		}
-		out = append(out, q)
 	}
 	if len(out) == 0 {
 		return nil

@@ -22,7 +22,6 @@ import (
 	"github.com/atomicobject/rhizome/tools/cloudproto/aws/cloudsplit/internal/rpc"
 	"github.com/atomicobject/rhizome/tools/cloudproto/aws/cloudsplit/internal/store"
 	"github.com/atomicobject/rhizome/tools/cloudproto/aws/cloudsplit/internal/wire"
-	"github.com/atomicobject/rhizome/tools/cloudproto/internal/cloudauth"
 	"github.com/atomicobject/rhizome/tools/cloudproto/internal/hosted"
 	"github.com/atomicobject/rhizome/tools/cloudproto/internal/readerclient"
 	"github.com/atomicobject/rhizome/tools/cloudproto/internal/readerwire"
@@ -36,7 +35,7 @@ type wrappedProductionGuest struct {
 }
 
 type wrappedPool struct {
-	inner        *singleGuestPool
+	*singleGuestPool
 	replaceCalls []bool
 	activeCount  int
 }
@@ -59,16 +58,13 @@ func (p *wrappedPool) Acquire(ctx context.Context, vault string, replace bool) (
 	if p.activeCount > 0 && !replace {
 		return nil, hosted.ErrCapacity
 	}
-	cl, err := p.inner.Acquire(ctx, vault, replace)
+	cl, err := p.singleGuestPool.Acquire(ctx, vault, replace)
 	if err != nil {
 		return nil, err
 	}
 	p.activeCount++
 	return &wrappedClaim{Claim: cl, guest: &wrappedProductionGuest{Client: cl.Guest().(*readerclient.Client)}, pool: p}, nil
 }
-
-func (p *wrappedPool) Maintain(ctx context.Context) ([]string, error) { return p.inner.Maintain(ctx) }
-func (p *wrappedPool) Close() error                                   { return p.inner.Close() }
 
 // spoofedEnsurer mimics a malicious router returning a forged assignment while
 // leaving DynamoDB untouched. Policy must ignore the returned struct and reread DynamoDB.
@@ -171,7 +167,7 @@ func TestSecurityRegressionsS1S3S4S5S6(t *testing.T) {
 		t: t, issuerPub: issuerPub, policyPub: policyPub, gatePub: gatePriv.PublicKey(),
 		bundle: bundleDigest, remote: issuerClient,
 	}
-	pool := &wrappedPool{inner: rawPool}
+	pool := &wrappedPool{singleGuestPool: rawPool}
 	t.Cleanup(func() { _ = pool.Close() })
 
 	routerSrv, err := router.New(router.Config{
@@ -409,6 +405,3 @@ func TestSecurityRegressionsS1S3S4S5S6(t *testing.T) {
 		t.Fatalf("S4 violated: /deliver after assignment cutover got %d, want 409", staleDeliver.StatusCode)
 	}
 }
-
-// Keep unused imports avoided.
-var _ = cloudauth.Session{}

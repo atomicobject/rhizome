@@ -222,16 +222,11 @@ type scoredMatch struct {
 	score float64
 }
 
-func (m scoredMatch) getPath() string { return m.path }
-
 func (e *executor) rootFieldUsesMetadataInventory(field *ast.Field) bool {
 	if e == nil || field == nil {
 		return false
 	}
-	name := strings.TrimSpace(field.Name)
-	if field.Definition != nil && strings.TrimSpace(field.Definition.Name) != "" {
-		name = strings.TrimSpace(field.Definition.Name)
-	}
+	name := rootFieldName(field)
 	switch name {
 	case "notes":
 		args := e.fieldArgs(field)
@@ -476,15 +471,9 @@ func (e *executor) resolveQuerySelectionSet(ctx context.Context, set ast.Selecti
 							truncated: truncBySlot[slot],
 						}
 						if idx == 0 {
-							cov := make(map[string]typedRootCoverage, len(child.typedRootCoverage))
-							maps.Copy(cov, child.typedRootCoverage)
-							factPaths := make(map[string]struct{}, len(child.recordFactPaths))
-							maps.Copy(factPaths, child.recordFactPaths)
-							factScopes := make(map[semdb.ValidationScope]struct{}, len(child.recordFactScopes))
-							maps.Copy(factScopes, child.recordFactScopes)
-							res.typedRootCoverage = cov
-							res.recordFactPaths = factPaths
-							res.recordFactScopes = factScopes
+							res.typedRootCoverage = child.typedRootCoverage
+							res.recordFactPaths = child.recordFactPaths
+							res.recordFactScopes = child.recordFactScopes
 						}
 						results[slot] = res
 					}
@@ -596,10 +585,7 @@ func rootFirstMax(args map[string]any, semantic bool, maxFirst int) int {
 }
 
 func (e *executor) resolveRootField(ctx context.Context, field *ast.Field, path []string) (any, bool) {
-	name := strings.TrimSpace(field.Name)
-	if field.Definition != nil && strings.TrimSpace(field.Definition.Name) != "" {
-		name = strings.TrimSpace(field.Definition.Name)
-	}
+	name := rootFieldName(field)
 	switch name {
 	case "__typename", "__schema", "__type":
 		introspection := introspectionExecutor{schema: e.executable, variables: e.variables, fragments: e.fragments}
@@ -610,7 +596,7 @@ func (e *executor) resolveRootField(ctx context.Context, field *ast.Field, path 
 		return value, true
 	case "node":
 		args := e.fieldArgs(field)
-		resolved, err := e.rootNode(ctx, stringValue(args["ref"]))
+		resolved, err := e.rootNodeWithFields(ctx, stringValue(args["ref"]), nil)
 		if err != nil {
 			e.addError(path, err.Error())
 			return nil, false
@@ -655,7 +641,7 @@ func (e *executor) resolveRootField(ctx context.Context, field *ast.Field, path 
 		args := e.fieldArgs(field)
 		return e.resolveRefSelectionSet(ctx, stringValue(args["ref"]), field.SelectionSet, path), true
 	default:
-		if _, ok := e.depsRuntimeRoot(name); ok {
+		if _, ok := builtinRuntimeRoots()[name]; ok {
 			return e.resolveRuntimeRoot(ctx, field, path)
 		}
 		if typeName := e.rootTypes[name]; typeName != "" {
@@ -736,12 +722,6 @@ func (e *executor) warnTextSearchUnavailable(path, missing []string, publication
 	}
 }
 
-func (e *executor) depsRuntimeRoot(name string) (RuntimeRootKind, bool) {
-	roots := builtinRuntimeRoots()
-	kind, ok := roots[name]
-	return kind, ok
-}
-
 type nodeBatchItem struct {
 	Input string
 	Ref   *ontology.NodeRef
@@ -784,9 +764,9 @@ func (e *executor) resolveNodeBatchSelectionSet(ctx context.Context, field *ast.
 			}
 			switch assessmentNeed {
 			case noteAssessmentFull:
-				_, _ = e.loaders.assessmentsByPaths(ctx, canonical)
+				_, _ = e.loaders.scope.AssessmentsByPaths(ctx, canonical)
 			case noteAssessmentIssuesOnly:
-				_, _ = e.loaders.issueAssessmentsByPaths(ctx, canonical)
+				_, _ = e.loaders.scope.IssueAssessmentsByPaths(ctx, canonical)
 			}
 		}
 	}

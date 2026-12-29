@@ -233,13 +233,8 @@ class ReleaseStore:
             text=True,
         )
         temporary_path = Path(temporary_name)
-        try:
-            with os.fdopen(file_descriptor, "w", encoding="utf-8") as handle:
-                handle.write(content)
-                handle.flush()
-                os.fsync(handle.fileno())
-            os.replace(temporary_path, path)
-        except BaseException:
-            # IMPORTANT: preserve failed output for diagnosis; successful run cleanup
-            # trashes the containing directory through ``cleanup``.
-            raise
+        with os.fdopen(file_descriptor, "w", encoding="utf-8") as handle:
+            handle.write(content)
+            handle.flush()
+            os.fsync(handle.fileno())
+        os.replace(temporary_path, path)

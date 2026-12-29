@@ -226,7 +226,7 @@ func TestUpdateCommand_SkipsRefreshUnderLocalOverrideAndBlocksDowngrade(t *testi
 		t.Cleanup(func() { runUpdate, runUpdateInit = prevRun, prevInit })
 		runUpdate = func(context.Context, appupdate.Options) (appupdate.Result, error) {
 			return appupdate.Result{Targets: []appupdate.TargetResult{
-				{Role: appupdate.UpdateTargetRepo, Path: filepath.Join(repo, ".rhizome", "bin", repoPlatformDir(), "rzm"), Version: "v0.56.0", PinWritten: true},
+				{Role: appupdate.UpdateTargetRepo, Path: filepath.Join(repo, ".rhizome", "bin", repoexec.PlatformDir(), "rzm"), Version: "v0.56.0", PinWritten: true},
 			}}, nil
 		}
 		initCalls := 0
@@ -310,7 +310,7 @@ func TestUseCommand_StatusDoesNotProbeUntrustedRepoBinary(t *testing.T) {
 		Rhizome: repoconfig.LocalRhizomeConfig{Version: "v0.56.0"},
 	}))
 	sentinel := filepath.Join(t.TempDir(), "untrusted-probed")
-	target := filepath.Join(repo, ".rhizome", "bin", repoPlatformDir(), repoExecutableName())
+	target := filepath.Join(repo, ".rhizome", "bin", repoexec.PlatformDir(), repoexec.ExecutableName())
 	require.NoError(t, os.MkdirAll(filepath.Dir(target), 0o755))
 	require.NoError(t, os.WriteFile(target, []byte("#!/bin/sh\ntouch \""+sentinel+"\"\necho 'rzm version v0.56.0'\n"), 0o755))
 
@@ -344,7 +344,7 @@ func TestRepoDelegate_BlocksLegacyInitDowngradeAfterUseDefault(t *testing.T) {
 	), 0o644))
 
 	// Legacy v0.56.0 release binary (ignores writtenBy; only supports --version).
-	pinnedBin := filepath.Join(repo, ".rhizome", "bin", repoPlatformDir(), repoExecutableName())
+	pinnedBin := filepath.Join(repo, ".rhizome", "bin", repoexec.PlatformDir(), repoexec.ExecutableName())
 	require.NoError(t, os.MkdirAll(filepath.Dir(pinnedBin), 0o755))
 	require.NoError(t, os.WriteFile(pinnedBin, []byte("#!/bin/sh\necho 'rzm version v0.56.0'\n"), 0o755))
 	writeVersionMarkerFile(t, pinnedBin, "v0.56.0")

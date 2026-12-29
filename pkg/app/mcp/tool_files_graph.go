@@ -46,9 +46,6 @@ func indexedFilePathsForPrefixes(ctx context.Context, store *semdb.Store, prefix
 		seenPrefix[p] = struct{}{}
 		uniquePrefixes = append(uniquePrefixes, p)
 	}
-	if len(uniquePrefixes) == 0 {
-		return nil, nil
-	}
 	seenPath := make(map[string]struct{})
 	var out []string
 	for _, prefix := range uniquePrefixes {
@@ -94,9 +91,6 @@ func expandFilesWithGraph(ctx context.Context, store *semdb.Store, vaultPaths pa
 	edgeCount := 0
 	scope := noderead.NewService(vaultDef, note, store, nil).NewScope(noderead.ScopeOptions{})
 	for depth := 0; depth < maxDepth; depth++ {
-		if len(frontier) == 0 {
-			break
-		}
 		if len(unique) >= filesGraphMaxNodes || edgeCount >= filesGraphMaxEdges {
 			break
 		}
@@ -109,9 +103,6 @@ func expandFilesWithGraph(ctx context.Context, store *semdb.Store, vaultPaths pa
 		next := make([]string, 0, len(frontier)*2)
 
 		edgesLimit := filesGraphPerNodeEdgeLimit * len(frontier)
-		if edgesLimit <= 0 {
-			edgesLimit = 500
-		}
 		if remaining := filesGraphMaxEdges - edgeCount; remaining > 0 && edgesLimit > remaining {
 			edgesLimit = remaining
 		}
@@ -171,9 +162,6 @@ func expandFilesWithGraph(ctx context.Context, store *semdb.Store, vaultPaths pa
 				fileType string
 			}{{path: src, fileType: srcType}, {path: dst, fileType: dstType}} {
 				node := endpoint.path
-				if node == "" {
-					continue
-				}
 				if _, ok := unique[node]; ok {
 					continue
 				}

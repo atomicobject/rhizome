@@ -1,8 +1,6 @@
 package store
 
 import (
-	"context"
-	"database/sql"
 	codeanchor "github.com/atomicobject/rhizome/pkg/anchors"
 	"strconv"
 	"strings"
@@ -93,38 +91,4 @@ func dedupeSymbolRefs(refs []codeanchor.SymbolRef) []codeanchor.SymbolRef {
 		out = append(out, ref)
 	}
 	return out
-}
-
-func (s *Store) selectIntelSectionIDsByPathTx(ctx context.Context, tx *sql.Tx, path string) ([]string, error) {
-	rows, err := tx.QueryContext(ctx, `SELECT section_id FROM intel_doc_sections WHERE path = ?`, path)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	var ids []string
-	for rows.Next() {
-		var id string
-		if err := rows.Scan(&id); err != nil {
-			return nil, err
-		}
-		ids = append(ids, id)
-	}
-	return ids, rows.Err()
-}
-
-func (s *Store) selectIntelSectionRowIDsByPathTx(ctx context.Context, tx *sql.Tx, path string) ([]int64, error) {
-	rows, err := tx.QueryContext(ctx, `SELECT id FROM intel_doc_sections WHERE path = ?`, path)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	var ids []int64
-	for rows.Next() {
-		var id int64
-		if err := rows.Scan(&id); err != nil {
-			return nil, err
-		}
-		ids = append(ids, id)
-	}
-	return ids, rows.Err()
 }

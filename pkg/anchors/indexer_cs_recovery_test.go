@@ -13,17 +13,16 @@ func TestRewriteCollectionExpressions_PreservesLineCount(t *testing.T) {
 	t.Parallel()
 	content := []byte("class A {\n  List<int> Items { get; init; } = [1,\n    2];\n}\n")
 	spans := []byteSpan{{start: strings.Index(string(content), "[1,"), end: strings.Index(string(content), "2]") + 2}}
-	rewritten, mapper, changed := rewriteCollectionExpressions(content, spans)
+	rewritten, changed := rewriteCollectionExpressions(content, spans)
 	require.True(t, changed)
 	require.Equal(t, strings.Count(string(content), "\n"), strings.Count(string(rewritten), "\n"))
-	require.Equal(t, int64(4), mapper.OriginalLine(4))
 }
 
 func TestRewriteCollectionExpressions_OnlyTouchesErrorRegions(t *testing.T) {
 	t.Parallel()
 	content := []byte("class A {\n  void M() {\n    var near = [];\n" + strings.Repeat(" ", collectionExprErrorPadding*3) + "var far = [];\n  }\n}\n")
 	start := strings.Index(string(content), "var near = []") + len("var near = ")
-	rewritten, _, changed := rewriteCollectionExpressions(content, []byteSpan{{start: start, end: start + 2}})
+	rewritten, changed := rewriteCollectionExpressions(content, []byteSpan{{start: start, end: start + 2}})
 	require.True(t, changed)
 	require.Contains(t, string(rewritten), "var near = new object()")
 	require.Contains(t, string(rewritten), "var far = []")
@@ -34,7 +33,7 @@ func TestRewriteCollectionExpressions_HandlesArgumentAndSpreadForms(t *testing.T
 	content := []byte("class A {\n  object M(object filters) {\n    return Merge(filters, [], [.. Defaults()]);\n  }\n}\n")
 	start := strings.Index(string(content), "[]")
 	end := strings.LastIndex(string(content), "]") + 1
-	rewritten, _, changed := rewriteCollectionExpressions(content, []byteSpan{{start: start, end: end}})
+	rewritten, changed := rewriteCollectionExpressions(content, []byteSpan{{start: start, end: end}})
 	require.True(t, changed)
 	require.Contains(t, string(rewritten), "Merge(filters, new object(), new object())")
 }
@@ -43,7 +42,7 @@ func TestRewriteCollectionExpressions_DoesNotRewriteIndexers(t *testing.T) {
 	t.Parallel()
 	content := []byte("class A {\n  void M() {\n    filters.Or[0].And.Add(value);\n  }\n}\n")
 	start := strings.Index(string(content), "[0]")
-	rewritten, _, changed := rewriteCollectionExpressions(content, []byteSpan{{start: start, end: start + len("[0]")}})
+	rewritten, changed := rewriteCollectionExpressions(content, []byteSpan{{start: start, end: start + len("[0]")}})
 	require.False(t, changed)
 	require.Equal(t, string(content), string(rewritten))
 }
@@ -53,7 +52,7 @@ func TestRewriteCollectionExpressions_HandlesZeroWidthErrorSpans(t *testing.T) {
 	content := []byte("class A {\n  object M() {\n    return [];\n  }\n}\n")
 	start := strings.Index(string(content), "[]")
 	spans := []byteSpan{{start: start, end: start}}
-	rewritten, _, changed := rewriteCollectionExpressions(content, spans)
+	rewritten, changed := rewriteCollectionExpressions(content, spans)
 	require.True(t, changed)
 	require.Contains(t, string(rewritten), "return new object();")
 }
@@ -94,7 +93,7 @@ func TestMergeCSharpSummaries_PrefersPrimaryAndSupplementsRecovered(t *testing.T
 		},
 	}
 
-	merged := mergeCSharpSummaries(primary, recovered, newIdentitySourceMap())
+	merged := mergeCSharpSummaries(primary, recovered)
 	require.Len(t, merged.Imports, 2)
 	require.Len(t, merged.Symbols, 2)
 	require.Equal(t, "primary", merged.Symbols[0].DocComment)

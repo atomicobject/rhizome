@@ -25,12 +25,7 @@ func intelBaselineStep16(ctx context.Context, db execer) error { // v16 -> v17
 			) WITHOUT ROWID, STRICT;`,
 		`CREATE INDEX IF NOT EXISTS idx_intel_chunks_owner ON intel_chunks(owner_id);`,
 	}
-	for _, stmt := range stmts {
-		if _, err := db.ExecContext(ctx, stmt); err != nil {
-			return err
-		}
-	}
-	return nil
+	return execStatements(ctx, db, stmts)
 }
 
 func intelBaselineStep44(ctx context.Context, db execer) error { // v44 -> v45

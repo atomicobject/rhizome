@@ -107,6 +107,28 @@ func (m *ManifestService) InitParticle(ctx context.Context, particleID, initialO
 	return out, err
 }
 
+func readCommitByOpTx(ctx context.Context, tx *sql.Tx, particleID, opID string) (CommitRecord, sql.NullInt64, error) {
+	var (
+		existing  CommitRecord
+		sourceRev sql.NullInt64
+	)
+	err := tx.QueryRowContext(ctx, `
+		SELECT particle_id, seq, epoch, owner_vm, digest, parent_digest, version_id, op_id, source_revision
+		FROM commits
+		WHERE particle_id = ? AND op_id = ?`, particleID, opID).Scan(
+		&existing.ParticleID,
+		&existing.Seq,
+		&existing.Epoch,
+		&existing.OwnerVM,
+		&existing.Digest,
+		&existing.ParentDigest,
+		&existing.VersionID,
+		&existing.OpID,
+		&sourceRev,
+	)
+	return existing, sourceRev, err
+}
+
 // CommitWrite executes an atomic conditional CAS commit enforcing:
 //  1. OpID idempotency (returns original CommitReceipt with AlreadyCommitted=true on retry),
 //  2. CheckBlobDurable (sealed blob must already exist and verify in ImmutableStore),
@@ -130,24 +152,7 @@ func (m *ManifestService) CommitWrite(ctx context.Context, req CommitRequest) (C
 	var receipt CommitReceipt
 	err := m.withTx(ctx, func(tx *sql.Tx) error {
 		// 1. Idempotency check on (ParticleID, OpID) (supports retry after lost acknowledgment).
-		var (
-			existing  CommitRecord
-			sourceRev sql.NullInt64
-		)
-		err := tx.QueryRowContext(ctx, `
-			SELECT particle_id, seq, epoch, owner_vm, digest, parent_digest, version_id, op_id, source_revision
-			FROM commits
-			WHERE particle_id = ? AND op_id = ?`, req.ParticleID, req.OpID).Scan(
-			&existing.ParticleID,
-			&existing.Seq,
-			&existing.Epoch,
-			&existing.OwnerVM,
-			&existing.Digest,
-			&existing.ParentDigest,
-			&existing.VersionID,
-			&existing.OpID,
-			&sourceRev,
-		)
+		existing, sourceRev, err := readCommitByOpTx(ctx, tx, req.ParticleID, req.OpID)
 		if err == nil {
 			if sourceRev.Valid {
 				existing.SourceRevision = sourceRev.Int64

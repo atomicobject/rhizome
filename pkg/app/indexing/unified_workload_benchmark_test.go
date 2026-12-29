@@ -5,6 +5,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/atomicobject/rhizome/internal/testkit"
 	"github.com/atomicobject/rhizome/pkg/testutil/indexingworkload"
 
 	"github.com/atomicobject/rhizome/pkg/indexstore"
@@ -22,7 +23,7 @@ func BenchmarkUnifiedDeterministicWorkload(b *testing.B) {
 				indexingworkload.Write(b, root, notes, 32)
 				definition, err := repoconfig.LoadDefinitionFromPath(root)
 				require.NoError(b, err)
-				opts := UnifiedOptions{VaultPath: root, VaultDef: definition, NoteMetadata: testNoteMetadataIndexerForHelper(), SkipConfigPersistence: true}
+				opts := UnifiedOptions{VaultPath: root, VaultDef: definition, NoteMetadata: testkit.NoteMetadataIndexer(b), SkipConfigPersistence: true}
 				b.StartTimer()
 				start := time.Now()
 				err = runUnifiedCoreForTest(b, b.Context(), opts)

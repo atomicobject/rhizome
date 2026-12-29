@@ -29,9 +29,6 @@ func packGroups(groups []semanticQueryGroup, _ semanticQueryIntent, _ docMatcher
 
 func assignSemanticRoles(groups []semanticQueryGroup, grouped []semanticGroup, intent semanticQueryIntent, docs docMatcher) {
 	for _, group := range grouped {
-		if len(group.indices) == 0 {
-			continue
-		}
 		maxScore := groups[group.indices[0]].score
 		for _, idx := range group.indices {
 			match := groups[idx].match
@@ -40,7 +37,7 @@ func assignSemanticRoles(groups []semanticQueryGroup, grouped []semanticGroup, i
 		}
 		for _, idx := range group.indices {
 			match := groups[idx].match
-			if match.Type != "code" || docs.IsDoc(match.Path, match.Type) || isTestPath(match.Path) {
+			if match.Type != "code" || docs.IsDoc(match.Path, match.Type) || search.IsTestPath(match.Path) {
 				continue
 			}
 			if !search.IsEntryPointFile(match.Path) {
@@ -57,7 +54,7 @@ func assignSemanticRoles(groups []semanticQueryGroup, grouped []semanticGroup, i
 }
 
 func defaultMatchRole(match SemanticMatchPayload, intent semanticQueryIntent, docs docMatcher) string {
-	if isTestPath(match.Path) {
+	if search.IsTestPath(match.Path) {
 		return "test"
 	}
 	if strings.EqualFold(match.Granularity, "ontology_context") {
@@ -112,9 +109,6 @@ func noteGroupLabel(path string) string {
 		return ""
 	}
 	parts := strings.Split(p, "/")
-	if len(parts) == 0 {
-		return ""
-	}
 	if len(parts) >= 2 && parts[0] == "docs" && parts[1] == "notes" {
 		if len(parts) >= 3 {
 			return filepath.ToSlash(filepath.Join(parts[0], parts[1], parts[2]))
@@ -133,9 +127,6 @@ func codeGroupLabel(path string) string {
 		return ""
 	}
 	parts := strings.Split(p, "/")
-	if len(parts) == 0 {
-		return ""
-	}
 	root := parts[0]
 	if root == "pkg" || root == "cmd" || root == "scripts" || root == "testdata" || root == "tests" {
 		if len(parts) >= 2 {

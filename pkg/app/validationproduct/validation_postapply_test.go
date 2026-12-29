@@ -119,9 +119,7 @@ code-anchors:
 		VaultPath: root, VaultDef: obsidian.VaultDefinition{Path: root}, NoteReader: &obsidian.Note{},
 	}, &plan, validate.ApplyOptions{
 		Fix: true, NonInteractive: true,
-		PostApplyRefresher: ValidationProjectionPostApplyRefresher{
-			VaultPath: root, VaultDef: obsidian.VaultDefinition{Path: root}, NoteMetadata: testkit.NoteMetadataIndexer(t), NoteReader: &obsidian.Note{},
-		},
+		PostApplyRefresher: postApplyProjectionRefresher(t, root),
 	})
 	require.NoError(t, err)
 	require.NotNil(t, execution.Refresh)
@@ -225,9 +223,7 @@ code-anchors:
 		VaultPath: root, VaultDef: obsidian.VaultDefinition{Path: root}, NoteReader: &obsidian.Note{},
 	}, &plan, validate.ApplyOptions{
 		Fix: true, NonInteractive: true,
-		PostApplyRefresher: ValidationProjectionPostApplyRefresher{
-			VaultPath: root, VaultDef: obsidian.VaultDefinition{Path: root}, NoteMetadata: testkit.NoteMetadataIndexer(t), NoteReader: &obsidian.Note{},
-		},
+		PostApplyRefresher: postApplyProjectionRefresher(t, root),
 	})
 	require.NoError(t, err)
 	require.Contains(t, execution.Refresh.Domains, string(ProjectionDomainCodeAnchors))
@@ -277,9 +273,7 @@ func TestValidationProjectionPostApplyRefresherDeletesOrphanedCodeAnchorSource(t
 		VaultPath: root, VaultDef: obsidian.VaultDefinition{Path: root}, NoteReader: &obsidian.Note{},
 	}, &plan, validate.ApplyOptions{
 		Fix: true, NonInteractive: true,
-		PostApplyRefresher: ValidationProjectionPostApplyRefresher{
-			VaultPath: root, VaultDef: obsidian.VaultDefinition{Path: root}, NoteMetadata: testkit.NoteMetadataIndexer(t), NoteReader: &obsidian.Note{},
-		},
+		PostApplyRefresher: postApplyProjectionRefresher(t, root),
 	})
 	require.NoError(t, err)
 	require.Contains(t, execution.Refresh.Domains, string(ProjectionDomainCodeAnchors))

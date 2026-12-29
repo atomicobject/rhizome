@@ -37,9 +37,9 @@ func TestNormalizeSymbolPHP(t *testing.T) {
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
-			got := normalizeSymbol(tc.ref)
+			got := NormalizeSymbolRef(tc.ref)
 			if got != tc.want {
-				t.Errorf("normalizeSymbol(%+v) = %q, want %q", tc.ref, got, tc.want)
+				t.Errorf("NormalizeSymbolRef(%+v) = %q, want %q", tc.ref, got, tc.want)
 			}
 		})
 	}
@@ -126,9 +126,9 @@ func TestParseSymbolSpecPHPRoundTrip(t *testing.T) {
 			if err != nil {
 				t.Fatalf("parseSymbolSpec error: %v", err)
 			}
-			got := normalizeSymbol(ref)
+			got := NormalizeSymbolRef(ref)
 			if got != spec {
-				t.Errorf("round trip: parseSymbolSpec(%q) → normalizeSymbol = %q, want %q", spec, got, spec)
+				t.Errorf("round trip: parseSymbolSpec(%q) → NormalizeSymbolRef = %q, want %q", spec, got, spec)
 			}
 		})
 	}

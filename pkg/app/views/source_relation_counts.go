@@ -45,10 +45,7 @@ func (r defaultSourceResolver) projectReferencedRelationCounts(ctx context.Conte
 	for _, fieldName := range referenced {
 		refs := make([]ontology.NodeRef, 0, len(rows))
 		for _, row := range rows {
-			ref := row.Ref
-			if ref.TypeName == "" {
-				ref.TypeName = row.ResolvedType
-			}
+			ref := rowSourceRef(row)
 			if ref.NotePath != "" {
 				refs = append(refs, ref)
 			}
@@ -66,11 +63,7 @@ func (r defaultSourceResolver) projectReferencedRelationCounts(ctx context.Conte
 			return nil, err
 		}
 		for i := range rows {
-			ref := rows[i].Ref
-			if ref.TypeName == "" {
-				ref.TypeName = rows[i].ResolvedType
-			}
-			count, ok := result.BySource[noderead.RefIdentityKey(ref)]
+			count, ok := result.BySource[noderead.RefIdentityKey(rowSourceRef(rows[i]))]
 			if !ok {
 				continue
 			}

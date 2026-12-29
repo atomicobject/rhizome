@@ -11,9 +11,6 @@ type runtimeCodeIndexSource struct {
 	ImportRefs       []ImportRefRow
 	ModuleDefs       []ModuleDefRow
 	IntelAnchors     []IntelAnchor
-	DefDeltas        DefDeltas
-	RefFootprint     DurableRefFootprint
-	ScopeReady       ScopeReadyFootprint
 	HasRebuildInputs bool
 	ParseStatus      ParseStatus
 }
@@ -41,15 +38,9 @@ func (s *Service) NoteRuntimeCodeIndexWorks(works []CodeIndexWork) {
 			ImportRefs:       cloneImportRefRows(work.ImportRefs),
 			ModuleDefs:       cloneModuleDefRows(work.ModuleDefs),
 			IntelAnchors:     cloneIntelAnchors(work.IntelAnchors),
-			DefDeltas:        work.DefDeltas,
-			RefFootprint:     work.RefFootprint,
-			ScopeReady:       work.ScopeReady,
 			HasRebuildInputs: work.Summary.ParseStatus.TrustedForIndexing(),
 			ParseStatus:      work.Summary.ParseStatus,
 		}
-		next.Path = path
-		next.RefFootprint.Path = path
-		next.ScopeReady.Path = path
 		s.runtimeCodeSources[path] = next
 		s.addRuntimeCallFiles(next)
 	}
@@ -158,9 +149,6 @@ func cloneRuntimeCodeIndexSource(src runtimeCodeIndexSource) runtimeCodeIndexSou
 		ImportRefs:       cloneImportRefRows(src.ImportRefs),
 		ModuleDefs:       cloneModuleDefRows(src.ModuleDefs),
 		IntelAnchors:     cloneIntelAnchors(src.IntelAnchors),
-		DefDeltas:        src.DefDeltas,
-		RefFootprint:     src.RefFootprint,
-		ScopeReady:       src.ScopeReady,
 		HasRebuildInputs: src.HasRebuildInputs,
 		ParseStatus:      src.ParseStatus,
 	}

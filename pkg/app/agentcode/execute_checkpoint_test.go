@@ -399,7 +399,7 @@ func TestExecuteTransportCheckpointRespectsHostAuthorityAndBounds(t *testing.T) 
 		`{"op":"ontology_query","kind":"coverage","alias":"../escape","status":"capped","nextOffset":2}`+
 		`],"omitted":3}}`+"\n")))
 
-	ev, denial := transport.hostEvidence(true)
+	ev, denial := transport.evidence.snapshot(true)
 	require.Empty(t, denial)
 	require.NotNil(t, ev)
 	require.Len(t, ev.Events, 1, "forged host-owned mutation/action events must be ignored")
@@ -419,7 +419,7 @@ func TestExecuteTransportCheckpointRespectsHostAuthorityAndBounds(t *testing.T) 
 		`{"outcomeEvidence":{"events":[{"op":"ontology_query","kind":"failure","code":"graphql_error","exitCode":1,"errorCount":1}]}}` + "\n"
 	_, err := transport.Write([]byte(trailing))
 	require.NoError(t, err)
-	ev, _ = transport.hostEvidence(true)
+	ev, _ = transport.evidence.snapshot(true)
 	require.NotNil(t, ev)
 	require.Len(t, ev.Events, 2)
 }

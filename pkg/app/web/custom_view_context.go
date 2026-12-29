@@ -135,9 +135,6 @@ func (s *Server) customViewInvocation(ctx context.Context, def viewconfig.ViewDe
 			c.Type = workspace.Node.ResolvedType
 			c.Ref = publicNodeRef(workspace.Node.Ref)
 		}
-		if c.Type == "" {
-			return customViewInvocation{}, fmt.Errorf("node context requires a resolved type")
-		}
 		name = c.Type
 	default:
 		return customViewInvocation{}, fmt.Errorf("invalid view context kind %q", c.Kind)

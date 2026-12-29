@@ -17,23 +17,15 @@ export const CODE_FILL_KEY = "__code__";
 
 export const UNTYPED_FILL_KEY = "__untyped__";
 
-// Worker B owns the corresponding additive GraphViewNode fields.
-export type FolderViewNode = GraphViewNode & {
-  x?: number;
-  y?: number;
-  labelDetail?: string;
-  aggregate?: boolean;
-};
-
 export type FolderChild = {
-  node: FolderViewNode;
+  node: GraphViewNode;
   totals: FolderTotals;
   members: string[];
   folder?: Folder;
 };
 
 export type FolderGraph = {
-  nodes: FolderViewNode[];
+  nodes: GraphViewNode[];
   edges: GraphEdge[];
   truncated: boolean;
   children: Map<string, FolderChild[]>;

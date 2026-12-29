@@ -213,10 +213,10 @@ func (s *Server) resolveProjectedLinksWithBase(rel string, base *noteformat.Docu
 		case noteformat.LinkResolutionURI:
 			kind = "uri"
 			fragment = ""
+			// A leading caret belongs to the HTML element ID or anchor name.
 			fragmentType = ""
 			if link.URI != nil {
 				fragment = link.URI.Fragment
-				fragmentType = uriFragmentType(fragment)
 				if resolved, ok := notemeta.ResolveProjectedLink(cache, rel, base, link); ok {
 					notePath = string(paths.NormalizeNotePath(resolved))
 					target = joinURIComponents(notePath, link.URI)
@@ -236,17 +236,7 @@ func (s *Server) resolveProjectedLinksWithBase(rel string, base *noteformat.Docu
 	return out
 }
 
-func uriFragmentType(fragment string) string {
-	// HTML URI fragments name element IDs or legacy anchor names. A leading
-	// caret is part of that authored ID, rather than Markdown block syntax.
-	// Keep it intact when building both Target and Anchor.
-	return "heading"
-}
-
 func joinURIComponents(base string, uri *noteformat.URIReferenceFact) string {
-	if uri == nil {
-		return base
-	}
 	authored, _ := url.Parse(uri.Raw)
 	if uri.QueryRange.Present {
 		query := uri.Query
@@ -394,7 +384,8 @@ func (s *Server) notePathCache(ctx context.Context) *obsidian.NotePathCache {
 		return cache
 	}
 
-	notePaths, err := s.listNotePaths(ctx)
+	// Under noteMu, avoid the runtime snapshot lock. See markdownAliasesForNotePathCompat.
+	notePaths, err := obsidian.DiscoverFiles(s.cfg.VaultDef)
 	if err != nil {
 		return obsidian.BuildNotePathCache(nil)
 	}
@@ -430,11 +421,6 @@ func (s *Server) indexedNotePathCache(ctx context.Context) (*obsidian.NotePathCa
 		aliasesByPath = nil
 	}
 	return obsidian.BuildNotePathCacheWithAliases(pathsList, aliasesByPath), true
-}
-
-func (s *Server) listNotePaths(_ context.Context) ([]string, error) {
-	// Runs under noteMu; see markdownAliasesForNotePathCompat.
-	return obsidian.DiscoverFiles(s.cfg.VaultDef)
 }
 
 func (s *Server) updateNotePathCacheForWatchEvents(ctx context.Context, events []watchhub.WatchEvent) {

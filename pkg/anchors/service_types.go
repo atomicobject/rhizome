@@ -128,7 +128,6 @@ type serviceOptions struct {
 	warmCtx         context.Context
 	basePath        string
 	tailIdx         *PathTailIndex
-	cacheLimit      int
 	linker          CodeDocLinker
 	codeRefIncludes []string
 	codeRefExcludes []string
@@ -140,10 +139,9 @@ type ServiceOption func(*serviceOptions)
 
 func defaultServiceOptions() serviceOptions {
 	return serviceOptions{
-		warmCache:  true,
-		warmCtx:    context.Background(),
-		cacheLimit: 128,
-		linker:     nil,
+		warmCache: true,
+		warmCtx:   context.Background(),
+		linker:    nil,
 	}
 }
 
@@ -317,12 +315,6 @@ func (s *indexSignals) Merge(other indexSignals) {
 	if s == nil {
 		return
 	}
-	if s.symPairs == nil {
-		s.symPairs = make(map[string]struct{})
-	}
-	if s.annTypes == nil {
-		s.annTypes = make(map[string]SymbolRef)
-	}
 	for k := range other.symPairs {
 		s.symPairs[k] = struct{}{}
 	}
@@ -334,9 +326,6 @@ func (s *indexSignals) Merge(other indexSignals) {
 func (s *indexSignals) AddPair(pkg, name string) {
 	if pkg == "" || name == "" {
 		return
-	}
-	if s.symPairs == nil {
-		s.symPairs = make(map[string]struct{})
 	}
 	s.symPairs[pkg+"\x00"+name] = struct{}{}
 }

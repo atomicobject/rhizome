@@ -194,18 +194,7 @@ func reviewedGenericRepairSubplan(reviewed *RepairPlan, bindings []IdentifierRep
 		return nil, nil
 	}
 	generic := RepairPlan{Actions: actions, Operations: operations}
-	for _, action := range actions {
-		generic.IssueKeys = append(generic.IssueKeys, action.IssueKeys...)
-		generic.TotalCount++
-		switch action.Safety {
-		case FixSafetySafe:
-			generic.SafeCount++
-		case FixSafetyConfirm:
-			generic.ConfirmationCount++
-		case FixSafetyAgent:
-			generic.AgentCount++
-		}
-	}
+	recountRepairPlan(&generic)
 	finalized, err := FinalizeRepairPlan(generic)
 	if err != nil {
 		return nil, err
@@ -214,9 +203,6 @@ func reviewedGenericRepairSubplan(reviewed *RepairPlan, bindings []IdentifierRep
 }
 
 func canonicalReviewedIdentifierRepairPlan(reviewed *RepairPlan) (*RepairPlan, error) {
-	if reviewed == nil {
-		return nil, fmt.Errorf("reviewed identifier repair plan is required")
-	}
 	suppliedFingerprint := strings.TrimSpace(reviewed.Fingerprint)
 	if suppliedFingerprint == "" {
 		return nil, fmt.Errorf("reviewed identifier repair plan fingerprint is required")
@@ -336,8 +322,6 @@ func bindIdentifierRepairActions(snapshot *identifierreconcile.RepairAssembly, b
 			}
 			result.requiredChecksByMembership[key] = append(result.requiredChecksByMembership[key], check)
 		}
-		result.actionIDsByMembership[key] = sortedUnique(result.actionIDsByMembership[key])
-		result.issueKeysByMembership[key] = sortedUnique(result.issueKeysByMembership[key])
 		result.requiredChecksByMembership[key] = sortedUnique(result.requiredChecksByMembership[key])
 	}
 	sort.Slice(result.actions, func(i, j int) bool { return result.actions[i].ID < result.actions[j].ID })

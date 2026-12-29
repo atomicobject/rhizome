@@ -35,21 +35,31 @@ func (*runtimeViewNoteReader) GetModTime(obsidian.VaultDefinition, string) (time
 }
 func (*runtimeViewNoteReader) Title(string) (string, bool) { return "", false }
 
+type immediateRuntimeWaits struct{}
+
+func (immediateRuntimeWaits) WaitForSearch(context.Context) error    { return nil }
+func (immediateRuntimeWaits) WaitForSemantic(context.Context) error  { return nil }
+func (immediateRuntimeWaits) WaitForCodeIndex(context.Context) error { return nil }
+
 type webRuntimeView struct {
+	immediateRuntimeWaits
 	snapshot runtimeview.Snapshot
 }
 
 type delayedIntelRuntimeView struct {
+	immediateRuntimeWaits
 	store atomic.Pointer[semdb.Store]
 }
 
 type swappingIntelRuntimeView struct {
+	immediateRuntimeWaits
 	first *semdb.Store
 	next  *semdb.Store
 	calls atomic.Int32
 }
 
 type ownershipFlipRuntimeView struct {
+	immediateRuntimeWaits
 	store *semdb.Store
 	calls atomic.Int32
 	// onExecute runs at the third snapshot. The first two decide admission,
@@ -60,9 +70,6 @@ type ownershipFlipRuntimeView struct {
 func (view *delayedIntelRuntimeView) Snapshot() runtimeview.Snapshot {
 	return runtimeview.Snapshot{IntelStore: view.store.Load()}
 }
-func (*delayedIntelRuntimeView) WaitForSearch(context.Context) error    { return nil }
-func (*delayedIntelRuntimeView) WaitForSemantic(context.Context) error  { return nil }
-func (*delayedIntelRuntimeView) WaitForCodeIndex(context.Context) error { return nil }
 
 func (view *swappingIntelRuntimeView) Snapshot() runtimeview.Snapshot {
 	// The first two snapshots decide admission, before and after the startup gate.
@@ -71,9 +78,6 @@ func (view *swappingIntelRuntimeView) Snapshot() runtimeview.Snapshot {
 	}
 	return runtimeview.Snapshot{IntelStore: view.next}
 }
-func (*swappingIntelRuntimeView) WaitForSearch(context.Context) error    { return nil }
-func (*swappingIntelRuntimeView) WaitForSemantic(context.Context) error  { return nil }
-func (*swappingIntelRuntimeView) WaitForCodeIndex(context.Context) error { return nil }
 
 func (view *ownershipFlipRuntimeView) Snapshot() runtimeview.Snapshot {
 	if view.calls.Add(1) == 3 && view.onExecute != nil {
@@ -81,16 +85,8 @@ func (view *ownershipFlipRuntimeView) Snapshot() runtimeview.Snapshot {
 	}
 	return runtimeview.Snapshot{IntelStore: view.store}
 }
-func (*ownershipFlipRuntimeView) WaitForSearch(context.Context) error    { return nil }
-func (*ownershipFlipRuntimeView) WaitForSemantic(context.Context) error  { return nil }
-func (*ownershipFlipRuntimeView) WaitForCodeIndex(context.Context) error { return nil }
 
 func (view *webRuntimeView) Snapshot() runtimeview.Snapshot { return view.snapshot }
-func (*webRuntimeView) WaitForSearch(context.Context) error { return nil }
-func (*webRuntimeView) WaitForSemantic(context.Context) error {
-	return nil
-}
-func (*webRuntimeView) WaitForCodeIndex(context.Context) error { return nil }
 
 func replaceDurableNoteFacts(ctx context.Context, store *semdb.Store, notePath, title, summary, tag string) error {
 	tx, err := store.DB().BeginTx(ctx, nil)

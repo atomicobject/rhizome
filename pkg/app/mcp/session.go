@@ -21,7 +21,6 @@ type sessionTracker struct {
 	store      sessionDedupeStore
 	sessionID  string
 	dedupeHits int
-	debug      bool
 	deferMarks bool
 	ensureOnce sync.Once
 	ensureOK   bool
@@ -52,15 +51,10 @@ func resolveSessionTracker(ctx context.Context, args map[string]any, config Conf
 		return nil, ""
 	}
 
-	store := config.getSessionDedupeStore()
-	tracker := &sessionTracker{ctx: ctx, store: store, sessionID: sessionID, debug: config.Debug}
-	if store == nil {
-		// Dedupe is opportunistic. Keep the session ID in responses even when the
-		// store is unavailable so callers can reuse the same ID after runtime
-		// initialization finishes.
-		return tracker, sessionID
-	}
-	return tracker, sessionID
+	// Dedupe is opportunistic. Keep the session ID in responses even when the
+	// store is unavailable so callers can reuse the same ID after runtime
+	// initialization finishes.
+	return &sessionTracker{ctx: ctx, store: config.getSessionDedupeStore(), sessionID: sessionID}, sessionID
 }
 
 func (c Config) getSessionDedupeStore() semdb.SessionDedupeStore {
@@ -157,7 +151,6 @@ func (t *sessionTracker) deferredMarkingChild() *sessionTracker {
 		ctx:        t.ctx,
 		store:      t.store,
 		sessionID:  t.sessionID,
-		debug:      t.debug,
 		deferMarks: true,
 	}
 }

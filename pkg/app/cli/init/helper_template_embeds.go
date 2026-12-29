@@ -2,8 +2,10 @@ package init
 
 import (
 	"fmt"
-	"github.com/atomicobject/rhizome/pkg/markdownsyntax"
 	"strings"
+
+	"github.com/atomicobject/rhizome/docs/rhizome-md-templates"
+	"github.com/atomicobject/rhizome/pkg/markdownsyntax"
 )
 
 func expandAgentTemplateEmbeds(body string) (string, error) {
@@ -55,7 +57,7 @@ func expandAgentTemplateEmbeds(body string) (string, error) {
 			if err != nil {
 				return "", err
 			}
-			content, err := loadRhizomeMdTemplate(target)
+			content, err := rhizomemdtemplates.Load(target)
 			if err != nil {
 				return "", fmt.Errorf("expand embed %q: %w", raw, err)
 			}

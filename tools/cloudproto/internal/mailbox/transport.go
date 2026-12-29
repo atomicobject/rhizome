@@ -2,6 +2,7 @@ package mailbox
 
 import (
 	"bytes"
+	"cmp"
 	"context"
 	"encoding/json"
 	"fmt"
@@ -96,32 +97,32 @@ func NewMailbox(cfg MailboxConfig) (*Mailbox, error) {
 		return nil, err
 	}
 
-	timeout := defaultDuration(cfg.Timeout, DefaultTimeout)
-	bindTimeout := defaultDuration(cfg.BindTimeout, DefaultBindTimeout)
+	timeout := cmp.Or(cfg.Timeout, DefaultTimeout)
+	bindTimeout := cmp.Or(cfg.BindTimeout, DefaultBindTimeout)
 	if timeout < 0 || bindTimeout < 0 {
 		return nil, fmt.Errorf("%w: timeouts must be positive", ErrMailboxValidation)
 	}
-	pollInterval := defaultDuration(cfg.PollInterval, DefaultPollInterval)
-	maxPollInterval := defaultDuration(cfg.MaxPollInterval, DefaultMaxPollInterval)
+	pollInterval := cmp.Or(cfg.PollInterval, DefaultPollInterval)
+	maxPollInterval := cmp.Or(cfg.MaxPollInterval, DefaultMaxPollInterval)
 	if pollInterval < 0 || maxPollInterval < 0 || pollInterval > maxPollInterval {
 		return nil, fmt.Errorf("%w: poll intervals must be positive with PollInterval <= MaxPollInterval", ErrMailboxValidation)
 	}
 
-	maxRequests := defaultInt(cfg.MaxRequests, DefaultMaxRequests)
-	maxPolls := defaultInt(cfg.MaxPollsPerExchange, DefaultMaxPollsPerExchange)
+	maxRequests := cmp.Or(cfg.MaxRequests, DefaultMaxRequests)
+	maxPolls := cmp.Or(cfg.MaxPollsPerExchange, DefaultMaxPollsPerExchange)
 	if maxRequests < 0 || maxPolls < 0 {
 		return nil, fmt.Errorf("%w: request and poll limits must be positive", ErrMailboxValidation)
 	}
 
-	maxMailBytes := defaultInt(cfg.MaxMailBytes, MaxMailBytes)
+	maxMailBytes := cmp.Or(cfg.MaxMailBytes, MaxMailBytes)
 	if maxMailBytes <= MaxBootBytes || maxMailBytes > MaxMailBytes {
 		return nil, fmt.Errorf("%w: MaxMailBytes out of bounds", ErrMailboxValidation)
 	}
-	maxObjectBytes := defaultInt64(cfg.MaxObjectBytes, MaxObjectBytes)
+	maxObjectBytes := cmp.Or(cfg.MaxObjectBytes, MaxObjectBytes)
 	if maxObjectBytes < 0 || maxObjectBytes > MaxObjectBytes {
 		return nil, fmt.Errorf("%w: MaxObjectBytes out of bounds", ErrMailboxValidation)
 	}
-	minRefBytes := defaultInt64(cfg.MinRefBytes, DefaultMinRefBytes)
+	minRefBytes := cmp.Or(cfg.MinRefBytes, DefaultMinRefBytes)
 	if minRefBytes < 1 || minRefBytes > maxObjectBytes {
 		return nil, fmt.Errorf("%w: MinRefBytes out of bounds", ErrMailboxValidation)
 	}
@@ -157,8 +158,7 @@ func NewMailbox(cfg MailboxConfig) (*Mailbox, error) {
 	}, nil
 }
 
-func (m *Mailbox) Bucket() string { return m.bucket }
-func (m *Mailbox) Vault() string  { return m.vault }
+func (m *Mailbox) Vault() string { return m.vault }
 
 func (m *Mailbox) Challenge() string {
 	m.mu.Lock()
@@ -199,9 +199,7 @@ func (m *Mailbox) LastExchangeMetrics() (ExchangeMetrics, bool) {
 }
 
 func (m *Mailbox) Reset(ctx context.Context) (string, error) {
-	if ctx == nil {
-		ctx = context.Background()
-	}
+	ctx = cmp.Or(ctx, context.Background())
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	return m.resetLocked(ctx)
@@ -262,9 +260,7 @@ func (m *Mailbox) ExchangeMap(ctx context.Context, frame map[string]any) (map[st
 }
 
 func (m *Mailbox) Exchange(ctx context.Context, frame []byte) ([]byte, error) {
-	if ctx == nil {
-		ctx = context.Background()
-	}
+	ctx = cmp.Or(ctx, context.Background())
 	m.mu.Lock()
 	defer m.mu.Unlock()
 

@@ -79,9 +79,6 @@ func (s *Service) tryExecuteIndexedPageFirst(
 			return nil
 		}
 		first = state.Page.First
-		if first <= 0 {
-			first = 200
-		}
 		offset = min(max(0, state.Page.Offset), counts.Total)
 		pageEnd := min(offset+first, counts.Total)
 
@@ -153,19 +150,13 @@ func (s *Service) tryExecuteIndexedPageFirst(
 			matchesLifecycle := !vp.isMonthBucket && profile != nil && profile.LifecycleField != "" && strings.EqualFold(vp.groupFieldName, profile.LifecycleField)
 			var activeValues []string
 			var staleBefore int64
-			if matchesLifecycle {
-				if _, _, okBind := uniformFieldSourceBinding(s.opts.Schema, vp.typeNames, profile.LifecycleField); !okBind {
-					fallback = true
-					return nil
-				}
-				if !deferDetails {
-					if lc, ok := schemaCapMap[profile.LifecycleField]; ok {
-						if lc.List {
-							fallback = true
-							return nil
-						}
-						activeValues, staleBefore = staleQuerySpec(lc)
+			if matchesLifecycle && !deferDetails {
+				if lc, ok := schemaCapMap[profile.LifecycleField]; ok {
+					if lc.List {
+						fallback = true
+						return nil
 					}
+					activeValues, staleBefore = staleQuerySpec(lc)
 				}
 			}
 			groupKnown := uniformKnownEnumValueMap(s.opts.Schema, vp.typeNames, vp.groupFieldName)
@@ -231,9 +222,8 @@ func (s *Service) tryExecuteIndexedPageFirst(
 		var lifecycleCounts map[string]int
 		var staleCount int
 		var capsOK bool
-		capabilities, lifecycleCounts, staleCount, _, capsOK, err = buildIndexedCapabilitiesAndCounts(
-			ctx, reader, s.opts.Schema, vp.typeNames, vp.basePlan, schemaCaps, profile, summary, vp.allNotes,
-			vp.usesCatalogPlan, vp.groupFieldName, vp.groupValueKind, vp.isMonthBucket, precomputed,
+		capabilities, lifecycleCounts, staleCount, capsOK, err = vp.buildCapabilitiesAndCounts(
+			ctx, reader, s.opts.Schema, summary, precomputed,
 		)
 		if err != nil {
 			return err

@@ -44,7 +44,6 @@ func (r *CodeAnchorNotesRetriever) Retrieve(ctx context.Context, spec search.Que
 		r.Store,
 		nil,
 		codeanchor.WithBasePath(vaultPaths.Root()),
-		codeanchor.WithoutWarmCache(),
 	)
 
 	type noteHit struct {
@@ -93,9 +92,6 @@ func (r *CodeAnchorNotesRetriever) Retrieve(ctx context.Context, spec search.Que
 				continue
 			}
 			absSeed = abs.String()
-		}
-		if absSeed == "" {
-			continue
 		}
 
 		filePaths := []string{absSeed}

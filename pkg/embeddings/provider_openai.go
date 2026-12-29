@@ -270,9 +270,7 @@ func (p *openAIProvider) doEmbeddingRequestWithRetry(ctx context.Context, body [
 		maxAttempts        = 3
 		maxNetworkAttempts = 6 // More attempts for transient network errors
 		baseBackoff        = 200 * time.Millisecond
-		maxBackoff         = 5 * time.Second
-		networkBaseBackoff = 1 * time.Second  // Longer initial backoff for network errors
-		networkMaxBackoff  = 30 * time.Second // Longer max backoff for network errors
+		networkBaseBackoff = 1 * time.Second // Longer initial backoff for network errors
 	)
 
 	var lastErr error
@@ -297,9 +295,6 @@ func (p *openAIProvider) doEmbeddingRequestWithRetry(ctx context.Context, body [
 					return nil, fmt.Errorf("network error after %d retries: %w", networkRetries, lastErr)
 				}
 				delay := networkBaseBackoff * time.Duration(1<<uint(networkRetries-1))
-				if delay > networkMaxBackoff {
-					delay = networkMaxBackoff
-				}
 				if err := providerBackoff(ctx, "provider.request.openai", "network", delay, p.sleep); err != nil {
 					return nil, err
 				}
@@ -337,9 +332,6 @@ func (p *openAIProvider) doEmbeddingRequestWithRetry(ctx context.Context, body [
 		// Prefer header-driven resets when we have no remaining request budget,
 		// otherwise fall back to a small fixed backoff.
 		delay := baseBackoff * time.Duration(1<<uint(httpAttempts-1))
-		if delay > maxBackoff {
-			delay = maxBackoff
-		}
 		if d := p.retryDelayFromSnapshot(); d > delay {
 			delay = d
 		}

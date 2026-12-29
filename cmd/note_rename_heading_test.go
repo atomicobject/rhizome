@@ -15,9 +15,6 @@ import (
 )
 
 func TestRenameHeadingCommandReportsActualPublication(t *testing.T) {
-	rootCmd := newRootCommand(commandEnv{Getwd: os.Getwd, Config: testkit.Env(t)})
-	renameHeadingCmd, _, _ := rootCmd.Find([]string{"note", "rename-heading"})
-
 	env := testkit.Env(t)
 	env.LookupEnv = os.LookupEnv
 
@@ -32,10 +29,6 @@ func TestRenameHeadingCommandReportsActualPublication(t *testing.T) {
 			env.HomeDir = preferences
 			env.WorkingDir = vault.path
 			env.ObsidianConfigFile = vault.env.ObsidianConfigFile
-			t.Cleanup(func() {
-				renameHeadingCmd.SetOut(nil)
-				renameHeadingCmd.SetErr(nil)
-			})
 			next := "Old Heading"
 			want := "Heading unchanged in target.md; rewrites: 1; skipped: 0"
 			if changed {

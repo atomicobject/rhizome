@@ -34,8 +34,6 @@ import { UNTYPED_NODE_TYPE } from "./graphLegend";
 
 const EMPTY_OVERVIEW: FolderOverview = { files: [], links: [], nestedTypes: [], truncated: false };
 
-export { folderCoverage } from "./explorerNavigation";
-
 const FilePanel = lazy(() => import("./FilePanel").then((m) => ({ default: m.FilePanel })));
 
 const GraphView = lazy(() => import("./GraphView").then((m) => ({ default: m.GraphView })));
@@ -244,8 +242,6 @@ export function ExplorerWorkspace({
     [folderGraph.nodes, overview.nestedTypes, accentKey],
   );
 
-  const byFolder = atRoot;
-
   const folderExplorer = useFolderExplorer(
     overview,
     typeColors,
@@ -262,7 +258,7 @@ export function ExplorerWorkspace({
     linkExpanded.current = true;
     folderExplorer.expand(folderLink);
   });
-  const folders = byFolder ? folderExplorer.drawn : null;
+  const folders = atRoot ? folderExplorer.drawn : null;
   const searchPathSet = useMemo(() => new Set(searchPaths), [searchPaths]);
   const drawn = useExplorerGraph(folders, graph, selection, searchPathSet);
 
@@ -328,10 +324,6 @@ export function ExplorerWorkspace({
     select({ kind: "root" });
   }, [clearSearch, select, folderExplorer]);
 
-  const resetGraphScope = useCallback(() => {
-    select({ kind: "root" });
-  }, [select]);
-
   const runSearch = useCallback(() => {
     const q = query.trim();
 
@@ -366,9 +358,7 @@ export function ExplorerWorkspace({
   const graphScopeLabel =
     graphScope.mode === "global"
       ? "By folder; click a folder to expand its contents"
-      : graphScope.mode === "module"
-        ? `Folder ${graphScope.label}`
-        : `File ${graphScope.label || "graph"}`;
+      : `File ${graphScope.label || "graph"}`;
 
   return (
     <div className="workspace workbench">
@@ -476,7 +466,6 @@ export function ExplorerWorkspace({
                       truncated={drawn.truncated}
                       legendNodes={folders ? graph.nodes : drawn.sourceGraph?.nodes}
                       legendExtraCounts={folders ? nestedTypeCounts : undefined}
-                      folderCaption={undefined}
                       sizeCaption={
                         folders ? "Size counts the notes and code files a folder holds" : undefined
                       }
@@ -484,7 +473,7 @@ export function ExplorerWorkspace({
                       displaySlot={displaySlot}
                       needsIndex={graph.needsIndex}
                       scope={graphScope}
-                      onResetScope={resetGraphScope}
+                      onResetScope={closePanel}
                       onNodeClick={onNodeClick}
                       searchActive={searchActive}
                       searchPaths={searchPathSet}

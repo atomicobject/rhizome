@@ -29,14 +29,6 @@ func (s *Server) normalizeEdgePath(p string) string {
 	return p
 }
 
-func (s *Server) normalizeUserGraphInput(p string) string {
-	clean := strings.TrimSpace(p)
-	if clean == "" {
-		return ""
-	}
-	return s.normalizeEdgePath(clean)
-}
-
 func collapseGraph(nodes map[string]graphpresentation.GraphNode, edges []graphpresentation.GraphEdge, limit int) ([]graphpresentation.GraphNode, []graphpresentation.GraphEdge, bool) {
 	collapsed, resultEdges, truncated := graphpresentation.Collapse(nodes, edges, limit, func(path string) string { return moduleKey(path, defaultModuleDepth) })
 	if truncated {
@@ -136,9 +128,6 @@ func moduleKey(p string, depth int) string {
 	}
 	p = filepath.ToSlash(strings.TrimPrefix(p, "/"))
 	parts := strings.Split(p, "/")
-	if len(parts) == 0 {
-		return "root"
-	}
 	if len(parts) < depth {
 		return strings.Join(parts, "/")
 	}

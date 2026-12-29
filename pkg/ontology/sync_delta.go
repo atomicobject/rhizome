@@ -74,9 +74,7 @@ func buildOntologyDelta(schema *ontoschema.Schema, noteState semdb.NoteMetadataS
 		setAssessmentRow(&delta.Assessments[i], *assessment)
 	}
 	sortValidationIssues(issues)
-	if delta.SchemaState != nil {
-		delta.SchemaState.ErrorJSON = mustJSON(issues)
-	}
+	delta.SchemaState.ErrorJSON = mustJSON(issues)
 	delta = semdb.NormalizeOntologyDelta(delta)
 	return delta, issues, relations
 }

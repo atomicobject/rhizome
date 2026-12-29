@@ -57,10 +57,6 @@ func extractTargetSymbolTokens(query string) (fqns []string, symbols []string) {
 		return nil, nil
 	}
 	addToken := func(tok string) {
-		tok = strings.TrimSpace(tok)
-		if tok == "" {
-			return
-		}
 		lower := strings.ToLower(tok)
 		if _, ok := targetResolutionStopwords[lower]; ok && tok == lower {
 			return
@@ -147,8 +143,7 @@ func ExplicitLanguageQualifiers(query string) []codeanchor.Lang {
 	hasOtherTarget := false
 	fields := strings.Fields(query)
 	for index, field := range fields {
-		token := strings.Trim(field, "`'\"()[]{}<>,:;!?")
-		token = strings.TrimSuffix(token, ".")
+		token := trimTargetFieldPunctuation(field)
 		if token == "" {
 			continue
 		}
@@ -216,14 +211,10 @@ func codeShapedLanguageContext(value string) bool {
 
 func extractTargetWordTokens(query string) []string {
 	fields := strings.Fields(strings.ToLower(query))
-	if len(fields) == 0 {
-		return nil
-	}
 	seen := map[string]struct{}{}
 	var out []string
 	for _, field := range fields {
-		field = strings.Trim(field, "`'\"()[]{}<>,:;!?")
-		field = strings.TrimSuffix(field, ".")
+		field = trimTargetFieldPunctuation(field)
 		if field == "" {
 			continue
 		}

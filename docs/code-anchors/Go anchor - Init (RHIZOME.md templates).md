@@ -8,7 +8,7 @@ code-anchors:
     - label: init.rhizome_md_helpers
       glob: pkg/app/cli/init/helper_templates.go
     - label: init.rhizome_md_agents
-      glob: pkg/app/cli/init/agents_templates.go
+      glob: docs/rhizome-md-templates/templates.go
     - label: init.agent_doc_render
       symbol: github.com/atomicobject/rhizome/pkg/app/cli/init.renderAgentHarnessDoc
     - label: init.agent_doc_upsert

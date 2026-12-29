@@ -79,14 +79,14 @@ func collectBacklinksWithStore(
 	options markdownsyntax.WikilinkOptions,
 	suppressedTags []string,
 ) (map[string][]obsidian.Backlink, bool, error) {
-	if note == nil || store == nil || !metadataStoreReady(ctx, vaultDef, note, store) {
+	if note == nil || store == nil || !metadataStoreReady(ctx, store) {
 		return nil, false, nil
 	}
 
 	normalizedTargets := make([]string, 0, len(targets))
 	seenTarget := make(map[string]struct{}, len(targets))
 	for _, raw := range targets {
-		norm := normalizeBacklinkTargetPath(raw)
+		norm := vaultgraph.NormalizeSnapshotPath(raw)
 		if norm == "" {
 			continue
 		}
@@ -291,7 +291,7 @@ func addSourceRelativeMarkdownShadowKeys(
 ) {
 	mdOpts := markdownsyntax.MdLinkOptions(options)
 	for _, entry := range entries {
-		dir := path.Dir(normalizeBacklinkTargetPath(entry.Path))
+		dir := path.Dir(vaultgraph.NormalizeSnapshotPath(entry.Path))
 		if dir == "." || dir == "/" || dir == "" {
 			continue
 		}
@@ -337,24 +337,14 @@ func markdownLinkCouldFallbackToTarget(authoredTarget string, baseKeySet map[str
 	return false
 }
 
-func normalizeBacklinkTargetPath(raw string) string {
-	if strings.TrimSpace(raw) == "" {
-		return ""
-	}
-	return paths.NormalizeNotePath(raw).String()
-}
-
 func emptyBacklinksResult(targets []string) map[string][]obsidian.Backlink {
 	out := make(map[string][]obsidian.Backlink, len(targets))
 	for _, target := range targets {
-		out[normalizeBacklinkTargetPath(target)] = []obsidian.Backlink{}
+		out[vaultgraph.NormalizeSnapshotPath(target)] = []obsidian.Backlink{}
 	}
 	return out
 }
 
 func isMissingBacklinkSourceError(err error) bool {
-	if err == nil {
-		return false
-	}
 	return errors.Is(err, os.ErrNotExist) || err.Error() == obsidian.NoteDoesNotExistError
 }

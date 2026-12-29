@@ -254,9 +254,19 @@ func (s *Syncer) syncPathItemMetadata(ctx context.Context, paths []string, modul
 
 func (s *Syncer) buildTasksForPreparedPaths(ctx context.Context, prepared PreparedCodePaths) ([]codeTask, error) {
 	prepared.moduleByPath = attachRelatedDocsByPath(prepared.moduleByPath, relatedDocLabelsForAnchors(ctx, s.Intel, flattenPathAnchors(prepared.moduleByPath), defaultRelatedDocLimit))
+	return s.buildPathTasks(ctx, prepared.paths, prepared.moduleByPath, func(path string) ([]codeanchor.IntelAnchor, []byte) {
+		return append([]codeanchor.IntelAnchor(nil), prepared.moduleByPath[path]...), prepared.fileContentByPath[path]
+	})
+}
 
-	callsByFile := prefetchFileCallees(ctx, s.Calls, prepared.paths)
-	callsByOwnerByLang := prefetchOwnerCallees(ctx, s.Calls, prepared.moduleByPath)
+func (s *Syncer) buildPathTasks(
+	ctx context.Context,
+	paths []string,
+	moduleByPath map[string][]codeanchor.IntelAnchor,
+	load func(string) ([]codeanchor.IntelAnchor, []byte),
+) ([]codeTask, error) {
+	callsByFile := prefetchFileCallees(ctx, s.Calls, paths)
+	callsByOwnerByLang := prefetchOwnerCallees(ctx, s.Calls, moduleByPath)
 
 	type pathResult struct {
 		path  string
@@ -264,8 +274,8 @@ func (s *Syncer) buildTasksForPreparedPaths(ctx context.Context, prepared Prepar
 	}
 
 	workerCount := s.planConcurrent()
-	if workerCount > len(prepared.paths) {
-		workerCount = len(prepared.paths)
+	if workerCount > len(paths) {
+		workerCount = len(paths)
 	}
 	if workerCount < 1 {
 		workerCount = 1
@@ -284,7 +294,7 @@ func (s *Syncer) buildTasksForPreparedPaths(ctx context.Context, prepared Prepar
 				default:
 				}
 
-				pathAnchors := append([]codeanchor.IntelAnchor(nil), prepared.moduleByPath[path]...)
+				pathAnchors, fileContent := load(path)
 				if len(pathAnchors) == 0 {
 					select {
 					case <-ctx.Done():
@@ -301,7 +311,6 @@ func (s *Syncer) buildTasksForPreparedPaths(ctx context.Context, prepared Prepar
 				if moduleLang == "" && len(pathAnchors) > 0 {
 					moduleLang = pathAnchors[0].Lang
 				}
-				fileContent := prepared.fileContentByPath[path]
 				pathTasks := make([]codeTask, 0, len(pathAnchors)+1)
 
 				if moduleAnchorID != "" && moduleFingerprint != "" {
@@ -352,7 +361,7 @@ func (s *Syncer) buildTasksForPreparedPaths(ctx context.Context, prepared Prepar
 	}()
 	go func() {
 		defer close(pathCh)
-		for _, path := range prepared.paths {
+		for _, path := range paths {
 			select {
 			case <-ctx.Done():
 				return
@@ -361,16 +370,18 @@ func (s *Syncer) buildTasksForPreparedPaths(ctx context.Context, prepared Prepar
 		}
 	}()
 
-	resultsByPath := make(map[string][]codeTask, len(prepared.paths))
+	resultsByPath := make(map[string][]codeTask, len(paths))
+	var taskCount int
 	for res := range resultCh {
+		taskCount += len(res.tasks)
 		resultsByPath[res.path] = res.tasks
 	}
 	if err := ctx.Err(); err != nil {
 		return nil, err
 	}
 
-	tasks := make([]codeTask, 0)
-	for _, path := range prepared.paths {
+	tasks := make([]codeTask, 0, taskCount)
+	for _, path := range paths {
 		tasks = append(tasks, resultsByPath[path]...)
 	}
 	return tasks, nil

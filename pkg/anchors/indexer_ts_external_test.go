@@ -31,7 +31,7 @@ export function run(value: ReactNode) {
 }`)
 	require.NoError(t, os.WriteFile(path, content, 0o644))
 
-	summary, err := NewTSIndexerWithRoot(root).IndexFile(content, codeRefFromRoot(t, root, path))
+	summary, err := NewTSIndexerWithRoot(root).IndexFile(content, codeRef(t, root, path))
 	require.NoError(t, err)
 
 	requireExternalImport(t, summary.ExternalEvidence, "react", ExternalEvidenceESMDefault, "default", "React")
@@ -68,7 +68,7 @@ require("source-map-support/register");
 function run() { memo(); React.createElement("div"); createClient(); return new WidgetLibrary.Widget(); }
 `)
 	require.NoError(t, os.WriteFile(path, content, 0o644))
-	summary, err := NewTSIndexerWithRoot(root).IndexFile(content, codeRefFromRoot(t, root, path))
+	summary, err := NewTSIndexerWithRoot(root).IndexFile(content, codeRef(t, root, path))
 	require.NoError(t, err)
 
 	requireExternalImport(t, summary.ExternalEvidence, "react", ExternalEvidenceCJSNamespace, "", "React")
@@ -92,7 +92,7 @@ const crypto = require("crypto");
 function run() { pathDefault.join("a", "b"); readFile("x"); os.platform(); crypto.randomUUID(); }
 `)
 	require.NoError(t, os.WriteFile(path, content, 0o644))
-	summary, err := NewTSIndexerWithRoot(root).IndexFile(content, codeRefFromRoot(t, root, path))
+	summary, err := NewTSIndexerWithRoot(root).IndexFile(content, codeRef(t, root, path))
 	require.NoError(t, err)
 
 	requireExternalImportTargetKind(t, summary.ExternalEvidence, "path", ExternalEvidenceESMDefault, ExternalTargetRuntimeBuiltin)
@@ -118,9 +118,9 @@ func TestTSIndexer_TypeOnlyAndValueImportsShareCanonicalRawTarget(t *testing.T) 
 	require.NoError(t, os.WriteFile(typePath, typeContent, 0o644))
 	require.NoError(t, os.WriteFile(valuePath, valueContent, 0o644))
 
-	typeSummary, err := indexer.IndexFile(typeContent, codeRefFromRoot(t, root, typePath))
+	typeSummary, err := indexer.IndexFile(typeContent, codeRef(t, root, typePath))
 	require.NoError(t, err)
-	valueSummary, err := indexer.IndexFile(valueContent, codeRefFromRoot(t, root, valuePath))
+	valueSummary, err := indexer.IndexFile(valueContent, codeRef(t, root, valuePath))
 	require.NoError(t, err)
 	typeInput := requireExternalRawSymbol(t, typeSummary.ExternalEvidence, "@acme/widgets", "Widget")
 	valueInput := requireExternalRawSymbol(t, valueSummary.ExternalEvidence, "@acme/widgets", "Widget")
@@ -142,9 +142,9 @@ func TestTSIndexer_DefaultUseSharesImportTargetAndStaysSeparateFromNamedExport(t
 	require.NoError(t, os.WriteFile(defaultPath, defaultContent, 0o644))
 	require.NoError(t, os.WriteFile(namedPath, namedContent, 0o644))
 
-	defaultSummary, err := indexer.IndexFile(defaultContent, codeRefFromRoot(t, root, defaultPath))
+	defaultSummary, err := indexer.IndexFile(defaultContent, codeRef(t, root, defaultPath))
 	require.NoError(t, err)
-	namedSummary, err := indexer.IndexFile(namedContent, codeRefFromRoot(t, root, namedPath))
+	namedSummary, err := indexer.IndexFile(namedContent, codeRef(t, root, namedPath))
 	require.NoError(t, err)
 	defaultInput := requireExternalRawSymbol(t, defaultSummary.ExternalEvidence, "react", "default")
 	namedInput := requireExternalRawSymbol(t, namedSummary.ExternalEvidence, "react", "React")
@@ -169,7 +169,7 @@ const components: MarkdownComponents = {};
 export function Pane() { return <ReactMarkdown components={components}>body</ReactMarkdown>; }
 `)
 	require.NoError(t, os.WriteFile(path, content, 0o644))
-	summary, err := NewTSIndexerWithRoot(root).IndexFile(content, codeRefFromRoot(t, root, path))
+	summary, err := NewTSIndexerWithRoot(root).IndexFile(content, codeRef(t, root, path))
 	require.NoError(t, err)
 
 	markdown := requireExternalRawSymbol(t, summary.ExternalEvidence, "react-markdown", "default")
@@ -200,7 +200,7 @@ function run() { alpha(); beta(); }
 `)
 	require.NoError(t, os.WriteFile(path, content, 0o644))
 
-	summary, err := NewTSIndexerWithRoot(root).IndexFile(content, codeRefFromRoot(t, root, path))
+	summary, err := NewTSIndexerWithRoot(root).IndexFile(content, codeRef(t, root, path))
 	require.NoError(t, err)
 	requireExternalImport(t, summary.ExternalEvidence, "alpha-lib", ExternalEvidenceCJSNamespace, "", "alpha")
 	requireExternalImport(t, summary.ExternalEvidence, "beta-lib", ExternalEvidenceCJSNamespace, "", "beta")
@@ -223,7 +223,7 @@ func TestTSIndexer_ExternalEvidencePreservesLocalPrecedenceAndUnknowns(t *testin
 	path := filepath.Join(root, "app", "src", "use.ts")
 	content := []byte(`import { localCall } from "@fixture/local"; import { nope } from "@missing/value"; function run(x:any){ localCall(); nope(); x.render(); require(x); }`)
 	require.NoError(t, os.WriteFile(path, content, 0o644))
-	summary, err := NewTSIndexerWithRoot(root).IndexFile(content, codeRefFromRoot(t, root, path))
+	summary, err := NewTSIndexerWithRoot(root).IndexFile(content, codeRef(t, root, path))
 	require.NoError(t, err)
 	require.Empty(t, summary.ExternalEvidence.Symbols)
 	require.Empty(t, summary.ExternalEvidence.Imports)
@@ -235,7 +235,7 @@ func TestTSIndexer_ExtractsCuratedRuntimeGlobalEvidence(t *testing.T) {
 	path := filepath.Join(root, "globals.js")
 	content := []byte(`function run(url) { console.log(JSON.stringify(url)); fetch(url); return new URL(url); }`)
 	require.NoError(t, os.WriteFile(path, content, 0o644))
-	summary, err := NewTSIndexerWithRoot(root).IndexFile(content, codeRefFromRoot(t, root, path))
+	summary, err := NewTSIndexerWithRoot(root).IndexFile(content, codeRef(t, root, path))
 	require.NoError(t, err)
 	requireExternalSymbol(t, summary.ExternalEvidence, RefKindMemberRef, "javascript", "console.log", ExternalTargetRuntimeGlobal)
 	requireExternalSymbol(t, summary.ExternalEvidence, RefKindCalls, "javascript", "fetch", ExternalTargetRuntimeGlobal)
@@ -249,7 +249,7 @@ func TestTSIndexer_ShadowedRuntimeGlobalRemainsUnknown(t *testing.T) {
 	path := filepath.Join(root, "shadowed.js")
 	content := []byte(`function run(URL) { return new URL("local"); }`)
 	require.NoError(t, os.WriteFile(path, content, 0o644))
-	summary, err := NewTSIndexerWithRoot(root).IndexFile(content, codeRefFromRoot(t, root, path))
+	summary, err := NewTSIndexerWithRoot(root).IndexFile(content, codeRef(t, root, path))
 	require.NoError(t, err)
 	for _, got := range summary.ExternalEvidence.Symbols {
 		require.NotEqual(t, "URL", got.Target.SymbolPath)
@@ -262,7 +262,7 @@ func TestTSIndexer_ParameterDefaultRuntimeGlobalIsNotShadowed(t *testing.T) {
 	path := filepath.Join(root, "default.ts")
 	content := []byte(`function run(response = fetch("/api"), fetch = localFetch) { return response; }`)
 	require.NoError(t, os.WriteFile(path, content, 0o644))
-	summary, err := NewTSIndexerWithRoot(root).IndexFile(content, codeRefFromRoot(t, root, path))
+	summary, err := NewTSIndexerWithRoot(root).IndexFile(content, codeRef(t, root, path))
 	require.NoError(t, err)
 
 	// The call expression in the first default initializer is a use, not a
@@ -273,7 +273,7 @@ func TestTSIndexer_ParameterDefaultRuntimeGlobalIsNotShadowed(t *testing.T) {
 	}
 
 	content = []byte(`function run(response = fetch("/api")) { return response; }`)
-	summary, err = NewTSIndexerWithRoot(root).IndexFile(content, codeRefFromRoot(t, root, path))
+	summary, err = NewTSIndexerWithRoot(root).IndexFile(content, codeRef(t, root, path))
 	require.NoError(t, err)
 	requireExternalSymbol(t, summary.ExternalEvidence, RefKindCalls, "javascript", "fetch", ExternalTargetRuntimeGlobal)
 }

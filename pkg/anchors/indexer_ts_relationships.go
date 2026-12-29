@@ -51,10 +51,6 @@ func tsModuleCallFromValue(value *sitter.Node, content []byte) (*sitter.Node, st
 	for value != nil {
 		switch value.Kind() {
 		case "await_expression", "parenthesized_expression", "non_null_expression", "as_expression", "satisfies_expression":
-			if expr := value.ChildByFieldName("expression"); expr != nil {
-				value = expr
-				continue
-			}
 			if value.NamedChildCount() > 0 {
 				value = value.NamedChild(0)
 				continue

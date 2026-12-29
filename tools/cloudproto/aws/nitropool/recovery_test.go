@@ -11,7 +11,6 @@ import (
 	"errors"
 	"fmt"
 	"io"
-	"net"
 	"net/netip"
 	"os"
 	"path/filepath"
@@ -449,8 +448,8 @@ func TestColdAcquireRecoversOnSurvivorWhenPreferredHostDies(t *testing.T) {
 		},
 	}
 	addrs3 := map[string]netip.AddrPort{
-		hostA: mustAddrPort(t, addrA3),
-		hostB: mustAddrPort(t, addrB3),
+		hostA: netip.MustParseAddrPort(addrA3),
+		hostB: netip.MustParseAddrPort(addrB3),
 	}
 	pCfg.Boot = boot(d3, addrs3, cfgRace, signer)
 	racePool, err := warmpool.New(pCfg)
@@ -719,19 +718,6 @@ func TestConfirmedPreBootVsAmbiguousStartAcrossRestart(t *testing.T) {
 	}
 }
 
-func mustAddrPort(t *testing.T, raw string) (ap netip.AddrPort) {
-	t.Helper()
-	hostStr, portStr, err := net.SplitHostPort(raw)
-	if err != nil {
-		t.Fatal(err)
-	}
-	ap, err = netip.ParseAddrPort(net.JoinHostPort(hostStr, portStr))
-	if err != nil {
-		t.Fatal(err)
-	}
-	return ap
-}
-
 func TestInventoryCancellationDuringSSMStart(t *testing.T) {
 	t.Parallel()
 	c, _ := fixture(t)
@@ -790,7 +776,7 @@ func TestUncertainBootCannotSpendReplacementSlot(t *testing.T) {
 			cfg.Floor, cfg.MaxHosts, cfg.TargetSpares = 1, 1, spares
 			cfg.FixedHosts, cfg.Background = true, false
 			cfg.Provider = &fixedHosts{d: d, hosts: []warmpool.HostInfo{{HostID: hostA, State: "ready", Capacity: &warmpool.HostCapacity{Slots: 2, MempoolMiB: 8192, VCPUs: 2}}}}
-			cfg.Boot = boot(d, map[string]netip.AddrPort{hostA: mustAddrPort(t, addr)}, tlsConfig, ed25519.NewKeyFromSeed(seed))
+			cfg.Boot = boot(d, map[string]netip.AddrPort{hostA: netip.MustParseAddrPort(addr)}, tlsConfig, ed25519.NewKeyFromSeed(seed))
 			pool, err := warmpool.New(cfg)
 			if err != nil {
 				t.Fatal(err)
@@ -856,7 +842,7 @@ func TestCancelDuringHelloDoesNotWaitForStop(t *testing.T) {
 	p := warmpool.DefaultConfig()
 	p.FixedHosts, p.TargetSpares, p.MaxHosts = true, 0, 1
 	p.Provider = &fixedHosts{d: d, hosts: []warmpool.HostInfo{{HostID: host, State: "ready"}}}
-	p.Boot = boot(d, map[string]netip.AddrPort{host: mustAddrPort(t, ln.Addr().String())}, cfg, key)
+	p.Boot = boot(d, map[string]netip.AddrPort{host: netip.MustParseAddrPort(ln.Addr().String())}, cfg, key)
 	pool, err := warmpool.New(p)
 	if err != nil {
 		t.Fatal(err)

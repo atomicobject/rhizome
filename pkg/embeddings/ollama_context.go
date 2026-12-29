@@ -94,19 +94,12 @@ func parseOllamaNumCtx(params string) int {
 }
 
 func parseOllamaContextFromModelInfo(info map[string]any) int {
-	if len(info) == 0 {
-		return 0
-	}
 	for k, v := range info {
 		if strings.HasSuffix(strings.ToLower(k), "context_length") {
 			switch t := v.(type) {
 			case float64:
 				if t > 0 {
 					return int(t)
-				}
-			case int:
-				if t > 0 {
-					return t
 				}
 			case string:
 				if v, err := strconv.Atoi(strings.TrimSpace(t)); err == nil && v > 0 {

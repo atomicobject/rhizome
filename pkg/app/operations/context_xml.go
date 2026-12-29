@@ -19,9 +19,6 @@ func xmlEscapeAttr(s string) string {
 
 func embeddedFileAttributes(kind, path string) string {
 	kind = strings.TrimSpace(kind)
-	if kind == "" {
-		kind = "file"
-	}
 	return fmt.Sprintf(` kind="%s" path="%s"`, xmlEscapeAttr(kind), xmlEscapeAttr(strings.TrimSpace(path)))
 }
 

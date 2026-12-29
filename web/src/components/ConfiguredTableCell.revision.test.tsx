@@ -31,7 +31,6 @@ function cell(
     <ConfiguredTableCellContent
       row={{ ...row, rowRevision, fields: { summary } }}
       field="summary"
-      columnIndex={1}
       vaultKey="/vault"
       capability={{
         key: "summary",

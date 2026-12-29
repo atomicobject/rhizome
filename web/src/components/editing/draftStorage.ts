@@ -1,4 +1,4 @@
-import { isCallable, isJsonObject, isString, isStringArray } from "../../api/parse";
+import { decodeJson, isCallable, isJsonObject, isString, isStringArray } from "../../api/parse";
 import type { OntologyEditFieldValue, OntologyEditOp } from "../../api/types";
 
 const EDITOR_DRAFT_KEY_PREFIX = "rhizome:edit-draft:";
@@ -43,6 +43,10 @@ export function readPersistedEditorDraft(
   operationTarget: string,
 ): string | null {
   return readPersistedEditorDraftRecord(vaultKey, operationTarget)?.value ?? null;
+}
+
+export function parsePersistedList(value: string, fallback: string[]): string[] {
+  return decodeJson(value, isStringArray) ?? fallback;
 }
 
 export function readPersistedEditorDraftRecord(
@@ -200,7 +204,9 @@ function isLegacyEditorDraftStorageKey(key: string | null): boolean {
   return suffix.split(":").length < 3;
 }
 
-function editorDraftOwner(vaultKey: string | null): { vaultKey: string; tabID: string } | null {
+export function editorDraftOwner(
+  vaultKey: string | null,
+): { vaultKey: string; tabID: string } | null {
   if (typeof window === "undefined" || !vaultKey) return null;
 
   try {

@@ -2,10 +2,8 @@ package validationproduct
 
 import (
 	"context"
-	"github.com/atomicobject/rhizome/pkg/testutil/sqlitefixture"
 	"github.com/atomicobject/rhizome/pkg/validate"
 	"github.com/atomicobject/rhizome/pkg/vault/obsidian"
-	"github.com/atomicobject/rhizome/pkg/vault/repoconfig"
 	"github.com/stretchr/testify/require"
 	"os"
 	"path/filepath"
@@ -16,24 +14,8 @@ import (
 func TestCreateRepairReviewComputesFingerprintOnceOutsideGenerationMu(t *testing.T) {
 	t.Parallel()
 	ctx := t.Context()
-	root := t.TempDir()
-	require.NoError(t, os.MkdirAll(filepath.Join(root, ".rhizome"), 0o755))
-	require.NoError(t, repoconfig.SaveLocalConfig(root, repoconfig.LocalConfig{
-		Notes: repoconfig.LocalVaultConfig{Includes: []string{"*.md"}, Links: obsidian.LinkTypeBoth},
-		Validation: repoconfig.LocalValidationConfig{
-			Default:     repoconfig.LocalValidationSuiteConfig{Add: []string{"link-hygiene"}},
-			BrokenLinks: repoconfig.LocalBrokenLinksConfig{Placeholders: repoconfig.PlaceholderLinksStrict},
-		},
-	}))
-	require.NoError(t, os.WriteFile(filepath.Join(root, "source.md"), []byte("See [[target.md]].\n"), 0o644))
-	require.NoError(t, os.WriteFile(filepath.Join(root, "target.md"), []byte("# Target\n"), 0o644))
-
-	vaultDef, err := repoconfig.LoadDefinitionFromPath(root)
-	require.NoError(t, err)
+	root, vaultDef, store := openLinkHygieneVault(t)
 	metadata := testProjectionNoteMetadata(t)
-	store, err := sqlitefixture.Open(repoconfig.UnifiedIndexPath(root, ""))
-	require.NoError(t, err)
-	t.Cleanup(func() { require.NoError(t, store.Close()) })
 
 	// Publish generation 1 with a repairable link-hygiene action.
 	first := NewRefreshCoordinator(RefreshCoordinatorOptions{

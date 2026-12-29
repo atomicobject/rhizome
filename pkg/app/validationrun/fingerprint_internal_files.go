@@ -172,7 +172,7 @@ func hashRepairJournalDir(h hashWriter, root string, buf []byte) {
 	}
 	sort.Strings(names)
 	writeFingerprintField(h, "repair-journal-entries", strings.Join(names, "\x00"))
-	_ = hashMatchingTree(h, root, abs, buf, func(_ string, d fs.DirEntry) (bool, error) {
+	hashMatchingTree(h, root, abs, buf, func(_ string, d fs.DirEntry) (bool, error) {
 		return !d.IsDir(), nil
 	})
 }
@@ -184,7 +184,7 @@ func hashRecipeAssetRoots(h hashWriter, root string, buf []byte) {
 	}
 	for _, assetRoot := range roots {
 		writeFingerprintField(h, "recipe-root", assetRoot.Rel)
-		_ = hashMatchingTree(h, root, assetRoot.Abs(root), buf, func(_ string, d fs.DirEntry) (bool, error) {
+		hashMatchingTree(h, root, assetRoot.Abs(root), buf, func(_ string, d fs.DirEntry) (bool, error) {
 			if d.IsDir() {
 				if strings.HasPrefix(d.Name(), ".") {
 					return false, filepath.SkipDir
@@ -291,7 +291,7 @@ func hashViewRoots(h hashWriter, root string, buf []byte) {
 	}
 	for _, assetRoot := range roots {
 		writeFingerprintField(h, "view-root", assetRoot.Rel)
-		_ = hashMatchingTree(h, root, assetRoot.Abs(root), buf, func(_ string, d fs.DirEntry) (bool, error) {
+		hashMatchingTree(h, root, assetRoot.Abs(root), buf, func(_ string, d fs.DirEntry) (bool, error) {
 			if d.IsDir() {
 				if strings.HasPrefix(d.Name(), ".") || strings.HasPrefix(d.Name(), "_") || d.Name() == "node_modules" || d.Name() == "__fixtures__" {
 					return false, filepath.SkipDir
@@ -306,16 +306,16 @@ func hashViewRoots(h hashWriter, root string, buf []byte) {
 	}
 }
 
-func hashTaskRoots(h hashWriter, root string, buf []byte) {
-	roots, rootsErr := assetroots.Roots(root, assetroots.Tasks)
+func hashDefinitionRoots(h hashWriter, root string, buf []byte, kind assetroots.Kind, prefix string, matches func(string) bool) {
+	roots, rootsErr := assetroots.Roots(root, kind)
 	if rootsErr != nil {
-		writeFingerprintField(h, "task-roots-err", sanitizeRootError(root, rootsErr))
+		writeFingerprintField(h, prefix+"-roots-err", sanitizeRootError(root, rootsErr))
 	}
 	for _, assetRoot := range roots {
-		writeFingerprintField(h, "task-root", assetRoot.Rel)
+		writeFingerprintField(h, prefix+"-root", assetRoot.Rel)
 		entries, err := os.ReadDir(assetRoot.Abs(root))
 		if err != nil {
-			writeFingerprintField(h, "task-root-err", assetRoot.Rel+":"+sanitizeRootError(root, err))
+			writeFingerprintField(h, prefix+"-root-err", assetRoot.Rel+":"+sanitizeRootError(root, err))
 			continue
 		}
 		names := make([]string, 0, len(entries))
@@ -324,7 +324,7 @@ func hashTaskRoots(h hashWriter, root string, buf []byte) {
 				continue
 			}
 			rel := path.Join(assetRoot.Rel, entry.Name())
-			if taskdef.IsTaskFile(rel) {
+			if matches(rel) {
 				names = append(names, rel)
 			}
 		}
@@ -335,33 +335,12 @@ func hashTaskRoots(h hashWriter, root string, buf []byte) {
 	}
 }
 
+func hashTaskRoots(h hashWriter, root string, buf []byte) {
+	hashDefinitionRoots(h, root, buf, assetroots.Tasks, "task", taskdef.IsTaskFile)
+}
+
 func hashActionRoots(h hashWriter, root string, buf []byte) {
-	roots, rootsErr := assetroots.Roots(root, assetroots.Actions)
-	if rootsErr != nil {
-		writeFingerprintField(h, "action-roots-err", sanitizeRootError(root, rootsErr))
-	}
-	for _, assetRoot := range roots {
-		writeFingerprintField(h, "action-root", assetRoot.Rel)
-		entries, err := os.ReadDir(assetRoot.Abs(root))
-		if err != nil {
-			writeFingerprintField(h, "action-root-err", assetRoot.Rel+":"+sanitizeRootError(root, err))
-			continue
-		}
-		names := make([]string, 0, len(entries))
-		for _, entry := range entries {
-			if entry.IsDir() {
-				continue
-			}
-			rel := path.Join(assetRoot.Rel, entry.Name())
-			if actiondef.IsActionFile(rel) {
-				names = append(names, rel)
-			}
-		}
-		sort.Strings(names)
-		for _, rel := range names {
-			hashSingleFile(h, root, rel, buf)
-		}
-	}
+	hashDefinitionRoots(h, root, buf, assetroots.Actions, "action", actiondef.IsActionFile)
 	actions, _, loadErr := actiondef.Load(root)
 	if loadErr != nil {
 		writeFingerprintField(h, "actions-load-err", sanitizeRootError(root, loadErr))

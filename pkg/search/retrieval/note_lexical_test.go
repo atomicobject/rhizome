@@ -58,16 +58,7 @@ func TestNoteLexicalRetrieverUsesAuthoritativeCatalogTitle(t *testing.T) {
 	results, err := r.Retrieve(context.Background(), search.QuerySpec{Text: "Effort Note Frozen Section Rendering", Limits: search.Limits{Total: 5}})
 	require.NoError(t, err)
 	require.Equal(t, "docs/specs/effort-note-frozen-section-inline-display.md", results[0].Path)
-	require.True(t, hasEvidenceTypeForTest(results[0].Evidence, "note_title_exact"))
-}
-
-func hasEvidenceTypeForTest(evidence []search.Evidence, typ string) bool {
-	for _, item := range evidence {
-		if item.Type == typ {
-			return true
-		}
-	}
-	return false
+	require.True(t, hasEvidenceType(results[0].Evidence, "note_title_exact"))
 }
 
 func TestNoteLexicalPathPrefixIsLiteral(t *testing.T) {

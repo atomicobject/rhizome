@@ -50,7 +50,7 @@ func (s *engine) CommitSyncGeneration(ctx context.Context) error {
 		return err
 	})
 }
-func (s *engine) currentVisibleGeneration(ctx context.Context) (int64, bool, error) {
+func (s *engine) VisibleGeneration(ctx context.Context) (int64, bool, error) {
 	var gen int64
 	err := s.db.QueryRowContext(ctx, `SELECT IFNULL(visible_generation,0) FROM `+s.spec.meta+` WHERE id=1`).Scan(&gen)
 	if errors.Is(err, sql.ErrNoRows) {
@@ -60,7 +60,4 @@ func (s *engine) currentVisibleGeneration(ctx context.Context) (int64, bool, err
 		return 0, false, err
 	}
 	return gen, gen > 0, nil
-}
-func (s *engine) VisibleGeneration(ctx context.Context) (int64, bool, error) {
-	return s.currentVisibleGeneration(ctx)
 }

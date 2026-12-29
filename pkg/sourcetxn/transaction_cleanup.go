@@ -57,7 +57,7 @@ func cleanupRepairJournal(
 	if err := validateRepairJournalMetadata(dir); err != nil {
 		return err
 	}
-	hooks := firstRepairCleanupHooks(hookOptions)
+	hooks := firstRepairExecutionHooks(hookOptions)
 	parents := make([]string, 0, len(manifest.OwnedArtifacts))
 	for _, artifact := range manifest.OwnedArtifacts {
 		if !nativeGitArtifactReleased(manifest, artifact) {
@@ -200,13 +200,6 @@ func removeRepairCleanupMetadata(dir, name string) error {
 		return fmt.Errorf("remove repair journal file %s: %w", name, err)
 	}
 	return nil
-}
-
-func firstRepairCleanupHooks(options []*Hooks) *Hooks {
-	if len(options) == 0 {
-		return nil
-	}
-	return options[0]
 }
 
 func runRepairCleanupHook(hooks *Hooks, boundary, path string) error {

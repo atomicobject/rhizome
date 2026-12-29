@@ -100,25 +100,31 @@ func writeTypeViewsFixture(t *testing.T, files map[string]string) string {
 
 func indexTypeViewsFixture(t *testing.T, root string, views ...viewconfig.ViewDefinition) (*Service, *semdb.Store) {
 	t.Helper()
+	opts, store := storedViewOptions(t, root, "type-views", views...)
+	execSchema, err := ontologyquery.BuildExecutableSchema(opts.Schema)
+	require.NoError(t, err)
+	opts.ExecSchema = execSchema
+	opts.QueryDeps = ontologyquery.Deps{VaultDef: opts.VaultDef, NoteReader: &obsidian.Note{}, Store: store}
+	return New(opts), store
+}
+
+func storedViewOptions(t *testing.T, root, name string, views ...viewconfig.ViewDefinition) (ServiceOptions, *semdb.Store) {
+	t.Helper()
 	ctx := context.Background()
 	store, err := sqlitefixture.Open(filepath.Join(root, ".rhizome", "db.sqlite"))
 	require.NoError(t, err)
 	t.Cleanup(func() { _ = store.Close() })
-	vaultDef := obsidian.VaultDefinition{Name: "type-views", Path: root, Links: obsidian.LinkTypeBoth}
+	vaultDef := obsidian.VaultDefinition{Name: name, Path: root, Links: obsidian.LinkTypeBoth}
 	runtime, err := ontologytest.Publish(ctx, testkit.NoteMetadataIndexer(t), vaultDef, &obsidian.Note{}, store)
 	require.NoError(t, err)
-	execSchema, err := ontologyquery.BuildExecutableSchema(runtime.Schema)
-	require.NoError(t, err)
-	return New(ServiceOptions{
+	return ServiceOptions{
 		VaultPath:  root,
 		VaultDef:   vaultDef,
 		NoteReader: &obsidian.Note{},
 		Store:      store,
 		Schema:     runtime.Schema,
-		ExecSchema: execSchema,
-		QueryDeps:  ontologyquery.Deps{VaultDef: vaultDef, NoteReader: &obsidian.Note{}, Store: store},
 		Views:      views,
-	}), store
+	}, store
 }
 
 func TestExecuteReportsProfileRolesAndStagesFromTheSchema(t *testing.T) {

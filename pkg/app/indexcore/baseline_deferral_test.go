@@ -1,52 +1,18 @@
 package indexcore_test
 
 import (
-	"context"
 	"fmt"
 	"os"
 	"path/filepath"
 	"sync/atomic"
 	"testing"
 
-	anchors "github.com/atomicobject/rhizome/pkg/anchors"
+	"github.com/atomicobject/rhizome/internal/testkit/sqlitetest"
 	"github.com/atomicobject/rhizome/pkg/app/indexcore"
 	"github.com/atomicobject/rhizome/pkg/paths"
-	sqlite "github.com/atomicobject/rhizome/pkg/store"
 	sqlite3 "github.com/mattn/go-sqlite3"
 	"github.com/stretchr/testify/require"
 )
-
-func withSQLiteAuthorizer(t *testing.T, store *sqlite.Store, fn func(op int, table, column, database string) int) func() {
-	t.Helper()
-	db := store.DB()
-	db.SetMaxOpenConns(1)
-	db.SetMaxIdleConns(1)
-	conn, err := db.Conn(context.Background())
-	require.NoError(t, err)
-	require.NoError(t, conn.Raw(func(raw any) error {
-		raw.(*sqlite3.SQLiteConn).RegisterAuthorizer(fn)
-		return nil
-	}))
-	require.NoError(t, conn.Close())
-	cleared := false
-	clear := func() {
-		if cleared {
-			return
-		}
-		cleared = true
-		c, err := db.Conn(context.Background())
-		if err != nil {
-			return
-		}
-		_ = c.Raw(func(raw any) error {
-			raw.(*sqlite3.SQLiteConn).RegisterAuthorizer(nil)
-			return nil
-		})
-		_ = c.Close()
-	}
-	t.Cleanup(clear)
-	return clear
-}
 
 func isIncidentEdgeRead(op int, table, column, database string) bool {
 	if op != sqlite3.SQLITE_READ || table != "graph_doc_edges" || database != "main" {
@@ -60,13 +26,11 @@ func TestScopedDiscoveryDefersBaselineCaptureUntilPublish(t *testing.T) {
 	f := newFixture(t)
 	ctx := t.Context()
 	initial := f.publish(t, f.request)
-	for _, ticket := range initial.DerivedWork {
-		require.NoError(t, f.store.AckDerivedWork(ctx, []anchors.DerivedWork{ticket}))
-	}
+	require.NoError(t, f.store.AckDerivedWork(ctx, initial.DerivedWork))
 	writeFixtureNote(t, f, "map.png", "png-v1")
 
 	var denied atomic.Int64
-	clear := withSQLiteAuthorizer(t, f.store, func(op int, table, _, database string) int {
+	clear := sqlitetest.WithAuthorizer(t, f.store.DB(), func(op int, table, _, database string) int {
 		if op == sqlite3.SQLITE_READ && database == "main" &&
 			(table == "note_metadata_state" || table == "note_property_values" || table == "graph_doc_edges") {
 			denied.Add(1)
@@ -91,12 +55,10 @@ func TestUnchangedFullDiscoverySkipsAllGraphDocEdgeReads(t *testing.T) {
 	f := newFixture(t)
 	ctx := t.Context()
 	initial := f.publish(t, f.request)
-	for _, ticket := range initial.DerivedWork {
-		require.NoError(t, f.store.AckDerivedWork(ctx, []anchors.DerivedWork{ticket}))
-	}
+	require.NoError(t, f.store.AckDerivedWork(ctx, initial.DerivedWork))
 
 	var edgeReads atomic.Int64
-	clear := withSQLiteAuthorizer(t, f.store, func(op int, table, _, database string) int {
+	clear := sqlitetest.WithAuthorizer(t, f.store.DB(), func(op int, table, _, database string) int {
 		if op == sqlite3.SQLITE_READ && table == "graph_doc_edges" && database == "main" {
 			edgeReads.Add(1)
 			return sqlite3.SQLITE_DENY
@@ -123,15 +85,13 @@ func TestInPlaceNoteEditSkipsIncidentGraphEdgeReadsAndMatchesFresh(t *testing.T)
 		writeFixtureNote(t, fx, "notes/untouched.md", "# Untouched\nSee [[target|Secondary Label]].\n")
 	}
 	initial := f.publish(t, f.request)
-	for _, ticket := range initial.DerivedWork {
-		require.NoError(t, f.store.AckDerivedWork(ctx, []anchors.DerivedWork{ticket}))
-	}
+	require.NoError(t, f.store.AckDerivedWork(ctx, initial.DerivedWork))
 	for _, fx := range []*fixture{f, fresh} {
 		writeFixtureNote(t, fx, "notes/target.md", "# Target\nIn-place body edit. See [[source]].\n")
 	}
 
 	var incidentReads atomic.Int64
-	clear := withSQLiteAuthorizer(t, f.store, func(op int, table, column, database string) int {
+	clear := sqlitetest.WithAuthorizer(t, f.store.DB(), func(op int, table, column, database string) int {
 		if isIncidentEdgeRead(op, table, column, database) {
 			incidentReads.Add(1)
 			return sqlite3.SQLITE_DENY
@@ -165,16 +125,14 @@ func TestInPlaceNoteBatchEditSkipsIncidentGraphEdgeReadsAndMatchesFresh(t *testi
 		writeFixtureNote(t, fx, "notes/untouched.md", "# Untouched\nSee [[target|Secondary Label]].\n")
 	}
 	initial := f.publish(t, f.request)
-	for _, ticket := range initial.DerivedWork {
-		require.NoError(t, f.store.AckDerivedWork(ctx, []anchors.DerivedWork{ticket}))
-	}
+	require.NoError(t, f.store.AckDerivedWork(ctx, initial.DerivedWork))
 	for _, fx := range []*fixture{f, fresh} {
 		writeFixtureNote(t, fx, "notes/target.md", "# Target\nIn-place batch edit. See [[source]].\n")
 		writeFixtureNote(t, fx, "notes/source.md", "# Source\nIn-place batch edit. See [[target|Primary Label]].\n")
 	}
 
 	var incidentReads atomic.Int64
-	clear := withSQLiteAuthorizer(t, f.store, func(op int, table, column, database string) int {
+	clear := sqlitetest.WithAuthorizer(t, f.store.DB(), func(op int, table, column, database string) int {
 		if isIncidentEdgeRead(op, table, column, database) {
 			incidentReads.Add(1)
 			return sqlite3.SQLITE_DENY
@@ -245,9 +203,7 @@ func TestNonInPlaceEdgeCaptureFailurePrecedesDirtyMarkAndOwnershipMutation(t *te
 				}
 			}
 			initial := f.publish(t, f.request)
-			for _, ticket := range initial.DerivedWork {
-				require.NoError(t, f.store.AckDerivedWork(ctx, []anchors.DerivedWork{ticket}))
-			}
+			require.NoError(t, f.store.AckDerivedWork(ctx, initial.DerivedWork))
 			priorEdges, err := f.store.AllGraphDocEdgesWithConfidence(ctx)
 			require.NoError(t, err)
 			priorState, err := f.store.GetNoteMetadataState(ctx)
@@ -265,7 +221,7 @@ func TestNonInPlaceEdgeCaptureFailurePrecedesDirtyMarkAndOwnershipMutation(t *te
 			require.Equal(t, tc.fullMode, discovery.FullDiscovery)
 
 			var faulted atomic.Bool
-			clear := withSQLiteAuthorizer(t, f.store, func(op int, table, column, database string) int {
+			clear := sqlitetest.WithAuthorizer(t, f.store.DB(), func(op int, table, column, database string) int {
 				if isIncidentEdgeRead(op, table, column, database) {
 					faulted.Store(true)
 					return sqlite3.SQLITE_DENY
@@ -322,9 +278,7 @@ func TestDeferredScopedBaselineFailureInPublishLeavesNoDebt(t *testing.T) {
 	f, fresh := newFixture(t), newFixture(t)
 	ctx := t.Context()
 	initial := f.publish(t, f.request)
-	for _, ticket := range initial.DerivedWork {
-		require.NoError(t, f.store.AckDerivedWork(ctx, []anchors.DerivedWork{ticket}))
-	}
+	require.NoError(t, f.store.AckDerivedWork(ctx, initial.DerivedWork))
 	for _, fx := range []*fixture{f, fresh} {
 		writeFixtureNote(t, fx, "notes/target.md", "# Target\nEdited. See [[source]].\n")
 	}
@@ -336,7 +290,7 @@ func TestDeferredScopedBaselineFailureInPublishLeavesNoDebt(t *testing.T) {
 	require.False(t, discovery.FullDiscovery)
 
 	var faulted atomic.Bool
-	clear := withSQLiteAuthorizer(t, f.store, func(op int, table, _, database string) int {
+	clear := sqlitetest.WithAuthorizer(t, f.store.DB(), func(op int, table, _, database string) int {
 		if op == sqlite3.SQLITE_READ && table == "note_metadata_state" && database == "main" {
 			faulted.Store(true)
 			return sqlite3.SQLITE_DENY
@@ -375,9 +329,7 @@ func TestMultiPassOwnershipExpansionCapturesAndRestoresUpstreamIncomingLinks(t *
 		writeFixtureNote(t, fx, "notes/untouched.md", "# Untouched\nSee [[target|Keeper Label]].\n")
 	}
 	initial := f.publish(t, f.request)
-	for _, ticket := range initial.DerivedWork {
-		require.NoError(t, f.store.AckDerivedWork(ctx, []anchors.DerivedWork{ticket}))
-	}
+	require.NoError(t, f.store.AckDerivedWork(ctx, initial.DerivedWork))
 	for _, fx := range []*fixture{f, fresh} {
 		writeFixtureNote(t, fx, "notes/target.md", "# Target\n\n## New Section\nSee [[source]].\n")
 	}

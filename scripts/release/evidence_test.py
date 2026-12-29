@@ -4,6 +4,7 @@ import subprocess
 import tempfile
 import unittest
 from pathlib import Path
+from types import SimpleNamespace
 
 import evidence
 
@@ -51,7 +52,7 @@ class MainlineEvidenceTest(unittest.TestCase):
 
     def test_collect_mainline_rejects_base_outside_first_parent_chain(self):
         repo = self.make_repo()
-        base = commit(repo, "base", "README.md")
+        commit(repo, "base", "README.md")
         git(repo, "switch", "-c", "side")
         side = commit(repo, "side", "side.txt")
         git(repo, "switch", "main")
@@ -59,8 +60,6 @@ class MainlineEvidenceTest(unittest.TestCase):
 
         with self.assertRaisesRegex(ValueError, "first-parent"):
             evidence.collect_mainline(repo, side, "HEAD")
-
-        self.assertNotEqual(base, side)
 
     def test_git_collection_never_requests_a_raw_diff(self):
         commands = []
@@ -174,8 +173,7 @@ class PullRequestEvidenceTest(unittest.TestCase):
         )
 
         self.assertEqual([item.number for item in selection.primary], [10])
-        self.assertEqual(selection.covered_shas, ("sha-1",))
-        self.assertEqual(selection.direct_shas, ("sha-2",))
+        self.assertEqual([item.merge_sha for item in selection.primary], ["sha-1"])
 
     def test_multiple_exact_primary_candidates_are_ambiguous(self):
         selection = evidence.select_primary_prs(
@@ -185,7 +183,6 @@ class PullRequestEvidenceTest(unittest.TestCase):
         )
 
         self.assertEqual(selection.primary, ())
-        self.assertEqual(selection.direct_shas, ("sha-1", "sha-2"))
         self.assertEqual(selection.diagnostics[0].code, "ambiguous_primary_pr")
 
     def test_supporting_pr_requires_matching_base_and_parent_inventory(self):
@@ -196,9 +193,10 @@ class PullRequestEvidenceTest(unittest.TestCase):
         merely_related = self.pr(
             162, base="integration", head="other", merge_sha="missing"
         )
-        client = evidence.StaticGitHubClient(
-            associations={"child-merge": (child,), "missing": (merely_related,)},
-            inventories={160: ("child-merge",)},
+        associations = {"child-merge": (child,), "missing": (merely_related,)}
+        client = SimpleNamespace(
+            associated_prs=lambda shas: {sha: associations.get(sha, ()) for sha in shas},
+            pr_commits=lambda number: ("child-merge",) if number == 160 else (),
         )
 
         supporting, diagnostics = evidence.expand_supporting_prs(
@@ -229,7 +227,7 @@ class PullRequestEvidenceTest(unittest.TestCase):
         stubs = evidence.local_pr_stubs(commits)
 
         self.assertEqual([item.number for item in stubs], [42, 43])
-        self.assertTrue(all(item.confidence == "local_marker" for item in stubs))
+        self.assertEqual([item.merge_sha for item in stubs], ["one", "two"])
 
 
 if __name__ == "__main__":

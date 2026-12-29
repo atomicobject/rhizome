@@ -72,29 +72,7 @@ export async function api<T>(
   signal?: AbortSignal,
   body?: Record<string, string | number | boolean>,
 ): Promise<T> {
-  const response = await fetch("/api" + path, {
-    signal,
-    cache: "no-store",
-    mode: "same-origin",
-    redirect: "error",
-    ...(body && post(body)),
-  });
-
-  signal?.throwIfAborted();
-
-  if (response.status === 401) {
-    void client.cancelQueries({ predicate: (query) => query.queryKey[0] !== "me" });
-    client.removeQueries({ predicate: (query) => query.queryKey[0] !== "me" });
-
-    if (path !== "/me") {
-      void client.cancelQueries({ queryKey: ["me"] });
-      client.setQueryData(["me"], null);
-    }
-  }
-
-  if (!response.ok) throw new Failure(response.status);
-
-  return response.json();
+  return request<T>(path, { signal, ...(body && post(body)) }, path !== "/me");
 }
 
 export async function apiJSON<T, TBody = unknown>(
@@ -103,24 +81,33 @@ export async function apiJSON<T, TBody = unknown>(
   signal?: AbortSignal,
   credentials: RequestCredentials = "same-origin",
 ): Promise<T> {
-  const response = await fetch("/api" + path, {
+  return request<T>(path, {
     method: "POST",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify(body),
     signal,
-    cache: "no-store",
     credentials,
+  });
+}
+
+async function request<T>(path: string, init: RequestInit, resetAccountOn401 = true): Promise<T> {
+  const response = await fetch("/api" + path, {
+    ...init,
+    cache: "no-store",
     mode: "same-origin",
     redirect: "error",
   });
 
-  signal?.throwIfAborted();
+  init.signal?.throwIfAborted();
 
   if (response.status === 401) {
     void client.cancelQueries({ predicate: (query) => query.queryKey[0] !== "me" });
     client.removeQueries({ predicate: (query) => query.queryKey[0] !== "me" });
-    void client.cancelQueries({ queryKey: ["me"] });
-    client.setQueryData(["me"], null);
+
+    if (resetAccountOn401) {
+      void client.cancelQueries({ queryKey: ["me"] });
+      client.setQueryData(["me"], null);
+    }
   }
 
   if (!response.ok) throw new Failure(response.status);

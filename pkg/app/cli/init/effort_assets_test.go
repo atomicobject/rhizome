@@ -127,9 +127,9 @@ func TestRun_WorkspaceRequiresExplicitGoverningSpecs(t *testing.T) {
 			root := t.TempDir()
 			require.NoError(t, Run(RunOptions{Env: env, Dir: root, Workflow: templateAgenticEngineering, Stdout: io.Discard, Stderr: io.Discard}))
 			const path = "docs/efforts/example/2026-09-13-10-00-effort.html"
-			writeTemplateNote(t, root, path, `<html><head><title>Example</title><script id="rhizome-metadata" type="application/json">{"type":"EffortWorkspace","id":"EFF-2026-09-13-10-00","aliases":["EFF-2026-09-13-10-00"],"name":"Example","created-at":"2026-09-13T14:00:00Z","status":"planned","summary":"Example","implementation-plan":"docs/efforts/example/plan.html","work-log":"docs/efforts/example/work-log.md"`+selection+`}</script></head><body></body></html>`)
-			writeTemplateNote(t, root, "docs/efforts/example/plan.html", "<html><head><title>Plan</title></head><body></body></html>")
-			writeTemplateNote(t, root, "docs/efforts/example/work-log.md", "# Work log\n")
+			writeTestFile(t, root, path, `<html><head><title>Example</title><script id="rhizome-metadata" type="application/json">{"type":"EffortWorkspace","id":"EFF-2026-09-13-10-00","aliases":["EFF-2026-09-13-10-00"],"name":"Example","created-at":"2026-09-13T14:00:00Z","status":"planned","summary":"Example","implementation-plan":"docs/efforts/example/plan.html","work-log":"docs/efforts/example/work-log.md"`+selection+`}</script></head><body></body></html>`)
+			writeTestFile(t, root, "docs/efforts/example/plan.html", "<html><head><title>Plan</title></head><body></body></html>")
+			writeTestFile(t, root, "docs/efforts/example/work-log.md", "# Work log\n")
 			schema, err := ontoschema.LoadSchema(root)
 			require.NoError(t, err)
 			sources, err := testkit.NoteMetadataIndexer(t).BuildNoteSourceSnapshots(vaultconfig.WithEnv(context.Background(), env), obsidian.VaultDefinition{Root: root, Path: root, Includes: []string{"**/*.md", "**/*.html"}}, &obsidian.Note{})

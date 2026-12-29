@@ -79,7 +79,6 @@ type Consumer @node(paths: ["notes/*.md"]) { related: Record @link }
 			for _, occ := range fs.Occurrences {
 				if occ.OwnerRef.NotePath == "notes/inbound.md" && occ.FieldName == "related" {
 					found = true
-					t.Logf("typed candidates=%v", occ.Candidates)
 					assert.Len(t, occ.Candidates, tc.candidates)
 				}
 			}

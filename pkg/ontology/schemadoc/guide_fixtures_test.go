@@ -3,8 +3,6 @@ package schemadoc
 import (
 	ontoschema "github.com/atomicobject/rhizome/pkg/ontology/schema"
 	"github.com/stretchr/testify/require"
-	"os"
-	"path/filepath"
 
 	"testing"
 )
@@ -48,9 +46,7 @@ type Project
 func testCustomSchema(t *testing.T, body string) *ontoschema.Schema {
 	t.Helper()
 	root := t.TempDir()
-	dir := filepath.Join(root, ".rhizome", "ontology")
-	require.NoError(t, os.MkdirAll(dir, 0o755))
-	require.NoError(t, os.WriteFile(filepath.Join(dir, "schema.graphql"), []byte(body), 0o644))
+	writeTestSchema(t, root, body)
 	schema, err := ontoschema.LoadSchema(root)
 	require.NoError(t, err)
 	return schema

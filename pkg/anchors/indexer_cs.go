@@ -8,6 +8,7 @@ package codeanchor
 
 import (
 	"log"
+	"maps"
 	"path/filepath"
 	"strings"
 	"sync"
@@ -96,12 +97,12 @@ func (c *CSharpIndexer) IndexFile(content []byte, ref paths.CodePathRef) (FileSu
 	defer tree.Close()
 	root := tree.RootNode()
 	parseErrored := root.HasError()
-	summary := c.summarizeTree(filePath, content, root, newIdentitySourceMap())
+	summary := c.summarizeTree(filePath, content, root)
 	recoveredOK := false
 	if parseErrored {
 		recovered, ok := c.recoverSummary(parser, filePath, content, root, parseTimeout)
 		if ok {
-			summary = mergeCSharpSummaries(summary, recovered, newIdentitySourceMap())
+			summary = mergeCSharpSummaries(summary, recovered)
 			recoveredOK = true
 		}
 	}
@@ -117,7 +118,7 @@ func (c *CSharpIndexer) IndexFile(content []byte, ref paths.CodePathRef) (FileSu
 	return summary, nil
 }
 
-func (c *CSharpIndexer) summarizeTree(filePath string, content []byte, root *sitter.Node, mapper transformedSourceMap) FileSummary {
+func (c *CSharpIndexer) summarizeTree(filePath string, content []byte, root *sitter.Node) FileSummary {
 	namespace := c.namespaceForFile(root, content)
 	fallbackPkg := c.fallbackPkg(filePath)
 	imports := c.buildResolvedImportContext(root, content, namespace, fallbackPkg, filePath)
@@ -133,9 +134,19 @@ func (c *CSharpIndexer) summarizeTree(filePath string, content []byte, root *sit
 	var memberTypeStack []map[string]SymbolRef
 	var methodSigStack []map[string]csMethodSignature
 	methodBudget := 400
-	memberBudget := 0
 	annotationBudget := 200
 	methodCount := 0
+	newSymbol := func(kind SymbolKind, pkg, name string, n *sitter.Node) Symbol {
+		return Symbol{
+			Lang:      LangCs,
+			Kind:      kind,
+			File:      filePath,
+			Pkg:       pkg,
+			Name:      name,
+			StartLine: int64(n.StartPosition().Row) + 1,
+			EndLine:   int64(n.EndPosition().Row) + 1,
+		}
+	}
 	var walk func(n *sitter.Node, ownerFQN string, env csTypeEnv)
 	walk = func(n *sitter.Node, ownerFQN string, env csTypeEnv) {
 		if n == nil {
@@ -157,15 +168,7 @@ func (c *CSharpIndexer) summarizeTree(filePath string, content []byte, root *sit
 			case "enum_declaration":
 				kind = SymEnum
 			}
-			sym := Symbol{
-				Lang:      LangCs,
-				Kind:      kind,
-				File:      filePath,
-				Pkg:       pkg,
-				Name:      name,
-				StartLine: mapper.OriginalLine(int64(n.StartPosition().Row) + 1),
-				EndLine:   mapper.OriginalLine(int64(n.EndPosition().Row) + 1),
-			}
+			sym := newSymbol(kind, pkg, name, n)
 			summary.Symbols = append(summary.Symbols, sym)
 			owner := joinPkgStrings(pkg, name)
 			summary.Annotations = append(summary.Annotations, c.collectAttributes(n, imports, namespace, fallbackPkg, owner, content, generated, annotationBudget-len(summary.Annotations))...)
@@ -197,15 +200,7 @@ func (c *CSharpIndexer) summarizeTree(filePath string, content []byte, root *sit
 			}
 			methodCount++
 			pkg := c.currentPkg(namespace, fallbackPkg, typeStack)
-			sym := Symbol{
-				Lang:      LangCs,
-				Kind:      SymMethod,
-				File:      filePath,
-				Pkg:       pkg,
-				Name:      name,
-				StartLine: mapper.OriginalLine(int64(n.StartPosition().Row) + 1),
-				EndLine:   mapper.OriginalLine(int64(n.EndPosition().Row) + 1),
-			}
+			sym := newSymbol(SymMethod, pkg, name, n)
 			summary.Symbols = append(summary.Symbols, sym)
 			owner := sym.NormalizeFQN()
 			summary.Annotations = append(summary.Annotations, c.collectAttributes(n, imports, namespace, fallbackPkg, owner, content, generated, annotationBudget-len(summary.Annotations))...)
@@ -231,15 +226,7 @@ func (c *CSharpIndexer) summarizeTree(filePath string, content []byte, root *sit
 			if name != "" {
 				methodCount++
 				pkg := c.currentPkg(namespace, fallbackPkg, typeStack)
-				sym := Symbol{
-					Lang:      LangCs,
-					Kind:      SymMethod,
-					File:      filePath,
-					Pkg:       pkg,
-					Name:      name,
-					StartLine: mapper.OriginalLine(int64(n.StartPosition().Row) + 1),
-					EndLine:   mapper.OriginalLine(int64(n.EndPosition().Row) + 1),
-				}
+				sym := newSymbol(SymMethod, pkg, name, n)
 				summary.Symbols = append(summary.Symbols, sym)
 				owner := sym.NormalizeFQN()
 				summary.Annotations = append(summary.Annotations, c.collectAttributes(n, imports, namespace, fallbackPkg, owner, content, generated, annotationBudget-len(summary.Annotations))...)
@@ -259,15 +246,7 @@ func (c *CSharpIndexer) summarizeTree(filePath string, content []byte, root *sit
 				break
 			}
 			pkg := c.currentPkg(namespace, fallbackPkg, typeStack)
-			sym := Symbol{
-				Lang:      LangCs,
-				Kind:      SymType,
-				File:      filePath,
-				Pkg:       pkg,
-				Name:      name,
-				StartLine: mapper.OriginalLine(int64(n.StartPosition().Row) + 1),
-				EndLine:   mapper.OriginalLine(int64(n.EndPosition().Row) + 1),
-			}
+			sym := newSymbol(SymType, pkg, name, n)
 			summary.Symbols = append(summary.Symbols, sym)
 			owner := sym.NormalizeFQN()
 			summary.Annotations = append(summary.Annotations, c.collectAttributes(n, imports, namespace, fallbackPkg, owner, content, generated, annotationBudget-len(summary.Annotations))...)
@@ -283,15 +262,7 @@ func (c *CSharpIndexer) summarizeTree(filePath string, content []byte, root *sit
 			}
 			methodCount++
 			pkg := c.currentPkg(namespace, fallbackPkg, typeStack)
-			sym := Symbol{
-				Lang:      LangCs,
-				Kind:      SymMethod,
-				File:      filePath,
-				Pkg:       pkg,
-				Name:      name,
-				StartLine: mapper.OriginalLine(int64(n.StartPosition().Row) + 1),
-				EndLine:   mapper.OriginalLine(int64(n.EndPosition().Row) + 1),
-			}
+			sym := newSymbol(SymMethod, pkg, name, n)
 			summary.Symbols = append(summary.Symbols, sym)
 			owner := sym.NormalizeFQN()
 			summary.Annotations = append(summary.Annotations, c.collectAttributes(n, imports, namespace, fallbackPkg, owner, content, generated, annotationBudget-len(summary.Annotations))...)
@@ -312,15 +283,7 @@ func (c *CSharpIndexer) summarizeTree(filePath string, content []byte, root *sit
 			}
 			methodCount++
 			pkg := c.currentPkg(namespace, fallbackPkg, typeStack)
-			sym := Symbol{
-				Lang:      LangCs,
-				Kind:      SymMethod,
-				File:      filePath,
-				Pkg:       pkg,
-				Name:      "this[]",
-				StartLine: mapper.OriginalLine(int64(n.StartPosition().Row) + 1),
-				EndLine:   mapper.OriginalLine(int64(n.EndPosition().Row) + 1),
-			}
+			sym := newSymbol(SymMethod, pkg, "this[]", n)
 			summary.Symbols = append(summary.Symbols, sym)
 			owner := sym.NormalizeFQN()
 			summary.Annotations = append(summary.Annotations, c.collectAttributes(n, imports, namespace, fallbackPkg, owner, content, generated, annotationBudget-len(summary.Annotations))...)
@@ -336,11 +299,8 @@ func (c *CSharpIndexer) summarizeTree(filePath string, content []byte, root *sit
 			}
 			return
 		case "property_declaration":
-			if generated && memberBudget <= 0 {
-				break
-			}
 			if generated {
-				memberBudget--
+				break
 			}
 			name := nodeText(n.ChildByFieldName("name"), content)
 			if name == "" {
@@ -348,15 +308,7 @@ func (c *CSharpIndexer) summarizeTree(filePath string, content []byte, root *sit
 			}
 			pkg := c.currentPkg(namespace, fallbackPkg, typeStack)
 			owner := joinPkgStrings(pkg, name)
-			summary.Symbols = append(summary.Symbols, Symbol{
-				Lang:      LangCs,
-				Kind:      SymField,
-				File:      filePath,
-				Pkg:       pkg,
-				Name:      name,
-				StartLine: mapper.OriginalLine(int64(n.StartPosition().Row) + 1),
-				EndLine:   mapper.OriginalLine(int64(n.EndPosition().Row) + 1),
-			})
+			summary.Symbols = append(summary.Symbols, newSymbol(SymField, pkg, name, n))
 			summary.TypeRefs = append(summary.TypeRefs, c.ownedTypeRefsFromNode(n.ChildByFieldName("type"), imports, ownerFQNOr(ownerFQN, c.currentTypeOwner(namespace, fallbackPkg, typeStack)), namespace, fallbackPkg, filePath, content)...)
 			summary.TypeRefs = append(summary.TypeRefs, c.attributeTypeRefs(n, imports, owner, namespace, fallbackPkg, content, filePath, generated, annotationBudget-len(summary.TypeRefs))...)
 			if len(memberTypeStack) > 0 {
@@ -366,26 +318,15 @@ func (c *CSharpIndexer) summarizeTree(filePath string, content []byte, root *sit
 			}
 			c.addTargetTypedInitializerRefs(n, n.ChildByFieldName("type"), imports, ownerFQN, namespace, fallbackPkg, content, filePath, &summary)
 		case "field_declaration":
-			if generated && memberBudget <= 0 {
-				break
-			}
 			if generated {
-				memberBudget--
+				break
 			}
 			pkg := c.currentPkg(namespace, fallbackPkg, typeStack)
 			owner := ownerFQNOr(ownerFQN, c.currentTypeOwner(namespace, fallbackPkg, typeStack))
 			typeNode := c.firstTypeNode(n)
 			summary.TypeRefs = append(summary.TypeRefs, c.ownedTypeRefsFromNode(typeNode, imports, owner, namespace, fallbackPkg, filePath, content)...)
 			for _, name := range c.fieldNames(n, content) {
-				summary.Symbols = append(summary.Symbols, Symbol{
-					Lang:      LangCs,
-					Kind:      SymField,
-					File:      filePath,
-					Pkg:       pkg,
-					Name:      name,
-					StartLine: mapper.OriginalLine(int64(n.StartPosition().Row) + 1),
-					EndLine:   mapper.OriginalLine(int64(n.EndPosition().Row) + 1),
-				})
+				summary.Symbols = append(summary.Symbols, newSymbol(SymField, pkg, name, n))
 				if len(memberTypeStack) > 0 {
 					if ref, ok := c.symbolRefFromTypeNode(typeNode, imports, namespace, fallbackPkg, content); ok {
 						memberTypeStack[len(memberTypeStack)-1][name] = ref
@@ -394,11 +335,8 @@ func (c *CSharpIndexer) summarizeTree(filePath string, content []byte, root *sit
 			}
 			c.addTargetTypedInitializerRefs(n, typeNode, imports, ownerFQN, namespace, fallbackPkg, content, filePath, &summary)
 		case "event_declaration", "event_field_declaration":
-			if generated && memberBudget <= 0 {
-				break
-			}
 			if generated {
-				memberBudget--
+				break
 			}
 			pkg := c.currentPkg(namespace, fallbackPkg, typeStack)
 			owner := ownerFQNOr(ownerFQN, c.currentTypeOwner(namespace, fallbackPkg, typeStack))
@@ -411,15 +349,7 @@ func (c *CSharpIndexer) summarizeTree(filePath string, content []byte, root *sit
 				}
 			}
 			for _, name := range names {
-				summary.Symbols = append(summary.Symbols, Symbol{
-					Lang:      LangCs,
-					Kind:      SymField,
-					File:      filePath,
-					Pkg:       pkg,
-					Name:      name,
-					StartLine: mapper.OriginalLine(int64(n.StartPosition().Row) + 1),
-					EndLine:   mapper.OriginalLine(int64(n.EndPosition().Row) + 1),
-				})
+				summary.Symbols = append(summary.Symbols, newSymbol(SymField, pkg, name, n))
 				if len(memberTypeStack) > 0 {
 					if ref, ok := c.symbolRefFromTypeNode(typeNode, imports, namespace, fallbackPkg, content); ok {
 						memberTypeStack[len(memberTypeStack)-1][name] = ref
@@ -447,9 +377,7 @@ func (c *CSharpIndexer) summarizeTree(filePath string, content []byte, root *sit
 		case "member_access_expression":
 			summary.MemberRefs = append(summary.MemberRefs, c.memberRefsFromAccess(n, content, imports, namespace, fallbackPkg, ownerFQN, filePath)...)
 		case "object_creation_expression":
-			c.addObjectCreationRefs(n, imports, ownerFQN, namespace, fallbackPkg, content, filePath, &summary, true)
-		case "implicit_object_creation_expression":
-			c.addObjectCreationRefs(n, imports, ownerFQN, namespace, fallbackPkg, content, filePath, &summary, false)
+			c.addObjectCreationRefs(n, imports, ownerFQN, namespace, fallbackPkg, content, filePath, &summary)
 		case "local_declaration_statement":
 			typeNode := c.firstTypeNode(n)
 			summary.TypeRefs = append(summary.TypeRefs, c.ownedTypeRefsFromNode(typeNode, imports, ownerFQN, namespace, fallbackPkg, filePath, content)...)
@@ -475,10 +403,18 @@ func (c *CSharpIndexer) summarizeTree(filePath string, content []byte, root *sit
 	}
 	walk(root, "", newCsTypeEnv())
 	summary.Imports = dedupeCSharpImports(summary.Imports)
-	summary.TypeRefs = dedupeCSharpTypeRefs(summary.TypeRefs)
-	summary.MemberRefs = dedupeCSharpMemberRefs(summary.MemberRefs)
-	summary.Calls = dedupeCSharpCalls(summary.Calls)
-	summary.Symbols = dedupeCSharpSymbols(summary.Symbols)
+	summary.TypeRefs = uniqueBy(summary.TypeRefs, func(ref TypeRef) string {
+		return csRefKey(ref.File, ref.OwnerFQN, string(ref.TypeSym.Lang), ref.TypeSym.Pkg, ref.TypeSym.Name)
+	})
+	summary.MemberRefs = uniqueBy(summary.MemberRefs, func(ref MemberRef) string {
+		return csRefKey(ref.File, ref.OwnerFQN, string(ref.Sym.Lang), ref.Sym.Pkg, ref.Sym.Name)
+	})
+	summary.Calls = uniqueBy(summary.Calls, func(call CallSite) string {
+		return csRefKey(call.File, call.OwnerFQN, string(call.CalleeSymbol.Lang), call.CalleeSymbol.Pkg, call.CalleeSymbol.Name)
+	})
+	summary.Symbols = uniqueBy(summary.Symbols, func(sym Symbol) string {
+		return csRefKey(string(sym.Lang), string(sym.Kind), sym.File, sym.Pkg, sym.Name)
+	})
 	return summary
 }
 
@@ -517,7 +453,6 @@ func (c *CSharpIndexer) fieldNames(n *sitter.Node, content []byte) []string {
 
 func (c *CSharpIndexer) recoverSummary(parser *sitter.Parser, filePath string, content []byte, root *sitter.Node, parseTimeout time.Duration) (FileSummary, bool) {
 	rewritten := content
-	mapper := newIdentitySourceMap()
 	changedAny := false
 	currentRoot := root
 	var recoveryTree *sitter.Tree
@@ -527,7 +462,7 @@ func (c *CSharpIndexer) recoverSummary(parser *sitter.Parser, filePath string, c
 		if len(errorSpans) == 0 && !changedAny {
 			errorSpans = []byteSpan{{start: 0, end: len(rewritten)}}
 		}
-		next, nextMapper, changed := rewriteCollectionExpressions(rewritten, errorSpans)
+		next, changed := rewriteCollectionExpressions(rewritten, errorSpans)
 		if !changed {
 			if !changedAny {
 				return FileSummary{}, false
@@ -535,7 +470,6 @@ func (c *CSharpIndexer) recoverSummary(parser *sitter.Parser, filePath string, c
 			break
 		}
 		rewritten = next
-		mapper = nextMapper
 		changedAny = true
 
 		if recoveryTree != nil {
@@ -554,11 +488,8 @@ func (c *CSharpIndexer) recoverSummary(parser *sitter.Parser, filePath string, c
 		}
 	}
 
-	if recoveryTree == nil {
-		return FileSummary{}, false
-	}
 	defer recoveryTree.Close()
-	return c.summarizeTree(filePath, rewritten, recoveryTree.RootNode(), mapper), true
+	return c.summarizeTree(filePath, rewritten, recoveryTree.RootNode()), true
 }
 
 func (c *CSharpIndexer) namespaceForFile(root *sitter.Node, content []byte) string {
@@ -620,10 +551,8 @@ func (c *CSharpIndexer) currentPkg(namespace, fallback string, typeStack []strin
 }
 
 func (c *CSharpIndexer) callFromInvocation(n *sitter.Node, content []byte, imports csImportContext, namespace, fallback string, typeStack []string, env csTypeEnv) *CallSite {
-	target := n.ChildByFieldName("expression")
-	if target == nil && n.NamedChildCount() > 0 {
-		target = n.NamedChild(0)
-	}
+	// Not the "function" field: `this(x)` and `base(x)` parse with an anonymous function node.
+	target := n.NamedChild(0)
 	if target == nil {
 		return nil
 	}
@@ -736,10 +665,7 @@ func (c *CSharpIndexer) addNameOfRefs(n *sitter.Node, content []byte, imports cs
 	if n == nil || summary == nil {
 		return false
 	}
-	target := n.ChildByFieldName("expression")
-	if target == nil && n.NamedChildCount() > 0 {
-		target = n.NamedChild(0)
-	}
+	target := n.NamedChild(0)
 	if target == nil || target.Kind() != "identifier" || nodeText(target, content) != "nameof" {
 		return false
 	}
@@ -810,7 +736,7 @@ func (c *CSharpIndexer) collectAttributes(n *sitter.Node, imports csImportContex
 				return
 			}
 			name = strings.TrimSuffix(name, "Attribute")
-			ref, ok := c.resolveTypeRef(name, imports, namespace, fallback)
+			ref, ok := c.resolveTypeChain(name, imports, namespace, fallback)
 			if !ok {
 				return
 			}
@@ -829,20 +755,20 @@ func (c *CSharpIndexer) collectAttributes(n *sitter.Node, imports csImportContex
 	return anns
 }
 
+func csharpBaseList(n *sitter.Node) *sitter.Node {
+	for i := uint(0); i < n.NamedChildCount(); i++ {
+		if child := n.NamedChild(i); child != nil && child.Kind() == "base_list" {
+			return child
+		}
+	}
+	return nil
+}
+
 func (c *CSharpIndexer) baseEdges(n *sitter.Node, childFQN, namespace, fallback string, content []byte) []SuperEdge {
 	if n == nil {
 		return nil
 	}
-	baseList := n.ChildByFieldName("base_list")
-	if baseList == nil {
-		for i := uint(0); i < n.NamedChildCount(); i++ {
-			child := n.NamedChild(i)
-			if child != nil && child.Kind() == "base_list" {
-				baseList = child
-				break
-			}
-		}
-	}
+	baseList := csharpBaseList(n)
 	if baseList == nil {
 		return nil
 	}
@@ -880,7 +806,7 @@ func (c *CSharpIndexer) splitQualified(raw, namespace, fallback string) (pkg, na
 		return "", ""
 	}
 	if strings.Contains(raw, ".") {
-		pkg, name = splitFQN(raw)
+		pkg, name = SplitFQN(raw)
 		if pkg == "" {
 			pkg = namespace
 		}
@@ -912,23 +838,10 @@ func newCsTypeEnv() csTypeEnv {
 }
 
 func (e csTypeEnv) clone() csTypeEnv {
-	out := csTypeEnv{
-		locals:      make(map[string]SymbolRef, len(e.locals)),
-		thisMembers: make(map[string]SymbolRef, len(e.thisMembers)),
-		thisMethods: make(map[string]csMethodSignature, len(e.thisMethods)),
-		thisType:    e.thisType,
-		returnType:  e.returnType,
-	}
-	for k, v := range e.locals {
-		out.locals[k] = v
-	}
-	for k, v := range e.thisMembers {
-		out.thisMembers[k] = v
-	}
-	for k, v := range e.thisMethods {
-		out.thisMethods[k] = v
-	}
-	return out
+	e.locals = maps.Clone(e.locals)
+	e.thisMembers = maps.Clone(e.thisMembers)
+	e.thisMethods = maps.Clone(e.thisMethods)
+	return e
 }
 
 func ownerFQNOr(owner, fallback string) string {
@@ -1092,15 +1005,11 @@ func (c *CSharpIndexer) addTargetTypedInitializerRefs(n, typeNode *sitter.Node, 
 	}
 }
 
-func (c *CSharpIndexer) addObjectCreationRefs(n *sitter.Node, imports csImportContext, ownerFQN, namespace, fallback string, content []byte, filePath string, summary *FileSummary, explicit bool) {
+func (c *CSharpIndexer) addObjectCreationRefs(n *sitter.Node, imports csImportContext, ownerFQN, namespace, fallback string, content []byte, filePath string, summary *FileSummary) {
 	if n == nil || summary == nil {
 		return
 	}
-	typeNode := n.ChildByFieldName("type")
-	if !explicit && typeNode == nil {
-		return
-	}
-	ref, ok := c.symbolRefFromTypeNode(typeNode, imports, namespace, fallback, content)
+	ref, ok := c.symbolRefFromTypeNode(n.ChildByFieldName("type"), imports, namespace, fallback, content)
 	if !ok {
 		return
 	}
@@ -1133,16 +1042,7 @@ func (c *CSharpIndexer) attributeTypeRefs(n *sitter.Node, imports csImportContex
 }
 
 func (c *CSharpIndexer) baseTypeRefs(n *sitter.Node, imports csImportContext, ownerFQN, namespace, fallback string, content []byte, filePath string) []TypeRef {
-	baseList := n.ChildByFieldName("base_list")
-	if baseList == nil {
-		for i := uint(0); i < n.NamedChildCount(); i++ {
-			child := n.NamedChild(i)
-			if child != nil && child.Kind() == "base_list" {
-				baseList = child
-				break
-			}
-		}
-	}
+	baseList := csharpBaseList(n)
 	if baseList == nil {
 		return nil
 	}
@@ -1216,18 +1116,15 @@ func (c *CSharpIndexer) typeRefsFromNode(typeNode *sitter.Node, imports csImport
 				}
 			}
 			return
-		case "array_type", "nullable_type":
-			if child := n.ChildByFieldName("element"); child != nil {
-				walk(child)
-				return
-			}
 		}
 		for i := uint(0); i < n.NamedChildCount(); i++ {
 			walk(n.NamedChild(i))
 		}
 	}
 	walk(typeNode)
-	return dedupeTypeSymbolRefs(refs)
+	return uniqueBy(refs, func(ref SymbolRef) string {
+		return csRefKey(string(ref.Lang), ref.Pkg, ref.Name)
+	})
 }
 
 func (c *CSharpIndexer) typeRefFromText(raw string, imports csImportContext, namespace, fallback string) (SymbolRef, bool) {
@@ -1235,7 +1132,7 @@ func (c *CSharpIndexer) typeRefFromText(raw string, imports csImportContext, nam
 	if raw == "" || isCSharpBuiltinType(raw) {
 		return SymbolRef{}, false
 	}
-	return c.resolveTypeRef(raw, imports, namespace, fallback)
+	return c.resolveTypeChain(raw, imports, namespace, fallback)
 }
 
 func (c *CSharpIndexer) normalizeTypeText(raw string) string {
@@ -1377,87 +1274,24 @@ func dedupeCSharpImports(in []ImportEdge) []ImportEdge {
 	return out
 }
 
-func dedupeTypeSymbolRefs(in []SymbolRef) []SymbolRef {
-	if len(in) == 0 {
-		return nil
-	}
-	seen := make(map[string]struct{}, len(in))
-	out := make([]SymbolRef, 0, len(in))
-	for _, ref := range in {
-		key := strings.Join([]string{string(ref.Lang), ref.Pkg, ref.Name}, "\x00")
-		if _, ok := seen[key]; ok {
-			continue
-		}
-		seen[key] = struct{}{}
-		out = append(out, ref)
-	}
-	return out
+// A pipe may occur in an expression such as (p.q|r)().
+func csRefKey(parts ...string) string {
+	return strings.Join(parts, "\x00")
 }
 
-func dedupeCSharpTypeRefs(in []TypeRef) []TypeRef {
+func uniqueBy[T any](in []T, key func(T) string) []T {
 	if len(in) == 0 {
 		return nil
 	}
 	seen := make(map[string]struct{}, len(in))
-	out := make([]TypeRef, 0, len(in))
-	for _, ref := range in {
-		key := strings.Join([]string{ref.File, ref.OwnerFQN, string(ref.TypeSym.Lang), ref.TypeSym.Pkg, ref.TypeSym.Name}, "\x00")
-		if _, ok := seen[key]; ok {
+	out := make([]T, 0, len(in))
+	for _, item := range in {
+		k := key(item)
+		if _, ok := seen[k]; ok {
 			continue
 		}
-		seen[key] = struct{}{}
-		out = append(out, ref)
-	}
-	return out
-}
-
-func dedupeCSharpMemberRefs(in []MemberRef) []MemberRef {
-	if len(in) == 0 {
-		return nil
-	}
-	seen := make(map[string]struct{}, len(in))
-	out := make([]MemberRef, 0, len(in))
-	for _, ref := range in {
-		key := strings.Join([]string{ref.File, ref.OwnerFQN, string(ref.Sym.Lang), ref.Sym.Pkg, ref.Sym.Name}, "\x00")
-		if _, ok := seen[key]; ok {
-			continue
-		}
-		seen[key] = struct{}{}
-		out = append(out, ref)
-	}
-	return out
-}
-
-func dedupeCSharpCalls(in []CallSite) []CallSite {
-	if len(in) == 0 {
-		return nil
-	}
-	seen := make(map[string]struct{}, len(in))
-	out := make([]CallSite, 0, len(in))
-	for _, call := range in {
-		key := strings.Join([]string{call.File, call.OwnerFQN, string(call.CalleeSymbol.Lang), call.CalleeSymbol.Pkg, call.CalleeSymbol.Name}, "\x00")
-		if _, ok := seen[key]; ok {
-			continue
-		}
-		seen[key] = struct{}{}
-		out = append(out, call)
-	}
-	return out
-}
-
-func dedupeCSharpSymbols(in []Symbol) []Symbol {
-	if len(in) == 0 {
-		return nil
-	}
-	seen := make(map[string]struct{}, len(in))
-	out := make([]Symbol, 0, len(in))
-	for _, sym := range in {
-		key := strings.Join([]string{string(sym.Lang), string(sym.Kind), sym.File, sym.Pkg, sym.Name}, "\x00")
-		if _, ok := seen[key]; ok {
-			continue
-		}
-		seen[key] = struct{}{}
-		out = append(out, sym)
+		seen[k] = struct{}{}
+		out = append(out, item)
 	}
 	return out
 }
@@ -1516,10 +1350,6 @@ func (ctx csImportContext) resolveSimpleType(raw, namespace, fallback string) (S
 		return SymbolRef{Lang: LangCs, Pkg: fallback, Name: raw}, true
 	}
 	return SymbolRef{}, false
-}
-
-func (c *CSharpIndexer) resolveTypeRef(raw string, imports csImportContext, namespace, fallback string) (SymbolRef, bool) {
-	return c.resolveTypeChain(raw, imports, namespace, fallback)
 }
 
 func (c *CSharpIndexer) parameterTypeRefs(n *sitter.Node, imports csImportContext, namespace, fallback string, content []byte) []SymbolRef {
@@ -1624,12 +1454,6 @@ func (c *CSharpIndexer) propagateAssignmentType(n *sitter.Node, imports csImport
 	left := n.ChildByFieldName("left")
 	right := n.ChildByFieldName("right")
 	if left == nil || right == nil {
-		if n.NamedChildCount() >= 2 {
-			left = n.NamedChild(0)
-			right = n.NamedChild(1)
-		}
-	}
-	if left == nil || right == nil {
 		return
 	}
 	ref, ok := c.inferExpressionType(right, imports, namespace, fallback, env, content)
@@ -1655,12 +1479,6 @@ func (c *CSharpIndexer) addTargetTypedAssignmentRefs(n *sitter.Node, imports csI
 	}
 	left := n.ChildByFieldName("left")
 	right := n.ChildByFieldName("right")
-	if left == nil || right == nil {
-		if n.NamedChildCount() >= 2 {
-			left = n.NamedChild(0)
-			right = n.NamedChild(1)
-		}
-	}
 	if right == nil {
 		return
 	}
@@ -1673,10 +1491,6 @@ func (c *CSharpIndexer) addTargetTypedAssignmentRefs(n *sitter.Node, imports csI
 
 func (c *CSharpIndexer) addTargetTypedReturnRefs(n *sitter.Node, ownerFQN, namespace, fallback string, content []byte, filePath string, summary *FileSummary, env csTypeEnv) {
 	if n == nil || env.returnType.Name == "" {
-		return
-	}
-	if expr := n.ChildByFieldName("expression"); expr != nil {
-		c.addTargetTypedNewRefsForExpression(expr, env.returnType, ownerFQN, filePath, summary)
 		return
 	}
 	for i := uint(0); i < n.NamedChildCount(); i++ {
@@ -1749,6 +1563,5 @@ func (c *CSharpIndexer) isGeneratedFile(filePath string, content []byte) bool {
 		head = head[:2048]
 	}
 	return strings.Contains(head, "<auto-generated") ||
-		strings.Contains(head, "// <auto-generated") ||
 		strings.Contains(head, "[generatedcode")
 }

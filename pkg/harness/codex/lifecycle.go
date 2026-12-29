@@ -7,6 +7,7 @@ import (
 	"strings"
 
 	"github.com/atomicobject/rhizome/pkg/harness"
+	"github.com/atomicobject/rhizome/pkg/harness/internal/jsonstdio"
 )
 
 func (s *session) Stop() error {
@@ -20,7 +21,7 @@ func (s *session) Stop() error {
 		s.denyPending(ctx, pending)
 		s.cancel()
 		s.closeErr = s.transport.Close(ctx)
-		waitReader(ctx, &s.reader)
+		jsonstdio.WaitReader(ctx, &s.reader)
 		s.stream.Close()
 	})
 	return s.closeErr
@@ -123,18 +124,6 @@ func (s *session) transportError() error {
 		err = errors.New("session stopped")
 	}
 	return harness.Phase(harness.ErrTransportClosed, err)
-}
-
-func waitReader(ctx context.Context, reader interface{ Wait() }) {
-	done := make(chan struct{})
-	go func() {
-		reader.Wait()
-		close(done)
-	}()
-	select {
-	case <-done:
-	case <-ctx.Done():
-	}
 }
 
 type turnStartResult struct {

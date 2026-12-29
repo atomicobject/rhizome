@@ -55,11 +55,6 @@ linters:
         # watcher operations
         - (*github.com/fsnotify/fsnotify.Watcher).Add
         - (*github.com/fsnotify/fsnotify.Watcher).Close
-        # cache/store close operations - typically in defer
-        - (*github.com/atomicobject/rhizome/pkg/cache.Service).Close
-        - (*github.com/atomicobject/rhizome/pkg/embeddings/sqlite.Store).Close
-        # frontmatter extraction - second return is error
-        - (github.com/atomicobject/rhizome/pkg/obsidian).ExtractFrontmatter
         # http response writes - errors get logged elsewhere
         - (net/http.ResponseWriter).Write
         # database pragmas - best-effort configuration

@@ -23,7 +23,7 @@ import (
 )
 
 func (s *Syncer) MarkLastSync(ctx context.Context) error {
-	if err := s.markPendingSourceHighWater(ctx); err != nil {
+	if err := s.markPendingSourceHighWater(ctx, s.Index); err != nil {
 		return err
 	}
 	if versioned, ok := s.Index.(codeFingerprintVersionStore); ok {
@@ -41,26 +41,28 @@ func (s *Syncer) MarkLastSync(ctx context.Context) error {
 	return s.Index.UpdateLastSync(ctx, time.Now())
 }
 
-func (s *Syncer) recordPendingSourceHighWater(ts time.Time) {
+func (s *syncFreshness) recordPendingSourceHighWater(ts time.Time) {
 	if ts.IsZero() || ts.Unix() <= 0 {
 		return
 	}
-	s.freshnessMu.Lock()
-	defer s.freshnessMu.Unlock()
+	s.mu.Lock()
+	defer s.mu.Unlock()
 	if s.pendingSourceHighWater.IsZero() || ts.After(s.pendingSourceHighWater) {
 		s.pendingSourceHighWater = ts
 	}
 }
 
-func (s *Syncer) markPendingSourceHighWater(ctx context.Context) error {
-	s.freshnessMu.Lock()
+func (s *syncFreshness) markPendingSourceHighWater(ctx context.Context, index interface {
+	UpdateSourceHighWater(context.Context, time.Time) error
+}) error {
+	s.mu.Lock()
 	ts := s.pendingSourceHighWater
 	s.pendingSourceHighWater = time.Time{}
-	s.freshnessMu.Unlock()
+	s.mu.Unlock()
 	if ts.IsZero() || ts.Unix() <= 0 {
 		return nil
 	}
-	return s.Index.UpdateSourceHighWater(ctx, ts)
+	return index.UpdateSourceHighWater(ctx, ts)
 }
 
 func (s *Syncer) markPlanFreshness(ctx context.Context, plan SyncPlan, updateLastSync bool) error {

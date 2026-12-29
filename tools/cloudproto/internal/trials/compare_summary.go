@@ -97,18 +97,10 @@ func summarizeArm(
 			continue
 		}
 		okRecords = append(okRecords, rec)
-		if rec.Cold.ClaimMS != nil {
-			claimVals = append(claimVals, *rec.Cold.ClaimMS)
-		}
-		if rec.Cold.FirstSearchMS != nil {
-			searchVals = append(searchVals, *rec.Cold.FirstSearchMS)
-		}
-		if rec.Cold.FirstReadMS != nil {
-			readVals = append(readVals, *rec.Cold.FirstReadMS)
-		}
-		if rec.Cold.FirstVerifiedPairMS != nil {
-			pairVals = append(pairVals, *rec.Cold.FirstVerifiedPairMS)
-		}
+		claimVals = append(claimVals, *rec.Cold.ClaimMS)
+		searchVals = append(searchVals, *rec.Cold.FirstSearchMS)
+		readVals = append(readVals, *rec.Cold.FirstReadMS)
+		pairVals = append(pairVals, *rec.Cold.FirstVerifiedPairMS)
 		if rec.PeakRSSKiB > 0 {
 			rssVals = append(rssVals, float64(rec.PeakRSSKiB))
 		}

@@ -106,7 +106,7 @@ func setupPreparedFixedHostFixture(t *testing.T, pcieSlots int) (*offlineFixture
 	return f, hosts[0]
 }
 
-func openFixedDirectWithSSM(t *testing.T, f *offlineFixture, ssmClient SSMClient, hostIDs []string, extraOpts ...Option) *Direct {
+func openFixedDirectWithSSM(t *testing.T, f *offlineFixture, ssmClient SSMClient, hostIDs []string) *Direct {
 	t.Helper()
 	stateDir := filepath.Join(f.TmpDir, "state")
 	cacheDir := filepath.Join(f.TmpDir, "cache")
@@ -117,7 +117,6 @@ func openFixedDirectWithSSM(t *testing.T, f *offlineFixture, ssmClient SSMClient
 		WithTimeouts(2*time.Second, 2*time.Second, 2*time.Second, 80*time.Millisecond),
 		WithClients(&fakeSTS{s: f.State}, &fakeS3{s: f.State}, &fakeEC2{s: f.State}, ssmClient, &fakeCFN{s: f.State}),
 	}
-	opts = append(opts, extraOpts...)
 	d, err := New(aws.Config{Region: f.State.Region}, f.State.Run, f.State.AccountID, f.State.Bucket, f.State.network(), f.ArtifactsDir, opts...)
 	if err != nil {
 		t.Fatal(err)
@@ -126,28 +125,6 @@ func openFixedDirectWithSSM(t *testing.T, f *offlineFixture, ssmClient SSMClient
 		t.Fatalf("AttachPreparedHosts(%v) failed: %v", hostIDs, err)
 	}
 	return d
-}
-
-// runRealHostAgentStartPooledCommand parses the command built by Direct.buildStartPooledCommand
-// and runs the real hostagent.RunCLI against rt, returning the SSM invocation output that
-// AWS-RunShellScript produces for the exit code and stdout.
-func runRealHostAgentStartPooledCommand(ctx context.Context, rt *hostagent.Runtime, hostCfgPath, command string) *ssm.GetCommandInvocationOutput {
-	fields := strings.Fields(command)
-	args := []string{fields[1], "--host-config", hostCfgPath, "--boot-timeout", "0.2"}
-	for _, tok := range fields[2:] {
-		args = append(args, strings.Trim(tok, "'\""))
-	}
-	var out bytes.Buffer
-	rc := hostagent.RunCLI(ctx, rt, args, &out)
-	status := ssmtypes.CommandInvocationStatusSuccess
-	if rc != 0 {
-		status = ssmtypes.CommandInvocationStatusFailed
-	}
-	return &ssm.GetCommandInvocationOutput{
-		Status:                status,
-		ResponseCode:          int32(rc),
-		StandardOutputContent: aws.String(out.String()),
-	}
 }
 
 func TestStartPooledConfirmedPreBootFailureReleasesSlotThroughHostAgentSSM(t *testing.T) {
@@ -251,7 +228,7 @@ func TestStartPooledConfirmedPreBootFailureReleasesSlotThroughHostAgentSSM(t *te
 					ranFail := false
 					failOnce.Do(func() {
 						ranFail = true
-						invOut = runRealHostAgentStartPooledCommand(ctx, rt, hostCfgPath, cmd)
+						invOut = runRealHostAgentCommand(ctx, rt, hostCfgPath, cmd)
 					})
 					if ranFail {
 						return &ssm.SendCommandOutput{Command: &ssmtypes.Command{CommandId: aws.String("real-preboot-fail")}}, nil
@@ -301,6 +278,22 @@ func TestStartPooledAmbiguousFailuresFailClosedAcrossRestart(t *testing.T) {
 		return fmt.Sprintf(`{"ok":false,"handle":%q,"error":"image_fetch","firecracker_started":false}`, handle)
 	}
 
+	reply := func(name string, status ssmtypes.CommandInvocationStatus, code int32, body func(string) string) caseSpec {
+		makeClient := func(_ *testing.T, f *offlineFixture, _ PreparedPoolRecord, _ string) SSMClient {
+			s := &scriptedSSM{base: &fakeSSM{s: f.State}}
+			s.invFn = func(context.Context, *ssm.GetCommandInvocationInput) (*ssm.GetCommandInvocationOutput, error) {
+				handle := strings.Trim(reHandle.FindStringSubmatch(s.lastCmd)[1], "'\"")
+				return &ssm.GetCommandInvocationOutput{
+					Status:                status,
+					ResponseCode:          code,
+					StandardOutputContent: aws.String(body(handle)),
+				}, nil
+			}
+			return s
+		}
+		return caseSpec{name: name, make: makeClient}
+	}
+
 	cases := []caseSpec{
 		{
 			name: "real_agent_firecracker_exit",
@@ -323,7 +316,7 @@ func TestStartPooledAmbiguousFailuresFailClosedAcrossRestart(t *testing.T) {
 				return &scriptedSSM{
 					base: &fakeSSM{s: f.State},
 					sendFn: func(ctx context.Context, in *ssm.SendCommandInput) (*ssm.SendCommandOutput, error) {
-						out = runRealHostAgentStartPooledCommand(ctx, rt, cfgPath, in.Parameters["commands"][0])
+						out = runRealHostAgentCommand(ctx, rt, cfgPath, in.Parameters["commands"][0])
 						return &ssm.SendCommandOutput{Command: &ssmtypes.Command{CommandId: aws.String("post-exit")}}, nil
 					},
 					invFn: func(context.Context, *ssm.GetCommandInvocationInput) (*ssm.GetCommandInvocationOutput, error) {
@@ -353,7 +346,7 @@ func TestStartPooledAmbiguousFailuresFailClosedAcrossRestart(t *testing.T) {
 				return &scriptedSSM{
 					base: &fakeSSM{s: f.State},
 					sendFn: func(ctx context.Context, in *ssm.SendCommandInput) (*ssm.SendCommandOutput, error) {
-						out = runRealHostAgentStartPooledCommand(ctx, rt, cfgPath, in.Parameters["commands"][0])
+						out = runRealHostAgentCommand(ctx, rt, cfgPath, in.Parameters["commands"][0])
 						return &ssm.SendCommandOutput{Command: &ssmtypes.Command{CommandId: aws.String("post-timeout")}}, nil
 					},
 					invFn: func(context.Context, *ssm.GetCommandInvocationInput) (*ssm.GetCommandInvocationOutput, error) {
@@ -395,185 +388,26 @@ func TestStartPooledAmbiguousFailuresFailClosedAcrossRestart(t *testing.T) {
 				}
 			},
 		},
-		{
-			name: "ssm_status_timed_out",
-			make: func(_ *testing.T, f *offlineFixture, _ PreparedPoolRecord, _ string) SSMClient {
-				var s *scriptedSSM
-				s = &scriptedSSM{
-					base: &fakeSSM{s: f.State},
-					invFn: func(context.Context, *ssm.GetCommandInvocationInput) (*ssm.GetCommandInvocationOutput, error) {
-						handle := strings.Trim(reHandle.FindStringSubmatch(s.lastCmd)[1], "'\"")
-						return &ssm.GetCommandInvocationOutput{
-							Status:                ssmtypes.CommandInvocationStatusTimedOut,
-							ResponseCode:          1,
-							StandardOutputContent: aws.String(prebootJSON(handle)),
-						}, nil
-					},
-				}
-				return s
-			},
-		},
-		{
-			name: "ssm_status_cancelled",
-			make: func(_ *testing.T, f *offlineFixture, _ PreparedPoolRecord, _ string) SSMClient {
-				var s *scriptedSSM
-				s = &scriptedSSM{
-					base: &fakeSSM{s: f.State},
-					invFn: func(context.Context, *ssm.GetCommandInvocationInput) (*ssm.GetCommandInvocationOutput, error) {
-						handle := strings.Trim(reHandle.FindStringSubmatch(s.lastCmd)[1], "'\"")
-						return &ssm.GetCommandInvocationOutput{
-							Status:                ssmtypes.CommandInvocationStatusCancelled,
-							ResponseCode:          1,
-							StandardOutputContent: aws.String(prebootJSON(handle)),
-						}, nil
-					},
-				}
-				return s
-			},
-		},
-		{
-			name: "wrong_exit_code_137",
-			make: func(_ *testing.T, f *offlineFixture, _ PreparedPoolRecord, _ string) SSMClient {
-				var s *scriptedSSM
-				s = &scriptedSSM{
-					base: &fakeSSM{s: f.State},
-					invFn: func(context.Context, *ssm.GetCommandInvocationInput) (*ssm.GetCommandInvocationOutput, error) {
-						handle := strings.Trim(reHandle.FindStringSubmatch(s.lastCmd)[1], "'\"")
-						return &ssm.GetCommandInvocationOutput{
-							Status:                ssmtypes.CommandInvocationStatusFailed,
-							ResponseCode:          137,
-							StandardOutputContent: aws.String(prebootJSON(handle)),
-						}, nil
-					},
-				}
-				return s
-			},
-		},
-		{
-			name: "wrong_exit_code_0_on_failed",
-			make: func(_ *testing.T, f *offlineFixture, _ PreparedPoolRecord, _ string) SSMClient {
-				var s *scriptedSSM
-				s = &scriptedSSM{
-					base: &fakeSSM{s: f.State},
-					invFn: func(context.Context, *ssm.GetCommandInvocationInput) (*ssm.GetCommandInvocationOutput, error) {
-						handle := strings.Trim(reHandle.FindStringSubmatch(s.lastCmd)[1], "'\"")
-						return &ssm.GetCommandInvocationOutput{
-							Status:                ssmtypes.CommandInvocationStatusFailed,
-							ResponseCode:          0,
-							StandardOutputContent: aws.String(prebootJSON(handle)),
-						}, nil
-					},
-				}
-				return s
-			},
-		},
-		{
-			name: "success_status_with_ok_false",
-			make: func(_ *testing.T, f *offlineFixture, _ PreparedPoolRecord, _ string) SSMClient {
-				var s *scriptedSSM
-				s = &scriptedSSM{
-					base: &fakeSSM{s: f.State},
-					invFn: func(context.Context, *ssm.GetCommandInvocationInput) (*ssm.GetCommandInvocationOutput, error) {
-						handle := strings.Trim(reHandle.FindStringSubmatch(s.lastCmd)[1], "'\"")
-						return &ssm.GetCommandInvocationOutput{
-							Status:                ssmtypes.CommandInvocationStatusSuccess,
-							ResponseCode:          0,
-							StandardOutputContent: aws.String(prebootJSON(handle)),
-						}, nil
-					},
-				}
-				return s
-			},
-		},
-		{
-			name: "malformed_prefix_noise",
-			make: func(_ *testing.T, f *offlineFixture, _ PreparedPoolRecord, _ string) SSMClient {
-				var s *scriptedSSM
-				s = &scriptedSSM{
-					base: &fakeSSM{s: f.State},
-					invFn: func(context.Context, *ssm.GetCommandInvocationInput) (*ssm.GetCommandInvocationOutput, error) {
-						handle := strings.Trim(reHandle.FindStringSubmatch(s.lastCmd)[1], "'\"")
-						return &ssm.GetCommandInvocationOutput{
-							Status:                ssmtypes.CommandInvocationStatusFailed,
-							ResponseCode:          1,
-							StandardOutputContent: aws.String("shell warning\n" + prebootJSON(handle)),
-						}, nil
-					},
-				}
-				return s
-			},
-		},
-		{
-			name: "malformed_trailing_garbage",
-			make: func(_ *testing.T, f *offlineFixture, _ PreparedPoolRecord, _ string) SSMClient {
-				var s *scriptedSSM
-				s = &scriptedSSM{
-					base: &fakeSSM{s: f.State},
-					invFn: func(context.Context, *ssm.GetCommandInvocationInput) (*ssm.GetCommandInvocationOutput, error) {
-						handle := strings.Trim(reHandle.FindStringSubmatch(s.lastCmd)[1], "'\"")
-						return &ssm.GetCommandInvocationOutput{
-							Status:                ssmtypes.CommandInvocationStatusFailed,
-							ResponseCode:          1,
-							StandardOutputContent: aws.String(prebootJSON(handle) + " trailing"),
-						}, nil
-					},
-				}
-				return s
-			},
-		},
-		{
-			name: "duplicate_key_smuggling",
-			make: func(_ *testing.T, f *offlineFixture, _ PreparedPoolRecord, _ string) SSMClient {
-				var s *scriptedSSM
-				s = &scriptedSSM{
-					base: &fakeSSM{s: f.State},
-					invFn: func(context.Context, *ssm.GetCommandInvocationInput) (*ssm.GetCommandInvocationOutput, error) {
-						handle := strings.Trim(reHandle.FindStringSubmatch(s.lastCmd)[1], "'\"")
-						dup := fmt.Sprintf(`{"ok":false,"handle":%q,"error":"image_fetch","firecracker_started":true,"firecracker_started":false}`, handle)
-						return &ssm.GetCommandInvocationOutput{
-							Status:                ssmtypes.CommandInvocationStatusFailed,
-							ResponseCode:          1,
-							StandardOutputContent: aws.String(dup),
-						}, nil
-					},
-				}
-				return s
-			},
-		},
-		{
-			name: "mismatched_handle",
-			make: func(_ *testing.T, f *offlineFixture, _ PreparedPoolRecord, _ string) SSMClient {
-				return &scriptedSSM{
-					base: &fakeSSM{s: f.State},
-					invFn: func(context.Context, *ssm.GetCommandInvocationInput) (*ssm.GetCommandInvocationOutput, error) {
-						return &ssm.GetCommandInvocationOutput{
-							Status:                ssmtypes.CommandInvocationStatusFailed,
-							ResponseCode:          1,
-							StandardOutputContent: aws.String(prebootJSON("rzm-0123456789ab-p-other")),
-						}, nil
-					},
-				}
-			},
-		},
-		{
-			name: "post_boot_stage_with_false_flag",
-			make: func(_ *testing.T, f *offlineFixture, _ PreparedPoolRecord, _ string) SSMClient {
-				var s *scriptedSSM
-				s = &scriptedSSM{
-					base: &fakeSSM{s: f.State},
-					invFn: func(context.Context, *ssm.GetCommandInvocationInput) (*ssm.GetCommandInvocationOutput, error) {
-						handle := strings.Trim(reHandle.FindStringSubmatch(s.lastCmd)[1], "'\"")
-						body := fmt.Sprintf(`{"ok":false,"handle":%q,"error":"firecracker_exit","firecracker_started":false}`, handle)
-						return &ssm.GetCommandInvocationOutput{
-							Status:                ssmtypes.CommandInvocationStatusFailed,
-							ResponseCode:          1,
-							StandardOutputContent: aws.String(body),
-						}, nil
-					},
-				}
-				return s
-			},
-		},
+		reply("ssm_status_timed_out", ssmtypes.CommandInvocationStatusTimedOut, 1, prebootJSON),
+		reply("ssm_status_cancelled", ssmtypes.CommandInvocationStatusCancelled, 1, prebootJSON),
+		reply("wrong_exit_code_137", ssmtypes.CommandInvocationStatusFailed, 137, prebootJSON),
+		reply("wrong_exit_code_0_on_failed", ssmtypes.CommandInvocationStatusFailed, 0, prebootJSON),
+		reply("success_status_with_ok_false", ssmtypes.CommandInvocationStatusSuccess, 0, prebootJSON),
+		reply("malformed_prefix_noise", ssmtypes.CommandInvocationStatusFailed, 1, func(handle string) string {
+			return "shell warning\n" + prebootJSON(handle)
+		}),
+		reply("malformed_trailing_garbage", ssmtypes.CommandInvocationStatusFailed, 1, func(handle string) string {
+			return prebootJSON(handle) + " trailing"
+		}),
+		reply("duplicate_key_smuggling", ssmtypes.CommandInvocationStatusFailed, 1, func(handle string) string {
+			return fmt.Sprintf(`{"ok":false,"handle":%q,"error":"image_fetch","firecracker_started":true,"firecracker_started":false}`, handle)
+		}),
+		reply("mismatched_handle", ssmtypes.CommandInvocationStatusFailed, 1, func(string) string {
+			return prebootJSON("rzm-0123456789ab-p-other")
+		}),
+		reply("post_boot_stage_with_false_flag", ssmtypes.CommandInvocationStatusFailed, 1, func(handle string) string {
+			return fmt.Sprintf(`{"ok":false,"handle":%q,"error":"firecracker_exit","firecracker_started":false}`, handle)
+		}),
 	}
 
 	for _, tc := range cases {
@@ -769,6 +603,8 @@ func TestPreparedHostStatesReconcilesPresentStateWithoutUnapprovedHosts(t *testi
 	}
 }
 
+// runRealHostAgentCommand runs a Direct command through hostagent.RunCLI
+// and maps the exit code and stdout to an AWS-RunShellScript response.
 func runRealHostAgentCommand(ctx context.Context, rt *hostagent.Runtime, hostCfgPath, command string) *ssm.GetCommandInvocationOutput {
 	fields := strings.Fields(command)
 	args := []string{fields[1]}

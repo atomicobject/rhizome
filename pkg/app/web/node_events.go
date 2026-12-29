@@ -422,7 +422,7 @@ func (s *Server) resolveEventRefs(ctx context.Context, query url.Values) ([]node
 		out = append(out, nodeEventRefState{
 			Ref:      ref,
 			Resolved: projection.Ref,
-			Version:  firstNonEmptyString(workspace.Version, projection.Ref.String()),
+			Version:  firstNonEmpty(workspace.Version, projection.Ref.String()),
 		})
 	}
 	return out, nil

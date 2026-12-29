@@ -180,7 +180,7 @@ func (e *executor) resolvedType(ctx context.Context, notePath string) (semdb.Ont
 }
 
 func (e *executor) noteAssessment(ctx context.Context, notePath string) *ontology.NoteAssessment {
-	assessments, err := e.loaders.assessmentsByPaths(ctx, []string{notePath})
+	assessments, err := e.loaders.scope.AssessmentsByPaths(ctx, []string{notePath})
 	if err != nil {
 		return nil
 	}
@@ -191,7 +191,7 @@ func (e *executor) noteAssessment(ctx context.Context, notePath string) *ontolog
 // is advice about how the note is written, so it does not count here: the note's
 // fields read as they do in a clean note.
 func (e *executor) noteIssueAssessment(ctx context.Context, notePath string) *ontology.NoteAssessment {
-	assessments, err := e.loaders.issueAssessmentsByPaths(ctx, []string{notePath})
+	assessments, err := e.loaders.scope.IssueAssessmentsByPaths(ctx, []string{notePath})
 	if err != nil || assessments[notePath] == nil {
 		return nil
 	}
@@ -213,10 +213,10 @@ func (e *executor) prefetchAssessments(ctx context.Context, records []*noteRecor
 		}
 	}
 	if full {
-		_, _ = e.loaders.assessmentsByPaths(ctx, pathsList)
+		_, _ = e.loaders.scope.AssessmentsByPaths(ctx, pathsList)
 		return
 	}
-	_, _ = e.loaders.issueAssessmentsByPaths(ctx, pathsList)
+	_, _ = e.loaders.scope.IssueAssessmentsByPaths(ctx, pathsList)
 }
 
 func dedupeOntologyEdgeRows(rows []semdb.OntologyEdgeRow) []semdb.OntologyEdgeRow {
@@ -242,9 +242,7 @@ func dedupeOntologyEdgeRows(rows []semdb.OntologyEdgeRow) []semdb.OntologyEdgeRo
 func (e *executor) noteMatchesTypeCondition(node *noteRecord, typeCondition string) bool {
 	typeCondition = strings.TrimSpace(typeCondition)
 	switch typeCondition {
-	case "", "Node", "NoteNode":
-		return true
-	case "Note":
+	case "", "Node", "NoteNode", "Note":
 		return true
 	case "UntypedNote":
 		return noteGraphQLTypeName(node) == "UntypedNote"

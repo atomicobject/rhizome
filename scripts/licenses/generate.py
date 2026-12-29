@@ -134,14 +134,6 @@ def dependency_files(directory: Path) -> list[Path]:
     return sorted(path for path in directory.rglob("*") if path.is_file() and is_notice(path))
 
 
-def license_section(readme: Path) -> bytes:
-    text = readme.read_text(encoding="utf-8")
-    match = re.search(r"^#{1,6}\s+License\s*$\n?(.*)$", text, re.MULTILINE | re.DOTALL)
-    if not match:
-        raise RuntimeError(f"no License section in {readme.relative_to(ROOT)}")
-    return match.group(1).strip().encode() + b"\n"
-
-
 def npm_source(package: dict, name: str, version: str, installed: dict) -> str:
     if name == "elkjs":
         return f"https://github.com/eclipse-elk/elk/tree/v{version}"
@@ -157,8 +149,6 @@ def npm_source(package: dict, name: str, version: str, installed: dict) -> str:
 def web_fallback(name: str) -> tuple[tuple[tuple[str, bytes], ...], str] | None:
     if name in {"@graphiql/plugin-doc-explorer", "@graphiql/plugin-history"}:
         return (("LICENSE", (WEB / "node_modules/@graphiql/react/LICENSE").read_bytes()),), "https://github.com/graphql/graphiql (same GraphiQL upstream license)"
-    if name in {"fastdom", "strictdom"}:
-        return (("LICENSE", license_section(WEB / "node_modules" / name / "README.md")),), f"https://github.com/wilsonpage/{name} (license section in installed README)"
     if name == "react-compiler-runtime":
         return (("LICENSE", (SOURCES / "web/react-compiler-runtime-19.1.0-rc.1/LICENSE").read_bytes()),), "https://github.com/facebook/react/tree/v19.1.0 (v19.1.0 source-family text for locked 19.1.0-rc.1 package)"
     if name == "react-remove-scroll-bar":
@@ -214,8 +204,6 @@ def generate_web(outputs: dict[Path, bytes]) -> list[NoticeEntry]:
         if installed_metadata.get("version") != version:
             raise RuntimeError(f"stale node_modules: {install_path} has {installed_metadata.get('version')!r}, lock requires {version!r}")
         files = [path for path in directory.iterdir() if path.is_file() and is_notice(path)]
-        if name == "dompurify":
-            files = [directory / "LICENSE"]
         fallback = web_fallback(name) if not files else None
         if fallback:
             texts, source = fallback

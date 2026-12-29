@@ -7,7 +7,8 @@ import { renderWithQueryClient as render } from "../test/renderWithQueryClient";
 import { AgentWorkspace } from "./AgentWorkspace";
 import { readyStatus, session, settingsWith, setup } from "./AgentWorkspace.test-support";
 import { ChatDrawer, useChatCitationReceiver } from "./ChatDrawer";
-import { attachToChat, type CitationCandidate } from "./chat/citation";
+import type { CitationCandidate } from "./chat/citation";
+import { attachCitations } from "./citations/citeCapture";
 import { chatPaneDraftKey, setChatAvailable } from "./chat/chatSession";
 import { setPaneChat, toggleChat } from "./shellPanes";
 import { draftText, selectDraft, typeDraft } from "../test/draftField";
@@ -67,7 +68,7 @@ describe("citing into chat", () => {
     reading.focus();
     expect(screen.queryByRole("complementary", { name: "Chat" })).toBeNull();
 
-    act(() => attachToChat([reviewDate, callNotes]));
+    act(() => attachCitations([reviewDate, callNotes]));
     const pane = await screen.findByRole("complementary", { name: "Chat" });
     const composer = within(pane).getByRole("textbox", { name: "Message" });
 
@@ -182,7 +183,7 @@ describe("citing into chat", () => {
       .json("GET", "/api/agent/sessions/agt-1", { session: created, messages: [] })
       .json("POST", MESSAGES, { session: created }, 202);
     render(<Page />);
-    act(() => attachToChat([reviewDate]));
+    act(() => attachCitations([reviewDate]));
     const composer = () => screen.getByRole("textbox", { name: "Message" });
 
     const tabs = () =>
@@ -192,7 +193,7 @@ describe("citing into chat", () => {
     typeDraft(composer(), "Question one");
     fireEvent.click(screen.getByRole("button", { name: "New chat" }));
     expect(draftText(composer())).toBe("");
-    act(() => attachToChat([callNotes]));
+    act(() => attachCitations([callNotes]));
     typeDraft(composer(), "Question two");
     const secondKey = chatPaneDraftKey();
     fireEvent.keyDown(tabs()[1]!, { key: "ArrowLeft" });
@@ -236,7 +237,7 @@ describe("citing into chat", () => {
 
     fireEvent.keyDown(composer, { key: "Enter" });
     await waitFor(() => expect(http.count("POST", "/api/agent/sessions")).toBe(1));
-    act(() => attachToChat([{ ...callNotes, label: "Follow-up evidence" }]));
+    act(() => attachCitations([{ ...callNotes, label: "Follow-up evidence" }]));
     typeDraft(composer, draftText(composer) + "Check this too");
     await act(async () => creation.resolve({ session: session() }));
     await waitFor(() => expect(http.count("POST", MESSAGES)).toBe(1));
@@ -322,7 +323,7 @@ describe("citing into chat", () => {
     render(<Page agentPage />);
     await screen.findByRole("heading", { name: "Pilot questions" });
 
-    act(() => attachToChat([callNotes]));
+    act(() => attachCitations([callNotes]));
 
     const chip = await screen.findByRole("button", { name: "Citation 1: We confirmed Friday" });
 
@@ -350,7 +351,7 @@ describe("citing into chat", () => {
     fireEvent.click(screen.getByRole("option", { name: /GPT Fast/ }));
     await waitFor(() => expect(http.count("PUT", "/api/agent/settings")).toBe(1));
 
-    act(() => attachToChat([callNotes]));
+    act(() => attachCitations([callNotes]));
     const message = screen.getByRole("textbox", { name: "Message" });
 
     typeDraft(message, "Review the decision");

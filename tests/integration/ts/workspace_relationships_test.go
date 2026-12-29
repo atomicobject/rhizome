@@ -37,7 +37,6 @@ func TestTSWorkspace_IndexRootPersistsModuleRelationships(t *testing.T) {
 		[]codeanchor.LanguageIndexer{codeanchor.NewTSIndexerWithRoot(ws.CodeRoot)},
 		codeanchor.WithBasePath(ws.CodeRoot),
 		codeanchor.WithWriteAccess(),
-		codeanchor.WithoutWarmCache(),
 	)
 
 	result := fixture.IndexCodeRoot(t, ctx, lease, svc, ws.CodeRoot, workspaceRoot)

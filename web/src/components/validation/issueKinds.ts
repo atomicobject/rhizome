@@ -1,5 +1,5 @@
 import type { ValidationIssueGroup } from "../../api/types";
-import { checkLabel, issueLabel } from "./issueLabels";
+import { issueLabel } from "./issueLabels";
 
 /** A kind (check and code) or one of its variants; null selects every issue. */
 export type KindSelection = { check: string; code?: string; variant?: string } | null;
@@ -8,8 +8,6 @@ export type KindRow = {
   key: string;
   selection: KindSelection;
   label: string;
-  /** Kind rows: the variant they collapsed into, else their check. */
-  meta?: string;
   count: number;
   /** Issues with a repair the browser can stage. */
   fixable: number;
@@ -76,10 +74,7 @@ export function kindRows(groups: ValidationIssueGroup[]): KindRow[] {
 
       if (members.length === 1 && first.variant) {
         return [
-          row(
-            { check, code, variant: first.variant.key },
-            { meta: first.variant.label, variantLabel: first.variant.label },
-          ),
+          row({ check, code, variant: first.variant.key }, { variantLabel: first.variant.label }),
         ];
       }
 
@@ -87,7 +82,7 @@ export function kindRows(groups: ValidationIssueGroup[]): KindRow[] {
       const rollup = members.find((group) => group.otherVariants);
 
       return [
-        row({ check, code }, { meta: checkLabel(check) }),
+        row({ check, code }, {}),
         ...variants.map((group) =>
           row(
             { check, code, variant: group.variant?.key },

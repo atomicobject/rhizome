@@ -12,7 +12,6 @@ const html = themeBootstrapPlugin.transformIndexHtml.handler(
 const boot = /<script>([\s\S]*?)<\/script>/.exec(html)?.[1] ?? "";
 
 function runBoot() {
-  // oxlint-disable-next-line no-new-func -- executes the actual inline script produced for index.html
   new Function(boot)();
 }
 

@@ -151,7 +151,7 @@ test("a reload keeps the chosen result open", async ({ page }) => {
   await expect(title).toHaveText(chosen);
 });
 
-test("searches from shared chrome in a full-width page", async ({ page }, testInfo) => {
+test("searches from shared chrome in a full-width page", async ({ page }) => {
   await page.setViewportSize({ width: 1280, height: 900 });
   await page.goto("/explorer");
 
@@ -188,7 +188,6 @@ test("searches from shared chrome in a full-width page", async ({ page }, testIn
   // The match shows in the open result, its inline code set in the running text.
   const inlineCode = leaf.locator(".rz-leaf-lead code").first();
   await expect(inlineCode.locator("mark").first()).toHaveCSS("font-weight", "650");
-  await page.screenshot({ path: testInfo.outputPath("search-workspace-1280.png") });
 
   const filteredRequestPromise = page.waitForRequest(
     (request) =>
@@ -244,7 +243,6 @@ test("searches from shared chrome in a full-width page", async ({ page }, testIn
   await expect
     .poll(() => page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth))
     .toBe(0);
-  await page.screenshot({ path: testInfo.outputPath("search-workspace-1440.png") });
 });
 
 test("scrolls smoothly after returning to search and restores its position on reload", async ({

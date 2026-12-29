@@ -18,6 +18,20 @@ type preferredIdentifierType struct {
 	field    *ontoschema.Field
 }
 
+func (s *Scope) preferredIdentifierTypes() []preferredIdentifierType {
+	preferredTypes := make([]preferredIdentifierType, 0, len(s.service.Schema.Types))
+	for typeName, noteType := range s.service.Schema.Types {
+		if noteType == nil || (noteType.Role != ontoschema.TypeRoleNote && noteType.Role != ontoschema.TypeRoleEmbeddedNode) {
+			continue
+		}
+		if preferred := noteType.PreferredIdentifierField(); preferred != nil {
+			preferredTypes = append(preferredTypes, preferredIdentifierType{typeName: typeName, field: preferred})
+		}
+	}
+	sort.Slice(preferredTypes, func(i, j int) bool { return preferredTypes[i].typeName < preferredTypes[j].typeName })
+	return preferredTypes
+}
+
 // prefetchPreferredIdentifiers resolves a batch of non-explicit target
 // identifiers in chunked FieldOpIn plans against the committed store, caching
 // both misses and complete unsaturated hits with the exact per-type 2-match
@@ -54,21 +68,7 @@ func (s *Scope) prefetchPreferredIdentifiers(ctx context.Context, rawValues []st
 	if len(missing) < 2 {
 		return nil
 	}
-	typeNames := make([]string, 0, len(s.service.Schema.Types))
-	for name := range s.service.Schema.Types {
-		typeNames = append(typeNames, name)
-	}
-	sort.Strings(typeNames)
-	preferredTypes := make([]preferredIdentifierType, 0, len(typeNames))
-	for _, typeName := range typeNames {
-		noteType := s.service.Schema.Types[typeName]
-		if noteType == nil || (noteType.Role != ontoschema.TypeRoleNote && noteType.Role != ontoschema.TypeRoleEmbeddedNode) {
-			continue
-		}
-		if preferred := noteType.PreferredIdentifierField(); preferred != nil {
-			preferredTypes = append(preferredTypes, preferredIdentifierType{typeName: typeName, field: preferred})
-		}
-	}
+	preferredTypes := s.preferredIdentifierTypes()
 	if len(preferredTypes) == 0 {
 		for _, v := range missing {
 			s.preferredIdentifiers[v] = nil
@@ -213,11 +213,6 @@ func (s *Scope) preferredIdentifierCandidates(ctx context.Context, value string)
 	if err != nil {
 		return nil, err
 	}
-	typeNames := make([]string, 0, len(s.service.Schema.Types))
-	for name := range s.service.Schema.Types {
-		typeNames = append(typeNames, name)
-	}
-	sort.Strings(typeNames)
 	refs := make([]ontology.NodeRef, 0, 2)
 	seen := map[string]bool{}
 	add := func(ref ontology.NodeRef) {
@@ -230,15 +225,8 @@ func (s *Scope) preferredIdentifierCandidates(ctx context.Context, value string)
 			refs = append(refs, ref)
 		}
 	}
-	for _, typeName := range typeNames {
-		noteType := s.service.Schema.Types[typeName]
-		if noteType == nil || (noteType.Role != ontoschema.TypeRoleNote && noteType.Role != ontoschema.TypeRoleEmbeddedNode) {
-			continue
-		}
-		preferred := noteType.PreferredIdentifierField()
-		if preferred == nil {
-			continue
-		}
+	for _, pt := range s.preferredIdentifierTypes() {
+		typeName, preferred := pt.typeName, pt.field
 		predicate := readmodel.FieldPredicate{FieldName: preferred.Name, Op: readmodel.FieldOpEq, Values: []readmodel.FieldValueRow{ontology.FieldValueRow(preferred, value)}}
 		matches := 0
 		for offset := 0; matches < 2; offset += identifierCandidateBatchSize {

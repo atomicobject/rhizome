@@ -37,7 +37,6 @@ func TestUnifiedOwnershipPrefix_NoCodeRootsPublishesHTMLSourceOnly(t *testing.T)
 	require.NoError(t, err)
 	run := snapshot
 	require.Empty(t, run.CodeCandidates())
-	require.Empty(t, run.CodeCandidates())
 	require.Empty(t, markdownCandidatePaths(run.PresentNoteCandidates()))
 	require.Equal(t, []paths.NotePath{"docs/Release.HTML"}, run.NoteKeepPaths())
 
@@ -98,7 +97,6 @@ type Record @node(paths: ["records/*.md"]) {
 	require.NoError(t, err)
 	require.False(t, unready)
 
-	require.NotNil(t, store)
 	t.Cleanup(cleanup)
 	notes, err := store.NotePaths(context.Background())
 	require.NoError(t, err)

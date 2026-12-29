@@ -371,7 +371,6 @@ function LayoutValue(props: Props & { field: string }) {
       vaultKey={props.vaultKey}
       row={row}
       field={field}
-      columnIndex={1}
       capability={capability}
       editSession={props.editSession}
       onOpenRelation={props.onOpenRow}

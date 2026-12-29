@@ -41,7 +41,7 @@ func ChunkNote(path, title, content string) ([]ChunkInput, error) {
 	var chunks []ChunkInput
 	breadcrumbStack := []string{title}
 
-	for idx, sec := range sections {
+	for _, sec := range sections {
 		// maintain breadcrumb stack
 		for len(breadcrumbStack) > 1 && len(breadcrumbStack)-1 >= sec.level {
 			breadcrumbStack = breadcrumbStack[:len(breadcrumbStack)-1]
@@ -55,15 +55,10 @@ func ChunkNote(path, title, content string) ([]ChunkInput, error) {
 		}
 
 		parts := splitWithOverlap(bodyText, maxChunkChars, overlapChars)
-		if len(parts) == 0 {
-			continue
-		}
-
 		for partIdx, part := range parts {
 			text := buildChunkText(path, title, breadcrumb, frontmatter, part, len(parts), partIdx+1)
 			chunks = append(chunks, NewChunkInput(len(chunks), text, breadcrumb, sec.heading))
 		}
-		_ = idx // reserved for future numbering
 	}
 
 	return chunks, nil
@@ -124,9 +119,6 @@ func coalesceShortSections(sections []section) []section {
 }
 
 func splitWithOverlap(text string, maxChars, overlap int) []string {
-	if len(text) <= maxChars && len(text) >= minChunkChars {
-		return []string{text}
-	}
 	if len(text) <= maxChars {
 		return []string{text}
 	}
@@ -143,9 +135,6 @@ func splitWithOverlap(text string, maxChars, overlap int) []string {
 			break
 		}
 		start = end - overlap
-		if start < 0 {
-			start = 0
-		}
 	}
 	return parts
 }

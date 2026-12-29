@@ -111,7 +111,7 @@ func repoDelegateDecisionForRequiredTrust(
 			checkout, repositorytrust.AskPerson,
 		)}
 	}
-	decision := repoDelegateDecisionFor(args, cwd, exe)
+	decision := repoexec.DecisionFor(args, cwd, exe)
 	return guardDelegatedInit(args, cwd, checkout, decision)
 }
 

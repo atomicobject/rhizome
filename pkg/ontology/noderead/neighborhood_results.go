@@ -9,9 +9,6 @@ import (
 )
 
 func normalizeNeighborhoodRequest(req NeighborhoodRequest) NeighborhoodRequest {
-	if req.Direction == "" {
-		req.Direction = TraversalDirectionOutbound
-	}
 	if req.Direction != TraversalDirectionInbound && req.Direction != TraversalDirectionBoth {
 		req.Direction = TraversalDirectionOutbound
 	}

@@ -63,7 +63,6 @@ import {
 } from "./briefing-ledger.tsx";
 import { ageOf, dayBands, glyph, noteWords, quietAges, savedLine } from "./briefing-lines.tsx";
 import { lower, plural, readableTitle } from "./briefing-parts.tsx";
-import "./components.tsx";
 import { foldedCounts, issueLead, issueSections, type IssueSection } from "./issue-sections.ts";
 import { caseNotes, issueKind, parseFindings } from "./issue-text.ts";
 import { getJSON, refetchFailedTypeDocs } from "./load.ts";

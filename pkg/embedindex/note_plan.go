@@ -13,6 +13,21 @@ import (
 	"github.com/atomicobject/rhizome/pkg/indexingperf"
 )
 
+func (s *NoteSyncer) loadNoteTitles(ctx context.Context, paths []string) map[string]string {
+	if s.NoteReader == nil {
+		return nil
+	}
+	started := time.Now()
+	titles := make(map[string]string, len(paths))
+	for _, path := range paths {
+		if title, ok := s.NoteReader.Title(path); ok {
+			titles[path] = title
+		}
+	}
+	indexingperf.ObserveLatency(ctx, indexingperf.NoteplanLoadTitles, time.Since(started))
+	return titles
+}
+
 // Plan prepares a note embedding sync and returns a plan for Embed.
 func (s *NoteSyncer) Plan(ctx context.Context) (NotePlan, error) {
 	if s.Index == nil || s.Provider == nil || s.Intel == nil {
@@ -82,21 +97,7 @@ func (s *NoteSyncer) Plan(ctx context.Context) (NotePlan, error) {
 
 	// For note metadata (title), prefer the NoteReader when available so
 	// collection vaults stay consistent with agent/file-context output.
-	var noteTitles map[string]string
-	if s.NoteReader != nil {
-		noteTitles, err = observeNoteMetric(ctx, indexingperf.NoteplanLoadTitles, func() (map[string]string, error) {
-			titles := make(map[string]string, len(paths))
-			for _, p := range paths {
-				if title, ok := s.NoteReader.Title(p); ok {
-					titles[p] = title
-				}
-			}
-			return titles, nil
-		})
-		if err != nil {
-			return NotePlan{}, err
-		}
-	}
+	noteTitles := s.loadNoteTitles(ctx, paths)
 
 	ids := make([]embeddings.NoteID, 0, len(paths))
 	for _, path := range paths {
@@ -129,7 +130,7 @@ func (s *NoteSyncer) Plan(ctx context.Context) (NotePlan, error) {
 		cancel()
 	}
 
-	submitNoteMeta, finishMeta := s.planMetadataWrites(ctx, cancel, errCh)
+	submitNoteMeta, finishMeta := s.planMetadataWrites(ctx, fail)
 
 	var tasks []noteTask
 	var tasksMu sync.Mutex

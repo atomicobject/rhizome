@@ -10,6 +10,7 @@ import (
 
 	codeanchor "github.com/atomicobject/rhizome/pkg/anchors"
 	vaultgraph "github.com/atomicobject/rhizome/pkg/graph"
+	"github.com/atomicobject/rhizome/pkg/graph/algorithms"
 	graphindex "github.com/atomicobject/rhizome/pkg/graph/index"
 	"github.com/atomicobject/rhizome/pkg/markdownsyntax"
 	"github.com/atomicobject/rhizome/pkg/notemeta"
@@ -72,13 +73,9 @@ func DocGraphAnalysis(ctx context.Context, vault repoconfig.VaultManager, note o
 	includePatterns := expandPatterns(params.IncludePatterns)
 	var authorityFactors []repoconfig.AuthorityFactorRule
 	if params.UseConfig {
-		{
-			resolvedConfig1, configErr1 := repoconfig.Load(vaultPath)
-			cfg, err := resolvedConfig1.Graph, configErr1
-			if err == nil {
-				excludePatterns = append(cfg.Ignore, excludePatterns...)
-				authorityFactors = cfg.AuthorityFactors
-			}
+		if resolved, err := repoconfig.Load(vaultPath); err == nil {
+			excludePatterns = append(resolved.Graph.Ignore, excludePatterns...)
+			authorityFactors = resolved.Graph.AuthorityFactors
 		}
 	}
 
@@ -232,7 +229,7 @@ func DocGraphAnalysis(ctx context.Context, vault repoconfig.VaultManager, note o
 
 	analysis := &vaultgraph.GraphAnalysis{
 		Nodes:          nodes,
-		WeakComponents: weakComponents(adjacency),
+		WeakComponents: algorithms.WeakComponents(adjacency),
 		Orphans:        orphans,
 		Stats: vaultgraph.GraphStatsSummary{
 			NodeCount: len(nodes),
@@ -298,9 +295,6 @@ type noteMeta struct {
 }
 
 func ensureDocScoresWithEntries(ctx context.Context, noteMetadata notemeta.Indexer, vaultDef obsidian.VaultDefinition, store *semdb.Store, opts markdownsyntax.WikilinkOptions, entries []obsidian.NoteEntry) error {
-	if store == nil {
-		return nil
-	}
 	scores, err := store.GraphDocScores(ctx)
 	if err != nil {
 		return err
@@ -318,7 +312,6 @@ func ensureDocScoresWithEntries(ctx context.Context, noteMetadata notemeta.Index
 			store,
 			nil,
 			codeanchor.WithBasePath(vaultDef.BasePath()),
-			codeanchor.WithoutWarmCache(),
 		)
 		for _, entry := range entries {
 			source, err := noteMetadata.ProjectNoteSource(entry.Path, entry.Content, 0)
@@ -356,9 +349,6 @@ func openDocGraphStore(vaultPath string) (*semdb.Store, func(), error) {
 }
 
 func loadNoteEntries(ctx context.Context, vaultDef obsidian.VaultDefinition, note obsidian.NoteReader) ([]obsidian.NoteEntry, error) {
-	if ctx == nil {
-		ctx = context.Background()
-	}
 	if err := ctx.Err(); err != nil {
 		return nil, err
 	}
@@ -453,46 +443,4 @@ func noteTimes(meta map[string]noteMeta) map[string]time.Time {
 		}
 	}
 	return out
-}
-
-func weakComponents(adjacency map[string]map[string]struct{}) [][]string {
-	if len(adjacency) == 0 {
-		return nil
-	}
-	undirected := make(map[string]map[string]struct{}, len(adjacency))
-	for node := range adjacency {
-		undirected[node] = make(map[string]struct{})
-	}
-	for src, dsts := range adjacency {
-		for dst := range dsts {
-			undirected[src][dst] = struct{}{}
-			undirected[dst][src] = struct{}{}
-		}
-	}
-
-	visited := make(map[string]bool, len(adjacency))
-	components := make([][]string, 0, len(adjacency))
-	for node := range undirected {
-		if visited[node] {
-			continue
-		}
-		queue := []string{node}
-		visited[node] = true
-		var comp []string
-		for len(queue) > 0 {
-			cur := queue[0]
-			queue = queue[1:]
-			comp = append(comp, cur)
-			for neighbor := range undirected[cur] {
-				if visited[neighbor] {
-					continue
-				}
-				visited[neighbor] = true
-				queue = append(queue, neighbor)
-			}
-		}
-		sort.Strings(comp)
-		components = append(components, comp)
-	}
-	return components
 }

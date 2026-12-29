@@ -2,7 +2,6 @@ package cmd
 
 import (
 	"context"
-	"encoding/json"
 	"fmt"
 	"os"
 	"strings"
@@ -48,16 +47,11 @@ func (commandOptions *vaultCommandOptions) newAgentCodeRationaleCmd() *cobra.Com
 			}
 			defer rt.Close()
 			if cfg.IndexedContextUnavailable != nil {
-				encoded, marshalErr := json.Marshal(map[string]string{
+				writeAgentJSONError(map[string]any{
 					"code":        cfg.IndexedContextUnavailable.WarningCode,
 					"message":     "code_rationale requires the managed indexed read model",
 					"remediation": cfg.IndexedContextUnavailable.Remediation,
 				})
-				if marshalErr != nil {
-					writeAgentError(fmt.Errorf("managed indexed read model is unavailable"))
-				} else {
-					writeAgentToolError(fmt.Errorf("%s", encoded))
-				}
 				return silentExitError{code: 1}
 			}
 

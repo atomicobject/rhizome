@@ -38,11 +38,16 @@ func TestMain(m *testing.M) {
 	if compareArtifactsDir != "" {
 		_ = os.RemoveAll(compareArtifactsDir)
 	}
+	testcli.Cleanup()
 	os.Exit(code)
 }
 
 func resolveCompareArtifacts(t *testing.T) string {
 	t.Helper()
+	var preBuilt string
+	if strings.TrimSpace(os.Getenv(testcli.EnvVar)) != "" || strings.TrimSpace(os.Getenv(testcli.FallbackEnvVar)) != "" {
+		preBuilt = testcli.Resolve(t)
+	}
 	compareArtifactsOnce.Do(func() {
 		repoRoot, err := testcli.FindRepoRoot()
 		if err != nil {
@@ -83,17 +88,8 @@ func resolveCompareArtifacts(t *testing.T) string {
 		wg.Add(1)
 		go buildBin("cloudpublish", "./tools/cloudproto/cmd/cloudpublish")
 
-		preBuilt := strings.TrimSpace(os.Getenv(testcli.EnvVar))
-		if preBuilt == "" {
-			preBuilt = strings.TrimSpace(os.Getenv(testcli.FallbackEnvVar))
-		}
 		if preBuilt != "" {
-			abs, err := filepath.Abs(preBuilt)
-			if err != nil {
-				setErr(fmt.Errorf("resolve prebuilt rzm-cli %q: %w", preBuilt, err))
-			} else if info, err := os.Stat(abs); err != nil || info.IsDir() {
-				setErr(fmt.Errorf("prebuilt rzm-cli %q is not a regular file", abs))
-			} else if err := os.Symlink(abs, filepath.Join(dir, "rzm-cli")); err != nil {
+			if err := os.Symlink(preBuilt, filepath.Join(dir, "rzm-cli")); err != nil {
 				setErr(fmt.Errorf("symlink prebuilt rzm-cli: %w", err))
 			}
 		} else {
@@ -670,146 +666,96 @@ func TestCompareVerificationMissingAuthAndLifecycleFailures(t *testing.T) {
 		name          string
 		expectedStage string
 		expectCleanup bool
-		factory       func(closed *int) trials.Factory
+		opts          fakeGuestOpts
+		prepareError  bool
 	}{
 		{
 			name:          "corrupt_first_read",
 			expectedStage: "first_read",
 			expectCleanup: true,
-			factory: func(closed *int) trials.Factory {
-				return func(_ context.Context, _, _ string, _ [32]byte, _ []byte) (hosted.Guest, error) {
-					return newFakeGuest(fakeGuestOpts{notes: probeBodies(fix.Probes), corruptFirstRead: true, closedCounter: closed}), nil
-				}
-			},
+			opts:          fakeGuestOpts{corruptFirstRead: true},
 		},
 		{
 			name:          "skip_open_authorize",
 			expectedStage: "claim",
 			expectCleanup: true,
-			factory: func(closed *int) trials.Factory {
-				return func(_ context.Context, _, _ string, _ [32]byte, _ []byte) (hosted.Guest, error) {
-					return newFakeGuest(fakeGuestOpts{notes: probeBodies(fix.Probes), skipOpenAuth: true, closedCounter: closed}), nil
-				}
-			},
+			opts:          fakeGuestOpts{skipOpenAuth: true},
 		},
 		{
 			name:          "skip_request_authorize",
 			expectedStage: "first_search",
 			expectCleanup: true,
-			factory: func(closed *int) trials.Factory {
-				return func(_ context.Context, _, _ string, _ [32]byte, _ []byte) (hosted.Guest, error) {
-					return newFakeGuest(fakeGuestOpts{notes: probeBodies(fix.Probes), skipRequestAuth: true, closedCounter: closed}), nil
-				}
-			},
+			opts:          fakeGuestOpts{skipRequestAuth: true},
 		},
 		{
 			name:          "corrupt_warm_search",
 			expectedStage: "warm_c1",
 			expectCleanup: true,
-			factory: func(closed *int) trials.Factory {
-				return func(_ context.Context, _, _ string, _ [32]byte, _ []byte) (hosted.Guest, error) {
-					return newFakeGuest(fakeGuestOpts{notes: probeBodies(fix.Probes), corruptSearchOnCall: 18, closedCounter: closed}), nil
-				}
-			},
+			opts:          fakeGuestOpts{corruptSearchOnCall: 18},
 		},
 		{
 			name:          "corrupt_warm_read",
 			expectedStage: "warm_c1",
 			expectCleanup: true,
-			factory: func(closed *int) trials.Factory {
-				return func(_ context.Context, _, _ string, _ [32]byte, _ []byte) (hosted.Guest, error) {
-					return newFakeGuest(fakeGuestOpts{notes: probeBodies(fix.Probes), corruptReadOnCall: 18, closedCounter: closed}), nil
-				}
-			},
+			opts:          fakeGuestOpts{corruptReadOnCall: 18},
 		},
 		{
 			name:          "claim_error",
 			expectedStage: "claim",
 			expectCleanup: true,
-			factory: func(closed *int) trials.Factory {
-				return func(_ context.Context, _, _ string, _ [32]byte, _ []byte) (hosted.Guest, error) {
-					return newFakeGuest(fakeGuestOpts{notes: probeBodies(fix.Probes), failOpen: true, closedCounter: closed}), nil
-				}
-			},
+			opts:          fakeGuestOpts{failOpen: true},
 		},
 		{
 			name:          "prepare_error",
 			expectedStage: "prepare",
 			expectCleanup: false,
-			factory: func(_ *int) trials.Factory {
-				return func(_ context.Context, _, _ string, _ [32]byte, _ []byte) (hosted.Guest, error) {
-					return nil, errors.New("prepare boom")
-				}
-			},
+			prepareError:  true,
 		},
 		{
 			name:          "cleanup_error",
 			expectedStage: "cleanup",
 			expectCleanup: true,
-			factory: func(closed *int) trials.Factory {
-				return func(_ context.Context, _, _ string, _ [32]byte, _ []byte) (hosted.Guest, error) {
-					return newFakeGuest(fakeGuestOpts{notes: probeBodies(fix.Probes), failClose: true, closedCounter: closed}), nil
-				}
-			},
+			opts:          fakeGuestOpts{failClose: true},
 		},
 		{
 			name:          "warm_object_refetch",
 			expectedStage: "final_metrics",
 			expectCleanup: true,
-			factory: func(closed *int) trials.Factory {
-				return func(_ context.Context, _, _ string, _ [32]byte, _ []byte) (hosted.Guest, error) {
-					return newFakeGuest(fakeGuestOpts{notes: probeBodies(fix.Probes), refetchWarmObject: true, closedCounter: closed}), nil
-				}
-			},
+			opts:          fakeGuestOpts{refetchWarmObject: true},
 		},
 		{
 			name:          "consistently_incomplete_broad_search",
 			expectedStage: "setup_broad",
 			expectCleanup: true,
-			factory: func(closed *int) trials.Factory {
-				return func(_ context.Context, _, _ string, _ [32]byte, _ []byte) (hosted.Guest, error) {
-					return newFakeGuest(fakeGuestOpts{
-						notes:             probeBodies(fix.Probes),
-						searchResultLimit: 2,
-						closedCounter:     closed,
-					}), nil
-				}
-			},
+			opts:          fakeGuestOpts{searchResultLimit: 2},
 		},
 		{
 			name:          "aliased_broad_search_handles",
 			expectedStage: "setup_broad",
 			expectCleanup: true,
-			factory: func(closed *int) trials.Factory {
-				return func(_ context.Context, _, _ string, _ [32]byte, _ []byte) (hosted.Guest, error) {
-					return newFakeGuest(fakeGuestOpts{
-						notes:             probeBodies(fix.Probes),
-						aliasBroadHandles: true,
-						closedCounter:     closed,
-					}), nil
-				}
-			},
+			opts:          fakeGuestOpts{aliasBroadHandles: true},
 		},
 		{
 			name:          "forbidden_s3_ops",
 			expectedStage: "final_metrics",
 			expectCleanup: true,
-			factory: func(closed *int) trials.Factory {
-				return func(_ context.Context, _, _ string, _ [32]byte, _ []byte) (hosted.Guest, error) {
-					return newFakeGuest(fakeGuestOpts{
-						notes:         probeBodies(fix.Probes),
-						extraMetrics:  map[string]any{"forbidden_s3_ops": 1},
-						closedCounter: closed,
-					}), nil
-				}
-			},
+			opts:          fakeGuestOpts{extraMetrics: map[string]any{"forbidden_s3_ops": 1}},
 		},
 	}
 
 	for _, sc := range scenarios {
 		t.Run(sc.name, func(t *testing.T) {
 			closedCount := 0
-			cfg := trials.DefaultCompareConfig("/unused", goodBaseline, sc.factory(&closedCount))
+			factory := func(context.Context, string, string, [32]byte, []byte) (hosted.Guest, error) {
+				if sc.prepareError {
+					return nil, errors.New("prepare boom")
+				}
+				opts := sc.opts
+				opts.notes = probeBodies(fix.Probes)
+				opts.closedCounter = &closedCount
+				return newFakeGuest(opts), nil
+			}
+			cfg := trials.DefaultCompareConfig("/unused", goodBaseline, factory)
 			cfg.Runs = 1
 			cfg.Count = 4
 			cfg.Sizes = []int{16}

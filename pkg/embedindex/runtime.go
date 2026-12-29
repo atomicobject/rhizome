@@ -103,9 +103,6 @@ func (r *Runtime) EnsureLane(ctx context.Context, req LaneRequest) (*Lane, error
 	packer := ApplyProviderPackerLimits(req.Provider, req.Packer)
 	packer = applyExplicitBatchSize(packer, req.BatchSize)
 	maxConcurrent := EffectiveMaxConcurrent(req.Provider, req.MaxConcurrent)
-	if maxConcurrent < 1 {
-		maxConcurrent = 1
-	}
 
 	r.mu.Lock()
 	defer r.mu.Unlock()
@@ -122,9 +119,7 @@ func (r *Runtime) EnsureLane(ctx context.Context, req LaneRequest) (*Lane, error
 		lane.MaxConcurrent = max(lane.MaxConcurrent, maxConcurrent)
 		lane.Packer = mergeLanePacker(lane.Packer, packer)
 		lane.Packer = applyExplicitBatchSize(lane.Packer, lane.BatchSize)
-		if lane.Node != nil {
-			lane.Node.Configure(lane.MaxConcurrent, lane.Packer)
-		}
+		lane.Node.Configure(lane.MaxConcurrent, lane.Packer)
 		r.assignKind(req.Kind, lane)
 		return lane, nil
 	}

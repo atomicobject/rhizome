@@ -117,15 +117,6 @@ func betterSurveyChunk(candidate, current semdb.ScoredChunk) bool {
 
 func sortSurveyChunks(scored []semdb.ScoredChunk) {
 	sort.SliceStable(scored, func(i, j int) bool {
-		if scored[i].Score != scored[j].Score {
-			return scored[i].Score > scored[j].Score
-		}
-		if scored[i].Path != scored[j].Path {
-			return scored[i].Path < scored[j].Path
-		}
-		if scored[i].OwnerID != scored[j].OwnerID {
-			return scored[i].OwnerID < scored[j].OwnerID
-		}
-		return scored[i].ChunkID < scored[j].ChunkID
+		return betterSurveyChunk(scored[i], scored[j])
 	})
 }

@@ -131,7 +131,7 @@ func (c *FileCatalog) collect() []FileMatch {
 			return nil
 		}
 
-		kind, lang := c.classify(rel)
+		kind, lang := c.classifyCached(rel, nil)
 		if kind == "" {
 			return nil
 		}
@@ -167,11 +167,7 @@ func scoreMatch(query, path, title string) (int, bool) {
 	return 0, false
 }
 
-func (c *FileCatalog) classify(rel string) (string, string) {
-	return c.classifyCached(rel, nil)
-}
-
-// classifyCached is classify sharing one read request's symlink resolutions.
+// classifyCached shares symlink resolutions within a request when links is non-nil.
 func (c *FileCatalog) classifyCached(rel string, links *paths.SymlinkCache) (string, string) {
 	path, err := paths.CleanRelPath(rel)
 	if err != nil || path == "" {

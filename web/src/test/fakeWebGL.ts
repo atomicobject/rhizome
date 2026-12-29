@@ -1,3 +1,5 @@
+import { restoreProperty } from "./restoreProperty";
+
 // WHY: Sigma 3 renders through WebGL, which jsdom does not implement. The
 // global setup answers the two constant probes @sigma/node-image makes at
 // module load; a test that boots a live renderer needs more: WebGL context
@@ -159,26 +161,10 @@ export function installFakeWebGL(size: ContextSize = { width: 800, height: 600 }
   });
 
   return () => {
-    restore(globalThis, "WebGLRenderingContext", previousGL);
-    restore(globalThis, "WebGL2RenderingContext", previousGL2);
-    restore(HTMLCanvasElement.prototype, "getContext", previousGetContext);
-    restore(HTMLElement.prototype, "offsetWidth", previousWidth);
-    restore(HTMLElement.prototype, "offsetHeight", previousHeight);
+    restoreProperty(globalThis, "WebGLRenderingContext", previousGL);
+    restoreProperty(globalThis, "WebGL2RenderingContext", previousGL2);
+    restoreProperty(HTMLCanvasElement.prototype, "getContext", previousGetContext);
+    restoreProperty(HTMLElement.prototype, "offsetWidth", previousWidth);
+    restoreProperty(HTMLElement.prototype, "offsetHeight", previousHeight);
   };
-}
-
-type PatchTarget = typeof globalThis | HTMLElement;
-
-function restore(
-  target: PatchTarget,
-  property: string,
-  descriptor: PropertyDescriptor | undefined,
-): void {
-  if (descriptor) {
-    Object.defineProperty(target, property, descriptor);
-
-    return;
-  }
-
-  Reflect.deleteProperty(target, property);
 }

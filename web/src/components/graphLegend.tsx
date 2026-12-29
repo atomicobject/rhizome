@@ -77,25 +77,16 @@ export function legendItem(entry: GraphTypeEntry, folderCode = false) {
   );
 }
 
-/**
- * The folder view's key: the hues its folders actually take first, then what
- * size and lines mean; every type in the graph waits behind "All types".
- */
+/** Show the colors in use first. "All types" reveals the full inventory. */
 export function FolderLegend({
   entries,
   shown,
-  caption,
-  sizeCaption,
-  edgeCaption,
   edges,
   nodes,
 }: {
   entries: readonly GraphTypeEntry[];
   /** The fill keys the drawn folders use. */
   shown: ReadonlySet<string>;
-  caption?: string;
-  sizeCaption?: string;
-  edgeCaption?: string;
   edges: GraphEdge[];
   nodes?: readonly (GraphNode & { aggregate?: boolean })[];
 }) {
@@ -115,11 +106,7 @@ export function FolderLegend({
       {typed.length > 0 && (
         <div className="graph-type-legend__row">
           <h3 className="graph-type-legend__title">{folders ? "Repository totals" : "Types"}</h3>
-          <ul className="graph-type-legend__list">
-            {inventory
-              .filter((entry) => shown.has(entry.name) && legendGroup(entry.name) !== "code")
-              .map((entry) => legendItem(entry))}
-          </ul>
+          <ul className="graph-type-legend__list">{typed.map((entry) => legendItem(entry))}</ul>
           <button
             type="button"
             className="graph-type-legend__more"
@@ -179,21 +166,8 @@ export function FolderLegend({
             .filter((entry) => legendGroup(entry.name) === "code")
             .map((entry) => legendItem(entry, folders))}
         </ul>
-        {sizeCaption && (
-          <span className="graph-type-legend__key">
-            <span className="graph-type-legend__size" aria-hidden="true" />
-            {sizeCaption}
-          </span>
-        )}
-        {edgeCaption && (
-          <span className="graph-type-legend__key">
-            <span className="graph-type-legend__line" aria-hidden="true" />
-            {edgeCaption}
-          </span>
-        )}
       </div>
       <EdgeLegend edges={edges} />
-      {caption && <p className="graph-type-legend__caption">{caption}</p>}
       {all && (
         <section id="graph-type-legend-all" className="graph-type-legend__all">
           <h3 className="graph-type-legend__title">Everything in the graph</h3>

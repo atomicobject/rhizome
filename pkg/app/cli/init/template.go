@@ -4,7 +4,6 @@ import (
 	"errors"
 	"fmt"
 	"io/fs"
-	"os"
 	"path"
 	"reflect"
 	"sort"
@@ -53,7 +52,6 @@ type starterTemplateMetadata struct {
 }
 
 type resolvedTemplateSet struct {
-	Explicit  []string
 	Effective []string
 	Causes    map[string]templateCause
 }
@@ -117,7 +115,7 @@ func loadStarterTemplateMetadataRegistry() (map[string]starterTemplateMetadata, 
 	root := path.Join("templates", "starters")
 	entries, err := fs.ReadDir(agentHelperTemplates, root)
 	if err != nil {
-		if errorsIsNotExist(err) {
+		if errors.Is(err, fs.ErrNotExist) {
 			return nil, nil
 		}
 		return nil, fmt.Errorf("list starter templates under %q: %w", root, err)
@@ -131,7 +129,7 @@ func loadStarterTemplateMetadataRegistry() (map[string]starterTemplateMetadata, 
 		metaPath := path.Join(root, id, "template.yaml")
 		content, err := fs.ReadFile(agentHelperTemplates, metaPath)
 		if err != nil {
-			if errorsIsNotExist(err) {
+			if errors.Is(err, fs.ErrNotExist) {
 				registry[id] = starterTemplateMetadata{ID: id}
 				continue
 			}
@@ -147,9 +145,6 @@ func loadStarterTemplateMetadataRegistry() (map[string]starterTemplateMetadata, 
 		}
 		meta.Requires = normalizeMetadataIDs(meta.Requires)
 		meta.ActivatesByDefault = normalizeMetadataIDs(meta.ActivatesByDefault)
-		if _, ok := registry[meta.ID]; ok {
-			return nil, fmt.Errorf("duplicate starter template id %q", meta.ID)
-		}
 		for _, h := range meta.Hooks {
 			if _, err := h.handler(meta.ID); err != nil {
 				return nil, fmt.Errorf("parse starter metadata %q: %w", metaPath, err)
@@ -165,10 +160,6 @@ func loadStarterTemplateMetadataRegistry() (map[string]starterTemplateMetadata, 
 		}
 	}
 	return registry, nil
-}
-
-func errorsIsNotExist(err error) bool {
-	return errors.Is(err, fs.ErrNotExist) || os.IsNotExist(err)
 }
 
 func firstNonEmpty(values ...string) string {
@@ -276,7 +267,6 @@ func resolveTemplateSet(explicit []string, addons repoconfig.WorkflowTemplateAdd
 		}
 	}
 	return resolvedTemplateSet{
-		Explicit:  cloneTemplates(explicit),
 		Effective: effective,
 		Causes:    causes,
 	}, nil

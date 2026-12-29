@@ -273,7 +273,7 @@ func clearRetiredWorkflowManagement(cfg *repoconfig.LocalConfig) bool {
 }
 
 func ejectedAgenticEngineering(ejected []string) bool {
-	return stringSet(normalizeMetadataIDsWithCanonicalIDs(ejected))[templateAgenticEngineering]
+	return stringSet(normalizeMetadataIDs(ejected))[templateAgenticEngineering]
 }
 
 func hasStarterManagementOption(opts RunOptions) bool {

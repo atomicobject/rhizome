@@ -36,15 +36,11 @@ type parityFixture struct {
 }
 
 func TestProviderParity(t *testing.T) {
-	if os.Getenv("AOKB_RUN_PROVIDER_PARITY") != "1" {
-		t.Skip("requires Lane Y2 YAML/JSON registration; set AOKB_RUN_PROVIDER_PARITY=1 after integration")
-	}
 	runtime, err := builtin.NewRuntime()
 	require.NoError(t, err)
 	assertProviderParity(t, runtime)
 }
 
-// Lane Y2 may call this with its explicitly configured runtime if registration is opt-in.
 func assertProviderParity(t *testing.T, runtime noteformat.Runtime) {
 	t.Helper()
 	compiled := fixtureSchema(t)
@@ -68,7 +64,7 @@ func assertProviderParity(t *testing.T, runtime noteformat.Runtime) {
 		}
 		require.NoError(t, err)
 		provider, ok := runtime.ProviderForPath(paths.Normalize(source.Path))
-		require.True(t, ok, "Lane Y2 must register the provider for %s", source.Path)
+		require.True(t, ok, "missing built-in provider for %s", source.Path)
 		authored, err := noteformat.NewAuthoredSource(paths.NotePath(source.Path), provider.Descriptor(), raw, 0)
 		require.NoError(t, err)
 		projection, err := runtime.Project(authored)

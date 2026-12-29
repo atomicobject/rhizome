@@ -1,6 +1,7 @@
 package mailbox
 
 import (
+	"cmp"
 	"context"
 	"crypto/ed25519"
 	"crypto/rand"
@@ -72,10 +73,8 @@ type Baseline struct {
 	guestCmd      *exec.Cmd
 	guestStdin    io.WriteCloser
 	guestDone     chan struct{}
-	guestErr      error
 	relayCmd      *exec.Cmd
 	relayDone     chan struct{}
-	relayErr      error
 	bridgeConn    net.Conn
 	bridgeDone    chan struct{}
 	guestStderr   *cappedStderr
@@ -94,9 +93,7 @@ func NewBaseline(
 	key [32]byte,
 	ciphertext []byte,
 ) (hosted.Guest, error) {
-	if ctx == nil {
-		ctx = context.Background()
-	}
+	ctx = cmp.Or(ctx, context.Background())
 	if err := ctx.Err(); err != nil {
 		return nil, err
 	}
@@ -127,6 +124,19 @@ func NewBaseline(
 		_ = mockS3.Close()
 		return nil, err
 	}
+
+	var sockDir string
+	built := false
+	defer func() {
+		if !built {
+			if sockDir != "" {
+				_ = os.RemoveAll(sockDir)
+			}
+			store.Close()
+			_ = mockS3.Close()
+		}
+	}()
+
 	box, err := NewMailbox(MailboxConfig{
 		Store:               store,
 		Bucket:              MockBucket,
@@ -139,51 +149,36 @@ func NewBaseline(
 		MaxPollsPerExchange: 2500,
 	})
 	if err != nil {
-		store.Close()
-		_ = mockS3.Close()
 		return nil, err
 	}
 	if _, err := box.PublishChunks(ctx, ciphertext, DefaultChunkBytes); err != nil {
-		store.Close()
-		_ = mockS3.Close()
 		return nil, err
 	}
 
 	_, signer, err := ed25519.GenerateKey(rand.Reader)
 	if err != nil {
-		store.Close()
-		_ = mockS3.Close()
 		return nil, fmt.Errorf("mailbox: generate baseline signer: %w", err)
 	}
 	issuerHex, err := IssuerPublicKeyHex(signer)
 	if err != nil {
-		store.Close()
-		_ = mockS3.Close()
 		return nil, err
 	}
 
 	// Place Unix socket under /tmp so macOS sockaddr_un path limits never trip.
-	sockDir, err := os.MkdirTemp("/tmp", "rzm-cmp-")
+	sockDir, err = os.MkdirTemp("/tmp", "rzm-cmp-")
 	if err != nil {
-		store.Close()
-		_ = mockS3.Close()
 		return nil, fmt.Errorf("mailbox: create baseline socket dir: %w", err)
 	}
 	if err := os.Chmod(sockDir, 0o700); err != nil {
-		_ = os.RemoveAll(sockDir)
-		store.Close()
-		_ = mockS3.Close()
 		return nil, err
 	}
 	sockPath := filepath.Join(sockDir, "reader.sock")
 	ln, err := net.Listen("unix", sockPath)
 	if err != nil {
-		_ = os.RemoveAll(sockDir)
-		store.Close()
-		_ = mockS3.Close()
 		return nil, fmt.Errorf("mailbox: listen baseline unix socket: %w", err)
 	}
 
+	built = true
 	return &Baseline{
 		relayPath:     relayPath,
 		image:         image,
@@ -234,9 +229,7 @@ func (b *Baseline) Alive() bool {
 }
 
 func (b *Baseline) Open(ctx context.Context, assign hosted.Assignment, check hosted.Authorize) error {
-	if ctx == nil {
-		ctx = context.Background()
-	}
+	ctx = cmp.Or(ctx, context.Background())
 	if err := ctx.Err(); err != nil {
 		return err
 	}
@@ -273,9 +266,7 @@ func (b *Baseline) Open(ctx context.Context, assign hosted.Assignment, check hos
 }
 
 func (b *Baseline) Request(ctx context.Context, subject, operation, value string, check hosted.Authorize) (hosted.Reply, error) {
-	if ctx == nil {
-		ctx = context.Background()
-	}
+	ctx = cmp.Or(ctx, context.Background())
 	if check == nil {
 		return hosted.Reply{}, fmt.Errorf("%w: authorize callback is required", ErrInvalidInput)
 	}

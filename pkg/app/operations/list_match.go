@@ -1,6 +1,7 @@
 package operations
 
 import (
+	"runtime"
 	"strings"
 	"sync"
 
@@ -19,10 +20,7 @@ func evaluateExpressionMatches(allNotes []string, note obsidian.NoteReader, expr
 	}
 
 	results := make(chan string, len(allNotes))
-	numWorkers := determineWorkerCount(len(allNotes))
-	if numWorkers == 0 {
-		return nil
-	}
+	numWorkers := min(runtime.NumCPU(), len(allNotes))
 	batchSize := (len(allNotes) + numWorkers - 1) / numWorkers
 
 	var wg sync.WaitGroup

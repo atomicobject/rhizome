@@ -8,6 +8,7 @@ import (
 	"io"
 
 	"github.com/atomicobject/rhizome/pkg/harness"
+	"github.com/atomicobject/rhizome/pkg/harness/internal/jsonstdio"
 )
 
 func (s *session) Stop() error {
@@ -31,7 +32,7 @@ func (s *session) Stop() error {
 		stopAnswers()
 		s.cancel()
 		s.closeErr = s.transport.Close(ctx)
-		waitReader(ctx, &s.reader)
+		jsonstdio.WaitReader(ctx, &s.reader)
 		s.stream.Close()
 	})
 	return s.closeErr
@@ -192,16 +193,4 @@ func displayID(id json.RawMessage) string {
 		return text
 	}
 	return string(id)
-}
-
-func waitReader(ctx context.Context, reader interface{ Wait() }) {
-	done := make(chan struct{})
-	go func() {
-		reader.Wait()
-		close(done)
-	}()
-	select {
-	case <-done:
-	case <-ctx.Done():
-	}
 }

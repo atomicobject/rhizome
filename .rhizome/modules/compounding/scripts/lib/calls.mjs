@@ -192,14 +192,11 @@ export function spendFrom(entries, run) {
 const FATAL = /harness (not installed|not logged in|unsupported)/;
 const JEV_ITEMS = 128;
 
+const roleSpend = (spend, role) =>
+  (spend.byRole[role] ??= { calls: 0, cached: 0, inputTokens: 0, outputTokens: 0, usd: 0 });
+
 function account(spend, role, usage, usd, model) {
-  const r = (spend.byRole[role] ??= {
-    calls: 0,
-    cached: 0,
-    inputTokens: 0,
-    outputTokens: 0,
-    usd: 0,
-  });
+  const r = roleSpend(spend, role);
   r.calls++;
   r.inputTokens +=
     (usage?.inputTokens ?? 0) +
@@ -237,8 +234,7 @@ export function makeCaller({ clients, store, run, bindings, budget = null, spend
     const key = callKey({ stage, binding: { ...b, effort }, prompt, schema });
     const hit = bypassCache ? null : store.cacheGet(key);
     if (hit) {
-      (spend.byRole[role] ??= { calls: 0, cached: 0, inputTokens: 0, outputTokens: 0, usd: 0 })
-        .cached++;
+      roleSpend(spend, role).cached++;
       if (tally) tally.cached++;
       onResult?.({ ...hit, role, cached: true });
       return hit.output;
@@ -332,13 +328,7 @@ export function makeCaller({ clients, store, run, bindings, budget = null, spend
       if (hit) out.set(item.id, hit.answers);
       else todo.push({ ...item, key });
     }
-    (spend.byRole.decide ??= {
-      calls: 0,
-      cached: 0,
-      inputTokens: 0,
-      outputTokens: 0,
-      usd: 0,
-    }).cached += items.length - todo.length;
+    roleSpend(spend, "decide").cached += items.length - todo.length;
     for (let attempt = 1; attempt <= 2 && todo.some((t) => !out.has(t.id)); attempt++) {
       const pending = todo.filter((t) => !out.has(t.id));
       for (let k = 0; k < pending.length; k += JEV_ITEMS) {

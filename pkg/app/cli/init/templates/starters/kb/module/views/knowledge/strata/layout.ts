@@ -33,16 +33,27 @@ export type Span = { start: number; end: number };
 /** A source with a readable date, and its claims per top-level area. */
 export type DatedSource = SourceVM & { day: number; roots: Record<string, number> };
 
+function areaRootLookup(areas: AreaVM[]) {
+  const parent = new Map(areas.map((a) => [a.id, a.parentId]));
+
+  return (id: string) => {
+    let at = id;
+
+    for (let up = parent.get(at); up; up = parent.get(at)) at = up;
+
+    return at;
+  };
+}
+
 /** Each area's top-level ancestor, itself at top level. */
 export function rootIndex(areas: AreaVM[]): Map<string, string> {
-  const parent = new Map(areas.map((a) => [a.id, a.parentId])),
+  const rootOf = areaRootLookup(areas),
     out = new Map<string, string>();
 
   for (const a of areas) {
-    let at = a.id;
+    const root = rootOf(a.id);
 
-    for (let up = parent.get(at); up; up = parent.get(at)) at = up;
-    out.set(a.id, at);
+    out.set(a.id, root);
   }
 
   return out;
@@ -619,15 +630,7 @@ export function claimEvents(
   bandOf: Map<string, string>,
 ): RiverEvent[] {
   const dayOfSource = new Map(sources.map((s) => [s.id, s.day])),
-    parent = new Map(areas.map((a) => [a.id, a.parentId]));
-
-  const top = (id: string) => {
-    let at = id;
-
-    for (let up = parent.get(at); up; up = parent.get(at)) at = up;
-
-    return at;
-  };
+    rootOf = areaRootLookup(areas);
 
   return dots
     .flatMap((d): RiverEvent[] => {
@@ -639,7 +642,7 @@ export function claimEvents(
       const bands = [
         ...new Set(
           [d.homeId, ...d.areaIds].flatMap((id) => {
-            const key = id && bandOf.get(top(id));
+            const key = id && bandOf.get(rootOf(id));
 
             return key ? [key] : [];
           }),

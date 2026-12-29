@@ -2,7 +2,6 @@ package query
 
 import (
 	"context"
-	"sort"
 
 	"github.com/atomicobject/rhizome/pkg/ontology"
 	"github.com/atomicobject/rhizome/pkg/ontology/noderead"
@@ -57,11 +56,7 @@ func (e *executor) fillRelationCountsFiltered(ctx context.Context, data map[stri
 		return
 	}
 	counts := map[string]map[string]int{}
-	fields := make([]string, 0, len(refsByField))
-	for name := range refsByField {
-		fields = append(fields, name)
-	}
-	sort.Strings(fields)
+	fields := sortedStringKeys(refsByField)
 	for _, field := range fields {
 		refs := make([]ontology.NodeRef, 0, len(refsByField[field]))
 		for _, ref := range refsByField[field] {

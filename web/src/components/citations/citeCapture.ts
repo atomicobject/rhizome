@@ -66,8 +66,6 @@ export const useCaptureState = () => useSyncExternalStore(subscribeCapture, getC
 
 /** Hands candidates to the chat draft. A note is kept only when it says something. */
 export function attachCitations(candidates: CitationCandidate[]) {
-  if (candidates.length === 0) return;
-
   const detail = candidates.map(({ note, ...candidate }) =>
     note?.trim() ? { ...candidate, note: note.trim() } : candidate,
   );
@@ -94,16 +92,14 @@ export function withdraw(owner: CaptureOwner) {
 }
 
 /** Attaches the proposed quote, if its page is still the one that showed it. */
-export function citeProposal(): boolean {
+export function citeProposal() {
   const { proposal } = state;
 
   update({ proposal: null });
 
-  if (!proposal?.valid() || proposal.tooLong) return false;
+  if (!proposal?.valid() || proposal.tooLong) return;
   attachCitations([proposal.candidate]);
   proposal.done?.();
-
-  return true;
 }
 
 export function setPicking(picking: boolean) {

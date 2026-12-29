@@ -451,11 +451,3 @@ type UserStory implements Section @node(locator: EMBEDDED) {
 	require.Contains(t, text, "author the identifier on creation")
 	require.NotContains(t, text, "rzm agent next-id --type UserStory")
 }
-
-var errExample = newErr("lookup unavailable")
-
-type rendererTestErr string
-
-func (e rendererTestErr) Error() string { return string(e) }
-
-func newErr(s string) error { return rendererTestErr(s) }

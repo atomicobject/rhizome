@@ -2,7 +2,6 @@ package operations
 
 import (
 	"context"
-	"github.com/bmatcuk/doublestar/v4"
 	"os"
 
 	"github.com/atomicobject/rhizome/pkg/markdownsyntax"
@@ -44,7 +43,7 @@ func ScanConfiguredCodeRefsForInputs(ctx context.Context, vaultDef obsidian.Vaul
 		if resolveErr != nil {
 			return nil, resolveErr
 		}
-		if !matchesAnyCodeRefPattern(rel.String(), includes) || matchesAnyCodeRefPattern(rel.String(), excludes) {
+		if !matchesAny(rel.String(), includes) || matchesAny(rel.String(), excludes) {
 			continue
 		}
 		info, statErr := os.Stat(abs.String())
@@ -117,13 +116,4 @@ func noteAliasesFromReader(ctx context.Context, vaultDef obsidian.VaultDefinitio
 		}
 	}
 	return out, nil
-}
-
-func matchesAnyCodeRefPattern(path string, patterns []string) bool {
-	for _, pattern := range patterns {
-		if matched, err := doublestar.Match(pattern, path); err == nil && matched {
-			return true
-		}
-	}
-	return false
 }

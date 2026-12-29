@@ -119,7 +119,3 @@ func newDiagnosticsCmd() *cobra.Command {
 	}
 	return command
 }
-
-func (commandOptions *vaultCommandOptions) registerDiagnosticsCommands(rootCmd *cobra.Command) {
-	rootCmd.AddCommand(newDiagnosticsCmd())
-}

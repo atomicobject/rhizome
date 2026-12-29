@@ -287,10 +287,6 @@ func rewriteRefsInPath(path, content string, compiled []compiledMapping) (string
 		return rewriteRefsInText(content, compiled)
 	}
 	extractor := spec.extractor()
-	if extractor == nil {
-		return rewriteRefsInText(content, compiled)
-	}
-
 	blocks := extractor(content)
 	if len(blocks) == 0 {
 		return content, 0

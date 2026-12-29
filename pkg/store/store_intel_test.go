@@ -1977,11 +1977,9 @@ func TestSearchEmbeddings_RequiresCurrentEmbeddingMetadata(t *testing.T) {
 	require.Len(t, before, 1)
 	require.Equal(t, "c1", before[0].ChunkID)
 
-	vecTable := intelVecTableName(4)
-	_, err = store.db.ExecContext(ctx, `DROP TRIGGER IF EXISTS trg_`+vecTable+`_del`)
-	require.NoError(t, err)
 	_, err = store.db.ExecContext(ctx, `DELETE FROM intel_embeddings WHERE chunk_id = ?`, "c1")
 	require.NoError(t, err)
+	require.Len(t, readVecLogicalRows(t, ctx, store.db, intelVecTableName(4)), 1)
 
 	after, _, err := store.SearchEmbeddings(ctx, query, 5, EmbeddingSearchFilters{})
 	require.NoError(t, err)

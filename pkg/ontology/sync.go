@@ -150,41 +150,39 @@ func syncPublishedPaths(ctx context.Context, noteMetadata notemeta.Indexer, vaul
 				SchemaChanged: hadSchema,
 			}, nil
 		}
-		{
-			issues := []ValidationIssue{{Code: "schema_invalid", Message: schemaErr.Error()}}
-			noteState, err := store.GetNoteMetadataState(ctx)
-			if err != nil {
-				return nil, err
-			}
-			loadedAt := noteState.LoadedAt
-			if loadedAt == 0 {
-				loadedAt = time.Now().Unix()
-			}
-			errorJSON := mustJSON(issues)
-			schemaChanged := state.Ready || strings.TrimSpace(state.SchemaHash) != "" || state.ErrorJSON != errorJSON
-			nextState := semdb.OntologySchemaState{
-				NotesHash:              noteState.NotesHash,
-				MaterializationVersion: OntologyMaterializationVersion,
-				LoadedAt:               loadedAt,
-				Ready:                  false,
-				ErrorJSON:              errorJSON,
-			}
-			// Validation projection must publish invalid-schema evidence without
-			// replacing the last usable ontology snapshot. The schema-state-only
-			// delta stays on the coordinator's durable writer lane and deliberately
-			// leaves assessments, catalog rows, chunks, embeddings, and sidecars
-			// untouched.
-			delta := semdb.OntologyDelta{SchemaState: &nextState}
-			if err := writeQueue.SubmitOntologyDelta(ctx, delta); err != nil {
-				return nil, err
-			}
-			return &SyncResult{
-				NotesHash:     noteState.NotesHash,
-				Dirty:         true,
-				SchemaChanged: schemaChanged,
-				Issues:        issues,
-			}, nil
+		issues := []ValidationIssue{{Code: "schema_invalid", Message: schemaErr.Error()}}
+		noteState, err := store.GetNoteMetadataState(ctx)
+		if err != nil {
+			return nil, err
 		}
+		loadedAt := noteState.LoadedAt
+		if loadedAt == 0 {
+			loadedAt = time.Now().Unix()
+		}
+		errorJSON := mustJSON(issues)
+		schemaChanged := state.Ready || strings.TrimSpace(state.SchemaHash) != "" || state.ErrorJSON != errorJSON
+		nextState := semdb.OntologySchemaState{
+			NotesHash:              noteState.NotesHash,
+			MaterializationVersion: OntologyMaterializationVersion,
+			LoadedAt:               loadedAt,
+			Ready:                  false,
+			ErrorJSON:              errorJSON,
+		}
+		// Validation projection must publish invalid-schema evidence without
+		// replacing the last usable ontology snapshot. The schema-state-only
+		// delta stays on the coordinator's durable writer lane and deliberately
+		// leaves assessments, catalog rows, chunks, embeddings, and sidecars
+		// untouched.
+		delta := semdb.OntologyDelta{SchemaState: &nextState}
+		if err := writeQueue.SubmitOntologyDelta(ctx, delta); err != nil {
+			return nil, err
+		}
+		return &SyncResult{
+			NotesHash:     noteState.NotesHash,
+			Dirty:         true,
+			SchemaChanged: schemaChanged,
+			Issues:        issues,
+		}, nil
 	}
 	noteState, err := store.GetNoteMetadataState(ctx)
 	if err != nil {
@@ -213,7 +211,7 @@ func syncPublishedPaths(ctx context.Context, noteMetadata notemeta.Indexer, vaul
 			if err := SavePublishedSchema(ctx, store, writeQueue, schema); err != nil {
 				return nil, err
 			}
-			return &SyncResult{Schema: schema, NotesHash: noteState.NotesHash, Issues: decodeIssues(state.ErrorJSON)}, nil
+			return &SyncResult{Schema: schema, NotesHash: noteState.NotesHash, Issues: ValidationIssuesFromJSON(state.ErrorJSON)}, nil
 		}
 	}
 
@@ -233,13 +231,12 @@ func syncPublishedPaths(ctx context.Context, noteMetadata notemeta.Indexer, vaul
 		// Schema changes can alter type resolution, embedded-node structure,
 		// semantic primary chunks and graph endpoints for every typed note. Avoid
 		// clever scoping here; the schema hash is the correctness barrier.
-		allPaths := ontologyPaths
 		plan = &syncPlan{
-			LoadPaths:    allPaths,
-			ReplacePaths: append([]string(nil), allPaths...),
-			ForcePaths:   make(map[string]struct{}, len(allPaths)),
+			LoadPaths:    ontologyPaths,
+			ReplacePaths: append([]string(nil), ontologyPaths...),
+			ForcePaths:   make(map[string]struct{}, len(ontologyPaths)),
 		}
-		for _, path := range allPaths {
+		for _, path := range ontologyPaths {
 			plan.ForcePaths[path] = struct{}{}
 		}
 	} else if tryLocalEdit {
@@ -257,7 +254,6 @@ func syncPublishedPaths(ctx context.Context, noteMetadata notemeta.Indexer, vaul
 	// stale read-model rows are still removed.
 	plan.LoadPaths = retainPaths(plan.LoadPaths, ontologyPaths)
 
-	allNotePaths := ontologyPaths
 	var (
 		docsByPath         map[string]*noteDoc
 		metaByPath         map[string]semdb.NoteMetadataRow
@@ -278,7 +274,7 @@ func syncPublishedPaths(ctx context.Context, noteMetadata notemeta.Indexer, vaul
 		if fullRebuild {
 			noteStates = map[string]semdb.OntologyNoteStateRow{}
 		} else {
-			loaded, err := loadOntologyReadinessInputs(phaseCtx, store, schema, state, providerHash, allNotePaths, changedPaths, plan, tryLocalEdit, rebindHosts, records, published, opts)
+			loaded, err := loadOntologyReadinessInputs(phaseCtx, store, schema, state, providerHash, ontologyPaths, changedPaths, plan, tryLocalEdit, rebindHosts, records, published, opts)
 			if err != nil {
 				return err
 			}
@@ -317,7 +313,7 @@ func syncPublishedPaths(ctx context.Context, noteMetadata notemeta.Indexer, vaul
 	if err != nil {
 		return nil, err
 	}
-	cache := obsidian.BuildNotePathCacheWithAliases(allNotePaths, aliases)
+	cache := obsidian.BuildNotePathCacheWithAliases(ontologyPaths, aliases)
 	graphByPath := groupIncidentGraphRows(incidentGraphRows)
 	jobs, replacePaths, skipped, err := prepareOntologyJobs(plan, schema, docsByPath, metaByPath, noteStates, graphByPath, state.MaterializationVersion, publishedTargets)
 	if err != nil {
@@ -367,14 +363,12 @@ func syncPublishedPaths(ctx context.Context, noteMetadata notemeta.Indexer, vaul
 	setOntologyOutputWitnesses(results, catalogReadModel.LinkDependencies)
 	catalogPaths := catalogReadModel.NotePaths
 	delta, issues, relations := buildOntologyDelta(schema, noteState, recomputePaths, plan.DeletePaths, replacePaths, results, existingEdges, fullRebuild)
-	issues, err = mergeSyncOntologyIssues(ctx, store, allNotePaths, useCheckpoint, checkpoint, assessmentRows, decodedAssessments, replacePaths, plan.DeletePaths, issues, fullRebuild)
+	issues, err = mergeSyncOntologyIssues(ctx, store, ontologyPaths, useCheckpoint, checkpoint, assessmentRows, decodedAssessments, replacePaths, plan.DeletePaths, issues, fullRebuild)
 	if err != nil {
 		return nil, err
 	}
 	sortValidationIssues(issues)
-	if delta.SchemaState != nil {
-		delta.SchemaState.ErrorJSON = mustJSON(issues)
-	}
+	delta.SchemaState.ErrorJSON = mustJSON(issues)
 	for path := range replacePaths {
 		catalogPaths = append(catalogPaths, path)
 	}

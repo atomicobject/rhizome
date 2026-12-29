@@ -75,8 +75,6 @@ func TestNamespaceCancellationAfterPublicationRetainsAllSourceWrites(t *testing.
 			require.Equal(t, "[[New]]\n", readMoveEndpoint(t, filepath.Join(root, "New.md")))
 			require.Equal(t, "[[New]]\n", readMoveEndpoint(t, ref))
 			require.Equal(t, "package fixture\n// [[New]]\n", readMoveEndpoint(t, code))
-			uri.AssertNotCalled(t, "Construct")
-			uri.AssertNotCalled(t, "Execute")
 			// A new call first converges the earlier committed request. It does
 			// not publish this request or replay earlier coderef work.
 			recovered, err := actions.MoveNotes(namespaceVault{path: root}, uri, actions.MoveParams{
@@ -92,8 +90,6 @@ func TestNamespaceCancellationAfterPublicationRetainsAllSourceWrites(t *testing.
 			require.False(t, recovered.Mutation.Recovered[0].RecoveryPending, "recovery error: %v", err)
 			require.NoFileExists(t, filepath.Join(root, "Next.md"))
 			require.Equal(t, "package fixture\n// [[New]]\n", readMoveEndpoint(t, code))
-			uri.AssertNotCalled(t, "Construct")
-			uri.AssertNotCalled(t, "Execute")
 		})
 	}
 }
@@ -107,7 +103,7 @@ func TestNamespaceOpenFailureRetainsCommittedMove(t *testing.T) {
 	uri := &mocks.MockUriManager{}
 	uri.On("Construct", "obsidian://open", map[string]string{"file": "New.md", "vault": "fixture"}).Return("obsidian://open?fixture")
 	uri.On("Execute", "obsidian://open?fixture").Return(openErr)
-	result, err := actions.MoveNotes(moveStubVault{path: root, name: "fixture"}, uri, actions.MoveParams{
+	result, err := actions.MoveNotes(namespaceVault{path: root, name: "fixture"}, uri, actions.MoveParams{
 		NoteMetadata: namespaceTestMetadata(t), PostApplyRefresher: namespaceTestRefresher(t, root),
 		Moves: []actions.MoveRequest{{Source: "Old.md", Target: "New.md"}}, UpdateBacklinks: true, ShouldOpen: true,
 	})

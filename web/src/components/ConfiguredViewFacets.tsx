@@ -283,9 +283,8 @@ function hasFilter(filters: Filter[], filter: Filter) {
   return filters.some((item) => sameFilter(item, filter));
 }
 
-function sameFilter(left: Filter, right: Filter | undefined) {
+function sameFilter(left: Filter, right: Filter) {
   return (
-    right !== undefined &&
     left.field === right.field &&
     left.op === right.op &&
     String(left.value ?? "") === String(right.value ?? "") &&

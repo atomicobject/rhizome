@@ -35,19 +35,10 @@ func buildSemanticQueryIntent(intent search.Intent) semanticQueryIntent {
 }
 
 func recordSemanticSelection(ctx *semanticSelectionContext, group semanticQueryGroup, groupKey, summaryKey string, plan contentPlan, intent semanticQueryIntent, docs docMatcher) {
-	if ctx == nil {
-		return
-	}
 	if summaryKey != "" && plan != planStub {
 		ctx.selectedSummaries = append(ctx.selectedSummaries, summaryKey)
 	}
-	if docs.IsDoc(group.match.Path, group.match.Type) {
-		if plan != planStub {
-			ctx.selectedGroups[groupKey]++
-		}
-		return
-	}
-	if group.match.Type == "code" && !isTestPath(group.match.Path) {
-		ctx.selectedCode++
+	if plan != planStub && docs.IsDoc(group.match.Path, group.match.Type) {
+		ctx.selectedGroups[groupKey]++
 	}
 }

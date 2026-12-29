@@ -86,5 +86,4 @@ type NodeReadDiagnostics struct {
 type relationWork struct {
 	selection RelationSelection
 	sources   []ontology.NodeRef
-	depth     int
 }

@@ -5,6 +5,7 @@ import (
 	"context"
 	"crypto/rand"
 	"errors"
+	"slices"
 	"testing"
 	"time"
 
@@ -148,20 +149,29 @@ func TestConformance_KeyIsolation_CrossAppAndDuplicateVMBlocked(t *testing.T) {
 		t.Fatalf("IssueChallenge(B): %v", err)
 	}
 
+	newRequestB := func() controlplane.KeyAuthRequest {
+		approval := approvalB
+		approval.Signature = bytes.Clone(approval.Signature)
+		approval.Release.Capabilities = slices.Clone(approval.Release.Capabilities)
+		return controlplane.KeyAuthRequest{
+			ParticleID:   bindingB.ParticleID,
+			AssignmentID: "assign-b-1",
+			Approval:     approval,
+			Attestation: controlplane.AttestationDocument{
+				PCR0:            approvedPCR0,
+				PCR16:           pcr16B,
+				Nonce:           nonceB,
+				RecipientPubKey: bytes.Clone(vmBPub),
+			},
+		}
+	}
+
 	// 1. Duplicate rogue VM running IDENTICAL approved PCR0 + PCR16 for B is REJECTED
 	//    via EnrolledRecipientRegistry pin (NoReleaseToUnauthorizedRecipient, AtMostOneRecipientForB).
 	callsBefore := kms.CallCount()
-	_, err = issuer.AuthorizeAndWrapKey(ctx, controlplane.KeyAuthRequest{
-		ParticleID:   bindingB.ParticleID,
-		AssignmentID: "assign-b-1",
-		Approval:     approvalB,
-		Attestation: controlplane.AttestationDocument{
-			PCR0:            approvedPCR0,
-			PCR16:           pcr16B,
-			Nonce:           nonceB,
-			RecipientPubKey: vmBDupPub,
-		},
-	})
+	duplicate := newRequestB()
+	duplicate.Attestation.RecipientPubKey = vmBDupPub
+	_, err = issuer.AuthorizeAndWrapKey(ctx, duplicate)
 	if !errors.Is(err, controlplane.ErrRecipientKeyMismatch) {
 		t.Fatalf("duplicate rogue VM with identical PCR0+PCR16: got %v, want ErrRecipientKeyMismatch", err)
 	}
@@ -173,65 +183,33 @@ func TestConformance_KeyIsolation_CrossAppAndDuplicateVMBlocked(t *testing.T) {
 	//    (NoCrossAppKeyLeak, OnlyMeasuredCleanVMHoldsBKey).
 	t.Run("cross_app_and_measurement_swaps_rejected", func(t *testing.T) {
 		// 2a. VM A presents its own recipient key for B's assignment.
-		_, err := issuer.AuthorizeAndWrapKey(ctx, controlplane.KeyAuthRequest{
-			ParticleID:   bindingB.ParticleID,
-			AssignmentID: "assign-b-1",
-			Approval:     approvalB,
-			Attestation: controlplane.AttestationDocument{
-				PCR0:            approvedPCR0,
-				PCR16:           pcr16B,
-				Nonce:           nonceB,
-				RecipientPubKey: vmAPub,
-			},
-		})
+		crossApp := newRequestB()
+		crossApp.Attestation.RecipientPubKey = vmAPub
+		_, err := issuer.AuthorizeAndWrapKey(ctx, crossApp)
 		if !errors.Is(err, controlplane.ErrRecipientKeyMismatch) {
 			t.Fatalf("VM A claiming B's key: got %v, want ErrRecipientKeyMismatch", err)
 		}
 
 		// 2b. Host swaps PCR0 (unapproved image) even with enrolled VM B key.
-		_, err = issuer.AuthorizeAndWrapKey(ctx, controlplane.KeyAuthRequest{
-			ParticleID:   bindingB.ParticleID,
-			AssignmentID: "assign-b-1",
-			Approval:     approvalB,
-			Attestation: controlplane.AttestationDocument{
-				PCR0:            roguePCR0,
-				PCR16:           pcr16B,
-				Nonce:           nonceB,
-				RecipientPubKey: vmBPub,
-			},
-		})
+		badImage := newRequestB()
+		badImage.Attestation.PCR0 = roguePCR0
+		_, err = issuer.AuthorizeAndWrapKey(ctx, badImage)
 		if !errors.Is(err, controlplane.ErrAttestationFailed) {
 			t.Fatalf("rogue PCR0: got %v, want ErrAttestationFailed", err)
 		}
 
 		// 2c. Host presents A's PCR16 while requesting B's key.
-		_, err = issuer.AuthorizeAndWrapKey(ctx, controlplane.KeyAuthRequest{
-			ParticleID:   bindingB.ParticleID,
-			AssignmentID: "assign-b-1",
-			Approval:     approvalB,
-			Attestation: controlplane.AttestationDocument{
-				PCR0:            approvedPCR0,
-				PCR16:           pcr16A,
-				Nonce:           nonceB,
-				RecipientPubKey: vmBPub,
-			},
-		})
+		wrongPCR16 := newRequestB()
+		wrongPCR16.Attestation.PCR16 = pcr16A
+		_, err = issuer.AuthorizeAndWrapKey(ctx, wrongPCR16)
 		if !errors.Is(err, controlplane.ErrAttestationFailed) {
 			t.Fatalf("cross-app PCR16 swap: got %v, want ErrAttestationFailed", err)
 		}
 
 		// 2d. Approval for Particle A presented for Particle B is rejected.
-		_, err = issuer.AuthorizeAndWrapKey(ctx, controlplane.KeyAuthRequest{
-			ParticleID:   bindingB.ParticleID,
-			AssignmentID: "assign-b-1",
-			Approval:     approvalA,
-			Attestation: controlplane.AttestationDocument{
-				PCR0:            approvedPCR0,
-				PCR16:           pcr16B,
-				Nonce:           nonceB,
-				RecipientPubKey: vmBPub,
-			},
-		})
+		wrongApproval := newRequestB()
+		wrongApproval.Approval = approvalA
+		_, err = issuer.AuthorizeAndWrapKey(ctx, wrongApproval)
 		if !errors.Is(err, controlplane.ErrReleaseNotApproved) {
 			t.Fatalf("cross-app approval swap: got %v, want ErrReleaseNotApproved", err)
 		}
@@ -256,19 +234,9 @@ func TestConformance_KeyIsolation_CrossAppAndDuplicateVMBlocked(t *testing.T) {
 
 	// 3. Tampered bundle digest mismatching approved release is rejected before key release.
 	t.Run("tampered_bundle_digest_rejected", func(t *testing.T) {
-		tamperedApproval := approvalB
-		tamperedApproval.Release.BundleDigest = "sha256:tampered-bundle-b"
-		if _, err := issuer.AuthorizeAndWrapKey(ctx, controlplane.KeyAuthRequest{
-			ParticleID:   bindingB.ParticleID,
-			AssignmentID: "assign-b-1",
-			Approval:     tamperedApproval,
-			Attestation: controlplane.AttestationDocument{
-				PCR0:            approvedPCR0,
-				PCR16:           pcr16B,
-				Nonce:           nonceB,
-				RecipientPubKey: vmBPub,
-			},
-		}); !errors.Is(err, controlplane.ErrInvalidApprovalSignature) {
+		tampered := newRequestB()
+		tampered.Approval.Release.BundleDigest = "sha256:tampered-bundle-b"
+		if _, err := issuer.AuthorizeAndWrapKey(ctx, tampered); !errors.Is(err, controlplane.ErrInvalidApprovalSignature) {
 			t.Fatalf("unsigned tampered bundle digest: got %v, want ErrInvalidApprovalSignature", err)
 		}
 
@@ -279,33 +247,15 @@ func TestConformance_KeyIsolation_CrossAppAndDuplicateVMBlocked(t *testing.T) {
 		if err != nil {
 			t.Fatalf("SignRelease(other B): %v", err)
 		}
-		if _, err := issuer.AuthorizeAndWrapKey(ctx, controlplane.KeyAuthRequest{
-			ParticleID:   bindingB.ParticleID,
-			AssignmentID: "assign-b-1",
-			Approval:     otherApprovalB,
-			Attestation: controlplane.AttestationDocument{
-				PCR0:            approvedPCR0,
-				PCR16:           pcr16B,
-				Nonce:           nonceB,
-				RecipientPubKey: vmBPub,
-			},
-		}); !errors.Is(err, controlplane.ErrBundleMismatch) {
+		inactive := newRequestB()
+		inactive.Approval = otherApprovalB
+		if _, err := issuer.AuthorizeAndWrapKey(ctx, inactive); !errors.Is(err, controlplane.ErrBundleMismatch) {
 			t.Fatalf("signed non-active bundle digest: got %v, want ErrBundleMismatch", err)
 		}
 	})
 
 	// 4. Legitimate enrolled VM B with approved PCR0 + PCR16 + fresh nonce + approved release receives wrapped DEK.
-	envB, err := issuer.AuthorizeAndWrapKey(ctx, controlplane.KeyAuthRequest{
-		ParticleID:   bindingB.ParticleID,
-		AssignmentID: "assign-b-1",
-		Approval:     approvalB,
-		Attestation: controlplane.AttestationDocument{
-			PCR0:            approvedPCR0,
-			PCR16:           pcr16B,
-			Nonce:           nonceB,
-			RecipientPubKey: vmBPub,
-		},
-	})
+	envB, err := issuer.AuthorizeAndWrapKey(ctx, newRequestB())
 	if err != nil {
 		t.Fatalf("legitimate AuthorizeAndWrapKey(B) failed: %v", err)
 	}
@@ -326,17 +276,7 @@ func TestConformance_KeyIsolation_CrossAppAndDuplicateVMBlocked(t *testing.T) {
 	if _, err := issuer.IssueChallenge(bindingB.ParticleID, "assign-b-1"); !errors.Is(err, controlplane.ErrChallengeAlreadySpent) {
 		t.Fatalf("reissue challenge after spend: got %v, want ErrChallengeAlreadySpent", err)
 	}
-	if _, err := issuer.AuthorizeAndWrapKey(ctx, controlplane.KeyAuthRequest{
-		ParticleID:   bindingB.ParticleID,
-		AssignmentID: "assign-b-1",
-		Approval:     approvalB,
-		Attestation: controlplane.AttestationDocument{
-			PCR0:            approvedPCR0,
-			PCR16:           pcr16B,
-			Nonce:           nonceB,
-			RecipientPubKey: vmBPub,
-		},
-	}); !errors.Is(err, controlplane.ErrChallengeAlreadySpent) {
+	if _, err := issuer.AuthorizeAndWrapKey(ctx, newRequestB()); !errors.Is(err, controlplane.ErrChallengeAlreadySpent) {
 		t.Fatalf("second AuthorizeAndWrapKey after spend: got %v, want ErrChallengeAlreadySpent", err)
 	}
 

@@ -20,6 +20,7 @@ import { isFiniteNumber, type JsonValue } from "../api/parse";
 import { queryKeys } from "../api/queryKeys";
 import { type PreferenceDefinition, useScopedViewPreference } from "../viewPreferences/hooks";
 import { hostPreferenceScope, type ViewRuntimeProps } from "../views/ViewHost";
+import { catalogGroupLabels } from "./noteRailGroups";
 import {
   summaryCountsKnown,
   useOntologySummaryQuery,
@@ -233,15 +234,7 @@ export function useWorkspaceHomeData(props: ViewRuntimeProps, mapping: boolean) 
     [areaRecords.data],
   );
 
-  const groupLabels = useMemo(
-    () =>
-      new Map(
-        (catalog?.targets ?? []).flatMap((target) =>
-          target.kind === "group" && target.label ? [[target.name, target.label] as const] : [],
-        ),
-      ),
-    [catalog?.targets],
-  );
+  const groupLabels = useMemo(() => catalogGroupLabels(catalog?.targets), [catalog?.targets]);
 
   const groups = useMemo(() => exploreGroups(summary, groupLabels), [summary, groupLabels]);
   const names = useMemo(() => typeNames(summary), [summary]);

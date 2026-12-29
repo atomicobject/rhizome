@@ -73,9 +73,6 @@ func (r *CodeRollupper) Rollup(ctx context.Context, spec QuerySpec, results []Ra
 		if len(top) > 5 {
 			top = top[:5]
 		}
-		if len(top) == 0 {
-			continue
-		}
 
 		best := top[0].FinalScore
 		sum3 := 0.0
@@ -124,10 +121,7 @@ func (r *CodeRollupper) Rollup(ctx context.Context, spec QuerySpec, results []Ra
 			continue
 		}
 
-		moduleID := ""
-		if moduleIDs != nil {
-			moduleID = moduleIDs[p]
-		}
+		moduleID := moduleIDs[p]
 		if r.Intel != nil && moduleID == "" {
 			id, ok, err := r.Intel.ModuleAnchorIDByPath(ctx, p)
 			if err != nil {

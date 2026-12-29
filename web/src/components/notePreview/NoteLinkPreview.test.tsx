@@ -4,6 +4,7 @@ import type { PropsWithChildren } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { NodePreview } from "../../api/types";
 import { deferredReply, jsonReply, withFakeFetch } from "../../test/fakeFetch";
+import { advance, setHover } from "../../test/hoverPreview";
 import { NoteLinkPreview, previewPosition } from "./NoteLinkPreview";
 
 const preview: NodePreview = {
@@ -16,14 +17,6 @@ const preview: NodePreview = {
   fields: [],
   hasIssues: false,
 };
-
-function setHover(enabled: boolean) {
-  Object.defineProperty(window, "matchMedia", {
-    configurable: true,
-    writable: true,
-    value: vi.fn().mockReturnValue({ matches: enabled }),
-  });
-}
 
 function renderLink(open = vi.fn()) {
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
@@ -41,12 +34,6 @@ function renderLink(open = vi.fn()) {
       { wrapper: Wrapper },
     ),
   };
-}
-
-async function advance(ms: number) {
-  await act(async () => {
-    await vi.advanceTimersByTimeAsync(ms);
-  });
 }
 
 describe("NoteLinkPreview", () => {

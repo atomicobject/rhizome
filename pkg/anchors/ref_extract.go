@@ -31,7 +31,7 @@ func BuildSymbolRefRows(srcPath string, summary FileSummary) []SymbolRefRow {
 		ref.Lang = lang
 		ref.Pkg = pkg
 		ref.Name = name
-		fqn := normalizeSymbol(ref)
+		fqn := NormalizeSymbolRef(ref)
 		row := SymbolRefRow{
 			SrcPath:   srcPath,
 			OwnerFQN:  strings.TrimSpace(owner),

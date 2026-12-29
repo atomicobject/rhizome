@@ -124,11 +124,6 @@ func liveWorkloadWatcher(t *testing.T) (*LiveRuntime, *unifiedSemanticWatcher, *
 
 func TestLiveWorkloadBlockedProviderMeasurements(t *testing.T) {
 	t.Parallel()
-	runLiveBlockedWorkload(t)
-}
-
-func runLiveBlockedWorkload(t *testing.T) {
-	t.Helper()
 	rt, w, provider := liveWorkloadWatcher(t)
 	provider.block.Store(true)
 	defer close(provider.release)

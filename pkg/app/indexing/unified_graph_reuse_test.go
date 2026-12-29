@@ -46,7 +46,7 @@ func runUnifiedAndCountComputeGraph(t *testing.T, ctx context.Context, opts Unif
 	return spans
 }
 
-func requireScoresMatchComputed(t *testing.T, ctx context.Context, root string, store *semdb.Store) {
+func requireScoresMatchComputed(t *testing.T, ctx context.Context, root string, store *semdb.Store) []semdb.GraphDocScore {
 	t.Helper()
 	want, err := graphindex.ComputeDerivedScores(ctx, store, graphindex.DocScoresOptions{VaultRoot: root})
 	require.NoError(t, err)
@@ -65,6 +65,7 @@ func requireScoresMatchComputed(t *testing.T, ctx context.Context, root string, 
 	summary, err := store.AnchorScoresSummary(ctx)
 	require.NoError(t, err)
 	require.Equal(t, len(want.Anchors), summary.Count)
+	return got
 }
 
 func TestRunUnifiedCore_RepeatedProseEditsReuseGraphScoresWithExactParity(t *testing.T) {

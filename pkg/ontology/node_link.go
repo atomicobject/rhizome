@@ -257,7 +257,7 @@ func (s *NodeLinkService) LinkTargets(ctx context.Context, req LinkTargetRequest
 			continue
 		}
 		key := nodeLocatorMapKey(ref)
-		if isRecordSelector(ref.Fragment) {
+		if IsRecordSelector(ref.Fragment) {
 			if s.LoadPrepared == nil {
 				result.Diagnostics = append(result.Diagnostics, NodeLinkDiagnostic{Code: "record_source_unavailable", Ref: ref, NotePath: ref.NotePath, Message: "provider-backed record source is unavailable"})
 				continue

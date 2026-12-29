@@ -96,14 +96,7 @@ func (s *Service) GlobalStatus(ctx context.Context, override string) (GlobalInfo
 		return info, nil
 	}
 	if info.BundledPath != "" && repoexec.SameExecutablePath(target, info.BundledPath) && info.BundledBuild != nil {
-		b := *info.BundledBuild
-		info.Version = b.Version
-		info.Channel = b.Channel
-		info.Commit = b.Commit
-		info.Branch = b.Branch
-		info.Dirty = b.Dirty
-		info.BuildID = b.BuildID
-		info.Build = &b
+		info.setBuild(*info.BundledBuild)
 		info.Bundled = true
 		return info, nil
 	}
@@ -116,19 +109,32 @@ func (s *Service) GlobalStatus(ctx context.Context, override string) (GlobalInfo
 	if err != nil {
 		return info, problem("missing_executable", err.Error())
 	}
-	info.Version = probed.Version
-	info.Channel = probed.Channel
-	info.Commit = probed.Commit
-	info.Branch = probed.Branch
-	info.Dirty = probed.Dirty
-	info.BuildID = probed.BuildID
-	info.Build = &probed
+	info.setBuild(probed)
 	bundled, err := bundledExecutable(target)
 	if err != nil {
 		return info, err
 	}
 	info.Bundled = bundled != ""
 	return info, nil
+}
+
+func (info *GlobalInfo) setBuild(b version.BuildIdentity) {
+	info.Version = b.Version
+	info.Channel = b.Channel
+	info.Commit = b.Commit
+	info.Branch = b.Branch
+	info.Dirty = b.Dirty
+	info.BuildID = b.BuildID
+	info.Build = &b
+}
+
+func ownBundledExecutable() string {
+	own, err := desktopExecutable()
+	if err != nil {
+		return ""
+	}
+	bundled, _ := bundledExecutable(own)
+	return bundled
 }
 
 // bundledExecutable returns the resolved path of a Rhizome companion in a

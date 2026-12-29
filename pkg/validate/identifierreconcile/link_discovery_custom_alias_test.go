@@ -68,14 +68,19 @@ func TestDiscoverIdentifierLinksPreservesAmbiguousUndeclaredAliasClaimants(t *te
 
 func customAliasDiscoveryFixture(t *testing.T, notes map[string]string) string {
 	t.Helper()
-	root := t.TempDir()
-	schemaPath := filepath.Join(root, ".rhizome", "ontology", "schema.graphql")
-	require.NoError(t, os.MkdirAll(filepath.Dir(schemaPath), 0o755))
-	require.NoError(t, os.WriteFile(schemaPath, []byte(`
+	return writeDiscoveryFixture(t, `
 type Spec @node(paths: ["specs/*.md"]) {
   id: String! @field @identifier(preferred: true, prefix: "SPEC")
 }
-`), 0o644))
+`, notes)
+}
+
+func writeDiscoveryFixture(t *testing.T, schema string, notes map[string]string) string {
+	t.Helper()
+	root := t.TempDir()
+	schemaPath := filepath.Join(root, ".rhizome", "ontology", "schema.graphql")
+	require.NoError(t, os.MkdirAll(filepath.Dir(schemaPath), 0o755))
+	require.NoError(t, os.WriteFile(schemaPath, []byte(schema), 0o644))
 	for notePath, content := range notes {
 		absolute := filepath.Join(root, filepath.FromSlash(notePath))
 		require.NoError(t, os.MkdirAll(filepath.Dir(absolute), 0o755))

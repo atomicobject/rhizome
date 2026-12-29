@@ -97,7 +97,6 @@ export function SourceEditor({
     }
 
     if (draftRef.current === revision.content && stagedContentRef.current === draftRef.current) {
-      stagedContentRef.current = revision.content;
       capturedExpectedRef.current = undefined;
       clearPersistedEditorDraft(vaultKey, operationTarget);
     }

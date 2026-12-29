@@ -10,13 +10,6 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
-func writeScopeFile(t *testing.T, root, rel, body string) {
-	t.Helper()
-	path := filepath.Join(root, filepath.FromSlash(rel))
-	require.NoError(t, os.MkdirAll(filepath.Dir(path), 0o755))
-	require.NoError(t, os.WriteFile(path, []byte(body), 0o644))
-}
-
 const scopeIgnore = `node_modules/
 vendor/
 
@@ -28,9 +21,9 @@ vendor/
 func TestReadScopeDescribesEveryLayer(t *testing.T) {
 	t.Parallel()
 	root := t.TempDir()
-	writeScopeFile(t, root, ".gitignore", "dist/\n")
-	writeScopeFile(t, root, "web/.gitignore", "*.log\n")
-	writeScopeFile(t, root, ".rhizome/ignore", scopeIgnore+"# rhizome: keep indexed docs/generated\n\n"+includedSubtreesHeader+"\n!/tools/sdk/\n")
+	writeTestFile(t, root, ".gitignore", "dist/\n")
+	writeTestFile(t, root, "web/.gitignore", "*.log\n")
+	writeTestFile(t, root, ".rhizome/ignore", scopeIgnore+"# rhizome: keep indexed docs/generated\n\n"+includedSubtreesHeader+"\n!/tools/sdk/\n")
 
 	scope := ReadScope(root, []string{"drafts/**"})
 
@@ -58,9 +51,9 @@ func TestReadScopeReportsTheBuiltInListWhileItApplies(t *testing.T) {
 func TestChangeScopeAppliesEditsInOneWrite(t *testing.T) {
 	t.Parallel()
 	root := t.TempDir()
-	writeScopeFile(t, root, ".rhizome/ignore", scopeIgnore)
-	writeScopeFile(t, root, "generated/api.go", "package api\n")
-	writeScopeFile(t, root, "tools/sdk/main.go", "package main\n")
+	writeTestFile(t, root, ".rhizome/ignore", scopeIgnore)
+	writeTestFile(t, root, "generated/api.go", "package api\n")
+	writeTestFile(t, root, "tools/sdk/main.go", "package main\n")
 
 	scope, err := ChangeScope(root, nil, ScopeEdits{
 		RemoveRules:    []string{"/testdata/", "vendor/"},
@@ -85,8 +78,8 @@ func TestChangeScopeAppliesEditsInOneWrite(t *testing.T) {
 func TestChangeScopeChangesNothingWhenAnEditFails(t *testing.T) {
 	t.Parallel()
 	root := t.TempDir()
-	writeScopeFile(t, root, ".rhizome/ignore", scopeIgnore)
-	writeScopeFile(t, root, "generated/api.go", "package api\n")
+	writeTestFile(t, root, ".rhizome/ignore", scopeIgnore)
+	writeTestFile(t, root, "generated/api.go", "package api\n")
 
 	for name, edits := range map[string]ScopeEdits{
 		"missing rule":  {RemoveRules: []string{"vendor/", "/nope/"}},
@@ -105,7 +98,7 @@ func TestChangeScopeChangesNothingWhenAnEditFails(t *testing.T) {
 func TestChangeScopeWritesTheBuiltInListBeforeTheFirstRule(t *testing.T) {
 	t.Parallel()
 	root := t.TempDir()
-	writeScopeFile(t, root, "generated/api.go", "package api\n")
+	writeTestFile(t, root, "generated/api.go", "package api\n")
 
 	_, err := ChangeScope(root, nil, ScopeEdits{Skip: []string{"generated/api.go"}})
 	require.NoError(t, err)
@@ -118,8 +111,8 @@ func TestChangeScopeWritesTheBuiltInListBeforeTheFirstRule(t *testing.T) {
 func TestChangeScopeKeepsCommentsWhenItWritesTheBuiltInList(t *testing.T) {
 	t.Parallel()
 	root := t.TempDir()
-	writeScopeFile(t, root, ".rhizome/ignore", "# Team rules go below.\n")
-	writeScopeFile(t, root, "generated/api.go", "package api\n")
+	writeTestFile(t, root, ".rhizome/ignore", "# Team rules go below.\n")
+	writeTestFile(t, root, "generated/api.go", "package api\n")
 
 	_, err := ChangeScope(root, nil, ScopeEdits{Skip: []string{"generated"}})
 	require.NoError(t, err)
@@ -133,8 +126,8 @@ func TestChangeScopeKeepsCommentsWhenItWritesTheBuiltInList(t *testing.T) {
 func TestChangeScopeRefusesToShadowALegacyIgnoreFile(t *testing.T) {
 	t.Parallel()
 	root := t.TempDir()
-	writeScopeFile(t, root, ".obsidianignore", "private/\n")
-	writeScopeFile(t, root, "generated/api.go", "package api\n")
+	writeTestFile(t, root, ".obsidianignore", "private/\n")
+	writeTestFile(t, root, "generated/api.go", "package api\n")
 
 	_, err := ChangeScope(root, nil, ScopeEdits{Skip: []string{"generated"}})
 	require.ErrorContains(t, err, ".obsidianignore")

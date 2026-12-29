@@ -4,34 +4,21 @@ import (
 	"fmt"
 	ontoschema "github.com/atomicobject/rhizome/pkg/ontology/schema"
 	"slices"
-	"sort"
 	"strings"
 )
 
 func writeNodeInterfacesSDL(b *strings.Builder, schema *ontoschema.Schema) {
 	b.WriteString("interface Node {\n")
-	for _, line := range nodeFieldsSDL() {
-		b.WriteString("  ")
-		b.WriteString(line)
-		b.WriteByte('\n')
-	}
+	writeSDLLines(b, nodeFieldsSDL())
 	b.WriteString("}\n\n")
 	b.WriteString("interface Note implements Node {\n")
-	for _, line := range nodeFieldsSDL() {
-		b.WriteString("  ")
-		b.WriteString(line)
-		b.WriteByte('\n')
-	}
+	writeSDLLines(b, nodeFieldsSDL())
 	if schema.NoteInterfaceAuthored {
 		if iface := schema.Interfaces["Note"]; iface != nil {
 			writeAuthoredFields(b, iface.Fields, runtimeFieldNameSet(nodeFieldsSDL()))
 		}
 	} else {
-		for _, line := range noteNodeFieldsSDL() {
-			b.WriteString("  ")
-			b.WriteString(line)
-			b.WriteByte('\n')
-		}
+		writeSDLLines(b, noteNodeFieldsSDL())
 	}
 	noteRecordFacts := noteInterfaceRecordFactSDL(schema)
 	writeSDLLines(b, noteRecordFacts)
@@ -47,45 +34,21 @@ func writeNodeInterfacesSDL(b *strings.Builder, schema *ontoschema.Schema) {
 	b.WriteString("}\n\n")
 	writeDescription(b, "Synthetic heading-derived section node.", 0)
 	b.WriteString("interface Section implements Node {\n")
-	for _, line := range nodeFieldsSDL() {
-		b.WriteString("  ")
-		b.WriteString(line)
-		b.WriteByte('\n')
-	}
-	for _, line := range sectionNodeFieldsSDL(nil) {
-		b.WriteString("  ")
-		b.WriteString(line)
-		b.WriteByte('\n')
-	}
+	writeSDLLines(b, nodeFieldsSDL())
+	writeSDLLines(b, sectionNodeFieldsSDL(nil))
 	b.WriteString("}\n\n")
 	writeDescription(b, "Fallback concrete type for untyped synthetic sections.", 0)
 	b.WriteString("type UntypedSection implements Node & Section {\n")
-	for _, line := range nodeFieldsSDL() {
-		b.WriteString("  ")
-		b.WriteString(line)
-		b.WriteByte('\n')
-	}
-	for _, line := range sectionNodeFieldsSDL(nil) {
-		b.WriteString("  ")
-		b.WriteString(line)
-		b.WriteByte('\n')
-	}
+	writeSDLLines(b, nodeFieldsSDL())
+	writeSDLLines(b, sectionNodeFieldsSDL(nil))
 	b.WriteString("}\n\n")
 	b.WriteString("type CodeFile implements Node {\n")
-	for _, line := range nodeFieldsSDL() {
-		b.WriteString("  ")
-		b.WriteString(line)
-		b.WriteByte('\n')
-	}
+	writeSDLLines(b, nodeFieldsSDL())
 	b.WriteString("  language: String\n")
 	b.WriteString("  symbols(first: Int = 50): [CodeSymbol!]!\n")
 	b.WriteString("}\n\n")
 	b.WriteString("type CodeSymbol implements Node {\n")
-	for _, line := range nodeFieldsSDL() {
-		b.WriteString("  ")
-		b.WriteString(line)
-		b.WriteByte('\n')
-	}
+	writeSDLLines(b, nodeFieldsSDL())
 	b.WriteString("  language: String\n")
 	b.WriteString("  symbol: String\n")
 	b.WriteString("  fqn: String\n")
@@ -95,16 +58,8 @@ func writeNodeInterfacesSDL(b *strings.Builder, schema *ontoschema.Schema) {
 }
 
 func writeNoteNodeFieldsSDL(b *strings.Builder, schema *ontoschema.Schema, noteRecordFacts []string) {
-	for _, line := range nodeFieldsSDL() {
-		b.WriteString("  ")
-		b.WriteString(line)
-		b.WriteByte('\n')
-	}
-	for _, line := range noteNodeFieldsSDL() {
-		b.WriteString("  ")
-		b.WriteString(line)
-		b.WriteByte('\n')
-	}
+	writeSDLLines(b, nodeFieldsSDL())
+	writeSDLLines(b, noteNodeFieldsSDL())
 	if schema.NoteInterfaceAuthored {
 		if iface := schema.Interfaces["Note"]; iface != nil {
 			runtimeNames := runtimeFieldNameSet(append(nodeFieldsSDL(), noteNodeFieldsSDL()...))
@@ -115,11 +70,7 @@ func writeNoteNodeFieldsSDL(b *strings.Builder, schema *ontoschema.Schema, noteR
 }
 
 func writeInterfacesSDL(b *strings.Builder, schema *ontoschema.Schema, typeNames []string) {
-	interfaceNames := make([]string, 0, len(schema.Interfaces))
-	for name := range schema.Interfaces {
-		interfaceNames = append(interfaceNames, name)
-	}
-	sort.Strings(interfaceNames)
+	interfaceNames := sortedStringKeys(schema.Interfaces)
 	for _, name := range interfaceNames {
 		if name == "Note" && schema.NoteInterfaceAuthored {
 			continue
@@ -147,11 +98,7 @@ func writeInterfacesSDL(b *strings.Builder, schema *ontoschema.Schema, typeNames
 		var runtimeNames map[string]struct{}
 		if sectionDerived {
 			builtins := append(nodeFieldsSDL(), sectionNodeFieldsSDL(nil)...)
-			for _, line := range builtins {
-				b.WriteString("  ")
-				b.WriteString(line)
-				b.WriteByte('\n')
-			}
+			writeSDLLines(b, builtins)
 			runtimeNames = runtimeFieldNameSet(builtins)
 		}
 		writeAuthoredFields(b, iface.Fields, runtimeNames)
@@ -180,30 +127,14 @@ func writeTypesSDL(b *strings.Builder, schema *ontoschema.Schema, typeNames []st
 		runtimeNames := map[string]struct{}{}
 		switch noteType.Role {
 		case ontoschema.TypeRoleNote:
-			for _, line := range nodeFieldsSDL() {
-				b.WriteString("  ")
-				b.WriteString(line)
-				b.WriteByte('\n')
-			}
-			for _, line := range noteNodeFieldsSDL() {
-				b.WriteString("  ")
-				b.WriteString(line)
-				b.WriteByte('\n')
-			}
+			writeSDLLines(b, nodeFieldsSDL())
+			writeSDLLines(b, noteNodeFieldsSDL())
 			runtimeNames = runtimeFieldNameSet(append(nodeFieldsSDL(), noteNodeFieldsSDL()...))
 		case ontoschema.TypeRoleSection, ontoschema.TypeRoleEmbeddedNode:
 			nodeFields := nodeFieldsSDLForType(noteType)
-			for _, line := range nodeFields {
-				b.WriteString("  ")
-				b.WriteString(line)
-				b.WriteByte('\n')
-			}
+			writeSDLLines(b, nodeFields)
 			sectionFields := sectionNodeFieldsSDL(noteType)
-			for _, line := range sectionFields {
-				b.WriteString("  ")
-				b.WriteString(line)
-				b.WriteByte('\n')
-			}
+			writeSDLLines(b, sectionFields)
 			runtimeNames = runtimeFieldNameSet(append(nodeFields, sectionFields...))
 		}
 		writeAuthoredFields(b, noteType.Fields, runtimeNames)
@@ -365,7 +296,7 @@ func fieldSDL(field *ontoschema.Field) string {
 		// first caps relation targets before hydration.
 		name += "(first: Int)"
 	}
-	out := fmt.Sprintf("%s: %s", name, gqlType(field.TypeName, field.List, field.Required))
+	out := fmt.Sprintf("%s: %s", name, ontoschema.SDLType(field.TypeName, field.List, field.Required))
 	if field.Semantics != "" {
 		out += fmt.Sprintf(" @semantics(kind: %s)", field.Semantics)
 	}
@@ -435,20 +366,6 @@ func typeInterfaces(noteType *ontoschema.NoteType) []string {
 	}
 	for _, name := range noteType.Implements {
 		add(name)
-	}
-	return out
-}
-
-func gqlType(typeName string, list bool, required bool) string {
-	if !list {
-		if required {
-			return typeName + "!"
-		}
-		return typeName
-	}
-	out := "[" + typeName + "!]"
-	if required {
-		out += "!"
 	}
 	return out
 }

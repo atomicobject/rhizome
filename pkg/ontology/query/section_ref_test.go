@@ -43,7 +43,7 @@ type Spec @node(paths: ["notes/*.md"]) { stories: Stories @contains(level: H2, h
 		prepared, errs := Prepare(env.execSchema, `{ story(first: 10) { ref { kind notePath fragment nodeId structural typeName } } }`)
 		require.Empty(t, errs)
 		deps := env.deps(nil)
-		deps.NoteReader = contentFailingQueryNoteReader{inner: &obsidian.Note{}}
+		deps.NoteReader = contentFailingQueryNoteReader{NoteReader: &obsidian.Note{}}
 		result := Execute(t.Context(), deps, env.schema, prepared)
 		require.Empty(t, result.Errors)
 		rows := result.Data["story"].([]any)

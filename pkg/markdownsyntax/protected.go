@@ -10,7 +10,7 @@ import (
 // indented, or inline code, where Obsidian creates no links.
 func CodeMask(content string) func(int) bool {
 	spans := ProtectedSpans(content)
-	return func(pos int) bool { return spanContains(spans, pos) }
+	return func(pos int) bool { return Contains(spans, pos) }
 }
 
 // ProtectedSpans returns the code in content, which can be any part of a note.
@@ -220,8 +220,6 @@ func Contains(spans []Span, pos int) bool {
 	_, found, _ := containingSpanLookup(spans, pos)
 	return found
 }
-
-func spanContains(spans []Span, pos int) bool { return Contains(spans, pos) }
 
 func isBackslashEscaped(content string, pos int) bool {
 	count := 0

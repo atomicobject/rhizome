@@ -434,7 +434,7 @@ func Publish(ctx context.Context, lease *indexlock.Lease, request Request, d Dis
 	}
 	if err := syncCodeNoteRefsAfterMetadata(ctx, codeRefSyncInput{
 		vp: vp, request: request, discovery: d, runtime: runtime, store: store, writer: writer,
-		metadata: metadata, freshCodePaths: result.Code.IndexedPaths, retiredCode: retiredCode,
+		freshCodePaths: result.Code.IndexedPaths, retiredCode: retiredCode,
 		deletedNotes: mergePaths(deletedNotes, metadataDeletes), tickets: tickets, forceRescan: anchors.IsForceReindex(ctx),
 	}); err != nil {
 		return result, err

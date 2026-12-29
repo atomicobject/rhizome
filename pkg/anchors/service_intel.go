@@ -86,23 +86,8 @@ func (s *Service) buildIntelCallEdges(ctx context.Context, lang Lang, path strin
 	hasPyCalls := false
 	goPkgImportPath := ""
 	if lang == LangGo && methodResolver != nil {
-		// Best-effort: infer the package import path from symbol metadata.
-		for _, sym := range summary.Symbols {
-			pkg := strings.TrimSpace(sym.Pkg)
-			if pkg == "" {
-				continue
-			}
-			// Method symbols store Pkg as "<importPath>.<ReceiverType>" — strip receiver.
-			if slash := strings.LastIndex(pkg, "/"); slash >= 0 {
-				if dotAfterSlash := strings.Index(pkg[slash:], "."); dotAfterSlash >= 0 {
-					pkg = pkg[:slash+dotAfterSlash]
-				}
-			}
-			if strings.TrimSpace(pkg) != "" {
-				goPkgImportPath = pkg
-				break
-			}
-		}
+		// Method symbols store Pkg as "<importPath>.<ReceiverType>".
+		goPkgImportPath = inferGoImportPath(summary)
 	}
 	for _, call := range summary.Calls {
 		name := strings.TrimSpace(call.CalleeSymbol.Name)
@@ -133,7 +118,7 @@ func (s *Service) buildIntelCallEdges(ctx context.Context, lang Lang, path strin
 			continue
 		}
 
-		fqn := normalizeSymbol(SymbolRef{Lang: callLang, Pkg: call.CalleeSymbol.Pkg, Name: name, Member: call.CalleeSymbol.Member})
+		fqn := NormalizeSymbolRef(SymbolRef{Lang: callLang, Pkg: call.CalleeSymbol.Pkg, Name: name, Member: call.CalleeSymbol.Member})
 		if fqn == "" {
 			continue
 		}
@@ -246,7 +231,7 @@ func (s *Service) buildIntelCallEdges(ctx context.Context, lang Lang, path strin
 		} else if callLang == LangPy && strings.TrimSpace(call.CalleeSymbol.Pkg) == "" && anchorLookup != nil {
 			dstIDs = resolvePySymbolFallback(name)
 		} else {
-			fqn := normalizeSymbol(SymbolRef{Lang: callLang, Pkg: call.CalleeSymbol.Pkg, Name: name, Member: call.CalleeSymbol.Member})
+			fqn := NormalizeSymbolRef(SymbolRef{Lang: callLang, Pkg: call.CalleeSymbol.Pkg, Name: name, Member: call.CalleeSymbol.Member})
 			if fqn == "" {
 				continue
 			}
@@ -433,7 +418,24 @@ func (s *Service) buildIntelImportEdges(ctx context.Context, lang Lang, path str
 // buildIntelTypeRefEdges creates edges from code to referenced types.
 // These connect functions/methods to the types they reference in annotations.
 func (s *Service) buildIntelTypeRefEdges(ctx context.Context, lang Lang, path string, summary FileSummary, anchors []IntelAnchor) []IntelEdge {
-	if len(summary.TypeRefs) == 0 {
+	return s.buildIntelRefEdges(ctx, lang, path, anchors, RefKindTypeRef, len(summary.TypeRefs), func(i int) (string, SymbolRef) {
+		ref := summary.TypeRefs[i]
+		return ref.OwnerFQN, ref.TypeSym
+	})
+}
+
+func (s *Service) buildIntelMemberRefEdges(ctx context.Context, lang Lang, path string, summary FileSummary, anchors []IntelAnchor) []IntelEdge {
+	return s.buildIntelRefEdges(ctx, lang, path, anchors, RefKindMemberRef, len(summary.MemberRefs), func(i int) (string, SymbolRef) {
+		ref := summary.MemberRefs[i]
+		return ref.OwnerFQN, ref.Sym
+	})
+}
+
+func (s *Service) buildIntelRefEdges(
+	ctx context.Context, lang Lang, path string, anchors []IntelAnchor,
+	kind RefKind, count int, refAt func(int) (string, SymbolRef),
+) []IntelEdge {
+	if count == 0 {
 		return nil
 	}
 	resolver, ok := s.store.(intelCallResolver)
@@ -456,79 +458,68 @@ func (s *Service) buildIntelTypeRefEdges(ctx context.Context, lang Lang, path st
 		moduleID = intelAnchorID(lang, "module", path, "module")
 	}
 
-	// Collect unique type FQNs.
+	// PHP member references always use Class::member, while types use namespace qualification.
+	target := func(ref SymbolRef) (Lang, string) {
+		ref.Name = strings.TrimSpace(ref.Name)
+		if ref.Name == "" {
+			return "", ""
+		}
+		if ref.Lang == "" {
+			ref.Lang = lang
+		}
+		ref.Member = kind == RefKindMemberRef
+		return ref.Lang, NormalizeSymbolRef(ref)
+	}
+
 	fqnsByLang := make(map[Lang]map[string]struct{})
-	for _, tr := range summary.TypeRefs {
-		name := strings.TrimSpace(tr.TypeSym.Name)
-		if name == "" {
-			continue
-		}
-		typeLang := tr.TypeSym.Lang
-		if typeLang == "" {
-			typeLang = lang
-		}
-		fqn := normalizeSymbol(SymbolRef{Lang: typeLang, Pkg: tr.TypeSym.Pkg, Name: name})
+	for i := range count {
+		_, ref := refAt(i)
+		refLang, fqn := target(ref)
 		if fqn == "" {
 			continue
 		}
-		if fqnsByLang[typeLang] == nil {
-			fqnsByLang[typeLang] = make(map[string]struct{})
+		if fqnsByLang[refLang] == nil {
+			fqnsByLang[refLang] = make(map[string]struct{})
 		}
-		fqnsByLang[typeLang][fqn] = struct{}{}
+		fqnsByLang[refLang][fqn] = struct{}{}
 	}
 	if len(fqnsByLang) == 0 {
 		return nil
 	}
 
-	// Resolve FQNs to anchor IDs.
-	typeIDs := make(map[string][]string)
-	for typeLang, fqnSet := range fqnsByLang {
+	idsByTarget := make(map[string][]string)
+	for refLang, fqnSet := range fqnsByLang {
 		fqns := make([]string, 0, len(fqnSet))
 		for fqn := range fqnSet {
 			fqns = append(fqns, fqn)
 		}
 		sort.Strings(fqns)
-		idsByFQN, err := resolver.IntelAnchorIDsByFQNsAndLang(ctx, string(typeLang), fqns)
+		idsByFQN, err := resolver.IntelAnchorIDsByFQNsAndLang(ctx, string(refLang), fqns)
 		if err != nil {
 			continue
 		}
 		for fqn, ids := range idsByFQN {
-			key := fmt.Sprintf("%s|%s", strings.ToLower(string(typeLang)), fqn)
-			typeIDs[key] = ids
+			idsByTarget[callEdgeCacheLangFQNKey(refLang, fqn)] = ids
 		}
 	}
-	if len(typeIDs) == 0 {
+	if len(idsByTarget) == 0 {
 		return nil
 	}
 
-	// Create edges.
-	type edgeKey struct {
-		src  string
-		dst  string
-		kind string
-	}
+	type edgeKey struct{ src, dst string }
 	edgesByKey := make(map[edgeKey]struct{})
-
-	for _, tr := range summary.TypeRefs {
-		name := strings.TrimSpace(tr.TypeSym.Name)
-		if name == "" {
-			continue
-		}
-		typeLang := tr.TypeSym.Lang
-		if typeLang == "" {
-			typeLang = lang
-		}
-		fqn := normalizeSymbol(SymbolRef{Lang: typeLang, Pkg: tr.TypeSym.Pkg, Name: name})
+	for i := range count {
+		ownerFQN, ref := refAt(i)
+		refLang, fqn := target(ref)
 		if fqn == "" {
 			continue
 		}
-		key := fmt.Sprintf("%s|%s", strings.ToLower(string(typeLang)), fqn)
-		dstIDs := typeIDs[key]
+		dstIDs := idsByTarget[callEdgeCacheLangFQNKey(refLang, fqn)]
 		if len(dstIDs) == 0 {
 			continue
 		}
 		srcID := moduleID
-		if owner := strings.TrimSpace(tr.OwnerFQN); owner != "" {
+		if owner := strings.TrimSpace(ownerFQN); owner != "" {
 			if id, ok := ownerByFQN[owner]; ok {
 				srcID = id
 			}
@@ -537,138 +528,7 @@ func (s *Service) buildIntelTypeRefEdges(ctx context.Context, lang Lang, path st
 			continue
 		}
 		for _, dstID := range dstIDs {
-			edgesByKey[edgeKey{src: srcID, dst: dstID, kind: "type_ref"}] = struct{}{}
-		}
-	}
-
-	if len(edgesByKey) == 0 {
-		return nil
-	}
-	edges := make([]IntelEdge, 0, len(edgesByKey))
-	for key := range edgesByKey {
-		edges = append(edges, IntelEdge{
-			SrcID: key.src,
-			DstID: key.dst,
-			Kind:  key.kind,
-		})
-	}
-	sort.Slice(edges, func(i, j int) bool {
-		if edges[i].Kind != edges[j].Kind {
-			return edges[i].Kind < edges[j].Kind
-		}
-		if edges[i].SrcID != edges[j].SrcID {
-			return edges[i].SrcID < edges[j].SrcID
-		}
-		return edges[i].DstID < edges[j].DstID
-	})
-	return edges
-}
-
-func (s *Service) buildIntelMemberRefEdges(ctx context.Context, lang Lang, path string, summary FileSummary, anchors []IntelAnchor) []IntelEdge {
-	if len(summary.MemberRefs) == 0 {
-		return nil
-	}
-	resolver, ok := s.store.(intelCallResolver)
-	if !ok {
-		return nil
-	}
-
-	moduleID := ""
-	ownerByFQN := make(map[string]string)
-	for _, a := range anchors {
-		if strings.EqualFold(a.Kind, "module") && moduleID == "" {
-			moduleID = a.AnchorID
-		}
-		if strings.TrimSpace(a.FQN) != "" {
-			ownerByFQN[a.FQN] = a.AnchorID
-		}
-	}
-	if moduleID == "" {
-		moduleID = intelAnchorID(lang, "module", path, "module")
-	}
-
-	fqnsByLang := make(map[Lang]map[string]struct{})
-	for _, mr := range summary.MemberRefs {
-		name := strings.TrimSpace(mr.Sym.Name)
-		if name == "" {
-			continue
-		}
-		memberLang := mr.Sym.Lang
-		if memberLang == "" {
-			memberLang = lang
-		}
-		// MemberRefs reference class members by definition; Member=true makes
-		// normalizeSymbol use `::` to match the stored method/property FQN.
-		fqn := normalizeSymbol(SymbolRef{Lang: memberLang, Pkg: mr.Sym.Pkg, Name: name, Member: true})
-		if fqn == "" {
-			continue
-		}
-		if fqnsByLang[memberLang] == nil {
-			fqnsByLang[memberLang] = make(map[string]struct{})
-		}
-		fqnsByLang[memberLang][fqn] = struct{}{}
-	}
-	if len(fqnsByLang) == 0 {
-		return nil
-	}
-
-	memberIDs := make(map[string][]string)
-	for memberLang, fqnSet := range fqnsByLang {
-		fqns := make([]string, 0, len(fqnSet))
-		for fqn := range fqnSet {
-			fqns = append(fqns, fqn)
-		}
-		sort.Strings(fqns)
-		idsByFQN, err := resolver.IntelAnchorIDsByFQNsAndLang(ctx, string(memberLang), fqns)
-		if err != nil {
-			continue
-		}
-		for fqn, ids := range idsByFQN {
-			key := fmt.Sprintf("%s|%s", strings.ToLower(string(memberLang)), fqn)
-			memberIDs[key] = ids
-		}
-	}
-	if len(memberIDs) == 0 {
-		return nil
-	}
-
-	type edgeKey struct {
-		src  string
-		dst  string
-		kind string
-	}
-	edgesByKey := make(map[edgeKey]struct{})
-	for _, mr := range summary.MemberRefs {
-		name := strings.TrimSpace(mr.Sym.Name)
-		if name == "" {
-			continue
-		}
-		memberLang := mr.Sym.Lang
-		if memberLang == "" {
-			memberLang = lang
-		}
-		// MemberRefs reference class members by definition; Member=true makes
-		// normalizeSymbol use `::` to match the stored method/property FQN.
-		fqn := normalizeSymbol(SymbolRef{Lang: memberLang, Pkg: mr.Sym.Pkg, Name: name, Member: true})
-		if fqn == "" {
-			continue
-		}
-		key := fmt.Sprintf("%s|%s", strings.ToLower(string(memberLang)), fqn)
-		dstIDs := memberIDs[key]
-		if len(dstIDs) == 0 {
-			continue
-		}
-		srcID := moduleID
-		if owner := strings.TrimSpace(mr.OwnerFQN); owner != "" {
-			if id, ok := ownerByFQN[owner]; ok {
-				srcID = id
-			}
-		}
-		if strings.TrimSpace(srcID) == "" {
-			continue
-		}
-		for _, dstID := range dstIDs {
-			edgesByKey[edgeKey{src: srcID, dst: dstID, kind: "member_ref"}] = struct{}{}
+			edgesByKey[edgeKey{src: srcID, dst: dstID}] = struct{}{}
 		}
 	}
 	if len(edgesByKey) == 0 {
@@ -676,12 +536,9 @@ func (s *Service) buildIntelMemberRefEdges(ctx context.Context, lang Lang, path 
 	}
 	edges := make([]IntelEdge, 0, len(edgesByKey))
 	for key := range edgesByKey {
-		edges = append(edges, IntelEdge{SrcID: key.src, DstID: key.dst, Kind: key.kind})
+		edges = append(edges, IntelEdge{SrcID: key.src, DstID: key.dst, Kind: string(kind)})
 	}
 	sort.Slice(edges, func(i, j int) bool {
-		if edges[i].Kind != edges[j].Kind {
-			return edges[i].Kind < edges[j].Kind
-		}
 		if edges[i].SrcID != edges[j].SrcID {
 			return edges[i].SrcID < edges[j].SrcID
 		}
@@ -696,7 +553,7 @@ func (s *Service) buildIntelMemberRefEdges(ctx context.Context, lang Lang, path 
 func (s *Service) RebuildAllCallEdges(ctx context.Context) (returnErr error) {
 	defer func() {
 		if returnErr == nil {
-			returnErr = s.rebuildGoPackageRelationships(ctx, nil)
+			returnErr = s.RebuildGoPackageRelationshipsForPaths(ctx, nil)
 		}
 	}()
 	intel, ok := s.store.(intelStore)
@@ -960,9 +817,6 @@ func (s *Service) reverseIndexFallbacks(deltas DefDeltas) []ReverseIndexFallback
 	}
 	var fallbacks []ReverseIndexFallback
 	for _, idx := range s.indexers {
-		if idx == nil {
-			continue
-		}
 		if provider, ok := idx.(ReverseIndexFallbackProvider); ok {
 			fallbacks = append(fallbacks, provider.ReverseIndexFallbacks(deltas)...)
 		}
@@ -976,7 +830,7 @@ func (s *Service) RebuildCallEdgesForPaths(ctx context.Context, filePaths []stri
 	if err := s.RebuildParserCallEdgesForPaths(ctx, filePaths); err != nil {
 		return err
 	}
-	return s.rebuildGoPackageRelationships(ctx, filePaths)
+	return s.RebuildGoPackageRelationshipsForPaths(ctx, filePaths)
 }
 
 // RebuildParserCallEdgesForPaths rebuilds relationships emitted by language
@@ -1511,10 +1365,6 @@ func matchesTailQualifier(anchorPath, qualifier string) bool {
 	}
 
 	parts := strings.Split(qualifier, ".")
-	if len(parts) == 0 {
-		return false
-	}
-
 	wantStem := parts[len(parts)-1]
 	dirParts := parts[:len(parts)-1]
 	wantDir := strings.Join(dirParts, "/")

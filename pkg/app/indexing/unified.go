@@ -139,7 +139,7 @@ func RunUnifiedCore(ctx context.Context, lease *indexlock.Lease, opts UnifiedOpt
 		return err
 	}
 	codeCfg, embCfg := resolved.Code, resolved.NoteEmbeddings
-	codeEmbCfg, codeEmbExplicit := resolved.CodeEmbeddingsFor(embCfg)
+	codeEmbCfg, _ := resolved.CodeEmbeddingsFor(embCfg)
 	var intelStore *semdb.Store
 	var cleanup func()
 	if err := runPhase(ctx, "open_stores", func(ctx context.Context) error {
@@ -266,7 +266,6 @@ func RunUnifiedCore(ctx context.Context, lease *indexlock.Lease, opts UnifiedOpt
 	total, noteResult, initialOntologyResult := structuralResult.Code, structuralResult.Notes, structuralResult.Ontology
 	progress.Println(fmt.Sprintf("[index] Indexed %d code files (%d unchanged)", total.Indexed, total.Unchanged))
 	progress.Println(fmt.Sprintf("[index] Ingested %d notes (%d unchanged)", noteResult.Count, noteResult.Unchanged))
-	printNoteBuildWarnings(progress, noteResult.BuildErrors)
 	if initialOntologyResult != nil && initialOntologyResult.Schema != nil {
 		ontologyBodySchema = initialOntologyResult.Schema
 	}
@@ -304,15 +303,6 @@ func RunUnifiedCore(ctx context.Context, lease *indexlock.Lease, opts UnifiedOpt
 	}
 	var finalOntologyWG sync.WaitGroup
 	var finalOntologyErrs errCollector
-	var finalOntologyOnce sync.Once
-	var finalOntologyErr error
-	waitForFinalOntology := func() error {
-		finalOntologyOnce.Do(func() {
-			finalOntologyWG.Wait()
-			finalOntologyErr = finalOntologyErrs.Err()
-		})
-		return finalOntologyErr
-	}
 	finalOntologyWG.Add(1)
 	go func() {
 		defer finalOntologyWG.Done()
@@ -360,7 +350,10 @@ func RunUnifiedCore(ctx context.Context, lease *indexlock.Lease, opts UnifiedOpt
 			finalOntologyErrs.capture(err)
 		}
 	}()
-	finalizer.waitFinalOntology = waitForFinalOntology
+	finalizer.waitFinalOntology = func() error {
+		finalOntologyWG.Wait()
+		return finalOntologyErrs.Err()
+	}
 	progress.SetStage("Finalizing stream")
 	progress.SetSegment(mainPhaseEnd, finalDrainEnd)
 	if err := finalizer.CloseStreaming(); err != nil {
@@ -422,14 +415,13 @@ func RunUnifiedCore(ctx context.Context, lease *indexlock.Lease, opts UnifiedOpt
 		VaultPath:             opts.VaultPath,
 		Vacuum:                opts.Vacuum,
 		CurrentScopeHash:      currentScopeHash,
-		CodeEmbExplicit:       codeEmbExplicit,
 		SkipConfigPersistence: opts.SkipConfigPersistence,
 		SkipMaintenance:       provenNoop,
 		RewroteMuch: ontologyRebuilt || derivedScope.notesGlobal || derivedScope.codeGlobal || reverseIndexReset || ownershipDiscovery.Recovery ||
 			changedMuch(len(noteResult.ChangedPaths)+noteResult.Deleted, len(structuralResult.Snapshot.PresentNoteCandidates())) ||
 			changedMuch(total.Indexed+len(structuralResult.CodeRetirements), len(structuralResult.Snapshot.CodeKeepPaths())),
 		GraphReuse: graphReuse,
-	}, progress, intelStore, writeQueue, semanticResources, codeCfg, embCfg, codeEmbCfg, total, noteResult); err != nil {
+	}, progress, intelStore, writeQueue, codeCfg, embCfg, codeEmbCfg, total, noteResult); err != nil {
 		return err
 	}
 	if err := writeQueue.SubmitDerivedAcknowledgement(ctx, completedDerived); err != nil {

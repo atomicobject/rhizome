@@ -50,7 +50,7 @@ func (i Indexer) BuildPublishedMetadataDeltaFromPreparation(
 	if err := ctx.Err(); err != nil {
 		return nil, err
 	}
-	formats, err := i.runtime()
+	formats, err := i.FormatRuntime()
 	if err != nil {
 		return nil, err
 	}
@@ -234,7 +234,7 @@ func validatePublishedSource(formats noteformat.Runtime, expected paths.NotePath
 }
 
 func (i Indexer) loadProjectedEntriesFromSources(ctx context.Context, sources []noteformat.AuthoredSource) ([]projectedNoteEntry, error) {
-	if _, err := i.runtime(); err != nil {
+	if _, err := i.FormatRuntime(); err != nil {
 		return nil, err
 	}
 	entries, err := loadBounded(ctx, len(sources), func(index int) (projectedNoteEntry, error) {

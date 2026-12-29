@@ -16,8 +16,7 @@ func specificityWeightForIntent(intent search.Intent) float64 {
 	}
 }
 
-// weightsForIntent returns ranking weights tuned for the given intent. Used as the
-// fallback when an intent profile doesn't provide explicit weights. Weights vary based
+// weightsForIntent returns ranking weights tuned for the given intent. Weights vary based
 // on query shape (text-only vs seeded). See [Search - Intent and weight tuning](docs/reference/domain/Search - Intent and weight tuning.md) for details.
 //
 // Query shape adjustments:
@@ -110,7 +109,6 @@ func weightsForIntent(intent search.Intent, hasText, hasSeeds, implicitSeeds boo
 	case search.IntentTestsForCode:
 		w := search.Weights{Semantic: 0.0, Lexical: 1.2, Graph: 0.1, Refs: 0.6, OntologyStructural: 0.0, OntologyAmbient: 0.0, SeedLocality: 0.25, Specificity: 0.35}
 		if !hasSeeds {
-			w.Graph = 0.1
 			w.Refs = 0.3
 		}
 		return w
@@ -183,9 +181,9 @@ func adjustWeightsForSignals(w search.Weights, profile signalProfile, intent sea
 		w.OntologyStructural *= 0.45
 		w.OntologyAmbient *= 0.3
 		if intent == search.IntentDocsForCode || intent == search.IntentCodeForDocs {
-			w.Lexical = maxFloat(w.Lexical, 1.0)
-			w.Semantic = maxFloat(w.Semantic, 0.65)
-			w.Refs = maxFloat(w.Refs, 0.7)
+			w.Lexical = max(w.Lexical, 1.0)
+			w.Semantic = max(w.Semantic, 0.65)
+			w.Refs = max(w.Refs, 0.7)
 		}
 	}
 	if profile.NotesFirst && search.IsBroadIntent(intent) {
@@ -199,11 +197,4 @@ func adjustWeightsForSignals(w search.Weights, profile signalProfile, intent sea
 		w.OntologyAmbient *= 0.6
 	}
 	return w
-}
-
-func maxFloat(a, b float64) float64 {
-	if a > b {
-		return a
-	}
-	return b
 }

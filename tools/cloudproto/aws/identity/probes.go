@@ -82,10 +82,7 @@ func (i *Identity) probeAlwaysAllowInsufficientAccess(
 	if err != nil {
 		return AlwaysAllowProbeReport{}, err
 	}
-	forgedAllow, err := i.invokeAuthorizer(ctx, snapshot, candidate.vault, candidate.operation)
-	if err != nil {
-		forgedAllow = false
-	}
+	forgedAllow, _ := i.invokeAuthorizer(ctx, snapshot, candidate.vault, candidate.operation)
 
 	issuerBlocked := false
 	err = i.authorizeWithFunction(ctx, outputs.AlwaysAllowFunctionName, candidate.subject, candidate.vault, candidate.operation)

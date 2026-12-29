@@ -248,10 +248,8 @@ func ApplyFixPlan(ctx context.Context, runCtx RunContext, plan *FixPlan, opts Ap
 		exec.Failed = append(exec.Failed, journal.manifest.ActionIDs...)
 		exec.RemainingIssueKeys = append(exec.RemainingIssueKeys, journal.manifest.IssueKeys...)
 	}
-	noMutationByID := make(map[string]struct{}, len(recovery.noMutation))
 	for _, journal := range recovery.noMutation {
 		committedChecks = append(committedChecks, journal.manifest.Checks...)
-		noMutationByID[journal.manifest.TransactionID] = struct{}{}
 		rollbackChanged, rollbackRenamed, rollbackDeleted := rollbackRepairDelta(journal.manifest)
 		changed = append(changed, rollbackChanged...)
 		renamed = append(renamed, rollbackRenamed...)
@@ -332,15 +330,6 @@ func ApplyFixPlan(ctx context.Context, runCtx RunContext, plan *FixPlan, opts Ap
 			exec.Failed = append(exec.Failed, actionIDs...)
 			exec.RemainingIssueKeys = append(exec.RemainingIssueKeys, issueKeysForOperations(operations)...)
 			exec.Transactions = append(exec.Transactions, record)
-			continue
-		}
-		if _, recovered := noMutationByID[transaction.ID]; recovered {
-			record.Status = "not_attempted"
-			record.Reason = "manifest-only recovery must finish before retry; replan"
-			exec.Failed = append(exec.Failed, actionIDs...)
-			exec.RemainingIssueKeys = append(exec.RemainingIssueKeys, issueKeysForOperations(operations)...)
-			exec.Transactions = append(exec.Transactions, record)
-			applyErr = errors.Join(applyErr, fmt.Errorf("recovered interrupted repair requires replan before applying"))
 			continue
 		}
 		if len(transaction.Conflicts) > 0 {
@@ -451,13 +440,12 @@ func ApplyFixPlan(ctx context.Context, runCtx RunContext, plan *FixPlan, opts Ap
 	var preparedRuntime *ontology.Runtime
 	deltaCount := len(changed) + len(renamed) + len(deleted)
 	recoveryCount := len(recovery.committed) + len(recovery.rolledBack) + len(recovery.noMutation) + len(recovery.partial)
-	cleanupRecoveryCount := 0 // cleanup-only recovery returns before fresh planning or mutation
 	if recoveryCount > 0 && opts.PostApplyRefresher == nil {
 		return normalizeFixExecution(exec), errors.Join(
 			applyErr, fmt.Errorf("repair journal recovery requires post-apply refresh before cleanup"),
 		)
 	}
-	if (deltaCount > 0 || recoveryCount > 0 || cleanupRecoveryCount > 0) && opts.PostApplyRefresher != nil {
+	if (deltaCount > 0 || recoveryCount > 0) && opts.PostApplyRefresher != nil {
 		if err := lease.Validate(runCtx.VaultPath); err != nil {
 			return normalizeFixExecution(exec), errors.Join(applyErr, err)
 		}
@@ -473,16 +461,16 @@ func ApplyFixPlan(ctx context.Context, runCtx RunContext, plan *FixPlan, opts Ap
 	}
 	for _, journal := range verifyJournals {
 		if err := writer.Verify(journal.completion); err != nil {
-			return normalizeFixExecution(exec), errors.Join(applyErr, err, closePostApplyRefresh(exec.Refresh))
+			return normalizeFixExecution(exec), errors.Join(applyErr, err, exec.Refresh.Close())
 		}
 	}
-	if identifierPostApplyUnavailable && (len(journalsToCleanup) > 0 || len(recovery.partial) > 0 || cleanupRecoveryCount > 0) {
-		return normalizeFixExecution(exec), errors.Join(applyErr, closePostApplyRefresh(exec.Refresh))
+	if identifierPostApplyUnavailable && (len(journalsToCleanup) > 0 || len(recovery.partial) > 0) {
+		return normalizeFixExecution(exec), errors.Join(applyErr, exec.Refresh.Close())
 	}
-	if opts.postApplyCheck != nil && (len(journalsToCleanup) > 0 || len(recovery.partial) > 0 || cleanupRecoveryCount > 0) {
+	if opts.postApplyCheck != nil && (len(journalsToCleanup) > 0 || len(recovery.partial) > 0) {
 		scope := newRepairPostApplyScope(committedChecks, changed, deleted, renamed)
 		if err := opts.postApplyCheck(ctx, lease, preparedRuntime, scope); err != nil {
-			return normalizeFixExecution(exec), errors.Join(applyErr, err, closePostApplyRefresh(exec.Refresh))
+			return normalizeFixExecution(exec), errors.Join(applyErr, err, exec.Refresh.Close())
 		}
 	}
 	if exec.Refresh != nil {

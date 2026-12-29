@@ -62,12 +62,7 @@ func (n *SharedEmbeddingNode) run() {
 		if timer == nil {
 			return
 		}
-		if !timer.Stop() {
-			select {
-			case <-timer.C:
-			default:
-			}
-		}
+		timer.Stop()
 		timer = nil
 		timerCh = nil
 	}
@@ -82,11 +77,7 @@ func (n *SharedEmbeddingNode) run() {
 		if len(pending) == 0 {
 			return 0
 		}
-		age := time.Since(pending[0].enqueuedAt)
-		if age < 0 {
-			return 0
-		}
-		return age
+		return time.Since(pending[0].enqueuedAt)
 	}
 	decision := func(draining bool) adaptiveDispatchDecision {
 		cfg := n.config()
@@ -143,9 +134,6 @@ func (n *SharedEmbeddingNode) run() {
 		}
 	}
 	take := func(limit int) []sharedEmbeddingJob {
-		if len(pending) == 0 {
-			return nil
-		}
 		opts := n.config().opts
 		if limit <= 0 || limit > opts.MaxTexts {
 			limit = opts.MaxTexts
@@ -160,10 +148,6 @@ func (n *SharedEmbeddingNode) run() {
 			totalBytes = nextBytes
 			count++
 		}
-		if count == 0 {
-			count = 1
-			totalBytes = pending[0].bytes
-		}
 		out := append([]sharedEmbeddingJob(nil), pending[:count]...)
 		clear(pending[:count])
 		pending = pending[count:]
@@ -175,9 +159,6 @@ func (n *SharedEmbeddingNode) run() {
 		return out
 	}
 	batchPhase := func(jobs []sharedEmbeddingJob) string {
-		if len(jobs) == 0 {
-			return ""
-		}
 		phase := jobs[0].req.phase
 		if phase == "" {
 			return ""
@@ -194,9 +175,6 @@ func (n *SharedEmbeddingNode) run() {
 		return phase
 	}
 	dispatch := func(jobs []sharedEmbeddingJob, dec adaptiveDispatchDecision) {
-		if len(jobs) == 0 {
-			return
-		}
 		phase := batchPhase(jobs)
 		if dec.Warmup {
 			adaptiveWarmups++
@@ -367,7 +345,6 @@ func (n *SharedEmbeddingNode) run() {
 		indexingperf.SetGauge(n.ctx, indexingperf.EmbedReadyDepth, int64(len(pending)))
 	}
 	dispatchReady := func(force bool) {
-		draining := force
 		for active < n.config().maxConcurrent && len(pending) > 0 {
 			// Every batch selection filters cancelled jobs, so a cancellation
 			// that raced a result, timer, or request is never sent.
@@ -379,11 +356,8 @@ func (n *SharedEmbeddingNode) run() {
 				return
 			}
 			setWait("")
-			dec := prepareDispatchDecision(draining)
+			dec := prepareDispatchDecision(force)
 			dispatch(take(dec.BatchTexts), dec)
-			if !draining {
-				force = false
-			}
 		}
 	}
 	defer func() {

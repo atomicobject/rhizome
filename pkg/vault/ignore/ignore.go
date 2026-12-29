@@ -53,30 +53,11 @@ func DefaultIgnorePatterns() []string {
 
 // DefaultIgnoreDirnames returns default ignore directory names derived from patterns.
 func DefaultIgnoreDirnames() []string {
-	patterns := DefaultIgnorePatterns()
-	out := make([]string, 0, len(patterns))
-	seen := map[string]struct{}{}
-	for _, pattern := range patterns {
-		pattern = strings.TrimSpace(pattern)
-		if pattern == "" || !strings.HasSuffix(pattern, "/") {
-			continue
+	out := make([]string, 0, len(defaultIgnorePatterns))
+	for _, pattern := range defaultIgnorePatterns {
+		if name, ok := strings.CutSuffix(pattern, "/"); ok {
+			out = append(out, name)
 		}
-		name := strings.TrimSuffix(pattern, "/")
-		name = strings.Trim(name, "/")
-		if name == "" {
-			continue
-		}
-		if strings.Contains(name, "/") {
-			name = path.Base(name)
-		}
-		if name == "" {
-			continue
-		}
-		if _, ok := seen[name]; ok {
-			continue
-		}
-		seen[name] = struct{}{}
-		out = append(out, name)
 	}
 	return out
 }
@@ -114,9 +95,7 @@ func DefaultIgnoreFile() string {
 	b.WriteString("# Hidden entries (e.g., .git) are ignored automatically\n")
 	for _, p := range defaultIgnorePatterns {
 		b.WriteString(p)
-		if !strings.HasSuffix(p, "\n") {
-			b.WriteString("\n")
-		}
+		b.WriteString("\n")
 	}
 	return b.String()
 }

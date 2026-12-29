@@ -9,11 +9,8 @@ import (
 	"path/filepath"
 	"testing"
 
-	"github.com/atomicobject/rhizome/internal/testkit"
-	ontologytest "github.com/atomicobject/rhizome/internal/testkit/ontology"
 	"github.com/atomicobject/rhizome/pkg/ontology"
 	"github.com/atomicobject/rhizome/pkg/ontology/noderead"
-	ontologyquery "github.com/atomicobject/rhizome/pkg/ontology/query"
 	"github.com/atomicobject/rhizome/pkg/ontology/viewconfig"
 	"github.com/atomicobject/rhizome/pkg/vault/obsidian"
 	"github.com/stretchr/testify/require"
@@ -223,7 +220,6 @@ func TestGroupOnlyLinkTitlesHydrateFilteredRows(t *testing.T) {
 
 func newLinkGroupService(t *testing.T, files map[string]string, group *viewconfig.GroupSpec) *Service {
 	t.Helper()
-	ctx := context.Background()
 	root := t.TempDir()
 	writeSourceFixture(t, root, ".rhizome/ontology/schema.graphql", `
 type Opportunity @node(paths: ["opportunities/**/*.md"]) {
@@ -239,35 +235,19 @@ type Idea @node(paths: ["ideas/**/*.md"]) {
 	for path, body := range files {
 		writeSourceFixture(t, root, path, body)
 	}
-	store, err := sqlitefixture.Open(filepath.Join(root, ".rhizome", "db.sqlite"))
-	require.NoError(t, err)
-	t.Cleanup(func() { _ = store.Close() })
-	vaultDef := obsidian.VaultDefinition{Name: "group-links", Path: root, Links: obsidian.LinkTypeBoth}
-	runtime, err := ontologytest.Publish(ctx, testkit.NoteMetadataIndexer(t), vaultDef, &obsidian.Note{}, store)
-	require.NoError(t, err)
-	execSchema, err := ontologyquery.BuildExecutableSchema(runtime.Schema)
-	require.NoError(t, err)
-	return New(ServiceOptions{
-		VaultPath:  root,
-		VaultDef:   vaultDef,
-		NoteReader: &obsidian.Note{},
-		Store:      store,
-		Schema:     runtime.Schema,
-		ExecSchema: execSchema,
-		QueryDeps:  ontologyquery.Deps{VaultDef: vaultDef, NoteReader: &obsidian.Note{}, Store: store},
-		Views: []viewconfig.ViewDefinition{{
-			APIVersion: viewconfig.APIVersion,
-			ID:         "ideas",
-			Name:       "Ideas",
-			SourceSpec: viewconfig.SourceSpec{Kind: viewconfig.SourceKindOntologyType, Type: "Idea"},
-			Mount:      viewconfig.MountSpec{Kind: viewconfig.MountKindStandalone},
-			Defaults:   viewconfig.DefaultsSpec{Group: group},
-			Variants: viewconfig.VariantSet{
-				Table:  &viewconfig.TableVariant{Columns: []viewconfig.ViewColumn{{Field: "title"}}},
-				Kanban: &viewconfig.KanbanVariant{ColumnField: "category"},
-			},
-		}},
+	service, _ := indexTypeViewsFixture(t, root, viewconfig.ViewDefinition{
+		APIVersion: viewconfig.APIVersion,
+		ID:         "ideas",
+		Name:       "Ideas",
+		SourceSpec: viewconfig.SourceSpec{Kind: viewconfig.SourceKindOntologyType, Type: "Idea"},
+		Mount:      viewconfig.MountSpec{Kind: viewconfig.MountKindStandalone},
+		Defaults:   viewconfig.DefaultsSpec{Group: group},
+		Variants: viewconfig.VariantSet{
+			Table:  &viewconfig.TableVariant{Columns: []viewconfig.ViewColumn{{Field: "title"}}},
+			Kanban: &viewconfig.KanbanVariant{ColumnField: "category"},
+		},
 	})
+	return service
 }
 
 // Link groups, board columns, and relation lanes list targets by their type's

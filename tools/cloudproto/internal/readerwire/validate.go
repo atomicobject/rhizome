@@ -88,18 +88,24 @@ func ParseIssuerPublicKeyHex(raw string) (ed25519.PublicKey, error) {
 }
 
 func ValidateRSAPublicKeySPKI(der []byte) error {
+	_, err := ParseRSAPublicKeySPKI(der)
+	return err
+}
+
+// ParseRSAPublicKeySPKI returns the key after checking its encoding, type and minimum size.
+func ParseRSAPublicKeySPKI(der []byte) (*rsa.PublicKey, error) {
 	if len(der) == 0 || len(der) > MaxPublicKeyBytes {
-		return fmt.Errorf("%w: public key length out of bounds", ErrInvalidInput)
+		return nil, fmt.Errorf("%w: public key length out of bounds", ErrInvalidInput)
 	}
 	parsed, err := x509.ParsePKIXPublicKey(der)
 	if err != nil {
-		return fmt.Errorf("%w: invalid SPKI public key", ErrInvalidInput)
+		return nil, fmt.Errorf("%w: invalid SPKI public key", ErrInvalidInput)
 	}
 	rsaPub, ok := parsed.(*rsa.PublicKey)
 	if !ok || rsaPub.N == nil || rsaPub.N.BitLen() < MinRSABits {
-		return fmt.Errorf("%w: public key must be RSA-%d or larger", ErrInvalidInput, MinRSABits)
+		return nil, fmt.Errorf("%w: public key must be RSA-%d or larger", ErrInvalidInput, MinRSABits)
 	}
-	return nil
+	return rsaPub, nil
 }
 
 func DecodeBase64Strict(encoded string, maxBytes int) ([]byte, error) {

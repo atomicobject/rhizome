@@ -13,10 +13,18 @@ func (s *engine) EnsureSchema(ctx context.Context) error {
 	return s.withWrite(ctx, func(ctx context.Context, db *sql.DB) error { return s.ensureSchemaNoLock(ctx, db) })
 }
 func (s *engine) ensureSchemaNoLock(ctx context.Context, db schemaDB) error {
+	var statements []string
 	if s.spec.domain == Notes {
-		return (&NoteStore{s}).ensureSchemaNoLock(ctx, db)
+		statements = (&NoteStore{s}).ensureSchemaStatements()
+	} else {
+		statements = (&CodeStore{s}).ensureSchemaStatements()
 	}
-	return (&CodeStore{s}).ensureSchemaNoLock(ctx, db)
+	for _, stmt := range statements {
+		if _, err := db.ExecContext(ctx, stmt); err != nil {
+			return err
+		}
+	}
+	return nil
 }
 func (s *engine) ensureDomainMigrations(ctx context.Context) error {
 	if s.spec.domain == Notes {
@@ -78,9 +86,6 @@ func (s *engine) resetDomainOn(ctx context.Context, db schemaDB, dropCache bool)
 
 // Recovery commits backups, schema recreation and all restored paid data together.
 func (s *engine) rebuildDomainPreservingEmbeddings(ctx context.Context) error {
-	if ctx == nil {
-		ctx = context.Background()
-	}
 	return s.withWrite(ctx, func(ctx context.Context, db *sql.DB) error {
 		err := sqliteutil.ExecTxWithRetry(ctx, db, func(tx *sql.Tx) error {
 			if s.spec.domain == Notes {

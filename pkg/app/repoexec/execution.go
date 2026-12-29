@@ -47,17 +47,11 @@ func Resolve(plan Plan, caller Caller) Execution {
 	case "local-override":
 		if plan.OverrideMissing && plan.Override != nil {
 			e.Target = ""
-			e.InstallPin = false
 			e.MissingOverride = true
-			e.OverrideErr = &OverrideMissingError{
-				Checkout: plan.Override.Checkout,
-				Override: *plan.Override,
-				Target:   plan.OverrideTarget,
-			}
+			e.OverrideErr = plan.missingOverrideError()
 			e.Reason = e.OverrideErr.Error()
 		} else {
 			e.Target = plan.OverrideTarget
-			e.InstallPin = false
 			e.ExactBuild = plan.OverrideExactBuild
 			switch {
 			case plan.Override != nil && plan.Override.Mode == OverrideModeDevApp:

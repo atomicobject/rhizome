@@ -102,18 +102,7 @@ func validateFullName(value string) error {
 }
 
 func isValidOwnerSegment(s string) bool {
-	if len(s) == 0 || len(s) > 100 {
-		return false
-	}
-	if !isASCIIAlnum(s[0]) || !isASCIIAlnum(s[len(s)-1]) {
-		return false
-	}
-	for i := 0; i < len(s); i++ {
-		if !isRepoChar(s[i]) {
-			return false
-		}
-	}
-	return true
+	return isValidRepoSegment(s) && isASCIIAlnum(s[0]) && isASCIIAlnum(s[len(s)-1])
 }
 
 func isValidRepoSegment(s string) bool {
@@ -183,9 +172,6 @@ func hasControlChars(s string) bool {
 }
 
 func normalizeTime(t time.Time) time.Time {
-	if t.IsZero() {
-		return time.Time{}
-	}
 	return t.UTC().Round(0)
 }
 

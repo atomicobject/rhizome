@@ -4,6 +4,7 @@ import (
 	"errors"
 	"testing"
 
+	"github.com/atomicobject/rhizome/internal/testkit"
 	ontologytest "github.com/atomicobject/rhizome/internal/testkit/ontology"
 	"github.com/atomicobject/rhizome/pkg/ontology"
 	"github.com/atomicobject/rhizome/pkg/skilloverlay"
@@ -34,7 +35,7 @@ func TestPrepareUsesInjectedSkillOverlayValidation(t *testing.T) {
 				checker = nil
 			}
 			root := t.TempDir()
-			prepared, err := Prepare(obsidian.VaultDefinition{Path: root}, testNoteMetadata(t), []string{"skill-overlays"}, 20, checker)
+			prepared, err := Prepare(obsidian.VaultDefinition{Path: root}, testkit.NoteMetadataIndexer(t), []string{"skill-overlays"}, 20, checker)
 			require.NoError(t, err)
 			result, err := RunPrepared(t.Context(), prepared, validate.ScanOptions{}, skillOverlayRuntime(t, root), nil)
 			require.NoError(t, err)
@@ -62,7 +63,7 @@ func TestIndexValidationSnapshotUsesInjectedSkillOverlayValidation(t *testing.T)
 	}))
 	runtime := skillOverlayRuntime(t, root)
 	calls := 0
-	snapshot, _, err := IndexValidationSnapshot(t.Context(), testNoteMetadata(t), obsidian.VaultDefinition{Path: root}, runtime, nil, 20, func() (skilloverlay.Manifest, error) {
+	snapshot, _, err := IndexValidationSnapshot(t.Context(), testkit.NoteMetadataIndexer(t), obsidian.VaultDefinition{Path: root}, runtime, nil, 20, func() (skilloverlay.Manifest, error) {
 		calls++
 		return skilloverlay.Manifest{Issues: []skilloverlay.Issue{{Code: "fixture_issue", Path: "overlay.yaml", Message: "invalid fixture overlay"}}}, nil
 	})
@@ -79,7 +80,7 @@ func skillOverlayRuntime(t *testing.T, root string) *ontology.Runtime {
 	t.Helper()
 	require.NoError(t, writeFixtureFiles(root, map[string]string{"note.md": "# Note\n"}))
 	definition := obsidian.VaultDefinition{Path: root}
-	metadata := testNoteMetadata(t)
+	metadata := testkit.NoteMetadataIndexer(t)
 	store := openTestStore(t, root)
 	_, err := metadata.EnsureIndexed(t.Context(), definition, &obsidian.Note{}, store)
 	require.NoError(t, err)

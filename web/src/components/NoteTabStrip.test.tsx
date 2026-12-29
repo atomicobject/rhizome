@@ -41,6 +41,20 @@ function ClosingStrip({ initialTabs, cancel = false }: { initialTabs: Tab[]; can
   );
 }
 
+function queueAnimationFrames() {
+  const frames: FrameRequestCallback[] = [];
+
+  const requestAnimationFrame = vi
+    .spyOn(window, "requestAnimationFrame")
+    .mockImplementation((callback) => {
+      frames.push(callback);
+
+      return frames.length;
+    });
+
+  return { frames, requestAnimationFrame };
+}
+
 describe("NoteTabStrip", () => {
   afterEach(() => vi.restoreAllMocks());
 
@@ -65,7 +79,6 @@ describe("NoteTabStrip", () => {
     const activeTab = screen.getByRole("tab", { name: "Alpha" });
     expect(activeTab).toHaveAttribute("aria-selected", "true");
     expect(activeTab).toHaveClass("is-active");
-    expect(activeTab).not.toHaveClass("notes-tab--preview");
 
     const dirtyTab = screen.getByRole("tab", { name: "Beta, unsaved changes" });
     expect(dirtyTab).toHaveAttribute("aria-selected", "false");
@@ -123,15 +136,7 @@ describe("NoteTabStrip", () => {
   });
 
   it("closes a focused note on Delete or Backspace and focuses the nearest tab", () => {
-    const frames: FrameRequestCallback[] = [];
-
-    const requestAnimationFrame = vi
-      .spyOn(window, "requestAnimationFrame")
-      .mockImplementation((callback) => {
-        frames.push(callback);
-
-        return frames.length;
-      });
+    const { frames, requestAnimationFrame } = queueAnimationFrames();
 
     const tabs: Tab[] = [home, note("a.md"), note("b.md"), note("c.md")];
     render(<ClosingStrip initialTabs={tabs} />);
@@ -154,12 +159,7 @@ describe("NoteTabStrip", () => {
   });
 
   it("falls back to Home when Backspace closes the only note", () => {
-    const frames: FrameRequestCallback[] = [];
-    vi.spyOn(window, "requestAnimationFrame").mockImplementation((callback) => {
-      frames.push(callback);
-
-      return frames.length;
-    });
+    const { frames } = queueAnimationFrames();
     render(<ClosingStrip initialTabs={[home, note("only.md")]} />);
 
     const onlyTab = screen.getByRole("tab", { name: "only" });
@@ -172,12 +172,7 @@ describe("NoteTabStrip", () => {
   });
 
   it("keeps focus on a tab when its dirty-close confirmation is canceled", () => {
-    const frames: FrameRequestCallback[] = [];
-    vi.spyOn(window, "requestAnimationFrame").mockImplementation((callback) => {
-      frames.push(callback);
-
-      return frames.length;
-    });
+    const { frames } = queueAnimationFrames();
     render(<ClosingStrip initialTabs={[home, note("dirty.md", { dirty: true })]} cancel />);
 
     const dirtyTab = screen.getByRole("tab", { name: "dirty, unsaved changes" });
@@ -189,12 +184,7 @@ describe("NoteTabStrip", () => {
   });
 
   it("returns focus after closing the active tab with its close button", () => {
-    const frames: FrameRequestCallback[] = [];
-    vi.spyOn(window, "requestAnimationFrame").mockImplementation((callback) => {
-      frames.push(callback);
-
-      return frames.length;
-    });
+    const { frames } = queueAnimationFrames();
     render(<ClosingStrip initialTabs={[home, note("first.md"), note("last.md")]} />);
 
     fireEvent.click(screen.getByRole("button", { name: "Close last" }));

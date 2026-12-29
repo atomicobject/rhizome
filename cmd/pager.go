@@ -1,7 +1,6 @@
 package cmd
 
 import (
-	"errors"
 	"io"
 	"os"
 	"os/exec"
@@ -57,27 +56,18 @@ func shouldUsePager(cmd *cobra.Command, disabled bool) bool {
 		return false
 	}
 
-	// Don't ever page daemon or machine-facing commands.
-	if strings.HasPrefix(cmd.CommandPath(), "rzm serve") || strings.HasPrefix(cmd.CommandPath(), "rzm start") || strings.HasPrefix(cmd.CommandPath(), "rzm agent") {
-		return false
-	}
-
 	// Only page when writing to an interactive terminal (i.e., not piped).
 	if !term.IsTerminal(int(os.Stdout.Fd())) {
 		return false
 	}
 
-	// Avoid paging "do work / mutate things" commands where real-time output matters.
+	// Keep daemon, machine-facing and mutating commands unpaged.
 	// Paging is intentionally opt-in for a short list of "read-only, potentially long" commands.
 	return isPagerEligible(cmd.CommandPath())
 }
 
 func isPagerEligible(path string) bool {
 	path = strings.TrimSpace(path)
-	if path == "" || path == "rzm" {
-		return false
-	}
-
 	// Graph analysis output is commonly long.
 	if strings.HasPrefix(path, "rzm graph ") {
 		// Writes config; keep it direct.
@@ -89,12 +79,9 @@ func isPagerEligible(path string) bool {
 
 	switch path {
 	case "rzm changelog",
-		"rzm code search",
 		"rzm code complexity",
 		"rzm search",
-		"rzm code overview",
-		"rzm semantic search",
-		"rzm semantic find-connections":
+		"rzm code overview":
 		return true
 	default:
 		return false
@@ -111,9 +98,6 @@ func startPager() (*exec.Cmd, io.WriteCloser, error) {
 	}
 
 	parts := strings.Fields(pager)
-	if len(parts) == 0 {
-		return nil, nil, errors.New("empty pager")
-	}
 	name := parts[0]
 	args := append([]string{}, parts[1:]...)
 

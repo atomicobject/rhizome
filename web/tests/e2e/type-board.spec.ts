@@ -1,17 +1,11 @@
 import { expect, type Page, test } from "./fixtures";
+import { chooseCollection } from "./groupViewHelpers";
 import { chooseView, openViewOptions, recordTitle, tableRows } from "./workspaceView";
 
 /** Opens a SPEC-0112 fixture type from the Collections rail. */
 async function openCollection(page: Page, name: RegExp) {
   await page.goto("/notes");
-  const collections = page.getByRole("region", { name: "Collections" });
-  const expand = collections.getByRole("button", { name: "Expand E2E Type views", exact: true });
-  await expect(
-    collections.getByRole("button", { name: "E2E Type views", exact: true }),
-  ).toBeVisible();
-
-  if (await expand.count()) await expand.click();
-  await collections.getByRole("button", { name }).click();
+  await chooseCollection(page, "E2E Type views", name);
 }
 
 test("switches board lanes on the workflow type and moves a card between columns", async ({

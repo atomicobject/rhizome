@@ -185,10 +185,6 @@
   margin-left: -22px;
 }
 
-.task-line--live {
-  padding-top: 10px;
-}
-
 .task-error {
   display: flex;
   flex-wrap: wrap;
@@ -206,10 +202,4 @@
   min-width: 200px;
   margin: 0;
   overflow-wrap: anywhere;
-}
-
-@media (prefers-reduced-motion: reduce) {
-  .task-block__chevron .task-icon {
-    transition: none;
-  }
 }

@@ -140,7 +140,7 @@ func Execute(ctx context.Context, options ExecuteOptions) (result ExecuteResult,
 		deadlineMessage := transport.evidence.deadlineMessage(timeout)
 		transport.close()
 		<-wait
-		hostEv, hostDenial := transport.hostEvidence(true)
+		hostEv, hostDenial := transport.evidence.snapshot(true)
 		interrupted := interruptedExecution(executionCtx.Err(), mergeDiagnosticsWithProtected(nil, stderr.diagnostics(), hostEv, hostDenial), true)
 		if interrupted.Error.Code == "deadline_exceeded" {
 			interrupted.Error.Message = deadlineMessage
@@ -150,7 +150,7 @@ func Execute(ctx context.Context, options ExecuteOptions) (result ExecuteResult,
 		_ = terminateExecuteProcessTree(command)
 		transport.close()
 		<-wait
-		hostEv, hostDenial := transport.hostEvidence(true)
+		hostEv, hostDenial := transport.evidence.snapshot(true)
 		return failedExecution("execution_transport_failed", transport.failure().Error(), mergeDiagnosticsWithProtected(nil, stderr.diagnostics(), hostEv, hostDenial)), nil
 	}
 	if len(transport.frame) != 0 {
@@ -158,12 +158,12 @@ func Execute(ctx context.Context, options ExecuteOptions) (result ExecuteResult,
 	}
 	transport.close()
 	if err := transport.failure(); err != nil {
-		hostEv, hostDenial := transport.hostEvidence(true)
+		hostEv, hostDenial := transport.evidence.snapshot(true)
 		return failedExecution("execution_transport_failed", err.Error(), mergeDiagnosticsWithProtected(nil, stderr.diagnostics(), hostEv, hostDenial)), nil
 	}
 	result, evidence, parseErr := parseExecuteResult(transport.result)
 	if parseErr != nil {
-		hostEv, hostDenial := transport.hostEvidence(true)
+		hostEv, hostDenial := transport.evidence.snapshot(true)
 		diags := mergeDiagnosticsWithProtected(nil, stderr.diagnostics(), hostEv, hostDenial)
 		if waitErr != nil {
 			return failedExecution("node_execution_failed", "Node.js execution failed", diags), nil
@@ -255,9 +255,6 @@ func parseExecuteResult(output []byte) (ExecuteResult, *outcomeEvidence, error) 
 	}
 	if envelope.Result == nil {
 		envelope.Result = json.RawMessage("null")
-	}
-	if !json.Valid(envelope.Result) {
-		return ExecuteResult{}, nil, errors.New("Node.js result contains invalid JSON")
 	}
 	return ExecuteResult{OK: envelope.OK, Result: envelope.Result, Error: envelope.Error, Diagnostics: envelope.Diagnostics}, envelope.OutcomeEvidence, nil
 }

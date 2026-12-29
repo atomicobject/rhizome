@@ -71,7 +71,3 @@ For example:
 	command.AddCommand(importCommand)
 	return command
 }
-
-func (commandOptions *vaultCommandOptions) registerCredentialsCommands(rootCmd, credentialsCmd *cobra.Command) {
-	rootCmd.AddCommand(credentialsCmd)
-}

@@ -77,37 +77,44 @@ func (s *recipientService) handleLine(line []byte) (responseMessage, error) {
 	}
 
 	if req.Nonce != nil {
-		nonce, err := decodeStrictBase64(*req.Nonce)
-		if err != nil {
-			return responseMessage{Error: "invalid nonce base64"}, nil
-		}
-		if len(nonce) == 0 || len(nonce) > maxNSMNonceBytes {
-			return responseMessage{Error: fmt.Sprintf("nonce must be 1..%d bytes", maxNSMNonceBytes)}, nil
-		}
-		doc, err := s.attester.Attest(nonce, s.pubSPKI)
-		if err != nil {
-			return responseMessage{Error: fmt.Sprintf("attestation failed: %v", err)}, nil
-		}
-		return responseMessage{
-			Document:  base64.StdEncoding.EncodeToString(doc),
-			PublicKey: s.pubSPKIB64,
-		}, nil
+		return attestResponse(*req.Nonce, s.attester, s.pubSPKI, s.pubSPKIB64), nil
 	}
+	return unwrapResponse(*req.Envelope, s.priv), nil
+}
 
-	envelope, err := decodeStrictBase64(*req.Envelope)
+func attestResponse(encodedNonce string, att attester, pubSPKI []byte, pubSPKIB64 string) responseMessage {
+	nonce, err := decodeStrictBase64(encodedNonce)
 	if err != nil {
-		return responseMessage{Error: "invalid envelope base64"}, nil
+		return responseMessage{Error: "invalid nonce base64"}
+	}
+	if len(nonce) == 0 || len(nonce) > maxNSMNonceBytes {
+		return responseMessage{Error: fmt.Sprintf("nonce must be 1..%d bytes", maxNSMNonceBytes)}
+	}
+	doc, err := att.Attest(nonce, pubSPKI)
+	if err != nil {
+		return responseMessage{Error: fmt.Sprintf("attestation failed: %v", err)}
+	}
+	return responseMessage{
+		Document:  base64.StdEncoding.EncodeToString(doc),
+		PublicKey: pubSPKIB64,
+	}
+}
+
+func unwrapResponse(encodedEnvelope string, priv *rsa.PrivateKey) responseMessage {
+	envelope, err := decodeStrictBase64(encodedEnvelope)
+	if err != nil {
+		return responseMessage{Error: "invalid envelope base64"}
 	}
 	if len(envelope) == 0 || len(envelope) > maxCMSEnvelopeBytes {
-		return responseMessage{Error: fmt.Sprintf("envelope must be 1..%d bytes", maxCMSEnvelopeBytes)}, nil
+		return responseMessage{Error: fmt.Sprintf("envelope must be 1..%d bytes", maxCMSEnvelopeBytes)}
 	}
-	secret, err := decryptCMSEnvelope(s.priv, envelope)
+	secret, err := decryptCMSEnvelope(priv, envelope)
 	if err != nil {
-		return responseMessage{Error: fmt.Sprintf("decrypt failed: %v", err)}, nil
+		return responseMessage{Error: fmt.Sprintf("decrypt failed: %v", err)}
 	}
 	encodedSecret := base64.StdEncoding.EncodeToString(secret)
 	clear(secret)
-	return responseMessage{Secret: encodedSecret}, nil
+	return responseMessage{Secret: encodedSecret}
 }
 
 func decodeRequestLine(line []byte) (requestMessage, error) {

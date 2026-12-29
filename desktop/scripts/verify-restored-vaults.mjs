@@ -58,7 +58,6 @@ function refreshBundle(bundle) {
   if (image) {
     bundle.executable = image;
     bundle.file = metadata(image);
-    bundle.image = image;
     bundle.stagedFile = image === bundle.staged ? undefined : metadata(bundle.staged);
   }
 }
@@ -373,7 +372,6 @@ async function verify(dataDir, staged, waitSeconds, os, bundleId) {
     version: "",
     file: metadata(staged),
     stagedFile: undefined,
-    image: undefined,
   };
   refreshBundle(bundle);
   const versionOutput = await bundledCommand(bundle.executable, ["--version"]);

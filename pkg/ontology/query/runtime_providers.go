@@ -17,7 +17,7 @@ func (e *executor) resolveCodeRuntimeSelectionSet(ctx context.Context, set ast.S
 		}
 		childPath := append(path, key)
 		args := e.fieldArgs(field)
-		req := CodeRuntimeRequest{Path: stringValue(args["path"]), First: boundedFirst(args["first"], 20, 100)}
+		req := CodeRuntimeRequest{Path: stringValue(args["path"]), First: boundedInt(args["first"], 20, 100)}
 		pack := unavailableCodePack(req.Path, "code_runtime_unavailable", "code runtime provider is unavailable")
 		if e.deps.CodeRuntime != nil {
 			var value CodeContextPack
@@ -274,17 +274,6 @@ func unavailableCodePack(path, code, message string) CodeContextPack {
 	}
 }
 
-func boundedFirst(v any, fallback, max int) int {
-	first := intValue(v, fallback)
-	if first <= 0 {
-		return fallback
-	}
-	if first > max {
-		return max
-	}
-	return first
-}
-
 func stringsSliceAny(values []string) []any {
 	out := make([]any, 0, len(values))
 	for _, value := range values {
@@ -318,11 +307,8 @@ func nullableInt(value *int) any {
 func runtimeFields(set ast.SelectionSet) []*ast.Field {
 	var out []*ast.Field
 	for _, selection := range set {
-		switch current := selection.(type) {
-		case *ast.Field:
-			out = append(out, current)
-		case *ast.InlineFragment:
-			out = append(out, runtimeFields(current.SelectionSet)...)
+		if field, ok := selection.(*ast.Field); ok {
+			out = append(out, field)
 		}
 	}
 	return out

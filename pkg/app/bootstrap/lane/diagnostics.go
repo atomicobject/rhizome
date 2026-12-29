@@ -120,9 +120,6 @@ func clampUint64ToInt64(v uint64) int64 {
 }
 
 func (h *jobHandle) publishDiagnostics(err error, now time.Time) {
-	if h.finishTotal == nil {
-		return // Fake lane handles have no production collector.
-	}
 	queueWait := h.queueWait
 	if h.pickedAt.IsZero() {
 		queueWait = now.Sub(h.started)

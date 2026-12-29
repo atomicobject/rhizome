@@ -221,8 +221,5 @@ func PinnedAWSRootCertificate() (*x509.Certificate, error) {
 }
 
 func cloneStringMap(in map[string]string) map[string]string {
-	if in == nil {
-		return nil
-	}
 	return maps.Clone(in)
 }

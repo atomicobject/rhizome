@@ -167,66 +167,30 @@ func (s *Store) RationaleForSymbol(ctx context.Context, fqn string) ([]codeancho
 
 // RationaleByKind returns all rationale records of the given kinds (empty = all).
 func (s *Store) RationaleByKind(ctx context.Context, kinds []string) ([]codeanchor.Rationale, error) {
-	var rows *sql.Rows
-	var err error
-	if len(kinds) == 0 {
-		rows, err = s.db.QueryContext(ctx, `
-			SELECT rationale_id, path, symbol_fqn, kind, content, start_line, end_line, fingerprint
-			FROM intel_rationale
-			ORDER BY path, start_line
-		`)
-	} else {
-		placeholders := make([]byte, 0, len(kinds)*2)
-		args := make([]any, len(kinds))
-		for i, k := range kinds {
-			if i > 0 {
-				placeholders = append(placeholders, ',')
-			}
-			placeholders = append(placeholders, '?')
-			args[i] = k
-		}
-		rows, err = s.db.QueryContext(ctx,
-			`SELECT rationale_id, path, symbol_fqn, kind, content, start_line, end_line, fingerprint
-			FROM intel_rationale WHERE kind IN (`+string(placeholders)+`) ORDER BY path, start_line`,
-			args...,
-		)
-	}
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	return scanRationale(rows)
+	return s.queryRationale(ctx, "", nil, kinds)
 }
 
 // RationaleForPathPrefix returns all rationale records for files under a path prefix.
 func (s *Store) RationaleForPathPrefix(ctx context.Context, prefix string, kinds []string) ([]codeanchor.Rationale, error) {
-	likePattern := prefix + "%"
-	var rows *sql.Rows
-	var err error
-	if len(kinds) == 0 {
-		rows, err = s.db.QueryContext(ctx, `
-			SELECT rationale_id, path, symbol_fqn, kind, content, start_line, end_line, fingerprint
-			FROM intel_rationale
-			WHERE path LIKE ?
-			ORDER BY path, start_line
-		`, likePattern)
-	} else {
-		placeholders := make([]byte, 0, len(kinds)*2)
-		args := make([]any, 0, len(kinds)+1)
-		args = append(args, likePattern)
-		for i, k := range kinds {
-			if i > 0 {
-				placeholders = append(placeholders, ',')
-			}
-			placeholders = append(placeholders, '?')
-			args = append(args, k)
+	return s.queryRationale(ctx, "path LIKE ?", []any{prefix + "%"}, kinds)
+}
+
+func (s *Store) queryRationale(ctx context.Context, condition string, args []any, kinds []string) ([]codeanchor.Rationale, error) {
+	query := `
+		SELECT rationale_id, path, symbol_fqn, kind, content, start_line, end_line, fingerprint
+		FROM intel_rationale`
+	if len(kinds) > 0 {
+		holders, values := placeholders(kinds)
+		if condition != "" {
+			condition += " AND "
 		}
-		rows, err = s.db.QueryContext(ctx,
-			`SELECT rationale_id, path, symbol_fqn, kind, content, start_line, end_line, fingerprint
-			FROM intel_rationale WHERE path LIKE ? AND kind IN (`+string(placeholders)+`) ORDER BY path, start_line`,
-			args...,
-		)
+		condition += "kind IN (" + holders + ")"
+		args = append(args, values...)
 	}
+	if condition != "" {
+		query += " WHERE " + condition
+	}
+	rows, err := s.db.QueryContext(ctx, query+" ORDER BY path, start_line", args...)
 	if err != nil {
 		return nil, err
 	}

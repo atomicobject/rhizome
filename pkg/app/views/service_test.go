@@ -3,8 +3,6 @@ package views
 import (
 	"context"
 	ontoschema "github.com/atomicobject/rhizome/pkg/ontology/schema"
-	"os"
-	"path/filepath"
 	"testing"
 
 	"github.com/atomicobject/rhizome/pkg/ontology/viewconfig"
@@ -392,9 +390,7 @@ func TestCatalogIncludesInjectedLoadIssues(t *testing.T) {
 
 func writeViewConfig(t *testing.T, root string, name string, body string) {
 	t.Helper()
-	path := filepath.Join(root, ".rhizome", "views", name)
-	require.NoError(t, os.MkdirAll(filepath.Dir(path), 0o755))
-	require.NoError(t, os.WriteFile(path, []byte(body), 0o644))
+	writeSourceFixture(t, root, ".rhizome/views/"+name, body)
 }
 
 func requireViewIDs(t *testing.T, views []CatalogEntry, ids ...string) {

@@ -11,9 +11,9 @@ import (
 	"gopkg.in/yaml.v3"
 )
 
-// readCliConfig loads rhizome preferences. If allowMissing is true, a missing file
+// LoadCliConfig loads Rhizome CLI preferences. If allowMissing is true, a missing file
 // returns an empty config and nil error.
-func readCliConfig(env config.Env, allowMissing bool) (CliConfig, error) {
+func LoadCliConfig(env config.Env, allowMissing bool) (CliConfig, error) {
 	_, cliConfigFile, err := env.CliPath()
 	if err != nil {
 		return CliConfig{}, err
@@ -49,11 +49,11 @@ func validateVaultPath(path string) error {
 
 // setCliVaultPath stores/overwrites a vault path in the CLI preferences.
 func setCliVaultPath(env config.Env, name string, path string, force bool) error {
-	return setCliVaultDefinition(env, obsidian.VaultDefinition{Name: name, Path: path}, force)
+	return SaveDefinitionToPreferences(env, obsidian.VaultDefinition{Name: name, Path: path}, force)
 }
 
-// setCliVaultDefinition stores/overwrites a vault definition in the CLI preferences.
-func setCliVaultDefinition(env config.Env, def obsidian.VaultDefinition, force bool) error {
+// SaveDefinitionToPreferences saves a full VaultDefinition to CLI preferences.
+func SaveDefinitionToPreferences(env config.Env, def obsidian.VaultDefinition, force bool) error {
 	if def.Name == "" {
 		return errors.New(RhizomeVaultNameRequiredError)
 	}
@@ -99,9 +99,9 @@ func removeCliVaultPath(env config.Env, name string) error {
 	})
 }
 
-// listCliVaults returns manual vault mappings stored in preferences.
-func listCliVaults(env config.Env) (map[string]obsidian.VaultDefinition, string, error) {
-	cfg, err := readCliConfig(env, true)
+// ListPreferenceVaults returns manual vault mappings stored in preferences.
+func ListPreferenceVaults(env config.Env) (map[string]obsidian.VaultDefinition, string, error) {
+	cfg, err := LoadCliConfig(env, true)
 	if err != nil {
 		return nil, "", err
 	}
@@ -112,11 +112,6 @@ func listCliVaults(env config.Env) (map[string]obsidian.VaultDefinition, string,
 	}
 
 	return vaults, cfg.DefaultVaultName, nil
-}
-
-// LoadCliConfig loads rhizome CLI preferences.
-func LoadCliConfig(env config.Env, allowMissing bool) (CliConfig, error) {
-	return readCliConfig(env, allowMissing)
 }
 
 // SaveCliConfig replaces the modeled fields of the CLI preferences with cfg,

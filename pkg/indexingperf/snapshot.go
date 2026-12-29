@@ -98,7 +98,7 @@ func (c *Collector) Snapshot() Snapshot {
 	}
 	for m, v := range c.gauges {
 		stats := c.gaugeStats[m]
-		out.Gauges = append(out.Gauges, GaugeSnapshot{identity(m), v, c.gaugePeaks[m], stats.Count, stats.Total})
+		out.Gauges = append(out.Gauges, GaugeSnapshot{identity(m), v, stats.Max, stats.Count, stats.Total})
 	}
 	for m, v := range c.latencies {
 		p50, p95, _ := percentiles(v.Samples)

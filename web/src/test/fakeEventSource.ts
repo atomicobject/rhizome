@@ -1,6 +1,8 @@
 import { cleanup } from "@testing-library/react";
 import { afterEach, beforeEach } from "vitest";
 
+import { restoreProperty } from "./restoreProperty";
+
 /**
  * Stand-in for the browser `EventSource`. Extends `EventTarget` so
  * `addEventListener("index.changed", ...)` and `source.onmessage = ...` both
@@ -75,13 +77,7 @@ export function installFakeEventSource(): () => void {
     value: FakeEventSource,
   });
 
-  return () => {
-    if (original) {
-      Object.defineProperty(globalThis, "EventSource", original);
-    } else {
-      Reflect.deleteProperty(globalThis, "EventSource");
-    }
-  };
+  return () => restoreProperty(globalThis, "EventSource", original);
 }
 
 /** Installs the fake before each test and restores after; instances live on `FakeEventSource.instances`. */

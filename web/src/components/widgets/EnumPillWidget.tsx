@@ -17,7 +17,6 @@ type Props = {
   dirty?: boolean;
   /** Stage a setField op for the chosen value. */
   onStage?: (next: string) => void;
-  /** Optional aria-label override. */
   ariaLabel?: string;
   /** Allow an optional enum field to be removed. */
   clearable?: boolean;

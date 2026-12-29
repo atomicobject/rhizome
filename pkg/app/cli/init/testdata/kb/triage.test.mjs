@@ -498,11 +498,6 @@ test('S9: Stage C fetches full pairwise scores (minScore -1) so a valid 4-node c
   assert.equal(r.stageC.clusters[0].members.length, 4);
 
   // S9 (R2): negative cosines are preserved in average linkage rather than clamped to 0.
-  const negPairs = new Map([
-    [core.pairId('a', 'b'), 0.9], [core.pairId('a', 'c'), 0.9], [core.pairId('b', 'c'), 0.9],
-    [core.pairId('a', 'd'), 0.9], [core.pairId('b', 'd'), 0.9], [core.pairId('c', 'd'), -0.5],
-  ]);
-  // True avg({a,b,c}, {d}) = (0.9 + 0.9 - 0.5) / 3 = 0.433 < 0.68; dropping -0.5 to 0 would give 0.60, or with 0.95/0.95/-0.5 -> 0.467 vs 0.633.
   // Use 0.95, 0.95, 0.95 and -0.4 on a 5-node merge: avg({a,b,c,d}, {e}) = (0.95+0.95+0.95-0.4)/4 = 0.6125 < 0.68 vs (0.95+0.95+0.95+0)/4 = 0.7125 >= 0.68.
   const p5 = new Map([
     [core.pairId('a', 'b'), 0.95], [core.pairId('a', 'c'), 0.95], [core.pairId('a', 'd'), 0.95],

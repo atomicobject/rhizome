@@ -53,9 +53,6 @@ func collectGuestMetrics(guest hosted.Guest, fix *Fixture, claimAuthCalls int, o
 }
 
 func metricNonZero(v any) bool {
-	if v == nil {
-		return false
-	}
 	if b, ok := v.(bool); ok {
 		return b
 	}
@@ -237,6 +234,21 @@ func runTrial(ctx context.Context, p trialParams) (TrialRecord, map[int]*warmLat
 			return
 		}
 
+		recordBatchFailures := func(batch *warmBatchResult) {
+			if batch.timedOut {
+				rec.TimedOut = true
+			}
+			if batch.failures > 0 {
+				rec.Failures += batch.failures
+				for _, e := range batch.errors {
+					if len(rec.Errors) >= maxRecordedErrors {
+						break
+					}
+					rec.Errors = append(rec.Errors, e)
+				}
+			}
+		}
+
 		for _, c := range p.clients {
 			warmupStage := fmt.Sprintf("warmup_c%d", c)
 			if err := checkDeadline(trialCtx, trialDeadline, warmupStage); err != nil {
@@ -246,17 +258,7 @@ func runTrial(ctx context.Context, p trialParams) (TrialRecord, map[int]*warmLat
 			warmupRes := executeWarmBatch(
 				trialCtx, guest, p.plan.WarmupItems, c, p.fixture, handleByIndex, expectedBroad, trialDeadline, warmupStage,
 			)
-			if warmupRes.timedOut {
-				rec.TimedOut = true
-			}
-			if warmupRes.failures > 0 {
-				rec.Failures += warmupRes.failures
-				for _, e := range warmupRes.errors {
-					if len(rec.Errors) < maxRecordedErrors {
-						rec.Errors = append(rec.Errors, e)
-					}
-				}
-			}
+			recordBatchFailures(&warmupRes)
 
 			warmStage := fmt.Sprintf("warm_c%d", c)
 			if err := checkDeadline(trialCtx, trialDeadline, warmStage); err != nil {
@@ -266,17 +268,7 @@ func runTrial(ctx context.Context, p trialParams) (TrialRecord, map[int]*warmLat
 			measuredRes := executeWarmBatch(
 				trialCtx, guest, p.plan.MeasuredItems, c, p.fixture, handleByIndex, expectedBroad, trialDeadline, warmStage,
 			)
-			if measuredRes.timedOut {
-				rec.TimedOut = true
-			}
-			if measuredRes.failures > 0 {
-				rec.Failures += measuredRes.failures
-				for _, e := range measuredRes.errors {
-					if len(rec.Errors) < maxRecordedErrors {
-						rec.Errors = append(rec.Errors, e)
-					}
-				}
-			}
+			recordBatchFailures(&measuredRes)
 
 			seriesOK := warmupRes.failures == 0 && measuredRes.failures == 0 && !warmupRes.timedOut && !measuredRes.timedOut
 			rec.Warm[strconv.Itoa(c)] = WarmSeriesRecord{

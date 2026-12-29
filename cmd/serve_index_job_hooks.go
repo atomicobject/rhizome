@@ -126,13 +126,7 @@ func (b *laneProgressBar) SetLabel(label string) {
 }
 
 func (b *laneProgressBar) Update(done, total int) {
-	b.mu.Lock()
-	label := b.label
-	b.lastDone = int64(done)
-	b.lastTotal = int64(total)
-	b.hasProgress = true
-	b.mu.Unlock()
-	b.progress.Segment(label, int64(done), int64(total))
+	b.SetLabelAndUpdate("", done, total)
 }
 
 // SetLabelAndUpdate atomically updates both stage label and counters in one

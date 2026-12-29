@@ -4,11 +4,9 @@ package integration
 
 import (
 	"encoding/json"
-	"os"
 	"path/filepath"
 	"testing"
 
-	"github.com/atomicobject/rhizome/tests/integration/internal/fixture"
 	"github.com/stretchr/testify/require"
 )
 
@@ -45,22 +43,8 @@ func mustMarshalInput(t *testing.T, input map[string]any) string {
 func TestInstalledKBTraceContinuationFollowsSupersededResponseChain(t *testing.T) {
 	t.Parallel()
 	nodePathOrSkip(t)
-	binary, root := buildProgressiveBinary(t), t.TempDir()
-	t.Cleanup(func() { fixture.StopRuntime(t, root) })
-	run := func(args ...string) string {
-		t.Helper()
-		r := runProgressiveCommand(t, binary, root, args...)
-		require.NoError(t, r.err, "%s\n%s", r.stdout, r.stderr)
-		return r.stdout
-	}
+	binary, root, run, write := newSkillVault(t)
 	run("init", "--workflow", "none", "--addons", "kb", "--agents", "shared", "--search", "off", "--json")
-
-	write := func(path, body string) {
-		t.Helper()
-		full := filepath.Join(root, path)
-		require.NoError(t, os.MkdirAll(filepath.Dir(full), 0o755))
-		require.NoError(t, os.WriteFile(full, []byte(body), 0o644))
-	}
 
 	write("sources/interview.md", "---\nid: src-1\npath: sources/_raw/interview.txt\n---\nFinance interview\n")
 	write("sources/_raw/interview.txt", "Review\nWe received no alert.\n")
@@ -296,21 +280,8 @@ func checkEvalStatus(t *testing.T, raw, kbID string) string {
 func TestInstalledKBTraceContinuationRespectsProductAndAudienceScope(t *testing.T) {
 	t.Parallel()
 	nodePathOrSkip(t)
-	binary, root := buildProgressiveBinary(t), t.TempDir()
-	t.Cleanup(func() { fixture.StopRuntime(t, root) })
-	run := func(args ...string) {
-		t.Helper()
-		r := runProgressiveCommand(t, binary, root, args...)
-		require.NoError(t, r.err, "%s\n%s", r.stdout, r.stderr)
-	}
+	binary, root, run, write := newSkillVault(t)
 	run("init", "--workflow", "none", "--addons", "kb", "--agents", "shared", "--search", "off", "--json")
-
-	write := func(path, body string) {
-		t.Helper()
-		full := filepath.Join(root, path)
-		require.NoError(t, os.MkdirAll(filepath.Dir(full), 0o755))
-		require.NoError(t, os.WriteFile(full, []byte(body), 0o644))
-	}
 
 	write(".kb/config/vault.md", "---\nproductMode: multi-flat\nproducts: [\"clinic\", \"depot\"]\n---\n")
 	write("sources/clinic.md", "---\nid: s-clinic\nproducts: [clinic]\npath: sources/_raw/clinic.txt\n---\nClinic notes\n")

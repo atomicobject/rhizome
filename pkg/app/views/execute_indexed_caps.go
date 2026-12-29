@@ -35,49 +35,17 @@ func staleQuerySpec(cap FieldCapability) ([]string, int64) {
 	return active, rule.before
 }
 
-func buildIndexedCapabilitiesAndCounts(
+func (vp *indexedViewPlan) buildCapabilitiesAndCounts(
 	ctx context.Context,
 	reader readmodel.ViewPlanReader,
 	schema *ontoschema.Schema,
-	typeNames []string,
-	basePlan readmodel.NodeQueryPlan,
-	baseCaps []FieldCapability,
-	profile *ontoschema.TypeProfile,
 	summary readmodel.ViewMatchedSummary,
-	allNotes bool,
-	usesCatalogPlan bool,
-	groupFieldName, groupValueKind string,
-	isMonthBucket bool,
 	precomputed precomputedGroupCounts,
-) ([]FieldCapability, map[string]int, int, map[string]int, bool, error) {
-	byKey := map[string]FieldCapability{}
-	schemaBacked := false
-	for _, cap := range baseCaps {
-		schemaBacked = schemaBacked || cap.schemaOrderKnown
-		if cap.Key != "" {
-			cap.Importance = effectiveFieldImportance(cap.Importance)
-			cap.FilterOps = unionStrings(cap.FilterOps, cap.IndexedFilterOps, cap.ResidualFilterOps)
-			byKey[cap.Key] = cap
-		}
-	}
-	for _, key := range []string{"title", "path", "resolvedType", "updatedAt", "hasIssues", "tags"} {
-		if _, ok := byKey[key]; !ok {
-			cap := capability(key, "builtin", SourceComplete)
-			cap.cardinalityKnown = true
-			cap.List = key == "tags"
-			if key == "updatedAt" {
-				cap.Label = "Changed"
-			}
-			byKey[key] = cap
-		}
-	}
-	builtin := make(map[string]struct{}, len(byKey))
-	for key := range byKey {
-		builtin[key] = struct{}{}
-	}
+) ([]FieldCapability, map[string]int, int, bool, error) {
+	byKey, schemaBacked := seedCapabilities(vp.schemaCaps, SourceComplete)
 
 	// Discover undeclared note properties or observed embedded inline fields.
-	if allNotes && summary.Total > 0 {
+	if vp.allNotes && summary.Total > 0 {
 		var exclFM, exclInline, singularFM []string
 		for key, cap := range byKey {
 			if !cap.cardinalityKnown {
@@ -93,49 +61,36 @@ func buildIndexedCapabilitiesAndCounts(
 			}
 		}
 		var strictStringFM []string
-		if groupFieldName != "" && (!isMonthBucket || strings.EqualFold(groupValueKind, "date")) {
-			srcKind, propName, okProp := uniformFieldSourceBinding(schema, typeNames, groupFieldName)
-			if !okProp {
-				return nil, nil, 0, nil, false, nil
-			}
+		if vp.groupFieldName != "" && (!vp.isMonthBucket || strings.EqualFold(vp.groupValueKind, "date")) {
+			srcKind, propName, _ := uniformFieldSourceBinding(schema, vp.typeNames, vp.groupFieldName)
 			if srcKind == ontoschema.FieldSourceFrontmatter {
 				strictStringFM = append(strictStringFM, propName)
 			}
 		}
-		if profile != nil && profile.LifecycleField != "" {
-			srcKind, propName, okLC := uniformFieldSourceBinding(schema, typeNames, profile.LifecycleField)
-			if !okLC {
-				return nil, nil, 0, nil, false, nil
-			}
+		if vp.profile != nil && vp.profile.LifecycleField != "" {
+			srcKind, propName, _ := uniformFieldSourceBinding(schema, vp.typeNames, vp.profile.LifecycleField)
 			if srcKind == ontoschema.FieldSourceFrontmatter {
 				strictStringFM = append(strictStringFM, propName)
 			}
 		}
-		if profile != nil && profile.PrimaryDateField != "" {
-			if pdCap, ok := byKey[profile.PrimaryDateField]; ok && pdCap.CanonicalField != "" {
-				allDate, allDateTime := primaryDateFieldKinds(schema, typeNames, pdCap.CanonicalField)
-				if !allDate && !allDateTime {
-					return nil, nil, 0, nil, false, nil
-				}
-				if allDate {
-					srcKind, propName, okPD := uniformFieldSourceBinding(schema, typeNames, pdCap.CanonicalField)
-					if !okPD {
-						return nil, nil, 0, nil, false, nil
-					}
+		if vp.profile != nil && vp.profile.PrimaryDateField != "" {
+			if pdCap, ok := byKey[vp.profile.PrimaryDateField]; ok && pdCap.CanonicalField != "" {
+				if allDate, _ := primaryDateFieldKinds(schema, vp.typeNames, pdCap.CanonicalField); allDate {
+					srcKind, propName, _ := uniformFieldSourceBinding(schema, vp.typeNames, pdCap.CanonicalField)
 					if srcKind == ontoschema.FieldSourceFrontmatter {
 						strictStringFM = append(strictStringFM, propName)
 					}
 				}
 			}
 		}
-		observed, needsFallback, err := reader.UndeclaredNoteProps(ctx, basePlan, exclFM, exclInline, singularFM, strictStringFM, summary.Total)
+		observed, needsFallback, err := reader.UndeclaredNoteProps(ctx, vp.basePlan, exclFM, exclInline, singularFM, strictStringFM, summary.Total)
 		if err != nil {
-			return nil, nil, 0, nil, false, err
+			return nil, nil, 0, false, err
 		}
 		if needsFallback {
 			// Nested frontmatter JSON or a YAML list on a singular frontmatter
 			// field requires full hydration for exact capabilities, groups, and stats.
-			return nil, nil, 0, nil, false, nil
+			return nil, nil, 0, false, nil
 		}
 		for _, prop := range observed {
 			prefix := "frontmatter."
@@ -147,7 +102,7 @@ func buildIndexedCapabilitiesAndCounts(
 			}
 			full := prefix + prop.Name
 			if existing, ok := byKey[full]; !ok {
-				cap := capability(full, strings.TrimSuffix(prefix, "."), SourceComplete)
+				cap := observedCapability(full, strings.TrimSuffix(prefix, "."), SourceComplete, schemaBacked)
 				cap.List = isList
 				byKey[full] = cap
 			} else if !existing.cardinalityKnown && !existing.List && isList {
@@ -155,28 +110,17 @@ func buildIndexedCapabilitiesAndCounts(
 				byKey[full] = existing
 			}
 		}
-		if schemaBacked {
-			for key, cap := range byKey {
-				if _, ok := builtin[key]; !ok {
-					cap.SemanticRole = builtinRole(key)
-					byKey[key] = cap
-				}
-			}
-		}
-	} else if !allNotes && summary.Total > 0 {
+	} else if !vp.allNotes && summary.Total > 0 {
 		// Embedded catalog hydration projects every indexed field into InlineProps ([]string).
-		observedFields, err := reader.ObservedEmbeddedFields(ctx, basePlan)
+		observedFields, err := reader.ObservedEmbeddedFields(ctx, vp.basePlan)
 		if err != nil {
-			return nil, nil, 0, nil, false, err
+			return nil, nil, 0, false, err
 		}
 		for _, fieldName := range observedFields {
 			full := "inline." + fieldName
 			if existing, ok := byKey[full]; !ok {
-				cap := capability(full, "inline", SourceComplete)
+				cap := observedCapability(full, "inline", SourceComplete, schemaBacked)
 				cap.List = true
-				if schemaBacked {
-					cap.SemanticRole = builtinRole(full)
-				}
 				byKey[full] = cap
 			} else if !existing.cardinalityKnown && !existing.List {
 				existing.List = true
@@ -185,78 +129,47 @@ func buildIndexedCapabilitiesAndCounts(
 		}
 	}
 
-	// Compute lifecycle counts (+ staleCount) and group counts (reusing any
-	// precomputed early-check counts and sharing one query when same field).
+	// Group counts are always precomputed for matching rows. Lifecycle counts
+	// (+ staleCount) are too when the view groups by the lifecycle field.
 	lifecycleCounts := precomputed.lifecycleCounts
 	staleCount := precomputed.staleCount
 	groupCounts := precomputed.groupCounts
 
 	lifecycleField := ""
-	if profile != nil && profile.LifecycleField != "" && summary.Total > 0 {
-		lifecycleField = profile.LifecycleField
-		if !allTypesMatchIndexedDisplay(schema, typeNames, lifecycleField) {
-			return nil, nil, 0, nil, false, nil
-		}
-		if _, _, okBind := uniformFieldSourceBinding(schema, typeNames, lifecycleField); !okBind {
-			return nil, nil, 0, nil, false, nil
-		}
+	if vp.profile != nil && vp.profile.LifecycleField != "" && summary.Total > 0 {
+		lifecycleField = vp.profile.LifecycleField
 		if !precomputed.hasLifecycle {
 			lc, hasLC := byKey[lifecycleField]
 			if hasLC && lc.List {
-				return nil, nil, 0, nil, false, nil
+				return nil, nil, 0, false, nil
 			}
 			var activeValues []string
 			var staleBefore int64
 			var lifecycleKnown map[string]string
 			if hasLC {
 				activeValues, staleBefore = staleQuerySpec(lc)
-				lifecycleKnown = uniformKnownEnumValueMap(schema, typeNames, lifecycleField)
+				lifecycleKnown = uniformKnownEnumValueMap(schema, vp.typeNames, lifecycleField)
 			}
-			mayHaveMultiRow := summary.IssueCount > 0 || fieldMayRepeatInIndex(schema, typeNames, lifecycleField)
-			lcRes, err := reader.GroupCounts(ctx, basePlan, readmodel.ViewGroupCountRequest{
+			mayHaveMultiRow := summary.IssueCount > 0 || fieldMayRepeatInIndex(schema, vp.typeNames, lifecycleField)
+			lcRes, err := reader.GroupCounts(ctx, vp.basePlan, readmodel.ViewGroupCountRequest{
 				FieldName:           lifecycleField,
 				ValueKind:           "enum",
-				NoteOnly:            allNotes,
+				NoteOnly:            vp.allNotes,
 				MayHaveMultiRow:     mayHaveMultiRow,
-				AllowNormFastPath:   allNotes && summary.IssueCount == 0 && len(lifecycleKnown) > 0,
+				AllowNormFastPath:   vp.allNotes && summary.IssueCount == 0 && len(lifecycleKnown) > 0,
 				KnownValues:         lifecycleKnown,
 				ActiveValues:        activeValues,
 				StaleBefore:         staleBefore,
-				UseCatalogUpdatedAt: usesCatalogPlan,
+				UseCatalogUpdatedAt: vp.usesCatalogPlan,
 			})
 			if err != nil {
-				return nil, nil, 0, nil, false, err
+				return nil, nil, 0, false, err
 			}
 			if lcRes.HasMultiBucketNode {
-				return nil, nil, 0, nil, false, nil
+				return nil, nil, 0, false, nil
 			}
 			lifecycleCounts = lcRes.Counts
 			staleCount = lcRes.StaleCount
-		}
-	}
-
-	if groupFieldName != "" && summary.Total > 0 && groupCounts == nil {
-		if !isMonthBucket && strings.EqualFold(groupFieldName, lifecycleField) && lifecycleCounts != nil {
-			groupCounts = lifecycleCounts
-		} else {
-			groupKnown := uniformKnownEnumValueMap(schema, typeNames, groupFieldName)
-			mayHaveMultiRow := summary.IssueCount > 0 || fieldMayRepeatInIndex(schema, typeNames, groupFieldName)
-			gcRes, err := reader.GroupCounts(ctx, basePlan, readmodel.ViewGroupCountRequest{
-				FieldName:         groupFieldName,
-				ValueKind:         groupValueKind,
-				IsMonthBucket:     isMonthBucket,
-				NoteOnly:          allNotes,
-				MayHaveMultiRow:   mayHaveMultiRow,
-				AllowNormFastPath: allNotes && summary.IssueCount == 0 && len(groupKnown) > 0,
-				KnownValues:       groupKnown,
-			})
-			if err != nil {
-				return nil, nil, 0, nil, false, err
-			}
-			if gcRes.HasMultiBucketNode || gcRes.HasUnsupportedFormat {
-				return nil, nil, 0, nil, false, nil
-			}
-			groupCounts = gcRes.Counts
 		}
 	}
 
@@ -281,10 +194,10 @@ func buildIndexedCapabilitiesAndCounts(
 			sort.SliceStable(types, func(i, j int) bool { return fmt.Sprint(types[i]) < fmt.Sprint(types[j]) })
 			valueSets["resolvedType"] = types
 		}
-		if allNotes {
-			tags, err := reader.DistinctTags(ctx, basePlan, 51)
+		if vp.allNotes {
+			tags, err := reader.DistinctTags(ctx, vp.basePlan, 51)
 			if err != nil {
-				return nil, nil, 0, nil, false, err
+				return nil, nil, 0, false, err
 			}
 			if len(tags) > 0 && len(tags) <= 50 {
 				vals := make([]any, len(tags))
@@ -303,28 +216,13 @@ func buildIndexedCapabilitiesAndCounts(
 			if !couldExposeCapabilityValues(key) {
 				continue
 			}
-			if normalizedValueKind(cap.ValueKind) == "relation" {
-				// Relation facets require target title labels and canonical link rewriting.
-				return nil, nil, 0, nil, false, nil
-			}
 			if cap.schemaOrderKnown {
-				vk := strings.ToLower(strings.TrimSpace(cap.ValueKind))
-				if vk != "string" && vk != "enum" && vk != "url" && vk != "id" {
-					// Preserve typed JSON scalar values (bool/int/float) via the general path.
-					return nil, nil, 0, nil, false, nil
-				}
 				canonical := cap.CanonicalField
 				if canonical == "" {
 					continue
 				}
-				allEnum, okKind := allTypesFacetValueKindEligible(schema, typeNames, canonical)
-				if !okKind || !allTypesMatchIndexedDisplay(schema, typeNames, canonical) || !allTypesDeclareField(schema, typeNames, canonical) || anyTypeIdentifierField(schema, typeNames, canonical) {
-					return nil, nil, 0, nil, false, nil
-				}
-				srcKind, propName, okBinding := uniformFieldSourceBinding(schema, typeNames, canonical)
-				if !okBinding {
-					return nil, nil, 0, nil, false, nil
-				}
+				allEnum, _ := allTypesFacetValueKindEligible(schema, vp.typeNames, canonical)
+				srcKind, propName, _ := uniformFieldSourceBinding(schema, vp.typeNames, canonical)
 				if cached, ok := fetchedByCanonical[canonical]; ok {
 					if len(cached) > 0 && len(cached) <= 20 {
 						valueSets[key] = append([]any(nil), cached...)
@@ -334,13 +232,13 @@ func buildIndexedCapabilitiesAndCounts(
 				// For frontmatter String/URL/ID fields (on any implementor) or
 				// dirty enums, verify note_property_values so non-string YAML
 				// scalars (e.g. int 1, bool true) fall back to preserve JSON types.
-				if allNotes && (!allEnum || summary.IssueCount > 0) && srcKind == ontoschema.FieldSourceFrontmatter {
-					rawVals, hasNonString, err := reader.DistinctNotePropertyValues(ctx, basePlan, propName, 1, 21)
+				if vp.allNotes && (!allEnum || summary.IssueCount > 0) && srcKind == ontoschema.FieldSourceFrontmatter {
+					rawVals, hasNonString, err := reader.DistinctNotePropertyValues(ctx, vp.basePlan, propName, 1, 21)
 					if err != nil {
-						return nil, nil, 0, nil, false, err
+						return nil, nil, 0, false, err
 					}
 					if hasNonString {
-						return nil, nil, 0, nil, false, nil
+						return nil, nil, 0, false, nil
 					}
 					vals := sortedStringsAny(rawVals, 20)
 					fetchedByCanonical[canonical] = vals
@@ -357,7 +255,7 @@ func buildIndexedCapabilitiesAndCounts(
 					}
 					continue
 				}
-				if !isMonthBucket && strings.EqualFold(canonical, groupFieldName) && groupCounts != nil {
+				if !vp.isMonthBucket && strings.EqualFold(canonical, vp.groupFieldName) && groupCounts != nil {
 					vals := sortedMapKeysAny(groupCounts, 20)
 					fetchedByCanonical[canonical] = vals
 					if len(vals) > 0 {
@@ -365,10 +263,10 @@ func buildIndexedCapabilitiesAndCounts(
 					}
 					continue
 				}
-				known := uniformKnownEnumValueMap(schema, typeNames, canonical)
-				rawVals, err := reader.DistinctFieldValues(ctx, basePlan, canonical, known, allNotes && summary.IssueCount == 0 && len(known) > 0, 21)
+				known := uniformKnownEnumValueMap(schema, vp.typeNames, canonical)
+				rawVals, err := reader.DistinctFieldValues(ctx, vp.basePlan, canonical, known, vp.allNotes && summary.IssueCount == 0 && len(known) > 0, 21)
 				if err != nil {
-					return nil, nil, 0, nil, false, err
+					return nil, nil, 0, false, err
 				}
 				vals := sortedStringsAny(rawVals, 20)
 				fetchedByCanonical[canonical] = vals
@@ -381,7 +279,7 @@ func buildIndexedCapabilitiesAndCounts(
 			// Undeclared note property or observed embedded inline key matching a facet name.
 			// Literal dotted property names (e.g. "work.status") cannot be reached
 			// by nestedFieldValue's "." path split in general execution, so skip them.
-			if allNotes {
+			if vp.allNotes {
 				src := 1
 				propName := ""
 				if p, ok := strings.CutPrefix(key, "frontmatter."); ok {
@@ -393,12 +291,12 @@ func buildIndexedCapabilitiesAndCounts(
 				if propName == "" || strings.Contains(propName, ".") {
 					continue
 				}
-				rawVals, hasNonString, err := reader.DistinctNotePropertyValues(ctx, basePlan, propName, src, 21)
+				rawVals, hasNonString, err := reader.DistinctNotePropertyValues(ctx, vp.basePlan, propName, src, 21)
 				if err != nil {
-					return nil, nil, 0, nil, false, err
+					return nil, nil, 0, false, err
 				}
 				if hasNonString {
-					return nil, nil, 0, nil, false, nil
+					return nil, nil, 0, false, nil
 				}
 				if vals := sortedStringsAny(rawVals, 20); len(vals) > 0 {
 					valueSets[key] = vals
@@ -407,9 +305,9 @@ func buildIndexedCapabilitiesAndCounts(
 				if strings.Contains(fieldName, ".") {
 					continue
 				}
-				rawVals, err := reader.DistinctFieldValues(ctx, basePlan, fieldName, nil, false, 21)
+				rawVals, err := reader.DistinctFieldValues(ctx, vp.basePlan, fieldName, nil, false, 21)
 				if err != nil {
-					return nil, nil, 0, nil, false, err
+					return nil, nil, 0, false, err
 				}
 				if vals := sortedStringsAny(rawVals, 20); len(vals) > 0 {
 					valueSets[key] = vals
@@ -418,29 +316,7 @@ func buildIndexedCapabilitiesAndCounts(
 		}
 	}
 
-	keys := make([]string, 0, len(byKey))
-	for key := range byKey {
-		keys = append(keys, key)
-	}
-	sort.Strings(keys)
-	out := make([]FieldCapability, 0, len(keys))
-	for _, key := range keys {
-		cap := byKey[key]
-		if values := valueSets[key]; len(values) > 0 && len(values) <= 50 {
-			cap.Values = values
-			cap.Facets = &FacetCapability{Values: values}
-			if len(values) <= 20 {
-				cap.FilterOps = preferInFilter(cap.FilterOps)
-				cap.ResidualFilterOps = preferInFilter(cap.ResidualFilterOps)
-			}
-		}
-		cap.FilterOps = unionStrings(cap.FilterOps, cap.IndexedFilterOps, cap.ResidualFilterOps)
-		if cap.Filter == nil && len(cap.FilterOps) > 0 {
-			cap.Filter = &FilterCapability{Ops: append([]string(nil), cap.FilterOps...)}
-		}
-		out = append(out, cap)
-	}
-	return out, lifecycleCounts, staleCount, groupCounts, true, nil
+	return finishCapabilities(byKey, valueSets), lifecycleCounts, staleCount, true, nil
 }
 
 func sortedMapKeysAny(counts map[string]int, maxLen int) []any {

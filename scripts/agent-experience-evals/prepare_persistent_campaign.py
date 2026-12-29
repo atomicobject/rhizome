@@ -16,10 +16,6 @@ import prepare
 import runner
 
 
-def atomic_json(path: Path, value: object) -> None:
-    runner.atomic_json(path, value)
-
-
 def prepare_campaign(profile_path: Path, binary: Path, source_sha: str, root: Path,
                      auth_source: Path) -> tuple[Path, Path]:
     profile, profile_hash = persistent_campaign.load_profile(profile_path.resolve())
@@ -64,7 +60,7 @@ def prepare_campaign(profile_path: Path, binary: Path, source_sha: str, root: Pa
             method_instruction=instruction,
             prompt=case["task_prompt"].rstrip() + "\n\nEvaluation method constraint: " + instruction.strip(),
         )
-        atomic_json(support / "run.json", run)
+        runner.atomic_json(support / "run.json", run)
         execution = executions / run_id
         shutil.copytree(original, execution, symlinks=True)
         if subprocess.check_output(["git", "status", "--porcelain", "--untracked-files=all"],
@@ -96,7 +92,7 @@ def prepare_campaign(profile_path: Path, binary: Path, source_sha: str, root: Pa
     }
     persistent_campaign.validate_manifest(manifest)
     manifest_path = root / "manifest.json"
-    atomic_json(manifest_path, manifest)
+    runner.atomic_json(manifest_path, manifest)
     manifest_hash = persistent_campaign.canonical_hash(manifest)
 
     output.mkdir()
@@ -129,7 +125,7 @@ def prepare_campaign(profile_path: Path, binary: Path, source_sha: str, root: Pa
                             str(manifest_path), str(auth_source)],
     }
     environment_path = root / "environment.json"
-    atomic_json(environment_path, overlay)
+    runner.atomic_json(environment_path, overlay)
     return manifest_path, environment_path
 
 

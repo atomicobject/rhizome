@@ -4,7 +4,6 @@ import (
 	"encoding/json"
 	"fmt"
 	ontoschema "github.com/atomicobject/rhizome/pkg/ontology/schema"
-	"sort"
 	"strings"
 )
 
@@ -336,11 +335,7 @@ func formatAnnotations(annotations map[string]map[string]any) []string {
 	if len(annotations) == 0 {
 		return nil
 	}
-	names := make([]string, 0, len(annotations))
-	for name := range annotations {
-		names = append(names, name)
-	}
-	sort.Strings(names)
+	names := sortedAnnotationNames(annotations)
 	out := make([]string, 0, len(names))
 	for _, name := range names {
 		if name == "companionDocs" {

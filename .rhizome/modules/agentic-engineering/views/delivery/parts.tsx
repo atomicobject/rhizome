@@ -29,6 +29,7 @@ import {
 import { byPrNumber, isDecision, pullRequestUrl, retiredSpec } from "./lib/model.mjs";
 import { STORY_BANDS, plural, reasonOf, stageSummary, stages } from "./lib/answers.mjs";
 import { applyPreview } from "./lib/requests.mjs";
+import SPEC_VIEW from "./lib/spec-views.ts";
 import type { Context } from "./data.tsx";
 import "./delivery.css";
 
@@ -45,13 +46,6 @@ export const VIEW = {
   trace: "agentic-engineering.trace",
   branch: "agentic-engineering.branch-effort",
 } as const;
-const SPEC_VIEW: Record<string, string> = {
-  ProcessSpec: "agentic-engineering.spec.process",
-  ProductSpec: "agentic-engineering.spec.product",
-  TechnicalSpec: "agentic-engineering.spec.technical",
-  ExperienceSpec: "agentic-engineering.spec.experience",
-  OperationsSpec: "agentic-engineering.spec.operations",
-};
 const EFFORT_VIEW: Record<string, string> = {
   note: "agentic-engineering.effort.note",
   workspace: "agentic-engineering.effort.workspace",
@@ -562,13 +556,6 @@ export function CheckMark({ kind, yours }: { kind: string; yours?: boolean }) {
 // ---- Bars ----
 
 const BAR_LIMIT = 40;
-const BAR_WORDS: Record<string, string> = {
-  satisfied: "satisfied",
-  delivered: "landed, to settle",
-  "in-flight": "in flight",
-  ready: "ready, no effort yet",
-  draft: "draft",
-};
 
 /**
  * A spec's stories as one bar, a segment for each: solid is satisfied, grey has landed, half is in
@@ -590,7 +577,7 @@ export function StoryBar({
   })).filter((p) => p.n);
   if (!parts.length) return null;
   const whole = states.length > (small ? BAR_LIMIT / 2 : BAR_LIMIT);
-  const text = parts.map((p) => `${p.n} ${BAR_WORDS[p.key]}`).join(", ");
+  const text = parts.map((p) => `${p.n} ${STATE_LABEL[p.key]?.toLowerCase()}`).join(", ");
   return (
     <>
       <span
@@ -611,7 +598,7 @@ export function StoryBar({
           {parts.map((p) => (
             <span key={p.key}>
               <i data-state={p.key} />
-              <b>{p.n}</b> {BAR_WORDS[p.key]}
+              <b>{p.n}</b> {STATE_LABEL[p.key]?.toLowerCase()}
             </span>
           ))}
         </span>

@@ -145,7 +145,6 @@ func reviewCandidateRewrites(value string, rewrites []IdentifierRewrite) []Ident
 			out = append(out, rewrite)
 		}
 	}
-	sort.Slice(out, func(i, j int) bool { return rewriteSortKey(out[i]) < rewriteSortKey(out[j]) })
 	return out
 }
 

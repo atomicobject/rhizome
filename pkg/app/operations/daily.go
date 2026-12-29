@@ -15,9 +15,5 @@ func DailyNote(vault repoconfig.VaultManager, uri obsidian.UriManager) error {
 		"vault": vaultName,
 	})
 
-	err = uri.Execute(obsidianUri)
-	if err != nil {
-		return err
-	}
-	return nil
+	return uri.Execute(obsidianUri)
 }

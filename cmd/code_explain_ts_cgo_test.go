@@ -44,7 +44,6 @@ export function App() { return <SomeComponent />; }
 		},
 		codeanchor.WithBasePath(vaultDir),
 		codeanchor.WithPathTailIndex(tail),
-		codeanchor.WithoutWarmCache(),
 	)
 
 	require.NoError(t, svc.IndexCodeFile(ctx, codeanchor.LangTS, componentPath, []byte(files[component])))

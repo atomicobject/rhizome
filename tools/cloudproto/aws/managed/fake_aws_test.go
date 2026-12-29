@@ -19,6 +19,7 @@ import (
 	"net/url"
 	"os"
 	"path/filepath"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -1603,11 +1604,11 @@ func (r *fakeRunner) Run(_ context.Context, spec CommandSpec) (CommandResult, er
 		return CommandResult{ExitCode: 0}, nil
 	}
 
-	if containsArg(cmd, "--task-definition") {
-		if containsArg(cmd, "--env-file") || containsArg(cmd, "--skip-image-fetch") || containsArg(cmd, "--allow-additional-env") {
+	if slices.Contains(cmd, "--task-definition") {
+		if slices.Contains(cmd, "--env-file") || slices.Contains(cmd, "--skip-image-fetch") || slices.Contains(cmd, "--allow-additional-env") {
 			return CommandResult{ExitCode: 1, Stderr: "disallowed genpolicy flag"}, nil
 		}
-		if !containsArg(cmd, "HOME=/work") {
+		if !slices.Contains(cmd, "HOME=/work") {
 			return CommandResult{ExitCode: 1, Stderr: "missing HOME=/work"}, nil
 		}
 		if strings.Contains(strings.Join(cmd, " "), "super-secret-ecr-password") {
@@ -1652,20 +1653,11 @@ func (r *fakeRunner) Run(_ context.Context, spec CommandSpec) (CommandResult, er
 		if err := json.Unmarshal(rawTD, &tdJSON); err != nil || tdJSON["containerDefinitions"] == nil {
 			return CommandResult{ExitCode: 1, Stderr: "invalid camelCase task-def.json"}, nil
 		}
-		if containsArg(cmd, "--output") && containsArg(cmd, "pcrs") {
+		if slices.Contains(cmd, "--output") && slices.Contains(cmd, "pcrs") {
 			return CommandResult{ExitCode: 0, Stdout: r.pcrOutput + "\n"}, nil
 		}
 		return CommandResult{ExitCode: 0, Stdout: r.envelopeOutput + "\n"}, nil
 	}
 
 	return CommandResult{ExitCode: 1, Stderr: fmt.Sprintf("unexpected command: %v", cmd)}, nil
-}
-
-func containsArg(args []string, needle string) bool {
-	for _, a := range args {
-		if a == needle {
-			return true
-		}
-	}
-	return false
 }

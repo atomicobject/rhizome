@@ -1,7 +1,6 @@
 package cmd
 
 import (
-	"context"
 	"errors"
 	"fmt"
 	"os"
@@ -33,9 +32,6 @@ When the repository's Rhizome version changes, update runs the new executable's
 init to refresh generated agent files. With --yes, edited files are kept.`,
 		RunE: func(cmd *cobra.Command, args []string) error {
 			ctx := cmd.Context()
-			if ctx == nil {
-				ctx = context.Background()
-			}
 			cwd, err := commandEnvFromContext(ctx).Getwd()
 			if err != nil {
 				return err

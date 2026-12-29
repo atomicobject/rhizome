@@ -24,7 +24,7 @@ func TestRepoDelegationRequiresTrustBeforeAnyPinnedBinaryProbe(t *testing.T) {
 		Rhizome: repoconfig.LocalRhizomeConfig{Version: "v1.2.3"},
 	}))
 	sentinel := filepath.Join(t.TempDir(), "repo-binary-ran")
-	target := filepath.Join(repo, ".rhizome", "bin", repoPlatformDir(), repoExecutableName())
+	target := filepath.Join(repo, ".rhizome", "bin", repoexec.PlatformDir(), repoexec.ExecutableName())
 	require.NoError(t, os.MkdirAll(filepath.Dir(target), 0o755))
 	require.NoError(t, os.WriteFile(target, []byte("#!/bin/sh\ntouch \""+sentinel+"\"\necho 'rzm version v1.2.3'\n"), 0o755))
 	store := repositorytrust.Store{Dir: filepath.Join(t.TempDir(), "trust")}
@@ -123,7 +123,7 @@ func TestRepoDelegateDecisionFor_DelegatesNormalCommandToRepoBinary(t *testing.T
 	target := writeRepoBinary(t, repo)
 	writeVersionMarkerFile(t, target, "v1.2.3")
 
-	decision := repoDelegateDecisionFor([]string{"search", "hello"}, repo, filepath.Join(t.TempDir(), "rzm"))
+	decision := repoexec.DecisionFor([]string{"search", "hello"}, repo, filepath.Join(t.TempDir(), "rzm"))
 
 	require.NoError(t, decision.Err)
 	require.True(t, decision.Delegate)
@@ -143,7 +143,7 @@ func TestRepoDelegateDecisionFor_UsesSharedPinnedBinaryPath(t *testing.T) {
 		Rhizome: repoconfig.LocalRhizomeConfig{Version: "v1.2.3", BinaryPath: "tools/rzm-custom"},
 	}))
 
-	decision := repoDelegateDecisionFor([]string{"search", "hello"}, repo, filepath.Join(t.TempDir(), "rzm"))
+	decision := repoexec.DecisionFor([]string{"search", "hello"}, repo, filepath.Join(t.TempDir(), "rzm"))
 
 	require.NoError(t, decision.Err)
 	require.True(t, decision.Delegate)
@@ -158,7 +158,7 @@ func TestRepoDelegateDecisionFor_BinaryPathWithoutPinDoesNotCreateRepoTarget(t *
 		Rhizome: repoconfig.LocalRhizomeConfig{BinaryPath: "tools/rzm-custom"},
 	}))
 
-	decision := repoDelegateDecisionFor([]string{"search", "hello"}, repo, filepath.Join(t.TempDir(), "rzm"))
+	decision := repoexec.DecisionFor([]string{"search", "hello"}, repo, filepath.Join(t.TempDir(), "rzm"))
 
 	require.NoError(t, decision.Err)
 	require.False(t, decision.Delegate)
@@ -173,7 +173,7 @@ func TestRepoDelegateDecisionFor_ExternalOwnershipAlwaysUsesCurrentExecutable(t 
 		Rhizome: repoconfig.LocalRhizomeConfig{BinaryManager: repoconfig.BinaryManagerExternal},
 	}))
 	require.NoError(t, os.WriteFile(filepath.Join(repo, "go.mod"), []byte("module github.com/atomicobject/rhizome\n"), 0o644))
-	dev := filepath.Join(repo, "bin", runtime.GOOS, repoExecutableName())
+	dev := filepath.Join(repo, "bin", runtime.GOOS, repoexec.ExecutableName())
 	require.NoError(t, os.MkdirAll(filepath.Dir(dev), 0o755))
 	require.NoError(t, os.WriteFile(dev, []byte("#!/bin/sh\n"), 0o755))
 
@@ -183,7 +183,7 @@ func TestRepoDelegateDecisionFor_ExternalOwnershipAlwaysUsesCurrentExecutable(t 
 		{"update", "--latest"},
 		{"--version"},
 	} {
-		decision := repoDelegateDecisionFor(args, repo, filepath.Join(t.TempDir(), "external-rzm"))
+		decision := repoexec.DecisionFor(args, repo, filepath.Join(t.TempDir(), "external-rzm"))
 		require.NoError(t, decision.Err)
 		require.False(t, decision.Delegate, args)
 		require.False(t, decision.Bootstrap, args)
@@ -211,7 +211,7 @@ workflowTemplateManagement:
 	target := writeRepoBinary(t, repo)
 	writeVersionMarkerFile(t, target, "v0.49.0")
 
-	decision := repoDelegateDecisionFor([]string{"index"}, repo, filepath.Join(t.TempDir(), "rzm"))
+	decision := repoexec.DecisionFor([]string{"index"}, repo, filepath.Join(t.TempDir(), "rzm"))
 
 	require.NoError(t, decision.Err)
 	require.True(t, decision.Delegate)
@@ -229,7 +229,7 @@ func TestRepoDelegateDecisionFor_DelegatesBeforePinnedBinaryValidatesForeignFiel
 	target := writeRepoBinary(t, repo)
 	writeVersionMarkerFile(t, target, "v9.9.9")
 
-	decision := repoDelegateDecisionFor([]string{"index"}, repo, filepath.Join(t.TempDir(), "rzm"))
+	decision := repoexec.DecisionFor([]string{"index"}, repo, filepath.Join(t.TempDir(), "rzm"))
 
 	require.NoError(t, decision.Err)
 	require.True(t, decision.Delegate)
@@ -246,7 +246,7 @@ func TestRepoDelegateDecisionFor_RepoBinaryStillReportsConfigWarnings(t *testing
 	require.NoError(t, os.WriteFile(configPath, []byte("rhizome:\n  version: v0.50.0\nfutureConfig: true\n"), 0o644))
 	target := writeRepoBinary(t, repo)
 
-	decision := repoDelegateDecisionFor([]string{"index"}, repo, target)
+	decision := repoexec.DecisionFor([]string{"index"}, repo, target)
 
 	require.NoError(t, decision.Err)
 	require.False(t, decision.Delegate)
@@ -272,21 +272,21 @@ func TestRepoDelegateDecisionFor_PrefersRhizomeDevBuild(t *testing.T) {
 	require.NoError(t, repoconfig.SaveLocalConfig(repo, repoconfig.LocalConfig{
 		Rhizome: repoconfig.LocalRhizomeConfig{Version: "v1.2.3"},
 	}))
-	pinned := filepath.Join(repo, ".rhizome", "bin", repoPlatformDir(), repoExecutableName())
+	pinned := filepath.Join(repo, ".rhizome", "bin", repoexec.PlatformDir(), repoexec.ExecutableName())
 	require.NoError(t, os.MkdirAll(filepath.Dir(pinned), 0o755))
 	require.NoError(t, os.WriteFile(pinned, []byte("#!/bin/sh\n"), 0o755))
-	dev := filepath.Join(repo, "bin", runtime.GOOS, repoExecutableName())
+	dev := filepath.Join(repo, "bin", runtime.GOOS, repoexec.ExecutableName())
 	require.NoError(t, os.MkdirAll(filepath.Dir(dev), 0o755))
 	require.NoError(t, os.WriteFile(dev, []byte("#!/bin/sh\n"), 0o755))
 
-	decision := repoDelegateDecisionFor([]string{"search", "hello"}, repo, filepath.Join(t.TempDir(), "rzm"))
+	decision := repoexec.DecisionFor([]string{"search", "hello"}, repo, filepath.Join(t.TempDir(), "rzm"))
 
 	require.NoError(t, decision.Err)
 	require.True(t, decision.Delegate)
 	require.False(t, decision.Bootstrap)
 	requireSameExecutablePath(t, dev, decision.Target)
 
-	versionDecision := repoDelegateDecisionFor([]string{"--version"}, repo, filepath.Join(t.TempDir(), "rzm"))
+	versionDecision := repoexec.DecisionFor([]string{"--version"}, repo, filepath.Join(t.TempDir(), "rzm"))
 	require.NoError(t, versionDecision.Err)
 	require.True(t, versionDecision.Delegate)
 	require.False(t, versionDecision.Bootstrap)
@@ -299,7 +299,7 @@ func TestRepoDelegateDecisionFor_PrefersRhizomeDevBuild(t *testing.T) {
 		{"update", "--pinned"},
 	} {
 		t.Run(args[0], func(t *testing.T) {
-			decision := repoDelegateDecisionFor(args, repo, filepath.Join(t.TempDir(), "rzm"))
+			decision := repoexec.DecisionFor(args, repo, filepath.Join(t.TempDir(), "rzm"))
 			require.NoError(t, decision.Err)
 			require.True(t, decision.Delegate)
 			requireSameExecutablePath(t, dev, decision.Target)
@@ -314,11 +314,11 @@ func TestRepoDelegateDecisionFor_ConfiguredDevBinaryDirDoesNotNeedVersionPin(t *
 	require.NoError(t, repoconfig.SaveLocalConfig(repo, repoconfig.LocalConfig{
 		Rhizome: repoconfig.LocalRhizomeConfig{DevBinaryDir: "bin"},
 	}))
-	dev := filepath.Join(repo, "bin", runtime.GOOS, repoExecutableName())
+	dev := filepath.Join(repo, "bin", runtime.GOOS, repoexec.ExecutableName())
 	require.NoError(t, os.MkdirAll(filepath.Dir(dev), 0o755))
 	require.NoError(t, os.WriteFile(dev, []byte("#!/bin/sh\n"), 0o755))
 
-	decision := repoDelegateDecisionFor([]string{"search", "hello"}, repo, filepath.Join(t.TempDir(), "rzm"))
+	decision := repoexec.DecisionFor([]string{"search", "hello"}, repo, filepath.Join(t.TempDir(), "rzm"))
 
 	require.NoError(t, decision.Err)
 	require.True(t, decision.Delegate)
@@ -334,7 +334,7 @@ func TestRepoDelegateDecisionFor_ConfiguredDevBinaryDirMissingFails(t *testing.T
 		Rhizome: repoconfig.LocalRhizomeConfig{DevBinaryDir: "bin"},
 	}))
 
-	decision := repoDelegateDecisionFor([]string{"search", "hello"}, repo, filepath.Join(t.TempDir(), "rzm"))
+	decision := repoexec.DecisionFor([]string{"search", "hello"}, repo, filepath.Join(t.TempDir(), "rzm"))
 
 	require.Error(t, decision.Err)
 	require.Contains(t, decision.Err.Error(), "configured rhizome.devBinaryDir target missing")
@@ -349,11 +349,11 @@ func TestRepoDelegateDecisionFor_ConfiguredDevBinaryDirSkipsWhenAlreadyTarget(t 
 	require.NoError(t, repoconfig.SaveLocalConfig(repo, repoconfig.LocalConfig{
 		Rhizome: repoconfig.LocalRhizomeConfig{DevBinaryDir: "bin"},
 	}))
-	dev := filepath.Join(repo, "bin", runtime.GOOS, repoExecutableName())
+	dev := filepath.Join(repo, "bin", runtime.GOOS, repoexec.ExecutableName())
 	require.NoError(t, os.MkdirAll(filepath.Dir(dev), 0o755))
 	require.NoError(t, os.WriteFile(dev, []byte("#!/bin/sh\n"), 0o755))
 
-	decision := repoDelegateDecisionFor([]string{"search", "hello"}, repo, dev)
+	decision := repoexec.DecisionFor([]string{"search", "hello"}, repo, dev)
 
 	require.NoError(t, decision.Err)
 	require.False(t, decision.Delegate)
@@ -368,11 +368,11 @@ func TestRepoDelegateDecisionFor_DelegatesNewWorktreeInRhizomeSourceToDevBuild(t
 	require.NoError(t, repoconfig.SaveLocalConfig(repo, repoconfig.LocalConfig{
 		Rhizome: repoconfig.LocalRhizomeConfig{Version: "v1.2.3"},
 	}))
-	dev := filepath.Join(repo, "bin", runtime.GOOS, repoExecutableName())
+	dev := filepath.Join(repo, "bin", runtime.GOOS, repoexec.ExecutableName())
 	require.NoError(t, os.MkdirAll(filepath.Dir(dev), 0o755))
 	require.NoError(t, os.WriteFile(dev, []byte("#!/bin/sh\n"), 0o755))
 
-	decision := repoDelegateDecisionFor([]string{"new-worktree", "/source/repo"}, repo, filepath.Join(t.TempDir(), "rzm"))
+	decision := repoexec.DecisionFor([]string{"new-worktree", "/source/repo"}, repo, filepath.Join(t.TempDir(), "rzm"))
 
 	require.NoError(t, decision.Err)
 	require.True(t, decision.Delegate)
@@ -389,7 +389,7 @@ func TestRepoDelegateDecisionFor_SkipsNewWorktreeInRhizomeSourceWithoutDevBuild(
 		Rhizome: repoconfig.LocalRhizomeConfig{Version: "v1.2.3"},
 	}))
 
-	decision := repoDelegateDecisionFor([]string{"new-worktree", "/source/repo"}, repo, filepath.Join(t.TempDir(), "rzm"))
+	decision := repoexec.DecisionFor([]string{"new-worktree", "/source/repo"}, repo, filepath.Join(t.TempDir(), "rzm"))
 
 	require.NoError(t, decision.Err)
 	require.False(t, decision.Delegate)
@@ -406,13 +406,13 @@ func TestRepoDelegateDecisionFor_BootstrapsNewWorktreeInPinnedRepo(t *testing.T)
 		},
 	}))
 
-	decision := repoDelegateDecisionFor([]string{"new-worktree", "/source/repo"}, repo, filepath.Join(t.TempDir(), "rzm"))
+	decision := repoexec.DecisionFor([]string{"new-worktree", "/source/repo"}, repo, filepath.Join(t.TempDir(), "rzm"))
 
 	require.NoError(t, decision.Err)
 	require.False(t, decision.Delegate)
 	require.True(t, decision.Bootstrap)
 	require.Equal(t, "v1.2.3", decision.PinnedVersion)
-	require.Equal(t, bootstrapReasonMissing, decision.Reason)
+	require.Equal(t, repoexec.BootstrapReasonMissing, decision.Reason)
 }
 
 func TestRepoDelegateDecisionFor_SkipsDelegationForGoRunSourceInvocation(t *testing.T) {
@@ -423,18 +423,18 @@ func TestRepoDelegateDecisionFor_SkipsDelegationForGoRunSourceInvocation(t *test
 	require.NoError(t, repoconfig.SaveLocalConfig(repo, repoconfig.LocalConfig{
 		Rhizome: repoconfig.LocalRhizomeConfig{Version: "v1.2.3"},
 	}))
-	dev := filepath.Join(repo, "bin", runtime.GOOS, repoExecutableName())
+	dev := filepath.Join(repo, "bin", runtime.GOOS, repoexec.ExecutableName())
 	require.NoError(t, os.MkdirAll(filepath.Dir(dev), 0o755))
 	require.NoError(t, os.WriteFile(dev, []byte("#!/bin/sh\n"), 0o755))
-	goRunExe := filepath.Join(t.TempDir(), "go-build1234", "b001", "exe", repoExecutableName())
+	goRunExe := filepath.Join(t.TempDir(), "go-build1234", "b001", "exe", repoexec.ExecutableName())
 
-	decision := repoDelegateDecisionFor([]string{"agent", "validate"}, repo, goRunExe)
+	decision := repoexec.DecisionFor([]string{"agent", "validate"}, repo, goRunExe)
 
 	require.NoError(t, decision.Err)
 	require.False(t, decision.Delegate)
 
 	customCacheExe := filepath.Join(t.TempDir(), "rhizome-go-cache", "go-build", "12", "1234-a")
-	decision = repoDelegateDecisionFor([]string{"agent", "validate"}, repo, customCacheExe)
+	decision = repoexec.DecisionFor([]string{"agent", "validate"}, repo, customCacheExe)
 	require.NoError(t, decision.Err)
 	require.False(t, decision.Delegate)
 }
@@ -500,7 +500,7 @@ func TestRepoDelegateDecisionFor_UsesPinnedWhenRhizomeDevBuildMissing(t *testing
 	pinned := writeRepoBinary(t, repo)
 	writeVersionMarkerFile(t, pinned, "v1.2.3")
 
-	decision := repoDelegateDecisionFor([]string{"search", "hello"}, repo, filepath.Join(t.TempDir(), "rzm"))
+	decision := repoexec.DecisionFor([]string{"search", "hello"}, repo, filepath.Join(t.TempDir(), "rzm"))
 
 	require.NoError(t, decision.Err)
 	require.True(t, decision.Delegate)
@@ -517,11 +517,11 @@ func TestRepoDelegateDecisionFor_SkipsWhenAlreadyRepoBinary(t *testing.T) {
 			Version: "v1.2.3",
 		},
 	}))
-	target := filepath.Join(repo, ".rhizome", "bin", repoPlatformDir(), repoExecutableName())
+	target := filepath.Join(repo, ".rhizome", "bin", repoexec.PlatformDir(), repoexec.ExecutableName())
 	require.NoError(t, os.MkdirAll(filepath.Dir(target), 0o755))
 	require.NoError(t, os.WriteFile(target, []byte("#!/bin/sh\n"), 0o755))
 
-	decision := repoDelegateDecisionFor([]string{"search", "hello"}, repo, target)
+	decision := repoexec.DecisionFor([]string{"search", "hello"}, repo, target)
 
 	require.NoError(t, decision.Err)
 	require.False(t, decision.Delegate)
@@ -559,7 +559,7 @@ func TestRepoDelegateDecisionFor_OnlyUpdateStaysOnGlobalControlPlane(t *testing.
 		{name: "future command", args: []string{"command-added-by-the-pin"}, delegate: true},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			decision := repoDelegateDecisionFor(tc.args, repo, filepath.Join(t.TempDir(), "rzm"))
+			decision := repoexec.DecisionFor(tc.args, repo, filepath.Join(t.TempDir(), "rzm"))
 			require.NoError(t, decision.Err)
 			require.Equal(t, tc.delegate, decision.Delegate)
 			require.False(t, decision.Bootstrap)
@@ -584,7 +584,7 @@ func TestRepoDelegateDecisionFor_ExplicitExternalMigrationStaysOnCurrentExecutab
 		{"init", "--binary-manager", "external"},
 		{"init", "--binary-manager=external", "--workflow", "none"},
 	} {
-		decision := repoDelegateDecisionFor(args, repo, filepath.Join(t.TempDir(), "global-rzm"))
+		decision := repoexec.DecisionFor(args, repo, filepath.Join(t.TempDir(), "global-rzm"))
 		require.NoError(t, decision.Err)
 		require.False(t, decision.Delegate, args)
 		require.False(t, decision.Bootstrap, args)
@@ -672,7 +672,7 @@ func TestRepoDelegateDecisionFor_InitRunsPinnedChild(t *testing.T) {
 		Rhizome: repoconfig.LocalRhizomeConfig{Version: "v1.2.3"},
 	}))
 	sentinel := filepath.Join(t.TempDir(), "pinned-init-ran")
-	target := filepath.Join(repo, ".rhizome", "bin", repoPlatformDir(), repoExecutableName())
+	target := filepath.Join(repo, ".rhizome", "bin", repoexec.PlatformDir(), repoexec.ExecutableName())
 	require.NoError(t, os.MkdirAll(filepath.Dir(target), 0o755))
 	script := "#!/bin/sh\n" +
 		"test \"$RZM_REPO_DELEGATED\" = \"1\" || exit 9\n" +
@@ -682,7 +682,7 @@ func TestRepoDelegateDecisionFor_InitRunsPinnedChild(t *testing.T) {
 	require.NoError(t, os.WriteFile(target, []byte(script), 0o755))
 	writeVersionMarkerFile(t, target, "v1.2.3")
 
-	decision := repoDelegateDecisionFor([]string{"init"}, repo, filepath.Join(t.TempDir(), "global-rzm"))
+	decision := repoexec.DecisionFor([]string{"init"}, repo, filepath.Join(t.TempDir(), "global-rzm"))
 
 	require.NoError(t, decision.Err)
 	require.True(t, decision.Delegate)
@@ -702,7 +702,7 @@ func TestRepoDelegateDecisionFor_BootstrapsWhenRepoBinaryMissing(t *testing.T) {
 		},
 	}))
 
-	decision := repoDelegateDecisionFor([]string{"search", "hello"}, repo, filepath.Join(t.TempDir(), "rzm"))
+	decision := repoexec.DecisionFor([]string{"search", "hello"}, repo, filepath.Join(t.TempDir(), "rzm"))
 
 	require.NoError(t, decision.Err)
 	require.False(t, decision.Delegate)
@@ -713,7 +713,7 @@ func TestRepoDelegateDecisionFor_BootstrapsWhenRepoBinaryMissing(t *testing.T) {
 	// /var -> /private/var) before comparing paths.
 	resolvedRepo, err := filepath.EvalSymlinks(repo)
 	require.NoError(t, err)
-	target := filepath.Join(resolvedRepo, ".rhizome", "bin", repoPlatformDir(), repoExecutableName())
+	target := filepath.Join(resolvedRepo, ".rhizome", "bin", repoexec.PlatformDir(), repoexec.ExecutableName())
 	require.Equal(t, target, decision.Target)
 }
 
@@ -744,7 +744,7 @@ func TestRepoDelegateDecisionFor_VersionMarkerDecisions(t *testing.T) {
 			target := writeRepoBinary(t, repo)
 			writeVersionMarkerFile(t, target, tc.marker)
 
-			decision := repoDelegateDecisionFor([]string{"search", "hello"}, repo, filepath.Join(t.TempDir(), "rzm"))
+			decision := repoexec.DecisionFor([]string{"search", "hello"}, repo, filepath.Join(t.TempDir(), "rzm"))
 
 			require.NoError(t, decision.Err)
 			if tc.bootstrap {
@@ -814,11 +814,11 @@ exit 3
 			require.NoError(t, repoconfig.SaveLocalConfig(repo, repoconfig.LocalConfig{
 				Rhizome: repoconfig.LocalRhizomeConfig{Version: "v1.2.3"},
 			}))
-			target := filepath.Join(repo, ".rhizome", "bin", repoPlatformDir(), repoExecutableName())
+			target := filepath.Join(repo, ".rhizome", "bin", repoexec.PlatformDir(), repoexec.ExecutableName())
 			require.NoError(t, os.MkdirAll(filepath.Dir(target), 0o755))
 			require.NoError(t, os.WriteFile(target, []byte(tc.script), 0o755))
 
-			decision := repoDelegateDecisionFor([]string{"search", "hello"}, repo, filepath.Join(t.TempDir(), "rzm"))
+			decision := repoexec.DecisionFor([]string{"search", "hello"}, repo, filepath.Join(t.TempDir(), "rzm"))
 
 			require.NoError(t, decision.Err)
 			if tc.bootstrap {
@@ -852,7 +852,7 @@ func TestRepoDelegateDecisionFor_SkipsWithoutRepoVersion(t *testing.T) {
 		Rhizome: repoconfig.LocalRhizomeConfig{},
 	}))
 
-	decision := repoDelegateDecisionFor([]string{"search", "hello"}, repo, filepath.Join(t.TempDir(), "rzm"))
+	decision := repoexec.DecisionFor([]string{"search", "hello"}, repo, filepath.Join(t.TempDir(), "rzm"))
 
 	require.NoError(t, decision.Err)
 	require.False(t, decision.Delegate)
@@ -925,7 +925,7 @@ exit 23
 
 func writeRepoBinary(t *testing.T, repo string) string {
 	t.Helper()
-	target := filepath.Join(repo, ".rhizome", "bin", repoPlatformDir(), repoExecutableName())
+	target := filepath.Join(repo, ".rhizome", "bin", repoexec.PlatformDir(), repoexec.ExecutableName())
 	require.NoError(t, os.MkdirAll(filepath.Dir(target), 0o755))
 	require.NoError(t, os.WriteFile(target, []byte("#!/bin/sh\n"), 0o755))
 	return target
@@ -942,7 +942,7 @@ func requireSameExecutablePath(t *testing.T, expected, actual string) {
 	require.NoError(t, err)
 	actualAbs, err := filepath.Abs(actual)
 	require.NoError(t, err)
-	require.True(t, sameExecutablePath(expectedAbs, actualAbs), "expected %q and actual %q to resolve to the same executable", expectedAbs, actualAbs)
+	require.True(t, repoexec.SameExecutablePath(expectedAbs, actualAbs), "expected %q and actual %q to resolve to the same executable", expectedAbs, actualAbs)
 }
 
 func TestRepoDelegateDecisionForTrust_HandsAnUntrustedSourceCheckoutToTheDevApp(t *testing.T) {
@@ -970,7 +970,7 @@ func TestRepoDelegateDecisionForTrust_HandsAnUntrustedSourceCheckoutToTheDevApp(
 	require.False(t, repoDelegateDecisionForTrust([]string{"search", "x"}, repo, devApp, store, noPrompt).Delegate)
 
 	// A build that appears later is the checkout's own code and needs trust again.
-	build := filepath.Join(repo, "bin", runtime.GOOS, repoExecutableName())
+	build := filepath.Join(repo, "bin", runtime.GOOS, repoexec.ExecutableName())
 	require.NoError(t, os.MkdirAll(filepath.Dir(build), 0o755))
 	require.NoError(t, os.WriteFile(build, []byte("#!/bin/sh\n"), 0o755))
 	decision = repoDelegateDecisionForTrust([]string{"search", "x"}, repo, release, store, nil)

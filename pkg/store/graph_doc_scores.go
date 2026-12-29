@@ -4,7 +4,6 @@ import (
 	"context"
 	"database/sql"
 	"fmt"
-	"sort"
 	"strings"
 
 	"github.com/atomicobject/rhizome/pkg/indexingperf"
@@ -195,14 +194,6 @@ func (s *Store) GraphDocNoteScoresByCommunities(ctx context.Context, communityID
 		if _, ok := out[id]; !ok {
 			out[id] = []GraphDocScore{}
 		}
-	}
-	for _, scores := range out {
-		sort.Slice(scores, func(i, j int) bool {
-			if scores[i].Authority != scores[j].Authority {
-				return scores[i].Authority > scores[j].Authority
-			}
-			return scores[i].DocPath < scores[j].DocPath
-		})
 	}
 	return out, nil
 }

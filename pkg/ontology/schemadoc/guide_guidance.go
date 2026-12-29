@@ -97,19 +97,7 @@ func fieldToolingNotes(field *ontoschema.Field) []string {
 }
 
 func normalizeAnnotationPayload(name string, values map[string]any) map[string]any {
-	if len(values) == 0 {
-		return values
-	}
-	cloned := make(map[string]any, len(values))
-	for key, value := range values {
-		cloned[key] = value
-	}
-	if name == "contains" && cloned["display"] == string(ontoschema.SectionDisplayPane) {
-		delete(cloned, "display")
-	}
-	if name == "contains" && cloned["shape"] == string(ontoschema.EmbeddedSourceShapeSection) {
-		delete(cloned, "shape")
-	}
+	cloned := normalizeReferenceAnnotationPayload(name, values)
 	// @link directive defaults are noise: keep the payload focused on
 	// non-default overrides so authors don't see contradictory tooling hints
 	// (e.g. `sourceKind:"FRONTMATTER"` on a field the compiler routes to

@@ -81,7 +81,6 @@ func TestRunUnifiedPostIndexCompactsBloatedVecTables(t *testing.T) {
 		progress,
 		store,
 		writer,
-		nil,
 		codeanchor.Config{IndexPath: dbPath},
 		embeddings.Config{},
 		embeddings.Config{},

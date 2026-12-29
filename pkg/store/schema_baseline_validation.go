@@ -5,10 +5,7 @@ import (
 )
 
 func intelBaselineStep52(ctx context.Context, db execer) error { // v52 -> v53
-	if err := ensureValidationAndRationaleSchema(ctx, db); err != nil {
-		return err
-	}
-	return nil
+	return ensureValidationAndRationaleSchema(ctx, db)
 }
 
 func intelBaselineStep53(ctx context.Context, db execer) error { // v53 -> v54

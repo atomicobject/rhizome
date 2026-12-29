@@ -53,16 +53,7 @@ func execValuesBatch(ctx context.Context, tx *sql.Tx, prefix string, values [][]
 	if len(values) == 0 {
 		return nil
 	}
-	rowsPerBatch := sqliteValuesBatchMaxParams / valuesPerRow
-	if rowsPerBatch < 1 {
-		rowsPerBatch = 1
-	}
-	for start := 0; start < len(values); start += rowsPerBatch {
-		end := start + rowsPerBatch
-		if end > len(values) {
-			end = len(values)
-		}
-		batch := values[start:end]
+	for batch := range slices.Chunk(values, max(1, sqliteValuesBatchMaxParams/valuesPerRow)) {
 		args := make([]any, 0, len(batch)*valuesPerRow)
 		var sql strings.Builder
 		sql.WriteString(prefix)

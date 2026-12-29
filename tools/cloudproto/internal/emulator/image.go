@@ -28,7 +28,6 @@ type archSpec struct {
 	goArch         string
 	dockerPlatform string
 	rpmArch        string
-	rpmSHA256      string
 }
 
 var supportedArchSpecs = map[string]archSpec{
@@ -36,13 +35,11 @@ var supportedArchSpecs = map[string]archSpec{
 		goArch:         "arm64",
 		dockerPlatform: "linux/arm64",
 		rpmArch:        "aarch64",
-		rpmSHA256:      "64c86536218b544bde87b43067d8071de82a3593d1c91b8c3bb475dae5f95052",
 	},
 	"amd64": {
 		goArch:         "amd64",
 		dockerPlatform: "linux/amd64",
 		rpmArch:        "x86_64",
-		rpmSHA256:      "6ccd4dc3cd312607caa897bd9640079ceb10875f3bacada39587b0a541dabb3f",
 	},
 }
 
@@ -142,8 +139,6 @@ func pickLoopbackPort() (uint16, error) {
 
 func randomHex(nBytes int) (string, error) {
 	b := make([]byte, nBytes)
-	if _, err := rand.Read(b); err != nil {
-		return "", err
-	}
+	rand.Read(b)
 	return hex.EncodeToString(b), nil
 }

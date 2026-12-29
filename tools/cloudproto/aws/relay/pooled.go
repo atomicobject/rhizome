@@ -2,11 +2,9 @@ package main
 
 import (
 	"context"
-	"crypto/tls"
 	"encoding/hex"
 	"errors"
 	"fmt"
-	"net"
 	"net/http"
 	"os"
 	"strings"
@@ -32,12 +30,10 @@ var (
 )
 
 type pooledRelayConfig struct {
-	idleTimeout      time.Duration
-	maxLifetime      time.Duration
-	maxFrames        uint64
-	maxInFrameBytes  uint32
-	maxOutFrameBytes uint32
-	logf             func(string, ...any)
+	idleTimeout time.Duration
+	maxLifetime time.Duration
+	maxFrames   uint64
+	logf        func(string, ...any)
 }
 
 func (c pooledRelayConfig) withDefaults() pooledRelayConfig {
@@ -49,12 +45,6 @@ func (c pooledRelayConfig) withDefaults() pooledRelayConfig {
 	}
 	if c.maxFrames == 0 {
 		c.maxFrames = 10000
-	}
-	if c.maxInFrameBytes == 0 {
-		c.maxInFrameBytes = maxPooledSnapshotBytes
-	}
-	if c.maxOutFrameBytes == 0 {
-		c.maxOutFrameBytes = maxPooledControlBytes
 	}
 	if c.logf == nil {
 		c.logf = func(string, ...any) {}
@@ -124,9 +114,6 @@ func (s *localObjectStore) Open(ctx context.Context, digest [32]byte, expectedSi
 		return objectStream{}, errors.New("referenced object size out of bounds")
 	}
 	name := hex.EncodeToString(digest[:])
-	if !isLowerHex(name, nonceHexLen) {
-		return objectStream{}, errors.New("invalid object digest")
-	}
 	f, err := s.root.Open(name)
 	if err != nil {
 		return objectStream{}, errors.New("referenced local object unavailable")
@@ -152,9 +139,6 @@ func (s *localObjectStore) Open(ctx context.Context, digest [32]byte, expectedSi
 }
 
 func (s *localObjectStore) Close() error {
-	if s == nil || s.root == nil {
-		return nil
-	}
 	return s.root.Close()
 }
 
@@ -171,10 +155,8 @@ type pooledS3StoreConfig struct {
 type pooledS3ObjectStore struct {
 	client       *s3.Client
 	transport    *http.Transport
-	policy       *pooledObjectPolicyTransport
 	bucket       bucketName
 	objectPrefix string
-	callTimeout  time.Duration
 }
 
 func newPooledS3ObjectStore(cfg pooledS3StoreConfig) (*pooledS3ObjectStore, error) {
@@ -192,34 +174,7 @@ func newPooledS3ObjectStore(cfg pooledS3StoreConfig) (*pooledS3ObjectStore, erro
 		cfg.callTimeout = 30 * time.Second
 	}
 
-	dialer := &net.Dialer{
-		Timeout:   10 * time.Second,
-		KeepAlive: 30 * time.Second,
-	}
-	tr := &http.Transport{
-		Proxy: nil,
-		TLSClientConfig: &tls.Config{
-			MinVersion: tls.VersionTLS12,
-		},
-		MaxIdleConns:          8,
-		MaxIdleConnsPerHost:   8,
-		IdleConnTimeout:       60 * time.Second,
-		TLSHandshakeTimeout:   10 * time.Second,
-		ResponseHeaderTimeout: cfg.callTimeout,
-		ExpectContinueTimeout: 1 * time.Second,
-	}
-	if cfg.loopback != nil {
-		pinnedHostPort := cfg.loopback.hostPort
-		tr.DialContext = func(ctx context.Context, network, addr string) (net.Conn, error) {
-			if (network != "tcp" && network != "tcp4" && network != "tcp6") || addr != pinnedHostPort {
-				return nil, fmt.Errorf("%w: dial target mismatch", errPolicyViolation)
-			}
-			return dialer.DialContext(ctx, network, pinnedHostPort)
-		}
-	} else {
-		tr.DialContext = dialer.DialContext
-	}
-
+	tr := newS3Transport(cfg.loopback, cfg.callTimeout)
 	policy := &pooledObjectPolicyTransport{
 		base:         tr,
 		bucket:       cfg.bucket,
@@ -228,37 +183,13 @@ func newPooledS3ObjectStore(cfg pooledS3StoreConfig) (*pooledS3ObjectStore, erro
 		loopback:     cfg.loopback,
 		maxRequests:  cfg.maxTotalRequests,
 	}
-	httpClient := &http.Client{
-		Transport: policy,
-		CheckRedirect: func(*http.Request, []*http.Request) error {
-			return fmt.Errorf("%w: HTTP redirects are disabled", errPolicyViolation)
-		},
-	}
-
-	awsCfg := aws.Config{
-		Region:      string(cfg.region),
-		Credentials: cfg.creds,
-		HTTPClient:  httpClient,
-		Retryer: func() aws.Retryer {
-			return aws.NopRetryer{}
-		},
-	}
-	client := s3.NewFromConfig(awsCfg, func(o *s3.Options) {
-		o.RequestChecksumCalculation = aws.RequestChecksumCalculationWhenRequired
-		o.ResponseChecksumValidation = aws.ResponseChecksumValidationWhenRequired
-		if cfg.loopback != nil {
-			o.BaseEndpoint = aws.String(cfg.loopback.raw)
-			o.UsePathStyle = true
-		}
-	})
+	client := newS3Client(cfg.region, cfg.creds, cfg.loopback, policy)
 
 	return &pooledS3ObjectStore{
 		client:       client,
 		transport:    tr,
-		policy:       policy,
 		bucket:       cfg.bucket,
 		objectPrefix: prefix,
-		callTimeout:  cfg.callTimeout,
 	}, nil
 }
 
@@ -293,9 +224,7 @@ func (s *pooledS3ObjectStore) Open(ctx context.Context, digest [32]byte, expecte
 }
 
 func (s *pooledS3ObjectStore) Close() error {
-	if s != nil && s.transport != nil {
-		s.transport.CloseIdleConnections()
-	}
+	s.transport.CloseIdleConnections()
 	return nil
 }
 

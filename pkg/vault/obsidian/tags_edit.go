@@ -27,7 +27,9 @@ func RemoveTags(content string, tagsToDelete []string) (string, bool) {
 	result, frontmatterChanged := removeFrontmatterTags(content, normalizedDelete)
 
 	// Process inline hashtags
-	result, hashtagsChanged := removeInlineHashtags(result, normalizedDelete)
+	result, hashtagsChanged := editInlineHashtags(result, func(line string) (string, bool) {
+		return removeHashtagsFromLine(line, normalizedDelete)
+	})
 
 	return result, frontmatterChanged || hashtagsChanged
 }
@@ -49,7 +51,9 @@ func ReplaceTags(content string, fromTags []string, toTag string) (string, bool)
 	result, frontmatterChanged := replaceFrontmatterTags(content, normalizedFrom, normalizedTo)
 
 	// Process inline hashtags
-	result, hashtagsChanged := replaceInlineHashtags(result, normalizedFrom, normalizedTo)
+	result, hashtagsChanged := editInlineHashtags(result, func(line string) (string, bool) {
+		return replaceHashtagsInLine(line, normalizedFrom, normalizedTo)
+	})
 
 	return result, frontmatterChanged || hashtagsChanged
 }
@@ -79,27 +83,21 @@ func AddTags(content string, tagsToAdd []string) (string, bool) {
 	return result, changed
 }
 
-// removeFrontmatterTags removes tags from YAML frontmatter
-func removeFrontmatterTags(content string, tagsToDelete []string) (string, bool) {
+func loadFrontmatterTags(content string) (map[string]interface{}, []string) {
 	frontmatterYAML, _, ok := markdownsyntax.Frontmatter(content)
 	if !ok {
-		return content, false // No frontmatter found
+		return nil, nil
 	}
-
 	var frontmatter map[string]interface{}
-	err := yaml.Unmarshal([]byte(frontmatterYAML), &frontmatter)
-	if err != nil {
-		return content, false
+	if err := yaml.Unmarshal([]byte(frontmatterYAML), &frontmatter); err != nil {
+		return nil, nil
 	}
+	return frontmatter, markdownsyntax.NormalizeTags(frontmatter["tags"])
+}
 
-	// Check if tags field exists
-	tagsField, exists := frontmatter["tags"]
-	if !exists {
-		return content, false
-	}
-
-	// Normalize existing tags
-	existingTags := markdownsyntax.NormalizeTags(tagsField)
+// removeFrontmatterTags removes tags from YAML frontmatter
+func removeFrontmatterTags(content string, tagsToDelete []string) (string, bool) {
+	frontmatter, existingTags := loadFrontmatterTags(content)
 	if len(existingTags) == 0 {
 		return content, false
 	}
@@ -138,25 +136,7 @@ func removeFrontmatterTags(content string, tagsToDelete []string) (string, bool)
 
 // replaceFrontmatterTags replaces tags in YAML frontmatter
 func replaceFrontmatterTags(content string, fromTags []string, toTag string) (string, bool) {
-	frontmatterYAML, _, ok := markdownsyntax.Frontmatter(content)
-	if !ok {
-		return content, false // No frontmatter found
-	}
-
-	var frontmatter map[string]interface{}
-	err := yaml.Unmarshal([]byte(frontmatterYAML), &frontmatter)
-	if err != nil {
-		return content, false
-	}
-
-	// Check if tags field exists
-	tagsField, exists := frontmatter["tags"]
-	if !exists {
-		return content, false
-	}
-
-	// Normalize existing tags
-	existingTags := markdownsyntax.NormalizeTags(tagsField)
+	frontmatter, existingTags := loadFrontmatterTags(content)
 	if len(existingTags) == 0 {
 		return content, false
 	}
@@ -224,8 +204,7 @@ func addFrontmatterTags(content string, tagsToAdd []string) (string, bool) {
 		// Parse existing frontmatter
 		err = yaml.Unmarshal([]byte(frontmatterYAML), &frontmatter)
 		if err != nil {
-			// If we can't parse existing frontmatter, create new
-			frontmatter = make(map[string]interface{})
+			return content, false
 		}
 	}
 
@@ -278,8 +257,8 @@ func addFrontmatterTags(content string, tagsToAdd []string) (string, bool) {
 	return rebuildContentWithFrontmatter(content, frontmatter)
 }
 
-// removeInlineHashtags removes hashtags from content (excluding code blocks)
-func removeInlineHashtags(content string, tagsToDelete []string) (string, bool) {
+// editInlineHashtags skips fenced code blocks and protects inline code spans.
+func editInlineHashtags(content string, edit func(string) (string, bool)) (string, bool) {
 	lines := strings.Split(content, "\n")
 	var fence string
 	changed := false
@@ -297,40 +276,7 @@ func removeInlineHashtags(content string, tagsToDelete []string) (string, bool) 
 		}
 
 		// Process hashtags in this line
-		newLine, lineChanged := processLineSkippingInlineCode(line, func(segment string) (string, bool) {
-			return removeHashtagsFromLine(segment, tagsToDelete)
-		})
-		if lineChanged {
-			lines[i] = newLine
-			changed = true
-		}
-	}
-
-	return strings.Join(lines, "\n"), changed
-}
-
-// replaceInlineHashtags replaces hashtags in content (excluding code blocks)
-func replaceInlineHashtags(content string, fromTags []string, toTag string) (string, bool) {
-	lines := strings.Split(content, "\n")
-	var fence string
-	changed := false
-
-	for i, line := range lines {
-		// Track fenced code blocks; closers must match the opener's character and length.
-		if next, ok := markdownsyntax.FenceDelimiter(line, fence); ok {
-			fence = next
-			continue
-		}
-
-		// Skip lines in code blocks
-		if fence != "" {
-			continue
-		}
-
-		// Process hashtags in this line
-		newLine, lineChanged := processLineSkippingInlineCode(line, func(segment string) (string, bool) {
-			return replaceHashtagsInLine(segment, fromTags, toTag)
-		})
+		newLine, lineChanged := processLineSkippingInlineCode(line, edit)
 		if lineChanged {
 			lines[i] = newLine
 			changed = true

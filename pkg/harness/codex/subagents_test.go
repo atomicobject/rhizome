@@ -51,18 +51,18 @@ func TestCapturedCodexChildApprovalAndCompletion(t *testing.T) {
 		}
 		script.Push(string(frame.Recv))
 	}
-	root := awaitEvent(t, session.Events(), harness.EventTurnStarted)
-	start := awaitEvent(t, session.Events(), harness.EventSubagent)
-	child := awaitEvent(t, session.Events(), harness.EventTurnStarted)
+	root := harnesstest.AwaitEvent(t, session.Events(), harness.EventTurnStarted)
+	start := harnesstest.AwaitEvent(t, session.Events(), harness.EventSubagent)
+	child := harnesstest.AwaitEvent(t, session.Events(), harness.EventTurnStarted)
 	require.Equal(t, harness.PhaseStarted, start.Phase)
 	require.Equal(t, "/root/probe", start.Name)
 	require.Equal(t, root.TurnID, start.TurnID)
 	require.Equal(t, start.ItemID, child.ParentItemID)
 	require.NotEqual(t, root.TurnID, child.TurnID)
 
-	text := awaitEvent(t, session.Events(), harness.EventAssistantTextDelta)
+	text := harnesstest.AwaitEvent(t, session.Events(), harness.EventAssistantTextDelta)
 	require.Equal(t, start.ItemID, text.ParentItemID)
-	request := awaitEvent(t, session.Events(), harness.EventApprovalRequested)
+	request := harnesstest.AwaitEvent(t, session.Events(), harness.EventApprovalRequested)
 	require.Equal(t, start.ItemID, request.ParentItemID)
 	require.Equal(t, child.TurnID, request.TurnID)
 	require.Contains(t, request.Command, "touch approval-probe.txt")
@@ -78,7 +78,7 @@ func TestCapturedCodexChildApprovalAndCompletion(t *testing.T) {
 			afterResponse = true
 		}
 	}
-	finished := awaitEvent(t, session.Events(), harness.EventSubagent)
+	finished := harnesstest.AwaitEvent(t, session.Events(), harness.EventSubagent)
 	require.Equal(t, harness.PhaseCompleted, finished.Phase)
 	require.Equal(t, start.ItemID, finished.ItemID)
 	require.Contains(t, finished.Text, "rejected by user")
@@ -95,7 +95,7 @@ func TestCodexCollabReceiverTurnsAreIndependent(t *testing.T) {
 	frames := harnesstest.ReadCapture(t, "testdata/child-approval-0.172.0.golden.jsonl")
 	session, script, done := startCapturedCodexTurn(t, frames[0])
 	script.Push(string(frames[0].Recv))
-	root := awaitEvent(t, session.Events(), harness.EventTurnStarted)
+	root := harnesstest.AwaitEvent(t, session.Events(), harness.EventTurnStarted)
 	item := threadItem{ID: "spawn", Type: "collabAgentToolCall", Tool: "spawnAgent", ReceiverThreadIDs: []string{"child-a", "child-b"}}
 	collab, err := json.Marshal(map[string]any{
 		"method": "item/completed",
@@ -104,7 +104,7 @@ func TestCodexCollabReceiverTurnsAreIndependent(t *testing.T) {
 	require.NoError(t, err)
 	script.Push(string(collab))
 	for _, id := range item.ReceiverThreadIDs {
-		start := awaitEvent(t, session.Events(), harness.EventSubagent)
+		start := harnesstest.AwaitEvent(t, session.Events(), harness.EventSubagent)
 		require.Equal(t, id, start.ItemID)
 		require.Equal(t, root.TurnID, start.TurnID)
 	}
@@ -114,7 +114,7 @@ func TestCodexCollabReceiverTurnsAreIndependent(t *testing.T) {
 	script.Push(`{"id":60,"method":"item/commandExecution/requestApproval","params":{"threadId":"child-b","turnId":"turn-a","itemId":"stale","command":"pwd"}}`)
 	script.Push(`{"id":61,"method":"item/commandExecution/requestApproval","params":{"threadId":"child-b","turnId":"turn-b","itemId":"active","command":"pwd"}}`)
 
-	approval := awaitEvent(t, session.Events(), harness.EventApprovalRequested)
+	approval := harnesstest.AwaitEvent(t, session.Events(), harness.EventApprovalRequested)
 	require.Equal(t, "61", approval.RequestID)
 	require.Equal(t, "child-b", approval.ParentItemID)
 	require.Equal(t, "turn-b", approval.TurnID)

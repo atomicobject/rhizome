@@ -146,11 +146,9 @@ func outputTagsTable(tagSummaries []actions.TagSummary) error {
 		return nil
 	}
 
-	// Print header
 	fmt.Printf("%-30s %6s %6s\n", "Tag", "Indiv", "Total")
 	fmt.Printf("%-30s %6s %6s\n", "---", "-----", "-----")
 
-	// Print each tag
 	for _, tag := range tagSummaries {
 		fmt.Printf("%-30s %6d %6d\n", tag.Name, tag.IndividualCount, tag.AggregateCount)
 	}
@@ -164,11 +162,9 @@ func outputTagsMarkdown(tagSummaries []actions.TagSummary) error {
 		return nil
 	}
 
-	// Print markdown table header
 	fmt.Println("| Tag | Indiv | Total |")
 	fmt.Println("|-----|-------|-------|")
 
-	// Print each tag
 	for _, tag := range tagSummaries {
 		fmt.Printf("| %s | %d | %d |\n", tag.Name, tag.IndividualCount, tag.AggregateCount)
 	}
@@ -330,8 +326,4 @@ Examples:
 	cmd.AddCommand(deleteCmd)
 	cmd.AddCommand(renameCmd)
 	return cmd
-}
-
-func (commandOptions *noteInvocationOptions) registerTagsCommands(noteCmd *cobra.Command) {
-	noteCmd.AddCommand(commandOptions.newTagsCommand())
 }

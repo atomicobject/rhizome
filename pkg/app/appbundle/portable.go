@@ -223,16 +223,11 @@ func InstalledApps() ([]Info, error) {
 }
 
 func verifyImage(path, hash string) error {
-	file, err := os.Open(path)
+	actual, err := hashFile(path)
 	if err != nil {
 		return err
 	}
-	defer file.Close()
-	h := sha256.New()
-	if _, err := io.Copy(h, file); err != nil {
-		return err
-	}
-	if hex.EncodeToString(h.Sum(nil)) != hash {
+	if actual != hash {
 		return errors.New("the app-owned executable failed its content check; reinstall Rhizome")
 	}
 	return nil

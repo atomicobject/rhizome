@@ -1,4 +1,5 @@
 import { isJsonObject, isString, type JsonObject } from "../api/parse";
+import { clip } from "../lib/labels";
 import type {
   DesktopActivity,
   DesktopActivityItem,
@@ -262,12 +263,6 @@ function fitActivityItems(
   return { count: activity.count, items };
 }
 
-function shortenChars(text: string, limit: number): string {
-  const chars = Array.from(text);
-
-  return chars.length > limit ? `${chars.slice(0, Math.max(0, limit - 1)).join("")}…` : text;
-}
-
 function compactTaskItem(
   item: DesktopTaskItem,
   nameLimit: number,
@@ -279,9 +274,9 @@ function compactTaskItem(
     state: item.state,
   };
 
-  if (nameLimit > 0 && item.name !== undefined) compacted.name = shortenChars(item.name, nameLimit);
+  if (nameLimit > 0 && item.name !== undefined) compacted.name = clip(item.name, nameLimit);
 
-  if (textLimit > 0 && item.text) compacted.text = shortenChars(item.text, textLimit);
+  if (textLimit > 0 && item.text) compacted.text = clip(item.text, textLimit);
 
   return compacted;
 }

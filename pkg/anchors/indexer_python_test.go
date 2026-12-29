@@ -602,7 +602,7 @@ func TestResolveRelativeModuleForInitPy(t *testing.T) {
 
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
-			result := resolveRelativeModuleForInitPy(tc.currentPkg, tc.mod)
+			result := resolveRelativeModule(tc.currentPkg, tc.mod, true)
 			require.Equal(t, tc.expected, result)
 		})
 	}
@@ -639,7 +639,7 @@ func TestResolveRelativeModule_RegularFile(t *testing.T) {
 
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
-			result := resolveRelativeModule(tc.currentPkg, tc.mod)
+			result := resolveRelativeModule(tc.currentPkg, tc.mod, false)
 			require.Equal(t, tc.expected, result)
 		})
 	}

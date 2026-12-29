@@ -8,7 +8,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { test } from "node:test";
-import { fakeClients, fakeDiscover, SESSIONS, session, tempRepo, turn } from "./fakes.mjs";
+import { fakeClients, fakeDiscover, proposal as makeProposal, SESSIONS, session, tempRepo, turn } from "./fakes.mjs";
 
 const scripts = new URL("../../templates/starters/compounding/module/scripts/", import.meta.url);
 const { run } = await import(new URL("shards.mjs", scripts));
@@ -45,22 +45,8 @@ function repo(proposals) {
   return { root, state, sm, propose };
 }
 
-const proposal = (cluster, over = {}) => ({
-  cluster,
-  tier: "A",
-  families: 2,
-  kind: "fact",
-  statement: `Busy timeout ${cluster}: a value of 0 means the 30-second default.`,
-  why: "Callers expecting no wait block for 30 seconds.",
-  appliesTo: ["pkg/store/**/*.go"],
-  commands: [],
-  response: "remember",
-  responseReason: "A deliberate default.",
-  verification: [{ path: "pkg/store/db.go", checked: "The default is applied when the value is 0." }],
-  evidence: [{ episode: "claude:s1:4", harness: "claude", session: "s1", ts: "2026-10-01T10:00:00Z", lens: "discovery", origin: "agent", toolCalls: 7 }],
-  verified: { commit: null },
-  ...over,
-});
+const proposal = (cluster, over = {}) =>
+  makeProposal(cluster, { kind: "fact", responseReason: "A deliberate default.", verified: { commit: null }, ...over });
 
 const documentEdit = { document: "docs/store.md", old: "The store wraps SQLite.\n", new: "The store wraps SQLite.\nA busy timeout of 0 means the 30-second default.\n" };
 const decisions = (root) => (existsSync(join(root, "docs/memory/context-shards/decisions")) ? readdirSync(join(root, "docs/memory/context-shards/decisions")).map((f) => JSON.parse(readFileSync(join(root, "docs/memory/context-shards/decisions", f), "utf8"))) : []);

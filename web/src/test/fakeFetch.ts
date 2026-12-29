@@ -6,6 +6,7 @@ import { resetChatPaneForTests } from "../components/chat/chatSession";
 import { resetPanesForTests } from "../components/shellPanes";
 import { clearPreferenceStores } from "../viewPreferences/store";
 import { preferenceServer } from "../viewPreferences/testServer";
+import { restoreProperty } from "./restoreProperty";
 
 /** One request as seen by the fake `fetch`. `path` is the pathname; query lives in `query`. */
 export type FakeFetchRequest = {
@@ -282,11 +283,7 @@ export class FakeFetch {
     if (!this.installed) return;
     this.installed = false;
 
-    if (this.originalFetch) {
-      Object.defineProperty(globalThis, "fetch", this.originalFetch);
-    } else {
-      Reflect.deleteProperty(globalThis, "fetch");
-    }
+    restoreProperty(globalThis, "fetch", this.originalFetch);
 
     if (this.unmatched.length > 0) {
       const lines = this.unmatched.map((request) => `  ${request.method} ${request.path}`);

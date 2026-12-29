@@ -1,6 +1,7 @@
 package identifierreconcile
 
 import (
+	"bytes"
 	"context"
 	"fmt"
 	ontoschema "github.com/atomicobject/rhizome/pkg/ontology/schema"
@@ -512,16 +513,5 @@ func (r gitFixture) git(t *testing.T, env []string, args ...string) string {
 	}
 	out, err := cmd.CombinedOutput()
 	require.NoError(t, err, "%s", out)
-	return string(bytesTrimSpace(out))
-}
-
-func bytesTrimSpace(value []byte) []byte {
-	start, end := 0, len(value)
-	for start < end && (value[start] == ' ' || value[start] == '\n' || value[start] == '\r' || value[start] == '\t') {
-		start++
-	}
-	for end > start && (value[end-1] == ' ' || value[end-1] == '\n' || value[end-1] == '\r' || value[end-1] == '\t') {
-		end--
-	}
-	return value[start:end]
+	return string(bytes.Trim(out, " \t\r\n"))
 }

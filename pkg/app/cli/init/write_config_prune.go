@@ -10,21 +10,8 @@ import (
 	"github.com/atomicobject/rhizome/pkg/vault/repoconfig"
 )
 
-func isEmptyLocalCodeConfig(cfg repoconfig.LocalCodeConfig) bool {
-	return !hasAnyCodeConfig(cfg)
-}
-
 func isEmptyLocalNotesConfig(cfg repoconfig.LocalVaultConfig) bool {
 	return len(cfg.Includes) == 0 && len(cfg.Excludes) == 0 && strings.TrimSpace(cfg.Links) == ""
-}
-
-func isEmptyLocalFileContextConfig(cfg repoconfig.LocalFileContextConfig) bool {
-	return len(cfg.DocPatterns) == 0 &&
-		cfg.MaxEmptyLevels == 0 &&
-		cfg.ContextBudget == 0 &&
-		cfg.IncludeDocsInGraph == nil &&
-		len(cfg.ExpandNoteLinks) == 0 &&
-		cfg.ExpandNoteLinksLimit == 0
 }
 
 func isEmptyGraphConfig(cfg *repoconfig.LocalGraphConfig) bool {
@@ -144,9 +131,6 @@ func pruneConfigForWrite(cfg *repoconfig.LocalConfig) {
 	if cfg.Compression != nil && isEmptyCompressionConfig(cfg.Compression) {
 		cfg.Compression = nil
 	}
-
-	// indexPath default (empty means default)
-	// Already empty by default, no action needed
 }
 
 func isEmptyWorkflowTemplateAddons(addons repoconfig.WorkflowTemplateAddons) bool {
@@ -175,10 +159,6 @@ func pruneEmbeddingsConfig(cfg *embeddings.Config, isCode bool) {
 	if isCode {
 		defaultModel = embeddings.DefaultCodeConfig("").Model
 	}
-	if embeddings.OllamaInstalled() {
-		defaultEndpoint = embeddings.DefaultOllamaConfig("").Endpoint
-		defaultModel = embeddings.DefaultOllamaConfig("").Model
-	}
 	// Provider is NEVER pruned - must be explicit
 	// Default endpoint
 	if cfg.Endpoint == defaultEndpoint || (isOllama && embeddings.NormalizeOllamaEndpoint(cfg.Endpoint) == defaultEndpoint) {
@@ -188,7 +168,6 @@ func pruneEmbeddingsConfig(cfg *embeddings.Config, isCode bool) {
 	if cfg.Model == defaultModel {
 		cfg.Model = ""
 	}
-	// Zero values are already omitted by omitempty
 }
 
 // isEmptyEmbeddingsConfig checks if embeddings config has no meaningful content.

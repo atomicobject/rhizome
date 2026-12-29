@@ -173,14 +173,8 @@ func bulkUpsertCodeChunkRowsTx(ctx context.Context, tx *sql.Tx, rowID int64, row
 		args := make([]any, 0, len(batch)*14)
 		valueSQL := make([]string, 0, len(batch))
 		for _, r := range batch {
-			if len(r.vec) == 0 {
-				continue
-			}
 			valueSQL = append(valueSQL, "(?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)")
 			args = append(args, rowID, r.index, r.granularity, r.breadcrumb, r.heading, r.startByte, r.endByte, r.startLine, r.endLine, r.hash, embedToBytes(r.vec), r.norm, len(r.vec), now)
-		}
-		if len(valueSQL) == 0 {
-			continue
 		}
 		stmt := fmt.Sprintf(`
 			INSERT INTO %s (item_row_id, chunk_index, granularity, breadcrumb, heading, start_byte, end_byte, start_line, end_line, content_hash, embedding, norm, dimensions, created_at)

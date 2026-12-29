@@ -14,44 +14,41 @@ func parseSkillOverlaySlots(skillName, filePath, body string) ([]skillOverlaySlo
 	var fence markdownsyntax.FenceState
 	var open *skillOverlaySlot
 	for i := 0; i < len(body); {
-		atLineStart := i == 0 || body[i-1] == '\n'
-		if atLineStart {
-			if fence.ConsumeLine(body, i) {
-				i = markdownsyntax.NextLineStart(body, i)
-				continue
+		if fence.ConsumeLine(body, i) {
+			i = markdownsyntax.NextLineStart(body, i)
+			continue
+		}
+		lineEnd := markdownsyntax.NextLineStart(body, i)
+		line := strings.TrimSpace(strings.TrimSuffix(body[i:lineEnd], "\n"))
+		if strings.HasPrefix(line, "<!-- rzm:skill-slot ") && strings.HasSuffix(line, "-->") {
+			if open != nil {
+				return nil, skillOverlayErr(skillOverlayIssuef("nested_slot", skillName, filePath, open.ID, "", "slot %q is nested", open.ID))
 			}
-			lineEnd := markdownsyntax.NextLineStart(body, i)
-			line := strings.TrimSpace(strings.TrimSuffix(body[i:lineEnd], "\n"))
-			if strings.HasPrefix(line, "<!-- rzm:skill-slot ") && strings.HasSuffix(line, "-->") {
-				if open != nil {
-					return nil, skillOverlayErr(skillOverlayIssuef("nested_slot", skillName, filePath, open.ID, "", "slot %q is nested", open.ID))
-				}
-				slot, err := parseSkillOverlaySlotStart(skillName, filePath, line)
-				if err != nil {
-					return nil, err
-				}
-				if _, ok := seen[slot.ID]; ok {
-					return nil, skillOverlayErr(skillOverlayIssuef("duplicate_slot_id", skillName, filePath, slot.ID, "", "slot id %q is declared more than once", slot.ID))
-				}
-				seen[slot.ID] = struct{}{}
-				slot.Start = i
-				slot.BodyStart = lineEnd
-				open = &slot
-				i = lineEnd
-				continue
+			slot, err := parseSkillOverlaySlotStart(skillName, filePath, line)
+			if err != nil {
+				return nil, err
 			}
-			if line == "<!-- /rzm:skill-slot -->" {
-				if open == nil {
-					return nil, skillOverlayErr(skillOverlayIssuef("invalid_slot_markup", skillName, filePath, "", "", "closing slot marker without an open slot"))
-				}
-				open.BodyEnd = i
-				open.End = lineEnd
-				open.Body = body[open.BodyStart:open.BodyEnd]
-				slots = append(slots, *open)
-				open = nil
-				i = lineEnd
-				continue
+			if _, ok := seen[slot.ID]; ok {
+				return nil, skillOverlayErr(skillOverlayIssuef("duplicate_slot_id", skillName, filePath, slot.ID, "", "slot id %q is declared more than once", slot.ID))
 			}
+			seen[slot.ID] = struct{}{}
+			slot.Start = i
+			slot.BodyStart = lineEnd
+			open = &slot
+			i = lineEnd
+			continue
+		}
+		if line == "<!-- /rzm:skill-slot -->" {
+			if open == nil {
+				return nil, skillOverlayErr(skillOverlayIssuef("invalid_slot_markup", skillName, filePath, "", "", "closing slot marker without an open slot"))
+			}
+			open.BodyEnd = i
+			open.End = lineEnd
+			open.Body = body[open.BodyStart:open.BodyEnd]
+			slots = append(slots, *open)
+			open = nil
+			i = lineEnd
+			continue
 		}
 		i = markdownsyntax.NextLineStart(body, i)
 	}

@@ -7,7 +7,6 @@ import (
 	"io"
 	"math"
 	"strconv"
-	"strings"
 	"unicode/utf8"
 
 	"github.com/atomicobject/rhizome/tools/cloudproto/internal/readerwire"
@@ -87,9 +86,6 @@ func (o jsonObject) reqUint64(key string) (uint64, error) {
 		return 0, authErr("missing integer " + key + " field")
 	}
 	s := string(bytes.TrimSpace(raw))
-	if s == "" || s[0] < '0' || s[0] > '9' || strings.ContainsAny(s, ".eE+-") {
-		return 0, authErr("invalid integer " + key + " field")
-	}
 	v, err := strconv.ParseUint(s, 10, 64)
 	if err != nil {
 		return 0, authErr("invalid integer " + key + " field")
@@ -103,9 +99,6 @@ func (o jsonObject) optPosInt64(key string) (int64, bool, error) {
 		return 0, false, nil
 	}
 	s := string(bytes.TrimSpace(raw))
-	if s == "" || strings.ContainsAny(s, ".eE+-") || s[0] < '0' || s[0] > '9' {
-		return 0, false, authErr("invalid reader footprint")
-	}
 	v, err := strconv.ParseInt(s, 10, 64)
 	if err != nil || v < 1 {
 		return 0, false, authErr("invalid reader footprint")
@@ -119,9 +112,6 @@ func (o jsonObject) optNonNegFloat(key string) (float64, bool, error) {
 		return 0, false, nil
 	}
 	s := string(bytes.TrimSpace(raw))
-	if s == "" || s[0] == '"' || s == "true" || s == "false" || s[0] == '[' || s[0] == '{' {
-		return 0, false, authErr("malformed guest timing")
-	}
 	v, err := strconv.ParseFloat(s, 64)
 	if err != nil || math.IsNaN(v) || math.IsInf(v, 0) || v < 0 {
 		return 0, false, authErr("malformed guest timing")
@@ -196,12 +186,8 @@ func (o jsonObject) reqNonEmptyStrings(key string) ([]string, error) {
 	}
 	out := make([]string, len(rawElems))
 	for i, elem := range rawElems {
-		et := bytes.TrimSpace(elem)
-		if len(et) < 2 || et[0] != '"' {
-			return nil, authErr("malformed search ids in reply")
-		}
 		var item string
-		if err := json.Unmarshal(et, &item); err != nil || item == "" {
+		if err := json.Unmarshal(elem, &item); err != nil || item == "" {
 			return nil, authErr("malformed search ids in reply")
 		}
 		out[i] = item

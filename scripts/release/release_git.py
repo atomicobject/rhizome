@@ -11,7 +11,7 @@ from __future__ import annotations
 from dataclasses import dataclass
 from pathlib import Path
 import subprocess
-from typing import Callable, Sequence
+from typing import Callable, Iterator, Sequence
 
 
 CommandRunner = Callable[[Sequence[str], Path], subprocess.CompletedProcess[str]]
@@ -182,27 +182,21 @@ class ReleaseGit:
     def remote_tag_target(self, version: str) -> str | None:
         direct_ref = f"refs/tags/{version}"
         peeled_ref = f"{direct_ref}^{{}}"
-        result = self._git("ls-remote", "origin", direct_ref, peeled_ref, check=False)
-        if result.returncode != 0:
-            detail = result.stderr.strip() or result.stdout.strip() or "remote query failed"
-            raise ReleaseGitError(f"git ls-remote failed for {direct_ref}: {detail}")
-        refs = {
-            fields[1]: fields[0]
-            for line in result.stdout.splitlines()
-            if len(fields := line.split()) == 2
-        }
+        refs = dict(self._remote_refs(direct_ref, peeled_ref))
         return refs.get(peeled_ref) or refs.get(direct_ref)
 
     def _remote_ref(self, ref: str) -> str | None:
-        result = self._git("ls-remote", "origin", ref, check=False)
+        return next((commit for name, commit in self._remote_refs(ref) if name == ref), None)
+
+    def _remote_refs(self, ref: str, *others: str) -> Iterator[tuple[str, str]]:
+        result = self._git("ls-remote", "origin", ref, *others, check=False)
         if result.returncode != 0:
             detail = result.stderr.strip() or result.stdout.strip() or "remote query failed"
             raise ReleaseGitError(f"git ls-remote failed for {ref}: {detail}")
         for line in result.stdout.splitlines():
             fields = line.split()
-            if len(fields) == 2 and fields[1] == ref:
-                return fields[0]
-        return None
+            if len(fields) == 2:
+                yield fields[1], fields[0]
 
     def _is_ancestor(self, ancestor: str, descendant: str) -> bool:
         return self._git(

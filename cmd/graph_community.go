@@ -163,7 +163,7 @@ func (commandOptions *graphInvocationOptions) printCommunityDetail(cmd *cobra.Co
 	}
 }
 
-func rankCommunityMembers(members []string, analysis *vaultgraph.GraphAnalysis) []struct {
+type communityMember struct {
 	path      string
 	kind      string
 	hub       float64
@@ -172,29 +172,13 @@ func rankCommunityMembers(members []string, analysis *vaultgraph.GraphAnalysis) 
 	out       int
 	tags      []string
 	neighbors []string
-} {
-	var ranked []struct {
-		path      string
-		kind      string
-		hub       float64
-		authority float64
-		in        int
-		out       int
-		tags      []string
-		neighbors []string
-	}
+}
+
+func rankCommunityMembers(members []string, analysis *vaultgraph.GraphAnalysis) []communityMember {
+	var ranked []communityMember
 	for _, p := range members {
 		n := analysis.Nodes[p]
-		ranked = append(ranked, struct {
-			path      string
-			kind      string
-			hub       float64
-			authority float64
-			in        int
-			out       int
-			tags      []string
-			neighbors []string
-		}{
+		ranked = append(ranked, communityMember{
 			path:      p,
 			kind:      n.Kind,
 			hub:       n.Hub,

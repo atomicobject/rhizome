@@ -145,9 +145,6 @@ func typeAcronym(typeName string) string {
 		}
 		prev = r
 	}
-	if len(out) == 0 {
-		return strings.ToUpper(typeName[:1])
-	}
 	return string(out)
 }
 
@@ -233,20 +230,12 @@ func slugBlockID(seed string) string {
 	var b strings.Builder
 	lastDash := false
 	for _, r := range seed {
-		switch {
-		case unicode.IsLetter(r), unicode.IsDigit(r):
+		if unicode.IsLetter(r) || unicode.IsDigit(r) {
 			b.WriteRune(r)
 			lastDash = false
-		case r == '_' || r == '-':
-			if !lastDash {
-				b.WriteByte('-')
-				lastDash = true
-			}
-		default:
-			if !lastDash {
-				b.WriteByte('-')
-				lastDash = true
-			}
+		} else if !lastDash {
+			b.WriteByte('-')
+			lastDash = true
 		}
 	}
 	out := strings.Trim(b.String(), "-")

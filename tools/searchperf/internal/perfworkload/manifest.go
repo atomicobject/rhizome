@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"slices"
 	"strings"
 )
 
@@ -106,17 +107,8 @@ func (m Manifest) Validate() error {
 	if m.Protocol.Warmups < 20 || m.Protocol.WarmSamples < 200 || m.Protocol.ColdSamples < 30 {
 		return errors.New("protocol requires at least 20 warmups, 200 warm samples, and 30 cold samples")
 	}
-	if !containsInt(m.Protocol.Concurrencies, 1) || !containsInt(m.Protocol.Concurrencies, 4) {
+	if !slices.Contains(m.Protocol.Concurrencies, 1) || !slices.Contains(m.Protocol.Concurrencies, 4) {
 		return errors.New("protocol requires concurrency 1 and 4")
 	}
 	return nil
-}
-
-func containsInt(values []int, target int) bool {
-	for _, value := range values {
-		if value == target {
-			return true
-		}
-	}
-	return false
 }

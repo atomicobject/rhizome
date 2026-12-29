@@ -299,7 +299,7 @@ func (s *Server) buildLocalGraphRefMode(ctx context.Context, ref ontology.NodeRe
 		depth = 1
 	}
 	if ref.NotePath != "" && ref.Kind != ontology.NodeKindEmbedded && ref.Kind != ontology.NodeKindSection {
-		ref.NotePath = s.normalizeUserGraphInput(ref.NotePath)
+		ref.NotePath = s.normalizeEdgePath(ref.NotePath)
 	}
 	scope := fmt.Sprintf("local|ref=%s|node=%s|kind=%s|structural=%s|limit=%d|depth=%d|notesOnly=%t|diagnostics=%t", ref.String(), ref.NodeID, ref.Kind, ref.Structural, limit, depth, notesOnly, diagnostics)
 	return s.cachedGraphResponse(ctx, scope, false, func(ctx context.Context) (graphpresentation.GraphResponse, error) {

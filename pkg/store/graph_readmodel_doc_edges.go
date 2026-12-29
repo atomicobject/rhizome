@@ -3,6 +3,7 @@ package store
 import (
 	"cmp"
 	"context"
+	"database/sql"
 	"fmt"
 	"slices"
 	"strings"
@@ -61,50 +62,61 @@ func graphDocEdgesForPathsReadmodelQuery(ctx context.Context, q sqlQueryer, path
 	return out, nil
 }
 
+type graphDocEdgeCollector struct {
+	limit int
+	edges []GraphDocEdge
+}
+
+func newGraphDocEdgeCollector(limit int) *graphDocEdgeCollector {
+	return &graphDocEdgeCollector{limit: limit, edges: make([]GraphDocEdge, 0)}
+}
+
+func (c *graphDocEdgeCollector) remaining() int {
+	if c.limit <= 0 {
+		return 1
+	}
+	return c.limit - len(c.edges)
+}
+
+func (c *graphDocEdgeCollector) appendRows(rows *sql.Rows) error {
+	defer rows.Close()
+	for rows.Next() {
+		var edge GraphDocEdge
+		if err := rows.Scan(&edge.SrcPath, &edge.DstPath, &edge.Kind, &edge.Weight, &edge.Confidence, &edge.ConfidenceScore, &edge.SourceKind, &edge.TargetKind); err != nil {
+			return err
+		}
+		if edge.Weight <= 0 {
+			edge.Weight = 1
+		}
+		c.edges = append(c.edges, edge)
+		if c.limit > 0 && len(c.edges) >= c.limit {
+			return nil
+		}
+	}
+	return rows.Err()
+}
+
+func (c *graphDocEdgeCollector) withLimit(query string, args []any) (string, []any) {
+	if c.limit <= 0 {
+		return query, args
+	}
+	return query + "\n\t\t\t\tLIMIT ?", append(args, c.remaining())
+}
+
 // graphDocEdgesForPathBatchReadmodelQuery splits OR predicates across endpoints
 // into index-seeking UNION ALL arms so local graph queries never scan full edge
 // tables. CROSS JOIN fixes the join order from requested paths through the
 // endpoint indexes, and unary + on src_type keeps the inbound coderef arm on
 // idx_doc_links_dst_path.
 func graphDocEdgesForPathBatchReadmodelQuery(ctx context.Context, q sqlQueryer, batch []string, limit int, includeCode, includeCodeEdges bool) ([]GraphDocEdge, error) {
-	out := make([]GraphDocEdge, 0)
-	limited := limit > 0
-	remaining := func() int {
-		if !limited {
-			return 1
-		}
-		return limit - len(out)
-	}
-	appendRows := func(rows scannerRows) error {
-		defer rows.Close()
-		for rows.Next() {
-			var edge GraphDocEdge
-			if err := rows.Scan(&edge.SrcPath, &edge.DstPath, &edge.Kind, &edge.Weight, &edge.Confidence, &edge.ConfidenceScore, &edge.SourceKind, &edge.TargetKind); err != nil {
-				return err
-			}
-			if edge.Weight <= 0 {
-				edge.Weight = 1
-			}
-			out = append(out, edge)
-			if limited && len(out) >= limit {
-				return nil
-			}
-		}
-		return rows.Err()
-	}
-	withLimit := func(query string, args []any) (string, []any) {
-		if !limited {
-			return query, args
-		}
-		return query + "\n\t\t\t\tLIMIT ?", append(args, remaining())
-	}
+	collector := newGraphDocEdgeCollector(limit)
 
 	holders := sqlPlaceholderList(len(batch))
 	batchArgs := sliceAny(batch)
 
-	if remaining() > 0 {
+	if collector.remaining() > 0 {
 		args := slices.Concat(batchArgs, batchArgs, batchArgs)
-		query, args := withLimit(fmt.Sprintf(`
+		query, args := collector.withLimit(fmt.Sprintf(`
 			SELECT src_path, dst_path, kind, COUNT(*) AS weight,
 					COALESCE(NULLIF(MAX(confidence), ''), 'extracted') AS confidence,
 					COALESCE(NULLIF(MAX(confidence_score), 0), 1.0) AS confidence_score,
@@ -125,13 +137,13 @@ func graphDocEdgesForPathBatchReadmodelQuery(ctx context.Context, q sqlQueryer, 
 		if err != nil {
 			return nil, err
 		}
-		if err := appendRows(rows); err != nil {
+		if err := collector.appendRows(rows); err != nil {
 			return nil, err
 		}
 	}
-	if includeCode && remaining() > 0 {
+	if includeCode && collector.remaining() > 0 {
 		args := slices.Concat(batchArgs, batchArgs, batchArgs)
-		query, args := withLimit(fmt.Sprintf(`
+		query, args := collector.withLimit(fmt.Sprintf(`
 			SELECT src_path, dst_path, 'mentions' AS kind, COUNT(*) AS weight,
 					'extracted' AS confidence, 1.0 AS confidence_score,
 					'note' AS source_kind, 'code' AS target_kind
@@ -155,13 +167,13 @@ func graphDocEdgesForPathBatchReadmodelQuery(ctx context.Context, q sqlQueryer, 
 		if err != nil {
 			return nil, err
 		}
-		if err := appendRows(rows); err != nil {
+		if err := collector.appendRows(rows); err != nil {
 			return nil, err
 		}
 	}
-	if includeCode && remaining() > 0 {
+	if includeCode && collector.remaining() > 0 {
 		args := slices.Concat(batchArgs, batchArgs, batchArgs)
-		query, args := withLimit(fmt.Sprintf(`
+		query, args := collector.withLimit(fmt.Sprintf(`
 			SELECT src_path, dst_path, 'coderef' AS kind, COUNT(*) AS weight,
 					'extracted' AS confidence, 1.0 AS confidence_score,
 					'code' AS source_kind, 'note' AS target_kind
@@ -181,13 +193,13 @@ func graphDocEdgesForPathBatchReadmodelQuery(ctx context.Context, q sqlQueryer, 
 		if err != nil {
 			return nil, err
 		}
-		if err := appendRows(rows); err != nil {
+		if err := collector.appendRows(rows); err != nil {
 			return nil, err
 		}
 	}
-	if includeCode && includeCodeEdges && remaining() > 0 {
+	if includeCode && includeCodeEdges && collector.remaining() > 0 {
 		args := slices.Concat(batchArgs, batchArgs, batchArgs)
-		query, args := withLimit(fmt.Sprintf(`
+		query, args := collector.withLimit(fmt.Sprintf(`
 			SELECT src_path, dst_path, kind, COUNT(*) AS weight,
 					'extracted' AS confidence, 1.0 AS confidence_score,
 					'code' AS source_kind, 'code' AS target_kind
@@ -211,15 +223,11 @@ func graphDocEdgesForPathBatchReadmodelQuery(ctx context.Context, q sqlQueryer, 
 		if err != nil {
 			return nil, err
 		}
-		if err := appendRows(rows); err != nil {
+		if err := collector.appendRows(rows); err != nil {
 			return nil, err
 		}
 	}
-	return out, nil
-}
-
-func (s *Store) allGraphDocEdgesReadmodel(ctx context.Context, limit int, includeCode, includeCodeEdges bool) ([]GraphDocEdge, error) {
-	return allGraphDocEdgesReadmodelQuery(ctx, s.db, limit, includeCode, includeCodeEdges)
+	return collector.edges, nil
 }
 
 func allGraphDocEdgesReadmodelQuery(ctx context.Context, q sqlQueryer, limit int, includeCode, includeCodeEdges bool) ([]GraphDocEdge, error) {
@@ -229,14 +237,7 @@ func allGraphDocEdgesReadmodelQuery(ctx context.Context, q sqlQueryer, limit int
 func graphDocEdgesReadmodelQueryOn(ctx context.Context, q sqlQueryer, filter string, filterArgs []any, limit int, includeCode, includeCodeEdges bool) ([]GraphDocEdge, error) {
 	// Docs: [[ontology-indexed-read-model-contract#^spec-0040-table-ownership-docedges]]
 	// defines these rows as fallback doc/code graph evidence, not typed ontology edges.
-	out := make([]GraphDocEdge, 0)
-	limited := limit > 0
-	remaining := func() int {
-		if !limited {
-			return 1
-		}
-		return limit - len(out)
-	}
+	collector := newGraphDocEdgeCollector(limit)
 	queryFilter := func(alias string) string {
 		if strings.TrimSpace(filter) == "" {
 			return ""
@@ -247,32 +248,9 @@ func graphDocEdgesReadmodelQueryOn(ctx context.Context, q sqlQueryer, filter str
 		replacer := strings.NewReplacer("src_path", alias+".src_path", "dst_path", alias+".dst_path")
 		return " AND " + replacer.Replace(filter)
 	}
-	appendRows := func(rows scannerRows) error {
-		defer rows.Close()
-		for rows.Next() {
-			var edge GraphDocEdge
-			if err := rows.Scan(&edge.SrcPath, &edge.DstPath, &edge.Kind, &edge.Weight, &edge.Confidence, &edge.ConfidenceScore, &edge.SourceKind, &edge.TargetKind); err != nil {
-				return err
-			}
-			if edge.Weight <= 0 {
-				edge.Weight = 1
-			}
-			out = append(out, edge)
-			if limited && len(out) >= limit {
-				return nil
-			}
-		}
-		return rows.Err()
-	}
-	withLimit := func(query string, args []any) (string, []any) {
-		if !limited {
-			return query, args
-		}
-		return query + "\n\t\t\t\tLIMIT ?", append(args, remaining())
-	}
-	if remaining() > 0 {
+	if collector.remaining() > 0 {
 		args := append([]any{}, filterArgs...)
-		query, args := withLimit(`
+		query, args := collector.withLimit(`
 			SELECT src_path, dst_path, kind, COUNT(*) AS weight,
 					COALESCE(NULLIF(MAX(confidence), ''), 'extracted') AS confidence,
 					COALESCE(NULLIF(MAX(confidence_score), 0), 1.0) AS confidence_score,
@@ -286,13 +264,13 @@ func graphDocEdgesReadmodelQueryOn(ctx context.Context, q sqlQueryer, filter str
 		if err != nil {
 			return nil, err
 		}
-		if err := appendRows(rows); err != nil {
+		if err := collector.appendRows(rows); err != nil {
 			return nil, err
 		}
 	}
-	if includeCode && remaining() > 0 {
+	if includeCode && collector.remaining() > 0 {
 		args := append([]any{}, filterArgs...)
-		query, args := withLimit(`
+		query, args := collector.withLimit(`
 			SELECT d.path AS src_path, a.path AS dst_path, 'mentions' AS kind, COUNT(*) AS weight,
 					'extracted' AS confidence, 1.0 AS confidence_score,
 					'note' AS source_kind, 'code' AS target_kind
@@ -307,13 +285,13 @@ func graphDocEdgesReadmodelQueryOn(ctx context.Context, q sqlQueryer, filter str
 		if err != nil {
 			return nil, err
 		}
-		if err := appendRows(rows); err != nil {
+		if err := collector.appendRows(rows); err != nil {
 			return nil, err
 		}
 	}
-	if includeCode && remaining() > 0 {
+	if includeCode && collector.remaining() > 0 {
 		args := append([]any{}, filterArgs...)
-		query, args := withLimit(`
+		query, args := collector.withLimit(`
 			SELECT l.src_path, l.dst_path, 'coderef' AS kind, COUNT(*) AS weight,
 					'extracted' AS confidence, 1.0 AS confidence_score,
 					'code' AS source_kind, 'note' AS target_kind
@@ -326,13 +304,13 @@ func graphDocEdgesReadmodelQueryOn(ctx context.Context, q sqlQueryer, filter str
 		if err != nil {
 			return nil, err
 		}
-		if err := appendRows(rows); err != nil {
+		if err := collector.appendRows(rows); err != nil {
 			return nil, err
 		}
 	}
-	if includeCode && includeCodeEdges && remaining() > 0 {
+	if includeCode && includeCodeEdges && collector.remaining() > 0 {
 		args := append([]any{}, filterArgs...)
-		query, args := withLimit(`
+		query, args := collector.withLimit(`
 			SELECT src.path AS src_path, dst.path AS dst_path, e.kind, COUNT(*) AS weight,
 					'extracted' AS confidence, 1.0 AS confidence_score,
 					'code' AS source_kind, 'code' AS target_kind
@@ -347,16 +325,9 @@ func graphDocEdgesReadmodelQueryOn(ctx context.Context, q sqlQueryer, filter str
 		if err != nil {
 			return nil, err
 		}
-		if err := appendRows(rows); err != nil {
+		if err := collector.appendRows(rows); err != nil {
 			return nil, err
 		}
 	}
-	return out, nil
-}
-
-type scannerRows interface {
-	Close() error
-	Next() bool
-	Scan(...any) error
-	Err() error
+	return collector.edges, nil
 }

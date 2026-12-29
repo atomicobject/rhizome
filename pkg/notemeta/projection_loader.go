@@ -76,7 +76,7 @@ func readNoteContent(vaultDef obsidian.VaultDefinition, noteMgr obsidian.NoteRea
 }
 
 func (i Indexer) projectEntry(path, content string, mtime int64) (projectedNoteEntry, error) {
-	if _, err := i.runtime(); err != nil {
+	if _, err := i.FormatRuntime(); err != nil {
 		return projectedNoteEntry{}, err
 	}
 	source, err := i.authoredSource(path, content, mtime)

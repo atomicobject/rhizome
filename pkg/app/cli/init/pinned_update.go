@@ -7,8 +7,8 @@ import (
 	"io"
 	"os"
 	"path/filepath"
-	"runtime"
 
+	"github.com/atomicobject/rhizome/pkg/app/repoexec"
 	appupdate "github.com/atomicobject/rhizome/pkg/app/update"
 	"github.com/atomicobject/rhizome/pkg/vault/repoconfig"
 	"github.com/atomicobject/rhizome/pkg/vault/version"
@@ -82,12 +82,5 @@ func pinnedInstallReason(target, pin string) string {
 }
 
 func pinnedBinaryPath(root string) string {
-	return filepath.Join(root, ".rhizome", "bin", appupdate.CurrentPlatformDir(), pinnedExecutableName())
-}
-
-func pinnedExecutableName() string {
-	if runtime.GOOS == "windows" {
-		return "rzm.exe"
-	}
-	return "rzm"
+	return filepath.Join(root, ".rhizome", "bin", appupdate.CurrentPlatformDir(), repoexec.ExecutableName())
 }

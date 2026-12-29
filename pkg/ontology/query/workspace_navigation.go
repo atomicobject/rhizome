@@ -183,11 +183,7 @@ func workspaceOwnerBatches(schema *ontoschema.Schema, owners []workspaceNavigati
 		batch.Owners = append(batch.Owners, owner)
 		byType[owner.TypeName] = batch
 	}
-	typeNames := make([]string, 0, len(byType))
-	for typeName := range byType {
-		typeNames = append(typeNames, typeName)
-	}
-	sort.Strings(typeNames)
+	typeNames := sortedStringKeys(byType)
 	out := make([]workspaceOwnerBatch, 0, len(typeNames))
 	for _, typeName := range typeNames {
 		out = append(out, byType[typeName])

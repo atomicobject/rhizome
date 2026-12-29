@@ -36,7 +36,7 @@ func (e *executor) rootNotesWithMax(ctx context.Context, args map[string]any, ma
 		return e.semanticNotes(ctx, semanticArgs, first)
 	case typeFilter != "":
 		if _, ok := e.schema.Interfaces[typeFilter]; ok {
-			rows, err := e.loaders.selectorMetadataRows(ctx)
+			rows, err := e.loaders.scope.MetadataInventory(ctx)
 			if err != nil {
 				return nil, err
 			}
@@ -321,12 +321,7 @@ func (e *executor) applyNoteRootConstraints(ctx context.Context, records []*note
 	if rawSort := args["sort"]; rawSort != nil {
 		e.sortRootNotes(ctx, records, rawSort)
 	}
-	if offset := intValue(args["offset"], 0); offset > 0 {
-		if offset >= len(records) {
-			return records[:0], nil
-		}
-		records = records[offset:]
-	}
+	records = dropRootOffset(records, intValue(args["offset"], 0))
 	first := rootFirst(args, false)
 	if first > 0 && len(records) > first {
 		records = records[:first]

@@ -559,18 +559,36 @@ mod tests {
         Arc,
     };
 
-    fn running(origin: &str) -> Runtime {
+    fn library(id: String) -> Library {
+        Library {
+            repositories: vec![Repository {
+                id,
+                ..Repository::default()
+            }],
+            ..Library::default()
+        }
+    }
+
+    fn headless(state: State) -> Runtime {
         Runtime {
-            state: State::Running,
+            state,
             mode: Some("headless".into()),
-            pid: Some(4),
+            pid: Some(1),
             run_id: None,
-            url: Some(origin.into()),
+            url: None,
             version: None,
             build_id: None,
             build: None,
             provider_access: None,
             executable: None,
+        }
+    }
+
+    fn running(origin: &str) -> Runtime {
+        Runtime {
+            pid: Some(4),
+            url: Some(origin.into()),
+            ..headless(State::Running)
         }
     }
 
@@ -700,13 +718,7 @@ mod tests {
 
     #[test]
     fn a_rebuilt_runtime_still_starting_is_restarted_once_it_runs() {
-        let library = Library {
-            repositories: vec![Repository {
-                id: "a".repeat(64),
-                ..Repository::default()
-            }],
-            ..Library::default()
-        };
+        let library = library("a".repeat(64));
         let directory = tempfile::tempdir().unwrap();
         let executable = directory.path().join("rzm");
         std::fs::write(&executable, b"old").unwrap();
@@ -717,21 +729,7 @@ mod tests {
                 "a".repeat(64),
                 json!({"info": {"worktrees": [{"path": "/w", "executable": executable}]}}),
             )]);
-            snapshot.runtimes = BTreeMap::from([(
-                "/w".to_string(),
-                Runtime {
-                    state,
-                    mode: Some("headless".into()),
-                    pid: Some(1),
-                    run_id: None,
-                    url: None,
-                    version: None,
-                    build_id: None,
-                    build: None,
-                    provider_access: None,
-                    executable: None,
-                },
-            )]);
+            snapshot.runtimes = BTreeMap::from([("/w".to_string(), headless(state))]);
         };
         set(State::Running);
         assert!(
@@ -758,30 +756,12 @@ mod tests {
 
     #[test]
     fn a_shared_build_restarts_each_running_worktree_once() {
-        let library = Library {
-            repositories: vec![Repository {
-                id: "a".repeat(64),
-                ..Repository::default()
-            }],
-            ..Library::default()
-        };
+        let library = library("a".repeat(64));
         let directory = tempfile::tempdir().unwrap();
         let executable = directory.path().join("rzm");
         std::fs::write(&executable, b"old").unwrap();
         let presence = Presence::default();
         let set = |second| {
-            let runtime = |state| Runtime {
-                state,
-                mode: Some("headless".into()),
-                pid: Some(1),
-                run_id: None,
-                url: None,
-                version: None,
-                build_id: None,
-                build: None,
-                provider_access: None,
-                executable: None,
-            };
             let mut snapshot = presence.snapshot.lock().unwrap();
             snapshot.repositories = BTreeMap::from([(
                 "a".repeat(64),
@@ -791,8 +771,8 @@ mod tests {
                 ]}}),
             )]);
             snapshot.runtimes = BTreeMap::from([
-                ("/a".to_string(), runtime(State::Running)),
-                ("/b".to_string(), runtime(second)),
+                ("/a".to_string(), headless(State::Running)),
+                ("/b".to_string(), headless(second)),
             ]);
         };
         set(State::Running);
@@ -900,13 +880,7 @@ mod tests {
         std::os::unix::fs::symlink(&previous, &selected).unwrap();
         std::os::unix::fs::symlink(&updated, &replacement_link).unwrap();
         let id = "a".repeat(64);
-        let library = Library {
-            repositories: vec![Repository {
-                id: id.clone(),
-                ..Repository::default()
-            }],
-            ..Library::default()
-        };
+        let library = library(id.clone());
         let presence = Presence::default();
         {
             let mut snapshot = presence.snapshot.lock().unwrap();
@@ -944,21 +918,9 @@ mod tests {
             "a pane is opening or recovering"
         );
 
-        let runtime = |state| Runtime {
-            state,
-            mode: Some("headless".into()),
-            pid: Some(1),
-            run_id: None,
-            url: None,
-            version: None,
-            build_id: None,
-            build: None,
-            provider_access: None,
-            executable: None,
-        };
         let set = |state| {
             presence.snapshot.lock().unwrap().runtimes =
-                BTreeMap::from([("/w".to_string(), runtime(state))]);
+                BTreeMap::from([("/w".to_string(), headless(state))]);
         };
         set(State::Starting);
         assert_eq!(presence.interval(false), POLL, "a runtime is starting");
@@ -1037,13 +999,7 @@ mod tests {
 
     #[test]
     fn switching_selected_executable_path_restarts_running_headless_runtime() {
-        let library = Library {
-            repositories: vec![Repository {
-                id: "a".repeat(64),
-                ..Repository::default()
-            }],
-            ..Library::default()
-        };
+        let library = library("a".repeat(64));
         let directory = tempfile::tempdir().unwrap();
         let exe_a = directory.path().join("rzm-a");
         let exe_b = directory.path().join("rzm-b");
@@ -1078,13 +1034,7 @@ mod tests {
 
     #[test]
     fn clearing_bundled_dev_override_to_managed_pin_restarts_headless_runtime() {
-        let library = Library {
-            repositories: vec![Repository {
-                id: "a".repeat(64),
-                ..Repository::default()
-            }],
-            ..Library::default()
-        };
+        let library = library("a".repeat(64));
         let directory = tempfile::tempdir().unwrap();
         let bundled = directory.path().join("dev-rzm");
         std::fs::write(&bundled, b"dev").unwrap();
@@ -1120,13 +1070,7 @@ mod tests {
 
     #[test]
     fn rebuilding_while_starting_preserves_forced_switch_flag() {
-        let library = Library {
-            repositories: vec![Repository {
-                id: "a".repeat(64),
-                ..Repository::default()
-            }],
-            ..Library::default()
-        };
+        let library = library("a".repeat(64));
         let directory = tempfile::tempdir().unwrap();
         let exe_a = directory.path().join("rzm-a");
         let exe_b = directory.path().join("rzm-b");

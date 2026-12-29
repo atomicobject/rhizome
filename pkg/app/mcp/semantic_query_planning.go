@@ -7,6 +7,7 @@ import (
 	"unicode"
 
 	codeanchor "github.com/atomicobject/rhizome/pkg/anchors"
+	"github.com/atomicobject/rhizome/pkg/search"
 )
 
 func collectAnchorIDs(groups []semanticQueryGroup) []string {
@@ -111,15 +112,12 @@ func planUtility(plan contentPlan, g semanticQueryGroup, rank, total int, intent
 			mult *= 1.2
 		}
 	}
-	spreadFactor := 1.0 + 0.1*float64(min(max(g.spread-1, 0), 3))
 	diversityFactor := 1.0 + 0.05*float64(min(max(g.diversity-1, 0), 3))
-	if plan == planFull && g.spread < 2 {
+	if plan == planFull {
 		mult *= 0.85
 	}
 	if intent.Overview && docs.IsDoc(g.match.Path, g.match.Type) {
 		mult *= 1.12
-	}
-	if intent.Overview && docs.IsDoc(g.match.Path, g.match.Type) {
 		switch plan {
 		case planFull:
 			mult *= 1.35
@@ -142,10 +140,10 @@ func planUtility(plan contentPlan, g semanticQueryGroup, rank, total int, intent
 			mult *= 1.2
 		}
 	}
-	if isTestPath(g.match.Path) && !intent.Tests {
+	if search.IsTestPath(g.match.Path) && !intent.Tests {
 		mult *= 0.7
 	}
-	return base * mult * spreadFactor * diversityFactor * presentationRankWeight(rank, total)
+	return base * mult * diversityFactor * presentationRankWeight(rank, total)
 }
 
 func adjustOptionRatio(opt semanticContentOption, g semanticQueryGroup, summaryKey, groupKey string, ctx semanticSelectionContext, intent semanticQueryIntent, docs docMatcher) float64 {
@@ -407,13 +405,4 @@ func normalizeClusterText(text string) string {
 		lastSpace = true
 	}
 	return strings.TrimSpace(b.String())
-}
-
-func planCostForOption(opts []semanticContentOption, plan contentPlan) int {
-	for _, opt := range opts {
-		if opt.plan == plan {
-			return opt.cost
-		}
-	}
-	return 0
 }

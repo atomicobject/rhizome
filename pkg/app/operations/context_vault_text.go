@@ -236,9 +236,11 @@ func buildVaultContextTextRich(vault repoconfig.VaultManager, noteMgr obsidian.N
 				norm = rel.String()
 			}
 		}
-		block := renderNoteSummaryBlock(noteMgr, analysis, reverseNeighbors, norm, ontoCtx)
+		var block string
 		if analysis == nil {
-			block = renderNoteSummaryBlockNoGraph(noteMgr, norm, ontoCtx)
+			block = renderNoteSummaryBlockNoGraphWithContext(ctx, noteMgr, norm, ontoCtx)
+		} else {
+			block = renderNoteSummaryBlockWithContext(ctx, noteMgr, analysis, reverseNeighbors, norm, ontoCtx)
 		}
 		if strings.TrimSpace(block) == "" {
 			continue
@@ -329,7 +331,7 @@ func buildVaultContextTextRich(vault repoconfig.VaultManager, noteMgr obsidian.N
 		result.Delivery.groups = append(result.Delivery.groups, fileDelivery.groups...)
 	}
 
-	header := renderHeader("vault_context", vaultDef.Name, vaultPath, string(profile), budget, len(bodyText), result.Meta.Trimmed || fileContextTrimmed)
+	header := renderHeader("vault_context", vaultDef.Name, vaultPath, string(profile), budget, result.Meta.Trimmed || fileContextTrimmed)
 	final := strings.TrimSpace(header + "\n\n" + bodyText)
 	result.Delivery.shift(len(header) + 2)
 	final, retained := contextpack.TrimToBudgetDetailed(final, budget)
@@ -373,9 +375,6 @@ func buildMinimalBootstrapContext(vault repoconfig.VaultManager, params VaultCon
 			abs = filepath.Join(root, abs)
 		}
 		abs = paths.ResolveSymlinks(abs).String()
-		if abs == "" {
-			abs = filepath.Clean(filepath.Join(root, display))
-		}
 		if _, containmentErr := rootPaths.RelStrict(abs); containmentErr != nil {
 			return "", fmt.Errorf("minimal bootstrap target %q: %w", display, containmentErr)
 		}
@@ -430,6 +429,6 @@ func buildMinimalBootstrapContext(vault repoconfig.VaultManager, params VaultCon
 	}
 
 	bodyText := strings.TrimSpace(body.String())
-	header := renderHeader("vault_context", inputs.VaultDef.Name, inputs.VaultPath, string(inputs.Profile), budget, len(bodyText), false)
+	header := renderHeader("vault_context", inputs.VaultDef.Name, inputs.VaultPath, string(inputs.Profile), budget, false)
 	return contextpack.TrimToBudget(strings.TrimSpace(header+"\n\n"+bodyText), budget), nil
 }

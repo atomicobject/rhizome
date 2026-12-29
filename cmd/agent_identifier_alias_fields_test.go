@@ -16,9 +16,9 @@ import (
 )
 
 func TestAgentValidationIncludesEveryDeclaredAliasField(t *testing.T) {
-	for _, order := range []struct{ name, fields, first string }{
-		{"alias then aliases", "alias: [String!] @field\naliases: [String!] @field", "alias"},
-		{"aliases then alias", "aliases: [String!] @field\nalias: [String!] @field", "aliases"},
+	for _, order := range []struct{ name, fields string }{
+		{"alias then aliases", "alias: [String!] @field\naliases: [String!] @field"},
+		{"aliases then alias", "aliases: [String!] @field\nalias: [String!] @field"},
 	} {
 		for _, collision := range []struct{ field, value string }{{"alias", "ITEM-0007"}, {"aliases", "ITEM-0008"}} {
 			t.Run(order.name+" collision in "+collision.field, func(t *testing.T) {
@@ -72,7 +72,6 @@ type Spec @node(paths: ["specs/*.md"]) {
 					authored[field.FieldName] = field.ValueText
 				}
 				require.Equal(t, map[string]string{"alias": "ITEM-0007", "aliases": "ITEM-0008"}, authored)
-				t.Logf("declared first=%s collision field=%s canonical values=%v public OK=%v issues=%d collisions=%d error=%v", order.first, collision.field, authored, result.OK, result.IssueCount, len(result.Reconciliation.Plan.Collisions), runErr)
 				require.Len(t, result.Reconciliation.Plan.Collisions, 1, "every authored alias claim must participate in public reconciliation")
 				require.Equal(t, identifierreconcile.IdentifierComparisonKey(collision.value), result.Reconciliation.Plan.Collisions[0].Value)
 				require.False(t, result.OK)
@@ -113,7 +112,9 @@ type Spec @node(paths: ["specs/*.md"]) {
 			require.NotNil(t, planned.FixPlan)
 			require.Len(t, planned.FixPlan.Actions, 1, "output=%s", stdout)
 			action := planned.FixPlan.Actions[0]
-			t.Logf("planned collision=%s action=%s safety=%s operations=%d", planned.IdentifierReconciliation.Plan.Collisions[0].Value, action.ID, action.Safety, len(planned.FixPlan.Operations))
+			require.NotNil(t, planned.IdentifierReconciliation)
+			require.NotNil(t, planned.IdentifierReconciliation.Plan)
+			require.NotEmpty(t, planned.IdentifierReconciliation.Plan.Collisions)
 			stdout, stderr, runErr = runRootCLI(t, vaultconfig.WithEnv(context.Background(), vault.env), []string{"agent", "validate", "fix", "identifiers", "--apply", "--action", action.ID, "--vault", vault.name})
 			require.Empty(t, stderr)
 			var applied validationrun.ValidationResult
@@ -131,7 +132,6 @@ type Spec @node(paths: ["specs/*.md"]) {
 			fields, err := store.OntologyNodeFieldValuesByNodeIDs(vaultconfig.WithEnv(context.Background(), vault.env), []string{nodes[0].NodeID}, []string{"alias", "aliases"})
 			require.NoError(t, err)
 			require.NoError(t, store.Close())
-			t.Logf("after public apply: OK=%v issues=%d remaining=%d applied=%v error=%v authored=%q canonical alias rows=%v", applied.OK, applied.IssueCount, applied.FixExecution.RemainingFindings, applied.FixExecution.Applied, runErr, string(body), fields)
 			require.NotContains(t, string(body), "ITEM-0007", "all authored alias locations must lose the collided value before a repair reports clean")
 			require.Empty(t, fields)
 			require.NoError(t, runErr)

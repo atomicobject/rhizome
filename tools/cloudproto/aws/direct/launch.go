@@ -25,23 +25,11 @@ func randomHex(nBytes int) (string, error) {
 }
 
 func jsonInt64(m map[string]any, key string) (int64, bool) {
-	v, ok := m[key]
-	if !ok || v == nil {
+	n, ok := m[key].(float64)
+	if !ok || math.Trunc(n) != n {
 		return 0, false
 	}
-	switch n := v.(type) {
-	case float64:
-		if math.Trunc(n) != n {
-			return 0, false
-		}
-		return int64(n), true
-	case int64:
-		return n, true
-	case int:
-		return int64(n), true
-	default:
-		return 0, false
-	}
+	return int64(n), true
 }
 
 func (d *Direct) waitForHostReady(ctx context.Context, instanceID string) (HostRuntimeInfo, error) {

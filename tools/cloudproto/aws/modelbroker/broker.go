@@ -127,31 +127,6 @@ func NewBroker(cfg aws.Config, env func(string) string) (*Broker, error) {
 	}, nil
 }
 
-func (b *Broker) clock() time.Time {
-	if b.now != nil {
-		return b.now()
-	}
-	return time.Now()
-}
-
-func (b *Broker) waitTimeout() time.Duration {
-	if b.wait > 0 {
-		return b.wait
-	}
-	return brokerWaitTimeout
-}
-
-func (b *Broker) pollBounds() (time.Duration, time.Duration) {
-	minD, maxD := b.pollMin, b.pollMax
-	if minD <= 0 {
-		minD = pollInitialBackoff
-	}
-	if maxD < minD {
-		maxD = max(minD, pollMaxBackoff)
-	}
-	return minD, maxD
-}
-
 func (b *Broker) credential(ctx context.Context) (string, error) {
 	meta, err := b.secrets.DescribeSecret(ctx, &secretsmanager.DescribeSecretInput{SecretId: &b.secret})
 	if err != nil || meta == nil || aws.ToString(meta.ARN) != b.secret || aws.ToString(meta.KmsKeyId) != b.key || meta.DeletedDate != nil {
@@ -167,7 +142,7 @@ func (b *Broker) credential(ctx context.Context) (string, error) {
 func (b *Broker) Handle(ctx context.Context, raw json.RawMessage) (string, error) {
 	lc, ok := lambdacontext.FromContext(ctx)
 	var e envelope
-	if !ok || lc == nil || lc.InvokedFunctionArn != b.alias || len(raw) > maxEnvelope || !canonical(raw, &e) || !e.Grant.valid(b.clock(), b.alias) {
+	if !ok || lc == nil || b.now == nil || lc.InvokedFunctionArn != b.alias || len(raw) > maxEnvelope || !canonical(raw, &e) || !e.Grant.valid(b.now(), b.alias) {
 		return "", denied
 	}
 	g := e.Grant
@@ -189,12 +164,12 @@ func (b *Broker) Handle(ctx context.Context, raw json.RawMessage) (string, error
 		return "", denied
 	}
 	key, err := b.credential(ctx)
-	if err != nil || !g.valid(b.clock(), b.alias) {
+	if err != nil || !g.valid(b.now(), b.alias) {
 		return "", denied
 	}
 	// The reservation condition uses the time before the DynamoDB round trip.
 	// Keep the charge on an ambiguous delay, but withhold the provider request.
-	if b.reserve(ctx, g, digest, challengeHex, cost) != nil || b.clock().UnixMilli() >= approvedUntil || !g.valid(b.clock(), b.alias) || ctx.Err() != nil {
+	if b.reserve(ctx, g, digest, challengeHex, cost) != nil || b.now().UnixMilli() >= approvedUntil || !g.valid(b.now(), b.alias) || ctx.Err() != nil {
 		return "", denied
 	}
 	return respond(ctx, b.transport, key, body)

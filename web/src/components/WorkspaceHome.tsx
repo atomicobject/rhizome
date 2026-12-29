@@ -12,7 +12,7 @@ import type { ViewRuntimeProps } from "../views/ViewHost";
 import { HeaderTool, useViewHeaderSlots } from "./ConfiguredViewHeader";
 import { relativeAge } from "./ConfiguredTableCellReadOnly";
 import { Band, Empty, Leaf, Ledger, Row, sectionStatus, useLedgerSelection } from "./ledger";
-import { notifyLocationChange, useLocationSnapshot } from "./locationStore";
+import { navigate, useLocationSnapshot } from "./locationStore";
 import { useRecordFinderOpen } from "./useRecordFinderOpen";
 import { useWorkspaceHomeData, type WorkspaceHomeData } from "./useWorkspaceHomeData";
 import { FindingRows, HomeAnswer, useFindings } from "./WorkspaceHomeHealth";
@@ -65,14 +65,6 @@ export type HomeContext = {
   pinned: ReadonlySet<string>;
   togglePin: (note: HomeNote) => void;
 };
-
-function navigate(url: string, replace: boolean) {
-  const current = `${window.location.pathname}${window.location.search}${window.location.hash}`;
-
-  if (url === current) return;
-  window.history[replace ? "replaceState" : "pushState"]({}, "", url);
-  notifyLocationChange();
-}
 
 /** Home's mode from the URL while its tab shows, held while another tab does. */
 function useHomeRoute(active: boolean): HomeRoute {

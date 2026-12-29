@@ -104,7 +104,7 @@ func sealFieldDiscoveryForTest(t *testing.T, rewrites []identifierrewrite.Identi
 	t.Helper()
 	canonical, err := canonicalRepairRewriteSet(rewrites)
 	require.NoError(t, err)
-	rewriteFingerprint, err := repairRewriteSetFingerprint(canonical)
+	rewriteFingerprint, err := discoveryFingerprint(canonical)
 	require.NoError(t, err)
 	snapshot := identifierFieldDiscoverySnapshot{Rewrites: canonical, SchemaHash: "test-schema-v1", RewriteFingerprint: rewriteFingerprint}
 	sourcePaths := make(map[string]struct{})
@@ -130,7 +130,7 @@ func sealFieldDiscoveryForTest(t *testing.T, rewrites []identifierrewrite.Identi
 	})
 	sort.Slice(snapshot.Edits, func(i, j int) bool { return jsonKey(snapshot.Edits[i]) < jsonKey(snapshot.Edits[j]) })
 	sort.Slice(snapshot.Diagnostics, func(i, j int) bool { return jsonKey(snapshot.Diagnostics[i]) < jsonKey(snapshot.Diagnostics[j]) })
-	sealed, err := identifierFieldDiscoveryFingerprint(snapshot)
+	sealed, err := discoveryFingerprint(snapshot)
 	require.NoError(t, err)
 	return &IdentifierFieldDiscovery{
 		rewrites:            canonical,
@@ -141,7 +141,7 @@ func sealFieldDiscoveryForTest(t *testing.T, rewrites []identifierrewrite.Identi
 
 func sealFieldDiscoveryMembersForTest(t *testing.T, discovery *IdentifierFieldDiscovery) string {
 	t.Helper()
-	sealed, err := identifierFieldDiscoveryFingerprint(identifierFieldDiscoverySnapshot{
+	sealed, err := discoveryFingerprint(identifierFieldDiscoverySnapshot{
 		Rewrites:            discovery.rewrites,
 		SourcePreconditions: discovery.sourcePreconditions, SchemaHash: discovery.schemaHash, RewriteFingerprint: discovery.rewriteFingerprint,
 		Edits: discovery.edits, Diagnostics: discovery.diagnostics,

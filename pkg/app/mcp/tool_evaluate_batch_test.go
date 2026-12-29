@@ -79,7 +79,7 @@ func TestEvaluateBatchDeadlineSelection(t *testing.T) {
 			var deadline time.Time
 			var hasDeadline bool
 			handler := evaluateBatchTool(func(context.Context) (*typesafe.Client, error) {
-				return typesafe.NewClient("fixture", typesafe.WithHTTPClient(&http.Client{Transport: evaluationTransport(func(r *http.Request) (*http.Response, error) {
+				return typesafe.NewClient("fixture", typesafe.WithHTTPClient(&http.Client{Transport: roundTripperFunc(func(r *http.Request) (*http.Response, error) {
 					deadline, hasDeadline = r.Context().Deadline()
 					cancel()
 					return nil, r.Context().Err()
@@ -124,7 +124,7 @@ func TestEvaluateBatchBudgetExpiresWithoutCompletedItems(t *testing.T) {
 	defer cancel()
 	var deadline, requestedAt time.Time
 	handler := evaluateBatchTool(func(context.Context) (*typesafe.Client, error) {
-		return typesafe.NewClient("fixture", typesafe.WithHTTPClient(&http.Client{Transport: evaluationTransport(func(r *http.Request) (*http.Response, error) {
+		return typesafe.NewClient("fixture", typesafe.WithHTTPClient(&http.Client{Transport: roundTripperFunc(func(r *http.Request) (*http.Response, error) {
 			requestedAt = time.Now()
 			deadline, _ = r.Context().Deadline()
 			<-r.Context().Done()
@@ -157,7 +157,3 @@ func TestEvaluateBatchBudgetExpiresWithoutCompletedItems(t *testing.T) {
 	require.Zero(t, wire.Items[1].Attempts)
 	require.Zero(t, wire.Usage)
 }
-
-type evaluationTransport func(*http.Request) (*http.Response, error)
-
-func (f evaluationTransport) RoundTrip(r *http.Request) (*http.Response, error) { return f(r) }

@@ -44,55 +44,46 @@ type OperationSpec struct {
 	Name            string
 	Method          string
 	Path            string
-	BrowserExposed  bool
 	AssistantTool   bool
 	Description     string
 	InputFields     []string
-	RequiredFields  []string
 	ParameterSchema map[string]any
 }
 
 var allowedOperations = []OperationSpec{
 	{
-		Name:           "status",
-		Method:         http.MethodGet,
-		Path:           "/status",
-		BrowserExposed: true,
-		Description:    "Read current published generation, revision, and stale status.",
+		Name:        "status",
+		Method:      http.MethodGet,
+		Path:        "/status",
+		Description: "Read current published generation, revision, and stale status.",
 	},
 	{
-		Name:           "capabilities",
-		Method:         http.MethodGet,
-		Path:           "/capabilities",
-		BrowserExposed: true,
-		Description:    "Read server-owned read-only policy and enabled operations.",
+		Name:        "capabilities",
+		Method:      http.MethodGet,
+		Path:        "/capabilities",
+		Description: "Read server-owned read-only policy and enabled operations.",
 	},
 	{
-		Name:           "events",
-		Method:         http.MethodGet,
-		Path:           "/events",
-		BrowserExposed: true,
-		Description:    "Subscribe to authorized generation and stale invalidation events.",
+		Name:        "events",
+		Method:      http.MethodGet,
+		Path:        "/events",
+		Description: "Subscribe to authorized generation and stale invalidation events.",
 	},
 	{
-		Name:           "search",
-		Method:         http.MethodPost,
-		Path:           "/search",
-		BrowserExposed: true,
-		AssistantTool:  true,
-		Description:    "Search published notes in the current read-only generation.",
-		InputFields:    []string{"generation", "query"},
-		RequiredFields: []string{"generation", "query"},
+		Name:          "search",
+		Method:        http.MethodPost,
+		Path:          "/search",
+		AssistantTool: true,
+		Description:   "Search published notes in the current read-only generation.",
+		InputFields:   []string{"generation", "query"},
 	},
 	{
-		Name:           "read",
-		Method:         http.MethodPost,
-		Path:           "/read",
-		BrowserExposed: true,
-		AssistantTool:  true,
-		Description:    "Read Markdown bytes for one published note handle in a generation.",
-		InputFields:    []string{"generation", "handle"},
-		RequiredFields: []string{"generation", "handle"},
+		Name:          "read",
+		Method:        http.MethodPost,
+		Path:          "/read",
+		AssistantTool: true,
+		Description:   "Read Markdown bytes for one published note handle in a generation.",
+		InputFields:   []string{"generation", "handle"},
 	},
 }
 
@@ -204,7 +195,6 @@ func AllowedOperations() []OperationSpec {
 	out := make([]OperationSpec, len(allowedOperations))
 	for i, op := range allowedOperations {
 		op.InputFields = append([]string(nil), op.InputFields...)
-		op.RequiredFields = append([]string(nil), op.RequiredFields...)
 		op.ParameterSchema = cloneParameterSchema(op.Name)
 		out[i] = op
 	}
@@ -215,10 +205,8 @@ func CapabilitiesPayload() map[string]any {
 	browserOps := make([]string, 0, len(allowedOperations))
 	hasOp := make(map[string]bool, len(allowedOperations))
 	for _, op := range allowedOperations {
-		if op.BrowserExposed {
-			browserOps = append(browserOps, op.Name)
-			hasOp[op.Name] = true
-		}
+		browserOps = append(browserOps, op.Name)
+		hasOp[op.Name] = true
 	}
 	sort.Strings(browserOps)
 

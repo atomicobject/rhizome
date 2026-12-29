@@ -4,7 +4,6 @@ import (
 	"context"
 	"path"
 	"slices"
-	"sort"
 	"strings"
 
 	"github.com/atomicobject/rhizome/pkg/noteformat"
@@ -152,8 +151,6 @@ func projectionAliasValues(entry projectedNoteEntry) []string {
 
 func equalStringSets(left, right []string) bool {
 	left, right = dedupeStrings(left), dedupeStrings(right)
-	sort.Strings(left)
-	sort.Strings(right)
 	return slices.Equal(left, right)
 }
 

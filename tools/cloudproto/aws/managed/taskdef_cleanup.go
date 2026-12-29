@@ -11,12 +11,6 @@ import (
 	ecstypes "github.com/aws/aws-sdk-go-v2/service/ecs/types"
 )
 
-var taskDefinitionStatuses = map[ecstypes.TaskDefinitionStatus]struct{}{
-	ecstypes.TaskDefinitionStatusActive:           {},
-	ecstypes.TaskDefinitionStatusInactive:         {},
-	ecstypes.TaskDefinitionStatusDeleteInProgress: {},
-}
-
 func (m *Managed) cleanupTaskDefinitions(ctx context.Context) error {
 	familiesChecked := make(map[string]struct{})
 	var deregistered []string
@@ -217,9 +211,6 @@ func (m *Managed) listRunTaskDefinitions(
 	status ecstypes.TaskDefinitionStatus,
 	families []string,
 ) ([]string, error) {
-	if _, ok := taskDefinitionStatuses[status]; !ok {
-		return nil, errf(ErrValidation, "unsupported task definition status: %q", string(status))
-	}
 	accountID, err := m.getAccountID(ctx)
 	if err != nil {
 		return nil, err
@@ -234,54 +225,37 @@ func (m *Managed) listRunTaskDefinitions(
 
 	var candidates []string
 	seen := make(map[string]struct{})
-	addCandidate := func(arn string) {
-		if _, exists := seen[arn]; !exists && m.isOwnedTaskDefinitionARN(arn, accountID) {
-			seen[arn] = struct{}{}
-			candidates = append(candidates, arn)
-		}
-	}
-
-	for _, family := range targetFamilies {
-		if !HasRunPrefix(family, m.run) {
-			continue
-		}
+	listPages := func(prefix *string) error {
 		var nextToken *string
 		for {
 			resp, err := m.ecs.ListTaskDefinitions(ctx, &ecs.ListTaskDefinitionsInput{
-				FamilyPrefix: aws.String(family),
+				FamilyPrefix: prefix,
 				Status:       status,
 				NextToken:    nextToken,
 			})
 			if err != nil {
-				return nil, wrapf(ErrCleanup, err, "list task definitions for family %s", family)
+				return err
 			}
 			for _, arn := range resp.TaskDefinitionArns {
-				addCandidate(arn)
+				if _, exists := seen[arn]; !exists && m.isOwnedTaskDefinitionARN(arn, accountID) {
+					seen[arn] = struct{}{}
+					candidates = append(candidates, arn)
+				}
 			}
 			if aws.ToString(resp.NextToken) == "" {
-				break
+				return nil
 			}
 			nextToken = resp.NextToken
 		}
 	}
-
+	for _, family := range targetFamilies {
+		if err := listPages(aws.String(family)); err != nil {
+			return nil, wrapf(ErrCleanup, err, "list task definitions for family %s", family)
+		}
+	}
 	if status == ecstypes.TaskDefinitionStatusDeleteInProgress {
-		var nextToken *string
-		for {
-			resp, err := m.ecs.ListTaskDefinitions(ctx, &ecs.ListTaskDefinitionsInput{
-				Status:    ecstypes.TaskDefinitionStatusDeleteInProgress,
-				NextToken: nextToken,
-			})
-			if err != nil {
-				return nil, wrapf(ErrCleanup, err, "list account DELETE_IN_PROGRESS task definitions")
-			}
-			for _, arn := range resp.TaskDefinitionArns {
-				addCandidate(arn)
-			}
-			if aws.ToString(resp.NextToken) == "" {
-				break
-			}
-			nextToken = resp.NextToken
+		if err := listPages(nil); err != nil {
+			return nil, wrapf(ErrCleanup, err, "list account DELETE_IN_PROGRESS task definitions")
 		}
 	}
 

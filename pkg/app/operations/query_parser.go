@@ -12,10 +12,6 @@ type expressionParser struct {
 	cfg    parseConfig
 }
 
-func (p *expressionParser) parseExpression() (*InputExpression, error) {
-	return p.parseOr()
-}
-
 func (p *expressionParser) parseOr() (*InputExpression, error) {
 	left, err := p.parseAnd()
 	if err != nil {
@@ -75,7 +71,7 @@ func (p *expressionParser) parseUnary() (*InputExpression, error) {
 
 func (p *expressionParser) parsePrimary() (*InputExpression, error) {
 	if p.match("(") {
-		expr, err := p.parseExpression()
+		expr, err := p.parseOr()
 		if err != nil {
 			return nil, err
 		}
@@ -139,12 +135,7 @@ func tokenizeArgs(args []string) []string {
 				continue
 			}
 			if containsOperatorWord(piece) {
-				for _, field := range strings.Fields(piece) {
-					if field == "" {
-						continue
-					}
-					tokens = append(tokens, field)
-				}
+				tokens = append(tokens, strings.Fields(piece)...)
 				continue
 			}
 			tokens = append(tokens, piece)
@@ -278,9 +269,6 @@ func coalesceBareOperands(tokens []string) []string {
 // insertImplicitOperators inserts the configured operator between adjacent
 // operands/groups when no explicit operator is provided.
 func insertImplicitOperators(tokens []string, operator string) []string {
-	if strings.TrimSpace(operator) == "" {
-		operator = "OR"
-	}
 	var result []string
 	for i, tok := range tokens {
 		kind := classifyToken(tok)

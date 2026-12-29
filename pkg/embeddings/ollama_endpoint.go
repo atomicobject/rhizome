@@ -22,19 +22,11 @@ func NormalizeOllamaEndpoint(endpoint string) string {
 
 	cleanPath := strings.TrimSuffix(u.Path, "/")
 	if cleanPath == "" {
-		cleanPath = defaultOllamaEndpointPath()
+		cleanPath = "/api/embed"
 	}
 	if strings.HasSuffix(cleanPath, "/api/embeddings") {
 		cleanPath = strings.TrimSuffix(cleanPath, "/api/embeddings") + "/api/embed"
 	}
 	u.Path = cleanPath
 	return u.String()
-}
-
-func defaultOllamaEndpointPath() string {
-	u, err := url.Parse(DefaultOllamaEndpoint)
-	if err != nil || u.Path == "" {
-		return "/api/embed"
-	}
-	return u.Path
 }

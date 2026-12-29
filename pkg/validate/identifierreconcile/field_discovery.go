@@ -46,7 +46,7 @@ func (d *IdentifierFieldDiscovery) validatedSnapshotFor(rewrites []identifierrew
 	if err != nil {
 		return nil, err
 	}
-	wanted, err := repairRewriteSetFingerprint(canonical)
+	wanted, err := discoveryFingerprint(canonical)
 	if err != nil {
 		return nil, err
 	}
@@ -69,7 +69,7 @@ func (d *IdentifierFieldDiscovery) validatedSnapshotFor(rewrites []identifierrew
 	if err := validateSourcePreconditions(snapshot.SourcePreconditions); err != nil {
 		return nil, fmt.Errorf("identifier field discovery: %w", err)
 	}
-	actual, err := identifierFieldDiscoveryFingerprint(*snapshot)
+	actual, err := discoveryFingerprint(*snapshot)
 	if err != nil {
 		return nil, err
 	}
@@ -101,17 +101,8 @@ func canonicalRepairRewriteSet(rewrites []identifierrewrite.IdentifierRewrite) (
 	return out, nil
 }
 
-func repairRewriteSetFingerprint(rewrites []identifierrewrite.IdentifierRewrite) (string, error) {
-	encoded, err := json.Marshal(rewrites)
-	if err != nil {
-		return "", err
-	}
-	sum := sha256.Sum256(encoded)
-	return hex.EncodeToString(sum[:]), nil
-}
-
-func identifierFieldDiscoveryFingerprint(snapshot identifierFieldDiscoverySnapshot) (string, error) {
-	encoded, err := json.Marshal(snapshot)
+func discoveryFingerprint(value any) (string, error) {
+	encoded, err := json.Marshal(value)
 	if err != nil {
 		return "", err
 	}

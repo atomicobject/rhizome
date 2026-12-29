@@ -71,7 +71,7 @@ func (s *Service) BuildNoteIndexWorkFromSource(ctx context.Context, src NoteSour
 	if newHash == "" {
 		newHash = hashBytes([]byte(content))
 	}
-	if !isForceReindex(ctx) {
+	if !IsForceReindex(ctx) {
 		if metaSrc, ok := s.store.(noteIndexMetaSource); ok {
 			if prevHash, prevVersion, _, ok, _ := metaSrc.NoteIndexMeta(ctx, relPath); ok && prevHash == newHash && prevVersion == NoteIndexerVersion {
 				return nil, nil
@@ -233,9 +233,7 @@ func (s *Service) ApplyNoteIndexBatch(ctx context.Context, works []NoteIndexWork
 		}
 	}
 
-	if len(works) > 0 {
-		s.invalidateAllFiles()
-	}
+	s.invalidateAllFiles()
 
 	return nil
 }

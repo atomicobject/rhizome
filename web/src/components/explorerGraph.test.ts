@@ -3,13 +3,8 @@ import Graph from "graphology";
 import { useState } from "react";
 import { describe, expect, it, vi } from "vitest";
 import { act, renderHook } from "@testing-library/react";
-import {
-  drawTestEdges,
-  fileFocusGraph,
-  focusFolderNodes,
-  onBranch,
-  useRevealRail,
-} from "./explorerGraph";
+import { drawTestEdges, focusFolderNodes, onBranch, useRevealRail } from "./explorerGraph";
+import { fileFocusGraph } from "./fileFocusGraph";
 import { useFolderExplorer } from "./useFolderExplorer";
 
 describe("Explorer focus", () => {

@@ -9,6 +9,7 @@ import (
 	"github.com/atomicobject/rhizome/pkg/harness"
 	"github.com/atomicobject/rhizome/pkg/harness/harnesstest"
 	"github.com/atomicobject/rhizome/pkg/harness/internal/command"
+	"github.com/atomicobject/rhizome/pkg/harness/internal/commandtest"
 	"github.com/stretchr/testify/require"
 )
 
@@ -23,7 +24,7 @@ func TestListSkills(t *testing.T) {
 		var gotDir string
 		driver := &Driver{
 			binary: "claude",
-			runner: &fakeRunner{results: []command.Result{{Stdout: "2.1.325 (Claude Code)"}}},
+			runner: &commandtest.Runner{Results: []command.Result{{Stdout: "2.1.325 (Claude Code)"}}},
 			start: func(_ context.Context, _ string, _ []string, dir string, _ []string) (transport, error) {
 				gotDir = dir
 				return newJSONTransport(script, script, script), nil

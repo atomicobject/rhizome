@@ -1,5 +1,4 @@
 //go:build cgo && integration
-// +build cgo,integration
 
 package codeanchor_test
 
@@ -67,7 +66,6 @@ code-anchors:
 		store,
 		[]codeanchor.LanguageIndexer{codeanchor.NewGoIndexer()},
 		codeanchor.WithBasePath(root),
-		codeanchor.WithoutWarmCache(),
 		codeanchor.WithWriteAccess(),
 	)
 

@@ -67,11 +67,7 @@ func selectedBinarySupportsHooks(root string, cfg repoconfig.LocalConfig) error 
 	development := selectErr == nil && plan.Authority == "development"
 	localOverride := selectErr == nil && plan.Authority == "local-override"
 	if localOverride && plan.OverrideMissing && plan.Override != nil {
-		return &repoexec.OverrideMissingError{
-			Checkout: plan.Override.Checkout,
-			Override: *plan.Override,
-			Target:   plan.OverrideTarget,
-		}
+		return repoexec.Resolve(plan, repoexec.Caller{}).OverrideErr
 	}
 	// A pin, even one matching this binary, sends hooks to the pinned binary
 	// whatever version the launcher is, so that binary is the one to check.

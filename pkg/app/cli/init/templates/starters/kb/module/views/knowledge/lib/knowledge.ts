@@ -368,10 +368,7 @@ export type Observation = {
   risk?: boolean;
 };
 export function conflictPair(c: Conflict, resolve: (r: string) => string | undefined) {
-  const raw =
-    c.fields.find(
-      (f) => f.label.replace(/\*/g, "").replace(/:$/, "").toLowerCase() === "assertions",
-    )?.value ?? "";
+  const raw = conflictField(c, "Assertions") ?? "";
   return [...raw.matchAll(/\[\[([^\]]+)\]\]/g)]
     .map((m) => resolve(m[1]))
     .filter((v): v is string => !!v);

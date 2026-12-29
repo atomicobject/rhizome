@@ -105,10 +105,13 @@ func (q *Writer) run() {
 
 		waitingForInput := len(q.ctrlCh) == 0 && len(q.codeCmdCh) == 0 && len(q.otherCmdCh) == 0 && !s.hasPendingPayloads()
 		waitStarted := time.Now()
-		if len(q.ctrlCh) > 0 {
+		observeStarvation := func() {
 			if waitingForInput {
 				indexingperf.ObserveLatency(writeNodeCtx, indexingperf.NodeWriteStarved, time.Since(waitStarted))
 			}
+		}
+		if len(q.ctrlCh) > 0 {
+			observeStarvation()
 			if !handleCommand(<-q.ctrlCh) {
 				return
 			}
@@ -116,9 +119,7 @@ func (q *Writer) run() {
 		}
 		codeHot := q.cfg.codePriorityActive(time.Now(), s.lastCodeAt, s.codeKind.pending()+len(q.codeCmdCh))
 		if codeHot && len(q.codeCmdCh) > 0 {
-			if waitingForInput {
-				indexingperf.ObserveLatency(writeNodeCtx, indexingperf.NodeWriteStarved, time.Since(waitStarted))
-			}
+			observeStarvation()
 			if !handleCommand(<-q.codeCmdCh) {
 				return
 			}
@@ -128,9 +129,7 @@ func (q *Writer) run() {
 			continue
 		}
 		if !codeHot && len(q.otherCmdCh) > 0 {
-			if waitingForInput {
-				indexingperf.ObserveLatency(writeNodeCtx, indexingperf.NodeWriteStarved, time.Since(waitStarted))
-			}
+			observeStarvation()
 			if !handleOther(<-q.otherCmdCh) {
 				return
 			}
@@ -142,25 +141,19 @@ func (q *Writer) run() {
 
 		select {
 		case <-q.ctx.Done():
-			if waitingForInput {
-				indexingperf.ObserveLatency(writeNodeCtx, indexingperf.NodeWriteStarved, time.Since(waitStarted))
-			}
+			observeStarvation()
 			if err := q.Err(); err != nil {
 				return
 			}
 			q.fail(q.ctx.Err())
 			return
 		case raw := <-q.ctrlCh:
-			if waitingForInput {
-				indexingperf.ObserveLatency(writeNodeCtx, indexingperf.NodeWriteStarved, time.Since(waitStarted))
-			}
+			observeStarvation()
 			if !handleCommand(raw) {
 				return
 			}
 		case raw := <-q.codeCmdCh:
-			if waitingForInput {
-				indexingperf.ObserveLatency(writeNodeCtx, indexingperf.NodeWriteStarved, time.Since(waitStarted))
-			}
+			observeStarvation()
 			if !handleCommand(raw) {
 				return
 			}
@@ -168,9 +161,7 @@ func (q *Writer) run() {
 				runtime.Gosched()
 			}
 		case raw := <-q.otherCmdCh:
-			if waitingForInput {
-				indexingperf.ObserveLatency(writeNodeCtx, indexingperf.NodeWriteStarved, time.Since(waitStarted))
-			}
+			observeStarvation()
 			if !handleOther(raw) {
 				return
 			}
@@ -178,9 +169,7 @@ func (q *Writer) run() {
 				runtime.Gosched()
 			}
 		case <-ticker.C:
-			if waitingForInput {
-				indexingperf.ObserveLatency(writeNodeCtx, indexingperf.NodeWriteStarved, time.Since(waitStarted))
-			}
+			observeStarvation()
 			if err := s.flushExpired(q, time.Now()); err != nil {
 				q.fail(err)
 				return

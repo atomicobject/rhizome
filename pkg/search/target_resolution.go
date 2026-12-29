@@ -33,10 +33,6 @@ func ResolveQuerySpecTargets(ctx context.Context, vaultPath string, store Target
 		return spec, nil
 	}
 	if spec.HasExplicitSeeds {
-		if spec.TargetStatus == TargetStatusNone {
-			spec.TargetStatus = TargetStatusExplicitPath
-			spec.ResolutionConfidence = 1.0
-		}
 		spec.targetsResolved = true
 		return spec, nil
 	}
@@ -94,9 +90,7 @@ func ResolveQuerySpecTargets(ctx context.Context, vaultPath string, store Target
 	if unnamedTarget && IsPrecisionIntent(resolvedSpec.Intent) {
 		if docPath := inferExactDocumentMatch(resolvedSpec.PathKinds, resolvedSpec.Text); docPath != "" {
 			resolvedSpec = applyResolvedPaths(resolvedSpec, []string{docPath}, TargetStatusInferredPath, 0.95)
-			if resolvedSpec.ResolvedTarget != nil {
-				resolvedSpec.ResolvedTarget.Reason = "note_title_exact"
-			}
+			resolvedSpec.ResolvedTarget.Reason = "note_title_exact"
 			resolvedSpec.targetsResolved = true
 			return resolvedSpec, warnings
 		}

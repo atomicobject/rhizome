@@ -111,15 +111,6 @@ func ensureDirExists(dir string) error {
 	return os.MkdirAll(dir, 0o755)
 }
 
-func isRetiredCoreSkillName(name string) bool {
-	for _, retired := range retiredCoreSkillNames {
-		if name == retired {
-			return true
-		}
-	}
-	return false
-}
-
 func knownStarterSkillNames() (map[string]struct{}, error) {
 	registry, err := loadStarterTemplateMetadataRegistry()
 	if err != nil {
@@ -136,19 +127,6 @@ func knownStarterSkillNames() (map[string]struct{}, error) {
 		}
 	}
 	return names, nil
-}
-
-func isRetiredStarterSkillName(name string) bool {
-	for _, retired := range retiredStarterSkillNames {
-		if name == retired {
-			return true
-		}
-	}
-	return false
-}
-
-func isComplexDomainRetiredSkill(name string) bool {
-	return contains(retiredSkillsByFormerStarter[templateComplexDomain], name)
 }
 
 // retiredSkillsByFormerStarter maps each starter to standalone skills it used

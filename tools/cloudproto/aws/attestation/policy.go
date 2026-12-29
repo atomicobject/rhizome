@@ -86,19 +86,11 @@ func sortedMapKeys(m map[string]string) []string {
 	return keys
 }
 
-func stringMapToAny(m map[string]string) map[string]any {
-	out := make(map[string]any, len(m))
-	for k, v := range m {
-		out[k] = v
-	}
-	return out
-}
-
 func cloneContextKeys() []string {
 	return slices.Clone(contextKeys)
 }
 
-func copyAnyMap(in map[string]any) map[string]any {
+func copyAnyMap[V any](in map[string]V) map[string]any {
 	out := make(map[string]any, len(in))
 	for k, v := range in {
 		out[k] = v
@@ -238,7 +230,7 @@ func KMSKeyPolicy(cfg KeyPolicyConfig) (PolicyDocument, error) {
 			Condition: map[string]map[string]any{
 				"StringEquals":              copyAnyMap(ctxEquals),
 				"ForAllValues:StringEquals": {"kms:EncryptionContextKeys": cloneContextKeys()},
-				"StringEqualsIgnoreCase":    stringMapToAny(attestConds),
+				"StringEqualsIgnoreCase":    copyAnyMap(attestConds),
 			},
 		},
 	}
@@ -303,7 +295,7 @@ func IssuerRolePolicy(keyARN, run, vault, revision string, measurements map[stri
 				Condition: map[string]map[string]any{
 					"StringEquals":              copyAnyMap(ctxEquals),
 					"ForAllValues:StringEquals": {"kms:EncryptionContextKeys": cloneContextKeys()},
-					"StringEqualsIgnoreCase":    stringMapToAny(attestConds),
+					"StringEqualsIgnoreCase":    copyAnyMap(attestConds),
 				},
 			},
 		},

@@ -72,7 +72,7 @@ func TestProductionClientHostedGuestOverRealRelayAndLoopbackS3(t *testing.T) {
 		}
 	}()
 
-	relay := startTestRelay(t, relayBin, mock, "", "", sockPath, 0)
+	relay := startTestRelay(t, relayBin, mock, "", "", sockPath)
 	mb := newTestMailbox(t, mock, nil)
 	client, err := NewClient(ClientConfig{
 		Mailbox:         mb,

@@ -49,9 +49,6 @@ def scoped_environment(source: Mapping[str, str], mode: str) -> dict[str, str]:
         github_token = source.get("RZM_RELEASE_GITHUB_TOKEN") or source.get("GITHUB_TOKEN")
         if github_token:
             result["GITHUB_TOKEN"] = github_token
-        brew_token = source.get("BREW_GITHUB_TOKEN")
-        if brew_token:
-            result["BREW_GITHUB_TOKEN"] = brew_token
     return result
 
 
@@ -84,7 +81,6 @@ def main(argv: Sequence[str] | None = None) -> int:
         return run(args.mode, command)
     except (ValueError, OSError) as error:
         parser.error(str(error))
-    return 2
 
 
 if __name__ == "__main__":

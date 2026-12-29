@@ -76,7 +76,7 @@ func enabledSkillSurfaces(harnesses AgentHarnesses) []skillSurface {
 // - [[agent-surface-integration-modes]]
 // - [Init - Agent surfaces](docs/reference/guides/Init - Agent surfaces (prompts, commands, skills).md)
 func planAgentSurfaces(projectRoot string, harnesses AgentHarnesses, section string, templates []string, opts AgentSurfaceOptions, record *generatedFiles, plan *filePlan) error {
-	if !agentSurfacesEnabled(harnesses) {
+	if !anyAgentSurfaceEnabled(harnesses) {
 		return nil
 	}
 	if err := checkCoreRhizomeSkillOwnership(projectRoot, harnesses, record); err != nil {
@@ -327,8 +327,8 @@ func planStaleSkills(projectRoot string, surface skillSurface, keep map[string]b
 			continue
 		}
 		_, starterOwned := starterSkillNames[name]
-		retiredCore := isRetiredCoreSkillName(name) || contains(legacyNameOwnedSkills, name)
-		retiredStarter := isRetiredStarterSkillName(name)
+		retiredCore := contains(retiredCoreSkillNames, name) || contains(legacyNameOwnedSkills, name)
+		retiredStarter := contains(retiredStarterSkillNames, name)
 		if !retiredCore && !retiredStarter && !starterOwned {
 			continue
 		}
@@ -361,7 +361,7 @@ func planStaleSkills(projectRoot string, surface skillSurface, keep map[string]b
 		case retiredCore:
 			requires = surface.rel + "/" + coreRhizomeSkillName + "/SKILL.md"
 		case retiredStarter:
-			if _, ok := shipped[templateComplexDomain]; ok && isComplexDomainRetiredSkill(name) {
+			if _, ok := shipped[templateComplexDomain]; ok && contains(retiredSkillsByFormerStarter[templateComplexDomain], name) {
 				requires = surface.rel + "/" + templateComplexDomain + "/SKILL.md"
 			} else if _, ok := shipped[templateAgenticEngineering]; ok {
 				requires = surface.rel + "/" + templateAgenticEngineering + "/SKILL.md"
@@ -470,12 +470,4 @@ func coreRouterIsCurrent(skillDir string) bool {
 		return err == nil && shipped && contentFingerprint(got) == contentFingerprint(want)
 	}
 	return false
-}
-
-func agentSurfacesEnabled(harnesses AgentHarnesses) bool {
-	return harnesses.HasAgents ||
-		harnesses.HasAgentSkills ||
-		harnesses.HasClaude ||
-		harnesses.HasCursor ||
-		harnesses.HasCodex
 }

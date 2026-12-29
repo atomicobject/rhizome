@@ -33,9 +33,6 @@ type unifiedBatchFinalizer struct {
 }
 
 func (f *unifiedBatchFinalizer) CloseAsyncSemanticSubmitter() error {
-	if f == nil {
-		return nil
-	}
 	f.closeAsyncOnce.Do(func() {
 		if f.asyncSemanticSubmitter != nil {
 			f.closeAsyncErr = f.asyncSemanticSubmitter.Close()
@@ -45,16 +42,13 @@ func (f *unifiedBatchFinalizer) CloseAsyncSemanticSubmitter() error {
 }
 
 func (f *unifiedBatchFinalizer) FlushQueue(ctx context.Context) error {
-	if f == nil || f.writeQueue == nil || f.writerClosed {
+	if f.writeQueue == nil || f.writerClosed {
 		return nil
 	}
 	return f.writeQueue.FlushAndWait(ctx)
 }
 
 func (f *unifiedBatchFinalizer) CloseStreaming() error {
-	if f == nil {
-		return nil
-	}
 	f.closeStreamingOnce.Do(func() {
 		if f.streaming != nil {
 			f.closeStreamingErr = f.streaming.CloseAndWait()
@@ -71,16 +65,10 @@ func (f *unifiedBatchFinalizer) DrainStreamingWrites(ctx context.Context) (err e
 	if err := f.CloseStreaming(); err != nil {
 		return err
 	}
-	if ctx == nil {
-		return f.FlushQueue(ctx)
-	}
 	return errors.Join(f.FlushQueue(ctx), ctx.Err())
 }
 
 func (f *unifiedBatchFinalizer) WaitFinalOntology() error {
-	if f == nil {
-		return nil
-	}
 	f.waitOntologyOnce.Do(func() {
 		if f.waitFinalOntology != nil {
 			f.waitOntologyErr = f.waitFinalOntology()
@@ -90,9 +78,6 @@ func (f *unifiedBatchFinalizer) WaitFinalOntology() error {
 }
 
 func (f *unifiedBatchFinalizer) DetachWriterCallbacks() {
-	if f == nil {
-		return
-	}
 	f.detachWriterOnce.Do(func() {
 		if f.writeQueue != nil {
 			f.writeQueue.SetAfterCodeIndexBatch(nil)
@@ -101,9 +86,6 @@ func (f *unifiedBatchFinalizer) DetachWriterCallbacks() {
 }
 
 func (f *unifiedBatchFinalizer) CloseWriter() error {
-	if f == nil {
-		return nil
-	}
 	f.closeWriterOnce.Do(func() {
 		f.DetachWriterCallbacks()
 		if f.writeQueue != nil {
@@ -115,9 +97,6 @@ func (f *unifiedBatchFinalizer) CloseWriter() error {
 }
 
 func (f *unifiedBatchFinalizer) CancelSemanticContext() {
-	if f == nil {
-		return
-	}
 	f.cancelSemanticOnce.Do(func() {
 		if f.semanticCancel != nil {
 			f.semanticCancel()
@@ -126,9 +105,6 @@ func (f *unifiedBatchFinalizer) CancelSemanticContext() {
 }
 
 func (f *unifiedBatchFinalizer) CloseSemanticResources() {
-	if f == nil {
-		return
-	}
 	f.closeSemanticOnce.Do(func() {
 		if f.semanticResources != nil {
 			f.semanticResources.close()
@@ -137,9 +113,6 @@ func (f *unifiedBatchFinalizer) CloseSemanticResources() {
 }
 
 func (f *unifiedBatchFinalizer) Shutdown(ctx context.Context) error {
-	if f == nil {
-		return nil
-	}
 	var err error
 	capture := func(next error) {
 		if next != nil {
@@ -152,7 +125,6 @@ func (f *unifiedBatchFinalizer) Shutdown(ctx context.Context) error {
 	capture(f.CloseStreaming())
 	capture(f.WaitFinalOntology())
 	capture(f.FlushQueue(ctx))
-	f.DetachWriterCallbacks()
 	capture(f.CloseWriter())
 	f.CancelSemanticContext()
 	f.CloseSemanticResources()

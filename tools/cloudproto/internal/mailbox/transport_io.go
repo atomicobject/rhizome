@@ -96,8 +96,7 @@ func (m *Mailbox) snapshotPublished() (map[string]PublishedObject, map[int]struc
 func (m *Mailbox) recordExchangeMetrics(ex ExchangeMetrics) {
 	m.statsMu.Lock()
 	defer m.statsMu.Unlock()
-	cp := ex
-	m.lastMetrics = &cp
+	m.lastMetrics = &ex
 	m.metrics.Exchanges++
 	m.metrics.BindMS += ex.BindMS
 	m.metrics.BindPolls += ex.BindPolls
@@ -272,25 +271,4 @@ func durationMS(d time.Duration) float64 {
 		return 0
 	}
 	return float64(d.Microseconds()) / 1000.0
-}
-
-func defaultDuration(v, def time.Duration) time.Duration {
-	if v == 0 {
-		return def
-	}
-	return v
-}
-
-func defaultInt(v, def int) int {
-	if v == 0 {
-		return def
-	}
-	return v
-}
-
-func defaultInt64(v, def int64) int64 {
-	if v == 0 {
-		return def
-	}
-	return v
 }

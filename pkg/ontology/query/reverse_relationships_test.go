@@ -217,6 +217,7 @@ type Area @node(paths: ["areas/*.md"]) {
 type scopeCountingStore struct {
 	*codeanchorsqlite.Store
 	scopes       int
+	countCalls   int
 	summaryCalls int
 }
 
@@ -226,6 +227,7 @@ func (s *scopeCountingStore) GetValidationScopeSummaries(ctx context.Context, re
 }
 
 func (s *scopeCountingStore) GetValidationScopeIssueCounts(ctx context.Context, request codeanchorsqlite.ValidationScopeSummaryRequest) ([]int, error) {
+	s.countCalls++
 	s.scopes += len(request.Scopes)
 	return s.Store.GetValidationScopeIssueCounts(ctx, request)
 }

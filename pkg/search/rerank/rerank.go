@@ -151,7 +151,10 @@ func (r *VoyageReranker) Rerank(ctx context.Context, query string, docs []Docume
 			return nil, fmt.Errorf("voyage rerank returned index %d twice", item.Index)
 		}
 		seen[item.Index] = true
-		scores[item.Index] = clamp01(item.RelevanceScore)
+		if item.RelevanceScore < 0 {
+			item.RelevanceScore = 0
+		}
+		scores[item.Index] = min(item.RelevanceScore, 1)
 	}
 	return scores, nil
 }
@@ -161,16 +164,6 @@ func (r *VoyageReranker) model() string {
 		return model
 	}
 	return DefaultVoyageModel
-}
-
-func clamp01(v float64) float64 {
-	if v < 0 {
-		return 0
-	}
-	if v > 1 {
-		return 1
-	}
-	return v
 }
 
 var (

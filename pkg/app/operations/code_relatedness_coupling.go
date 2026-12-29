@@ -16,7 +16,6 @@ func buildCouplingEdges(
 	importEdgeFiles map[crossCallKey]map[string]int,
 	importEdgeFileSets map[crossCallKey]map[string]struct{},
 	anchorByID map[int64]codeanchor.Anchor,
-	noteCache map[int64]map[string]struct{},
 	crossPkgCalls map[crossCallKey]int,
 	edgeCalleeCounts map[crossCallKey]map[string]int,
 	edgeCallerFileCounts map[crossCallKey]map[string]int,
@@ -26,22 +25,13 @@ func buildCouplingEdges(
 	topCallees int,
 	topFiles int,
 ) []CodeRelatednessCouplingEdge {
-	if limit <= 0 {
-		limit = 25
-	}
 	if len(crossPkgCalls) == 0 || len(pkgs) == 0 {
 		return nil
-	}
-	if topCallees <= 0 {
-		topCallees = 5
-	}
-	if topFiles <= 0 {
-		topFiles = 5
 	}
 
 	imports := make(map[crossCallKey]bool)
 	for _, p := range pkgs {
-		for to := range p.ImportsTo {
+		for to := range p.CallsTo {
 			imports[crossCallKey{callerPkg: p.ImportPath, calleePkg: to}] = true
 		}
 	}
@@ -103,17 +93,6 @@ func buildCouplingEdges(
 				for id := range matched {
 					if a, ok := anchorByID[id]; ok && a.Label != "" {
 						labels[a.Label] = struct{}{}
-					}
-					if _, ok := noteCache[id]; !ok {
-						paths := make(map[string]struct{})
-						if fetched, err := intel.NotesForAnchor(ctx, id); err == nil {
-							for _, n := range fetched {
-								if n.Path != "" {
-									paths[n.Path] = struct{}{}
-								}
-							}
-						}
-						noteCache[id] = paths
 					}
 				}
 				anchorLabelsByFQN[fqn] = sortedKeys(labels)

@@ -51,10 +51,6 @@ func categorizeEvidence(typ string) string {
 	}
 }
 
-func isTestPath(path string) bool {
-	return search.IsTestPath(path)
-}
-
 func presentationRankWeight(rank, total int) float64 {
 	if total <= 1 {
 		return 1.2

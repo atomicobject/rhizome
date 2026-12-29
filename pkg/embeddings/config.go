@@ -299,13 +299,10 @@ func DefaultIndexPath(vaultPath string) string {
 	return filepath.Join(vaultPath, ".rhizome", "db.sqlite")
 }
 
-// ResolveAPIKey chooses the first non-empty API key from explicit flag, env, or team keys.
+// ResolveAPIKey chooses the first non-empty API key from the explicit flag, environment, or global config.
 func ResolveAPIKey(env vaultconfig.Env, explicit string) string {
 	if explicit != "" {
 		return explicit
 	}
-	if val := vaultconfig.ResolveValue(env, "RHIZOME_OPENAI_API_KEY", "OPENAI_API_KEY"); val != "" {
-		return val
-	}
-	return ""
+	return vaultconfig.ResolveValue(env, "RHIZOME_OPENAI_API_KEY", "OPENAI_API_KEY")
 }

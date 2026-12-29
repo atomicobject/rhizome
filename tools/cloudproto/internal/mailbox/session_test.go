@@ -9,7 +9,6 @@ import (
 	"crypto/sha256"
 	"crypto/x509"
 	"encoding/base64"
-	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -682,7 +681,7 @@ func TestSessionStaleReplyNonceRecoveryDeadlineAndStaleHandle(t *testing.T) {
 
 func TestSessionHostileOuterFramesRejected(t *testing.T) {
 	t.Parallel()
-	pub, priv, _ := ed25519.GenerateKey(rand.Reader)
+	_, priv, _ := ed25519.GenerateKey(rand.Reader)
 	var vaultKey [32]byte
 	_, _ = rand.Read(vaultKey[:])
 	ct := bytes.Repeat([]byte("sealed-"), 64)
@@ -726,7 +725,6 @@ func TestSessionHostileOuterFramesRejected(t *testing.T) {
 			}
 		})
 	}
-	_ = pub
 
 	if _, err := decodeReadBody(map[string]json.RawMessage{"body": json.RawMessage("null")}); !errors.Is(err, ErrAuthentication) {
 		t.Fatalf("expected ErrAuthentication on null read body, got %v", err)
@@ -783,14 +781,9 @@ func TestSessionInProcessRealConfidentialGuestInterop(t *testing.T) {
 	if !errors.As(err, &gErr) || gErr.Code != readerwire.CodeSnapshotError {
 		t.Fatalf("expected real confidential.Guest to verify handshake/chunks and reject fake ciphertext with snapshot_error, got %v", err)
 	}
-	if len(seen) != 1 || hex.EncodeToString(sha256Sum(recPubDER)) == "" {
-		t.Fatalf("expected recipient attestation callback to run once")
+	if _, ok := seen[sha256.Sum256(recPubDER)]; len(seen) != 1 || !ok {
+		t.Fatal("expected one attestation for the recipient public key")
 	}
-}
-
-func sha256Sum(b []byte) []byte {
-	s := sha256.Sum256(b)
-	return s[:]
 }
 
 type inProcessTestRecipient struct {

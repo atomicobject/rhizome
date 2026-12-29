@@ -160,7 +160,6 @@ func CodeOverview(ctx context.Context, opts CodeOverviewOptions) (CodeOverviewRe
 			continue
 		}
 
-		// Add to every ancestor directory (for hierarchical tree building)
 		dirPath := filepath.ToSlash(filepath.Dir(filePath))
 		if dirPath == "." {
 			dirPath = ""
@@ -216,7 +215,7 @@ func CodeOverview(ctx context.Context, opts CodeOverviewOptions) (CodeOverviewRe
 	if !opts.IncludeTests {
 		var filtered []CodeOverviewModule
 		for _, m := range modules {
-			if isTestPath(m.Path) || isTestOnlyDirectory(byDir[m.Path]) {
+			if isTestPath(m.Path) {
 				continue
 			}
 			filtered = append(filtered, m)

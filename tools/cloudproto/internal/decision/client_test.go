@@ -765,12 +765,6 @@ func TestStartContextCancelAfterStartDoesNotKillHelper(t *testing.T) {
 }
 
 func (c *Client) Health(ctx context.Context) error {
-	if c == nil {
-		return ErrClosed
-	}
-	if ctx == nil {
-		return ErrInvalidInput
-	}
 	if _, err := c.acquireSlot(ctx); err != nil {
 		return err
 	}

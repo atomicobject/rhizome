@@ -84,13 +84,12 @@ type Spec @node(paths: ["specs/*.md"]) {
 
 type observedIdentifierStore struct {
 	*semdb.Store
-	rawReads, rawRows int
+	rawReads int
 }
 
 func (s *observedIdentifierStore) CurrentNotePropertyValues(ctx context.Context, paths, fields []string, source semdb.NotePropertySource) ([]semdb.NotePropertyValueRow, error) {
 	rows, err := s.Store.CurrentNotePropertyValues(ctx, paths, fields, source)
 	s.rawReads++
-	s.rawRows += len(rows)
 	return rows, err
 }
 
@@ -118,7 +117,6 @@ type Spec @node(paths: ["specs/*.md"]) { stories: StoriesSection @contains(level
 			require.Equal(t, 1, result.OwnersScanned)
 			require.Contains(t, result.OwnersMatched, "specs/one.md#^"+tc.preferred+"="+tc.preferred)
 			require.Empty(t, result.SharedWith)
-			t.Logf("raw reads=%d returned rows=%d", observed.rawReads, observed.rawRows)
 			require.Zero(t, observed.rawReads, "embedded-only pools must not request unrelated frontmatter")
 		})
 	}

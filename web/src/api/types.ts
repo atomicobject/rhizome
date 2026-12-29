@@ -613,8 +613,6 @@ export type ModifiedNotesResponse = {
   updatedAt: string;
 };
 
-// --- Validation snapshot types ---
-
 export type ValidationHealth = components["schemas"]["ValidationHealth"];
 
 export type ValidationSnapshot = components["schemas"]["ValidationSnapshot"];

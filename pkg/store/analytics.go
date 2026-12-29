@@ -52,6 +52,30 @@ type DocCoverageOptions struct {
 	FQNs []string
 }
 
+const callFallbackLangsCTE = `
+		WITH lang_resolution AS (
+			SELECT
+				t.dst_lang AS lang,
+				CAST(COUNT(*) AS REAL) AS extracted,
+				CAST(SUM(CASE WHEN sym.id IS NOT NULL THEN 1 ELSE 0 END) AS REAL) AS resolved
+			FROM intel_symbol_refs r
+			JOIN intel_symbol_ref_targets t ON t.target_id = r.dst_target_id
+			LEFT JOIN symbols sym ON sym.lang = t.dst_lang AND sym.fqn = t.dst_fqn
+			WHERE r.ref_kind = 'calls'
+			GROUP BY t.dst_lang
+		),
+		sparse_langs AS (
+			SELECT lang FROM lang_resolution WHERE extracted > 0 AND (resolved / extracted) < ?
+		),`
+
+func callFallbackArgs(override *float64) []any {
+	threshold := SparseCallGraphThreshold
+	if override != nil {
+		threshold = *override
+	}
+	return []any{threshold}
+}
+
 // DocCoverage returns the most-used called symbols, joined with doc mention counts when resolvable.
 //
 // Usage is derived from `intel_edges(kind='calls')`; documentation coverage comes from `mentions` edges
@@ -70,15 +94,10 @@ func (s *Store) DocCoverage(ctx context.Context, opts DocCoverageOptions) ([]Doc
 	if limit <= 0 {
 		limit = 25
 	}
-	threshold := SparseCallGraphThreshold
-	if opts.FallbackThreshold != nil {
-		threshold = *opts.FallbackThreshold
-	}
+	args := callFallbackArgs(opts.FallbackThreshold)
 	if err := s.ensureAnalyticsTables(ctx); err != nil {
 		return nil, err
 	}
-
-	args := []any{threshold}
 
 	callWhere := []string{
 		"e.kind = 'calls'",
@@ -109,13 +128,6 @@ func (s *Store) DocCoverage(ctx context.Context, opts DocCoverageOptions) ([]Doc
 	}
 	callWhereClause := strings.Join(callWhere, " AND ")
 
-	var langFilter string
-	if len(opts.Langs) > 0 {
-		placeholders := strings.Repeat("?,", len(opts.Langs))
-		placeholders = strings.TrimSuffix(placeholders, ",")
-		langFilter = fmt.Sprintf(" AND u.lang IN (%s)", placeholders)
-	}
-
 	// Fallback-side path filter binds: same prefixes against intel_symbol_ref_files.path.
 	var fallbackPathFilter string
 	if len(pathPrefixes) > 0 {
@@ -127,39 +139,21 @@ func (s *Store) DocCoverage(ctx context.Context, opts DocCoverageOptions) ([]Doc
 		fallbackPathFilter = " AND (" + strings.Join(conds, " OR ") + ")"
 	}
 
-	// Lang filter args after threshold (so the order matches the SQL).
-	for _, l := range opts.Langs {
-		args = append(args, l)
+	var langFilter string
+	if len(opts.Langs) > 0 {
+		holders, langArgs := placeholders(opts.Langs)
+		langFilter = fmt.Sprintf(" AND u.lang IN (%s)", holders)
+		args = append(args, langArgs...)
 	}
 
 	var fqnFilter string
 	if len(opts.FQNs) > 0 {
-		placeholders := strings.Repeat("?,", len(opts.FQNs))
-		placeholders = strings.TrimSuffix(placeholders, ",")
-		fqnFilter = fmt.Sprintf(" AND u.fqn IN (%s)", placeholders)
-		for _, f := range opts.FQNs {
-			args = append(args, f)
-		}
+		holders, fqnArgs := placeholders(opts.FQNs)
+		fqnFilter = fmt.Sprintf(" AND u.fqn IN (%s)", holders)
+		args = append(args, fqnArgs...)
 	}
 
-	rows, err := s.db.QueryContext(ctx, `
-		WITH lang_resolution AS (
-			-- Per-language resolution rate from intel_symbol_refs; mirrors rzm code stats.
-			SELECT
-				t.dst_lang AS lang,
-				CAST(COUNT(*) AS REAL) AS extracted,
-				CAST(SUM(CASE WHEN sym.id IS NOT NULL THEN 1 ELSE 0 END) AS REAL) AS resolved
-			FROM intel_symbol_refs r
-			JOIN intel_symbol_ref_targets t ON t.target_id = r.dst_target_id
-			LEFT JOIN symbols sym ON sym.lang = t.dst_lang AND sym.fqn = t.dst_fqn
-			WHERE r.ref_kind = 'calls'
-			GROUP BY t.dst_lang
-		),
-		sparse_langs AS (
-			-- Languages where the fallback path should activate.
-			SELECT lang FROM lang_resolution
-			WHERE extracted > 0 AND (resolved / extracted) < ?
-		),
+	rows, err := s.db.QueryContext(ctx, callFallbackLangsCTE+`
 		call_usage AS (
 			SELECT
 				callee.lang AS lang,

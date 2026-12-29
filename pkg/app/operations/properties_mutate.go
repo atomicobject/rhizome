@@ -75,6 +75,24 @@ func resolvePropertyNote(vaultPaths paths.VaultPaths, file string) (paths.NotePa
 	return rel, abs, nil
 }
 
+func readPropertyMutationSource(ctx context.Context, vaultPaths paths.VaultPaths, notePath string) (mutationSource, error) {
+	select {
+	case <-ctx.Done():
+		return mutationSource{}, ctx.Err()
+	default:
+	}
+
+	rel, abs, err := resolvePropertyNote(vaultPaths, notePath)
+	if err != nil {
+		return mutationSource{}, err
+	}
+	data, err := os.ReadFile(abs.String())
+	if err != nil {
+		return mutationSource{readErr: err}, nil
+	}
+	return mutationSource{rel: rel, abs: abs, content: string(data)}, nil
+}
+
 func runPropertyMutations(ctx context.Context, notes []string, processor fileMutationProcessor, workers int) (PropertyMutationSummary, error) {
 	summary, err := runFileMutations(ctx, notes, processor, workers)
 	return PropertyMutationSummary{
@@ -84,39 +102,23 @@ func runPropertyMutations(ctx context.Context, notes []string, processor fileMut
 	}, err
 }
 
-func findExistingKey(fm map[string]interface{}, target string) string {
-	for key := range fm {
-		if strings.EqualFold(key, target) {
-			return key
-		}
-	}
-	return ""
-}
-
 func processSetProperty(vaultPaths paths.VaultPaths, property string, value interface{}, overwrite, dryRun bool) fileMutationProcessor {
 	return func(ctx context.Context, notePath string) fileMutation {
-		select {
-		case <-ctx.Done():
-			return fileMutation{err: ctx.Err()}
-		default:
-		}
-
-		rel, abs, err := resolvePropertyNote(vaultPaths, notePath)
+		source, err := readPropertyMutationSource(ctx, vaultPaths, notePath)
 		if err != nil {
 			return fileMutation{err: err}
 		}
-		data, err := os.ReadFile(abs.String())
-		if err != nil {
-			return fileMutation{err: fmt.Errorf("failed to read file %s: %w", notePath, err)}
+		if source.readErr != nil {
+			return fileMutation{err: fmt.Errorf("failed to read file %s: %w", notePath, source.readErr)}
 		}
 
-		newContent, changed, err := obsidian.SetFrontmatterProperty(string(data), property, value, overwrite)
+		newContent, changed, err := obsidian.SetFrontmatterProperty(source.content, property, value, overwrite)
 		if err != nil || !changed {
 			return fileMutation{err: err}
 		}
 
 		if !dryRun {
-			if err := publishFileMutation(ctx, vaultPaths, rel, abs, notePath, string(data), newContent); err != nil {
+			if err := publishFileMutation(ctx, vaultPaths, source.rel, source.abs, notePath, source.content, newContent); err != nil {
 				return fileMutation{err: err}
 			}
 		}
@@ -124,46 +126,38 @@ func processSetProperty(vaultPaths paths.VaultPaths, property string, value inte
 		return fileMutation{
 			notesTouched: true,
 			changes:      map[string]int{property: 1},
-			fileChanged:  rel.String(),
+			fileChanged:  source.rel.String(),
 		}
 	}
 }
 
 func processDeleteProperties(vaultPaths paths.VaultPaths, properties []string, dryRun bool) fileMutationProcessor {
 	return func(ctx context.Context, notePath string) fileMutation {
-		select {
-		case <-ctx.Done():
-			return fileMutation{err: ctx.Err()}
-		default:
-		}
-
-		rel, abs, err := resolvePropertyNote(vaultPaths, notePath)
+		source, err := readPropertyMutationSource(ctx, vaultPaths, notePath)
 		if err != nil {
 			return fileMutation{err: err}
 		}
-		data, err := os.ReadFile(abs.String())
-		if err != nil {
-			return fileMutation{err: fmt.Errorf("failed to read file %s: %w", notePath, err)}
+		if source.readErr != nil {
+			return fileMutation{err: fmt.Errorf("failed to read file %s: %w", notePath, source.readErr)}
 		}
 
-		content := string(data)
-		fm, _ := markdownsyntax.ExtractFrontmatter(content)
+		fm, _ := markdownsyntax.ExtractFrontmatter(source.content)
 		var presentProps []string
 		if fm != nil {
 			for _, p := range properties {
-				if key := findExistingKey(fm, p); key != "" {
+				if key := obsidian.FindFrontmatterKey(fm, p); key != "" {
 					presentProps = append(presentProps, p)
 				}
 			}
 		}
 
-		newContent, changed, err := obsidian.DeleteFrontmatterProperties(content, properties)
+		newContent, changed, err := obsidian.DeleteFrontmatterProperties(source.content, properties)
 		if err != nil || !changed {
 			return fileMutation{err: err}
 		}
 
 		if !dryRun {
-			if err := publishFileMutation(ctx, vaultPaths, rel, abs, notePath, string(data), newContent); err != nil {
+			if err := publishFileMutation(ctx, vaultPaths, source.rel, source.abs, notePath, source.content, newContent); err != nil {
 				return fileMutation{err: err}
 			}
 		}
@@ -176,52 +170,40 @@ func processDeleteProperties(vaultPaths paths.VaultPaths, properties []string, d
 		return fileMutation{
 			notesTouched: true,
 			changes:      changes,
-			fileChanged:  rel.String(),
+			fileChanged:  source.rel.String(),
 		}
 	}
 }
 
 func processRenameProperties(vaultPaths paths.VaultPaths, from []string, to string, merge, dryRun bool) fileMutationProcessor {
 	return func(ctx context.Context, notePath string) fileMutation {
-		select {
-		case <-ctx.Done():
-			return fileMutation{err: ctx.Err()}
-		default:
-		}
-
-		rel, abs, err := resolvePropertyNote(vaultPaths, notePath)
+		source, err := readPropertyMutationSource(ctx, vaultPaths, notePath)
 		if err != nil {
 			return fileMutation{err: err}
 		}
-		data, err := os.ReadFile(abs.String())
-		if err != nil {
-			return fileMutation{err: fmt.Errorf("failed to read file %s: %w", notePath, err)}
+		if source.readErr != nil {
+			return fileMutation{err: fmt.Errorf("failed to read file %s: %w", notePath, source.readErr)}
 		}
 
-		content := string(data)
-		fm, _ := markdownsyntax.ExtractFrontmatter(content)
+		fm, _ := markdownsyntax.ExtractFrontmatter(source.content)
 		var presentSources []string
 		destExists := false
 		if fm != nil {
-			for key := range fm {
-				if strings.EqualFold(key, to) {
-					destExists = true
-				}
-			}
+			destExists = obsidian.FindFrontmatterKey(fm, to) != ""
 			for _, p := range from {
-				if key := findExistingKey(fm, p); key != "" {
+				if key := obsidian.FindFrontmatterKey(fm, p); key != "" {
 					presentSources = append(presentSources, p)
 				}
 			}
 		}
 
-		newContent, changed, err := obsidian.RenameFrontmatterProperties(content, from, to, merge)
+		newContent, changed, err := obsidian.RenameFrontmatterProperties(source.content, from, to, merge)
 		if err != nil || !changed {
 			return fileMutation{err: err}
 		}
 
 		if !dryRun {
-			if err := publishFileMutation(ctx, vaultPaths, rel, abs, notePath, string(data), newContent); err != nil {
+			if err := publishFileMutation(ctx, vaultPaths, source.rel, source.abs, notePath, source.content, newContent); err != nil {
 				return fileMutation{err: err}
 			}
 		}
@@ -238,7 +220,7 @@ func processRenameProperties(vaultPaths paths.VaultPaths, from []string, to stri
 		return fileMutation{
 			notesTouched: true,
 			changes:      changes,
-			fileChanged:  rel.String(),
+			fileChanged:  source.rel.String(),
 		}
 	}
 }

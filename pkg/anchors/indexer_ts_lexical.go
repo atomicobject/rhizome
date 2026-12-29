@@ -214,9 +214,6 @@ func tsLexicalCallableBody(node *sitter.Node) *sitter.Node {
 	if node.Kind() == "variable_declarator" {
 		node = node.ChildByFieldName("value")
 	}
-	if node == nil {
-		return nil
-	}
 	if body := node.ChildByFieldName("body"); body != nil {
 		return body
 	}

@@ -270,6 +270,9 @@ describe("repository Rhizome version", () => {
       screen.getByRole("radio", { name: /Configured dev binary \(devBinaryDir\)/ }),
     ).toBeChecked();
     expect(screen.getByRole("radio", { name: /Rhizome Dev \(this app\)/ })).not.toBeChecked();
+    expect(screen.getByText("Selected").parentElement).toHaveTextContent(
+      /^Selected Build unavailable$/,
+    );
     unmount();
 
     const sourceProps = props({

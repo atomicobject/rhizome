@@ -18,29 +18,14 @@ func (s *Service) prepareResults(ctx context.Context, spec QuerySpec, results []
 			if errors.Is(err, context.DeadlineExceeded) || errors.Is(err, context.Canceled) {
 				rolled = results
 				recordSearchFallback(ctx, "rollup", err)
-				if timings != nil {
-					timings.Add(TimingEvent{
-						Name:     "rollup",
-						Kind:     "stage",
-						Started:  startRollup,
-						Duration: time.Since(startRollup),
-						Status:   "timeout",
-						Err:      TimingError(err),
-					})
-				}
+				timings.addStage("rollup", startRollup, "timeout", err)
 			} else {
 				return nil, err
 			}
 		}
 		results = rolled
-		if timings != nil && err == nil {
-			timings.Add(TimingEvent{
-				Name:     "rollup",
-				Kind:     "stage",
-				Started:  startRollup,
-				Duration: time.Since(startRollup),
-				Status:   "ok",
-			})
+		if err == nil {
+			timings.addStage("rollup", startRollup, "ok", nil)
 		}
 	}
 	// Rankers own the final order, including eligibility tiers such as exact
@@ -67,30 +52,13 @@ func (s *Service) prepareResults(ctx context.Context, spec QuerySpec, results []
 		if err != nil {
 			if errors.Is(err, context.DeadlineExceeded) || errors.Is(err, context.Canceled) {
 				recordSearchFallback(ctx, "shaping", err)
-				if timings != nil {
-					timings.Add(TimingEvent{
-						Name:     "shape",
-						Kind:     "stage",
-						Started:  startShape,
-						Duration: time.Since(startShape),
-						Status:   "timeout",
-						Err:      TimingError(err),
-					})
-				}
+				timings.addStage("shape", startShape, "timeout", err)
 			} else {
 				return nil, err
 			}
 		} else {
 			results = shaped
-			if timings != nil {
-				timings.Add(TimingEvent{
-					Name:     "shape",
-					Kind:     "stage",
-					Started:  startShape,
-					Duration: time.Since(startShape),
-					Status:   "ok",
-				})
-			}
+			timings.addStage("shape", startShape, "ok", nil)
 		}
 	}
 

@@ -25,7 +25,7 @@ func startSteerableTurn(t *testing.T) (*harnesstest.ScriptedIO, harness.Session,
 	require.Eventually(t, func() bool { return script.WriteCount() >= 2 }, time.Second, time.Millisecond)
 	script.Push(steerInit)
 	script.Push(`{"type":"stream_event","event":{"type":"message_start"},"session_id":"sid"}`)
-	awaitEvent(t, session.Events(), harness.EventTurnStarted)
+	harnesstest.AwaitEvent(t, session.Events(), harness.EventTurnStarted)
 	return script, session, done
 }
 
@@ -63,7 +63,7 @@ func TestSteerNeedsARunningTurnOnASteerableClaude(t *testing.T) {
 	require.Eventually(t, func() bool { return script.WriteCount() >= 2 }, time.Second, time.Millisecond)
 	// An init without prompt lifecycles cannot prove a steer read or dropped.
 	script.Push(`{"type":"stream_event","event":{"type":"message_start"},"session_id":"sid"}`)
-	awaitEvent(t, session.Events(), harness.EventTurnStarted)
+	harnesstest.AwaitEvent(t, session.Events(), harness.EventTurnStarted)
 	require.ErrorIs(t, session.(harness.Steerer).Steer(context.Background(), "s1", "old cli"), harness.ErrSteerRefused)
 	script.Push(resultMessage("success", false))
 	require.NoError(t, <-done)
@@ -82,7 +82,7 @@ func TestSteerFoldedIntoTheRunningTurnIsReadAndEndsWithItsResult(t *testing.T) {
 
 	script.Push(lifecycle(sent.UUID, "queued"))
 	script.Push(lifecycle(sent.UUID, "started"))
-	read := awaitEvent(t, session.Events(), harness.EventSteer)
+	read := harnesstest.AwaitEvent(t, session.Events(), harness.EventSteer)
 	require.Equal(t, "s1", read.ItemID)
 	require.Equal(t, harness.PhaseCompleted, read.Phase)
 	script.Push(resultMessage("success", false))
@@ -101,7 +101,7 @@ func TestSteerQueuedAtAResultHoldsTheTurnForItsAnswer(t *testing.T) {
 	require.ErrorIs(t, session.SendTurn(context.Background(), "overlap"), harness.ErrTurnStart)
 
 	script.Push(lifecycle(sent.UUID, "started"))
-	require.Equal(t, "s1", awaitEvent(t, session.Events(), harness.EventSteer).ItemID)
+	require.Equal(t, "s1", harnesstest.AwaitEvent(t, session.Events(), harness.EventSteer).ItemID)
 	script.Push(`{"type":"stream_event","event":{"type":"content_block_delta","delta":{"type":"text_delta","text":"answer"}},"session_id":"sid"}`)
 	requireRunning(t, done)
 	script.Push(resultMessage("success", false))

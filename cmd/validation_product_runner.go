@@ -17,7 +17,6 @@ import (
 	"github.com/atomicobject/rhizome/pkg/paths"
 	"github.com/atomicobject/rhizome/pkg/validate"
 	"github.com/atomicobject/rhizome/pkg/vault/obsidian"
-	"github.com/atomicobject/rhizome/pkg/vault/repoconfig"
 )
 
 type validationProjectionRun func(context.Context, validationrun.ValidationRunRequest, validationproduct.ValidationProjectionRequest, validate.ScanOptions) (validationrun.ValidationResult, error)
@@ -40,9 +39,6 @@ func newProductionValidationRunner() *productionValidationRunner {
 }
 
 func (runner *productionValidationRunner) Run(ctx context.Context, request validationProductRequest) (actions.ValidationResult, error) {
-	if runner == nil || runner.resolveVault == nil || runner.newNoteMetadata == nil || runner.runProjection == nil {
-		return actions.ValidationResult{}, fmt.Errorf("validation production runner is not configured")
-	}
 	vaultDef, err := runner.resolveVault(ctx, request.VaultName)
 	if err != nil {
 		return actions.ValidationResult{}, err
@@ -91,9 +87,6 @@ func (runner *productionValidationRunner) Run(ctx context.Context, request valid
 	}
 	if !request.Apply {
 		return planned, nil
-	}
-	if runner.runRepair == nil {
-		return actions.ValidationResult{}, fmt.Errorf("validation repair runner is not configured")
 	}
 
 	applyOptions := validate.ApplyOptions{
@@ -153,22 +146,7 @@ func validationVaultDefinition(ctx context.Context, name string) (obsidian.Vault
 	if strings.TrimSpace(name) != "" {
 		return commandVault(ctx, name).Definition()
 	}
-	env := commandEnvFromContext(ctx)
-	if cwd, err := env.Getwd(); err == nil {
-		def, defErr := localVaultDefFromCWD(cwd)
-		switch {
-		case defErr == nil:
-			return def, nil
-		case defErr != nil && !errors.Is(defErr, repoconfig.ErrNoLocalConfig):
-			return obsidian.VaultDefinition{}, defErr
-		}
-	}
-	vault := commandVault(ctx, "")
-	defaultName, err := vault.DefaultName()
-	if err != nil {
-		return obsidian.VaultDefinition{}, err
-	}
-	return commandVault(ctx, defaultName).Definition()
+	return (&vaultCommandOptions{}).vaultDefOrDefaultContext(ctx)
 }
 
 func canonicalValidationVault(def obsidian.VaultDefinition) (obsidian.VaultDefinition, string, error) {

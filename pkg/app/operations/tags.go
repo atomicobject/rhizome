@@ -82,10 +82,8 @@ func Tags(vault repoconfig.VaultManager, note obsidian.NoteReader, opts ...TagsO
 		}
 	}
 
-	// Step 3: Build hierarchy tree
 	root := buildTagTree(individualCount, aggregateCount)
 
-	// Step 4: Sort and flatten
 	sortTagTree(root)
 	return flattenTagTree(root), nil
 }
@@ -97,39 +95,7 @@ func normalizeTag(tag string) string {
 
 // isValidTag checks if a tag is valid according to Obsidian's rules
 func isValidTag(tag string) bool {
-	if tag == "" {
-		return false
-	}
-
-	// Tags cannot contain spaces
-	if strings.Contains(tag, " ") {
-		return false
-	}
-
-	// Tags cannot be purely numeric
-	if isNumeric(tag) {
-		return false
-	}
-
-	// Tags must contain at least one letter
-	if !containsLetter(tag) {
-		return false
-	}
-
-	return true
-}
-
-// isNumeric checks if a string is purely numeric
-func isNumeric(s string) bool {
-	if s == "" {
-		return false
-	}
-	for _, r := range s {
-		if r < '0' || r > '9' {
-			return false
-		}
-	}
-	return true
+	return !strings.Contains(tag, " ") && containsLetter(tag)
 }
 
 // containsLetter checks if a string contains at least one letter
@@ -186,13 +152,11 @@ func buildTagTree(individualCount, aggregateCount map[string]int) *tagNode {
 		}
 	}
 
-	// Build parent-child relationships
 	for tag, node := range nodeMap {
 		if tag == "" {
 			continue // Skip root
 		}
 
-		// Find parent
 		lastSlash := strings.LastIndex(tag, "/")
 		var parentPath string
 		if lastSlash == -1 {
@@ -210,7 +174,6 @@ func buildTagTree(individualCount, aggregateCount map[string]int) *tagNode {
 
 // sortTagTree sorts the tree nodes by aggregate count descending, then lexicographically
 func sortTagTree(node *tagNode) {
-	// Sort children
 	sort.Slice(node.children, func(i, j int) bool {
 		a, b := node.children[i], node.children[j]
 		if a.aggregateCount != b.aggregateCount {
@@ -219,7 +182,6 @@ func sortTagTree(node *tagNode) {
 		return a.name < b.name // Ascending lexicographically for ties
 	})
 
-	// Recursively sort children
 	for _, child := range node.children {
 		sortTagTree(child)
 	}
@@ -229,7 +191,6 @@ func sortTagTree(node *tagNode) {
 func flattenTagTree(node *tagNode) []TagSummary {
 	result := make([]TagSummary, 0)
 
-	// Add current node if it's not the root
 	if node.name != "" {
 		result = append(result, TagSummary{
 			Name:            node.name,
@@ -238,7 +199,6 @@ func flattenTagTree(node *tagNode) []TagSummary {
 		})
 	}
 
-	// Add children in order
 	for _, child := range node.children {
 		result = append(result, flattenTagTree(child)...)
 	}

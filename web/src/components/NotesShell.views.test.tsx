@@ -28,6 +28,15 @@ import {
 
 const http = withFakeFetch();
 
+function waitForRecordRead(path: string) {
+  return waitFor(() => {
+    const reads = http.requests("POST", "/api/v1/graphql").map(graphQLRequestBody);
+    const detail = reads.find((read) => read.operationName === "PublicNodeDetail");
+
+    expect(detail?.variables?.ref).toBe(path);
+  });
+}
+
 function registerReads(catalog: ViewCatalogEntry[], summaryResponse = summary()) {
   http
     .json("GET", "/api/v1/ontology/summary", summaryResponse)
@@ -35,23 +44,6 @@ function registerReads(catalog: ViewCatalogEntry[], summaryResponse = summary())
     .json("POST", "/api/v1/ontology/types/__all__", typeResponse("All"))
     .json("GET", "/api/v1/ontology/types/ProductSpec", typeResponse())
     .json("POST", "/api/v1/ontology/types/ProductSpec", typeResponse())
-    .onGraphQL("PublicNodeDetail", (request) => {
-      const path = "specs/alpha.md";
-      expect(graphQLRequestBody(request).variables?.ref).toBe(path);
-
-      return jsonReply({
-        data: {
-          node: {
-            ref: { ref: path, notePath: path, path, kind: "NOTE" },
-            nodeId: `note:${path}`,
-            nodeKind: "NOTE",
-            path,
-            title: "Alpha Spec",
-            locator: { sourceLocator: path, status: "linkable", exists: true, requiresFix: false },
-          },
-        },
-      });
-    })
     .json("GET", "/api/v1/graphs/global", emptyGraph)
     // Editing focuses the row and loads its record context, including after save.
     .onGraphQL("PublicNodeDetail", () =>
@@ -310,7 +302,7 @@ describe("NotesShell configured views", () => {
     const view = await screen.findByRole("region", { name: "Editable notes view" });
     await screen.findByText("1 record");
     fireEvent.click(inSheet().getByRole("button", { name: "Edit Status" }));
-    await waitFor(() => expect(http.count("POST", "/api/v1/graphql")).toBeGreaterThan(0));
+    await waitForRecordRead("specs/alpha.md");
     fireEvent.change(inSheet().getByRole("combobox", { name: "Edit Status" }), {
       target: { value: "published" },
     });
@@ -369,7 +361,7 @@ describe("NotesShell configured views", () => {
     await screen.findByText("1 record");
     fireEvent.click(inSheet().getByRole("button", { name: "Edit Status" }));
     const statusEditor = inSheet().getByRole("combobox", { name: "Edit Status" });
-    await waitFor(() => expect(http.count("POST", "/api/v1/graphql")).toBeGreaterThan(0));
+    await waitForRecordRead("specs/alpha.md");
     fireEvent.change(statusEditor, { target: { value: "published" } });
     await waitFor(() => expect(screen.getByRole("button", { name: "Save" })).not.toBeDisabled());
 

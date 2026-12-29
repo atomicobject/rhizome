@@ -82,7 +82,7 @@ func (s *Server) searchNotes(ctx context.Context, query, typeFilter, pathPrefix,
 		if err != nil {
 			return NoteSearchResponse{}, err
 		}
-		issuesByPath, _, _, _, err = assessmentIssueDetails(ctx, schema, assessments, nodeScope.AssessmentsByPaths)
+		issuesByPath, _, _, err = assessmentIssueDetails(ctx, schema, assessments, nodeScope.AssessmentsByPaths)
 		if err != nil {
 			return NoteSearchResponse{}, err
 		}

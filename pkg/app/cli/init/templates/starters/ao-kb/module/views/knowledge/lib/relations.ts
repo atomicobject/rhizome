@@ -58,8 +58,7 @@ const REL_ALIASES: Record<string, { rel: string; invert?: boolean }> = {
 
 /** AO's relation normalization; `corroborated-by` stays a relation of its own. */
 export function normalizeRel(name: string): { rel: string; invert: boolean } {
-  const kebab = String(name).trim().replace(/^frontmatter(?=[A-Z])/, '')
-    .replace(/([a-z0-9])([A-Z])/g, '$1-$2').replace(/_/g, '-').toLowerCase();
+  const kebab = kebabOf(String(name).trim());
   if (kebab === 'corroborated-by') return { rel: kebab, invert: false };
   const alias = REL_ALIASES[kebab];
   return alias ? { rel: alias.rel, invert: !!alias.invert } : { rel: kebab, invert: false };

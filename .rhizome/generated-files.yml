@@ -153,29 +153,30 @@ written:
   .rhizome/modules/agentic-engineering/views/delivery/branch-effort.yaml: 6c351c8c2ef73b0d
   .rhizome/modules/agentic-engineering/views/delivery/compare.tsx: c80346966e7c75a7
   .rhizome/modules/agentic-engineering/views/delivery/data.tsx: f585624fa7d5fcac
-  .rhizome/modules/agentic-engineering/views/delivery/decisions.tsx: bd6019ffab45fbf2
+  .rhizome/modules/agentic-engineering/views/delivery/decisions.tsx: 1399d2aa404d6db7
   .rhizome/modules/agentic-engineering/views/delivery/decisions.yaml: 12f64191bb458a81
   .rhizome/modules/agentic-engineering/views/delivery/delivery.css: c79edd9f6ca50953
   .rhizome/modules/agentic-engineering/views/delivery/drift.tsx: 05431b37fd64df21
   .rhizome/modules/agentic-engineering/views/delivery/effort-note.yaml: 0a59a1c33d747825
   .rhizome/modules/agentic-engineering/views/delivery/effort-workspace.yaml: 993b9daa3ac156f2
-  .rhizome/modules/agentic-engineering/views/delivery/effort.tsx: 699dcb384f056e06
-  .rhizome/modules/agentic-engineering/views/delivery/evidence.tsx: c05d7047af8fd2ea
+  .rhizome/modules/agentic-engineering/views/delivery/effort.tsx: e53d87f2dc5bce29
+  .rhizome/modules/agentic-engineering/views/delivery/evidence.tsx: d7df033c0a9d5194
   .rhizome/modules/agentic-engineering/views/delivery/experience.yml: 6732ef66171a24de
   .rhizome/modules/agentic-engineering/views/delivery/home.tsx: 903c8718e33b359e
   .rhizome/modules/agentic-engineering/views/delivery/home.yaml: d50f51fef763e1c3
   .rhizome/modules/agentic-engineering/views/delivery/inflight.tsx: 40d52b068f5e8b7f
-  .rhizome/modules/agentic-engineering/views/delivery/leaves.tsx: 2c30390ffa190c34
+  .rhizome/modules/agentic-engineering/views/delivery/leaves.tsx: 17e8d1495b03439c
   .rhizome/modules/agentic-engineering/views/delivery/lib/answers.mjs: bb2de9bb976900e6
   .rhizome/modules/agentic-engineering/views/delivery/lib/chart.tsx: a011241fe0b35cdb
-  .rhizome/modules/agentic-engineering/views/delivery/lib/model.mjs: 86ac94f65f379ee9
+  .rhizome/modules/agentic-engineering/views/delivery/lib/model.mjs: ddb931ca047ac348
   .rhizome/modules/agentic-engineering/views/delivery/lib/panel.mjs: 06578058da48a186
   .rhizome/modules/agentic-engineering/views/delivery/lib/requests.mjs: 765482d07f351ae4
+  .rhizome/modules/agentic-engineering/views/delivery/lib/spec-views.ts: 15e4fb9496c69235
   .rhizome/modules/agentic-engineering/views/delivery/owed.tsx: 8e66f937d2229e27
   .rhizome/modules/agentic-engineering/views/delivery/panel.css: 30440a43565cc4b4
-  .rhizome/modules/agentic-engineering/views/delivery/panel.tsx: 18b016d6bfcd6d28
+  .rhizome/modules/agentic-engineering/views/delivery/panel.tsx: 43fd7c3d79ac2192
   .rhizome/modules/agentic-engineering/views/delivery/panel.yaml: a2c5133586f32226
-  .rhizome/modules/agentic-engineering/views/delivery/parts.tsx: f1c8213dca1ee03b
+  .rhizome/modules/agentic-engineering/views/delivery/parts.tsx: b113160d7d34c47c
   .rhizome/modules/agentic-engineering/views/delivery/pick.tsx: ff3247b241afea2c
   .rhizome/modules/agentic-engineering/views/delivery/record-parts.tsx: 7540997e92b8f1a5
   .rhizome/modules/agentic-engineering/views/delivery/river.tsx: 7c884d9b7d0b8849
@@ -186,7 +187,7 @@ written:
   .rhizome/modules/agentic-engineering/views/delivery/spec-process.yaml: d480a315ee145197
   .rhizome/modules/agentic-engineering/views/delivery/spec-product.yaml: 95dda8f876a6a771
   .rhizome/modules/agentic-engineering/views/delivery/spec-technical.yaml: c686d237df88f3ac
-  .rhizome/modules/agentic-engineering/views/delivery/spec.tsx: 4f599bb2aff5ffde
+  .rhizome/modules/agentic-engineering/views/delivery/spec.tsx: 496b5a4d9fdfc60b
   .rhizome/modules/agentic-engineering/views/delivery/specs.tsx: 5b19d17229062cbc
   .rhizome/modules/agentic-engineering/views/delivery/specs.yaml: 9c7d145448d58e3f
   .rhizome/modules/agentic-engineering/views/delivery/stage-active.yaml: 89588ad4aa5bd081
@@ -224,7 +225,7 @@ written:
   .rhizome/modules/compounding/scripts/lib/calibration-data.mjs: 50c7ba8e358f3780
   .rhizome/modules/compounding/scripts/lib/calibration-models.mjs: bd0f8f598fb3635f
   .rhizome/modules/compounding/scripts/lib/calibration-score.mjs: 56b8330db4ad1099
-  .rhizome/modules/compounding/scripts/lib/calls.mjs: a288e6675d1c6446
+  .rhizome/modules/compounding/scripts/lib/calls.mjs: e9f38067f2beb4db
   .rhizome/modules/compounding/scripts/lib/episodes.mjs: 192fa78eda45082b
   .rhizome/modules/compounding/scripts/lib/estimate.mjs: 2a1caa922f7295f2
   .rhizome/modules/compounding/scripts/lib/extract.mjs: b7e8d59f161d707b
@@ -232,12 +233,12 @@ written:
   .rhizome/modules/compounding/scripts/lib/models.mjs: 189a5584719e4766
   .rhizome/modules/compounding/scripts/lib/paths.mjs: 53c2c47fbf39919f
   .rhizome/modules/compounding/scripts/lib/prompts.mjs: 7c7211509f4afbf8
-  .rhizome/modules/compounding/scripts/lib/redact.mjs: 25824a33e2267332
+  .rhizome/modules/compounding/scripts/lib/redact.mjs: c8befee42deca9e1
   .rhizome/modules/compounding/scripts/lib/reduce.mjs: ef7a1ce7e22b6c7a
   .rhizome/modules/compounding/scripts/lib/screen.mjs: 8fbe8b03cc74e283
   .rhizome/modules/compounding/scripts/lib/shards.mjs: 01d63b2b5dce2791
   .rhizome/modules/compounding/scripts/lib/state.mjs: aade14a5df62f2c4
-  .rhizome/modules/compounding/scripts/lib/store.mjs: 55560278bd47d174
+  .rhizome/modules/compounding/scripts/lib/store.mjs: 710c13923cc40efb
   .rhizome/modules/compounding/scripts/lib/transcripts.mjs: d63ee8f3cd1b89e7
   .rhizome/modules/compounding/scripts/lib/verification-queue.mjs: 57a8a20bb10f875b
   .rhizome/modules/compounding/scripts/lib/verify.mjs: 0ac53b2adbc79f41

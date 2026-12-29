@@ -33,14 +33,10 @@ func (s *Store) GetValidationDiagnosticsPage(ctx context.Context, request Valida
 	}
 	defer func() { _ = tx.Rollback() }()
 
-	var total int
-	var exists int
-	if err := tx.QueryRowContext(ctx, `SELECT 1 FROM validation_generations WHERE generation = ?`, request.Generation).Scan(&exists); err != nil {
-		if err == sql.ErrNoRows {
-			return ValidationDiagnosticPage{}, ErrValidationGenerationExpired
-		}
+	if err := requireValidationGeneration(ctx, tx, request.Generation); err != nil {
 		return ValidationDiagnosticPage{}, err
 	}
+	var total int
 	where, args := validationDiagnosticFilterSQL(request.Generation, request.Filter)
 	if err := tx.QueryRowContext(ctx, `SELECT COUNT(*) FROM validation_diagnostics d WHERE `+where, args...).Scan(&total); err != nil {
 		return ValidationDiagnosticPage{}, err

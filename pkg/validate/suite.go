@@ -110,27 +110,16 @@ func RunSuiteOncePrepared(ctx context.Context, opts ScanOptions, preparedRuntime
 		}
 	}
 
-	sharedRuntime := preparedRuntime
-	sharedRuntimeErr := preparedRuntimeErr
-
 	resultsCh := make(chan CheckResult, len(checks))
 	var wg sync.WaitGroup
-	workers := 4
-	if workers > len(checks) {
-		workers = len(checks)
-	}
-	if workers < 1 {
-		workers = 1
-	}
-	sem := make(chan struct{}, workers)
+	sem := make(chan struct{}, min(4, len(checks)))
 	for _, checkName := range checks {
-		checkName := checkName
 		wg.Add(1)
 		go func() {
 			defer wg.Done()
 			sem <- struct{}{}
 			defer func() { <-sem }()
-			resultsCh <- runCheckRecovered(ctx, executionCtx, opts, checkName, sharedRuntime, sharedRuntimeErr)
+			resultsCh <- runCheckRecovered(ctx, executionCtx, opts, checkName, preparedRuntime, preparedRuntimeErr)
 		}()
 	}
 	wg.Wait()
@@ -145,7 +134,6 @@ func RunSuiteOncePrepared(ctx context.Context, opts ScanOptions, preparedRuntime
 	}
 	results := make([]CheckResult, 0, len(checks))
 	for result := range resultsCh {
-		result = normalizeCheckResult(result)
 		results = append(results, result)
 	}
 	results, err = attachStableRepairIssueKeys(results)
@@ -156,7 +144,7 @@ func RunSuiteOncePrepared(ctx context.Context, opts ScanOptions, preparedRuntime
 	// action membership must bind only to the stable public issue identity.
 	// Enrich after key assignment without preparing source-backed operations.
 	if !opts.postApplyJournalValidation {
-		if err := enrichOntologyRepairActions(ctx, executionCtx, results, sharedRuntime); err != nil {
+		if err := enrichOntologyRepairActions(ctx, results, preparedRuntime); err != nil {
 			return Result{}, RunContext{}, fmt.Errorf("enrich ontology repair actions: %w", err)
 		}
 	}
@@ -175,7 +163,7 @@ func RunSuiteOncePrepared(ctx context.Context, opts ScanOptions, preparedRuntime
 	}
 	var preparation *repairPreparation
 	if fixPlan != nil {
-		preparation, err = captureRepairPreparation(ctx, executionCtx, sharedRuntime, results)
+		preparation, err = captureRepairPreparation(ctx, executionCtx, preparedRuntime, results)
 		if err != nil {
 			return Result{}, RunContext{}, err
 		}
@@ -303,12 +291,10 @@ func runRegisteredCheck(ctx context.Context, runCtx RunContext, opts ScanOptions
 		}
 		return sharedRuntimeError(name, runtimeErr)
 	}
-	runCtx.MaxIssues = effectiveMaxIssues(runCtx, opts)
 	return registration.Run(ctx, runCtx, opts, runtime)
 }
 
 func runCheckRecovered(ctx context.Context, runCtx RunContext, opts ScanOptions, name string, sharedRuntime *ontology.Runtime, sharedRuntimeErr error) (result CheckResult) {
-	runCtx.MaxIssues = effectiveMaxIssues(runCtx, opts)
 	start := time.Now()
 	defer func() {
 		if r := recover(); r != nil {
@@ -353,9 +339,6 @@ func finalizeCheckResult(name string, result CheckResult, elapsed time.Duration,
 		result.allIssueKeys = append(result.allIssueKeys, key)
 	}
 	result.allIssueKeys = sortedUnique(result.allIssueKeys)
-	if maxIssues <= 0 {
-		maxIssues = 20
-	}
 	if len(result.Issues) > maxIssues {
 		result.Issues = result.Issues[:maxIssues]
 		result.Truncated = true

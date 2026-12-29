@@ -10,13 +10,13 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"fmt"
+	"maps"
 	"net/url"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"runtime"
 	"strings"
-	"sync"
 	"testing"
 	"time"
 
@@ -287,14 +287,6 @@ fileContext:
 	return progressiveCodeFixture{vault: vault}
 }
 
-var progressiveBinary struct {
-	once   sync.Once
-	path   string
-	dir    string // temp dir this run built into; empty when reusing RZM_TEST_BINARY
-	output []byte
-	err    error
-}
-
 func TestMain(m *testing.M) {
 	if runtime.GOOS == "windows" {
 		// CI used to swallow this package's Windows failures. With the harness
@@ -303,38 +295,12 @@ func TestMain(m *testing.M) {
 		fmt.Println("skipping agent_code_progressive on Windows: code mode is not yet verified there")
 		os.Exit(0)
 	}
-	code := m.Run()
-	if progressiveBinary.dir != "" {
-		_ = os.RemoveAll(progressiveBinary.dir)
-	}
-	os.Exit(code)
+	os.Exit(fixture.RunWithRzmBinary(m))
 }
 
 func buildProgressiveBinary(t *testing.T) string {
 	t.Helper()
-	progressiveBinary.once.Do(func() {
-		if prebuilt, ok := fixture.PrebuiltBinary(); ok {
-			progressiveBinary.path = prebuilt
-			return
-		}
-		dir, err := os.MkdirTemp("", "rzm-progressive-")
-		if err != nil {
-			progressiveBinary.err = err
-			return
-		}
-		progressiveBinary.dir = dir
-		name := "rzm"
-		if runtime.GOOS == "windows" {
-			name += ".exe"
-		}
-		progressiveBinary.path = filepath.Join(dir, name)
-		command := exec.Command("go", "build", "-mod=vendor", "-tags", "fts5", "-o", progressiveBinary.path, ".")
-		command.Dir = fixture.RepoRoot(t)
-		command.Env = testEnvironment(nil)
-		progressiveBinary.output, progressiveBinary.err = command.CombinedOutput()
-	})
-	require.NoError(t, progressiveBinary.err, "go build output: %s", progressiveBinary.output)
-	return progressiveBinary.path
+	return fixture.RzmBinary(t)
 }
 
 type progressiveProcessResult struct {
@@ -353,6 +319,31 @@ func runProgressiveCommand(t *testing.T, binary, dir string, args ...string) pro
 	command.Stderr = &stderr
 	err := command.Run()
 	return progressiveProcessResult{stdout: stdout.String(), stderr: stderr.String(), err: err}
+}
+
+func (f progressiveCodeFixture) runPersistent(t *testing.T, node, binary, script string, extra map[string]string, operations ...string) string {
+	t.Helper()
+	args := []string{"agent", "code", "generate"}
+	for _, op := range operations {
+		args = append(args, "--operation", op)
+	}
+	args = append(args, "--output", t.TempDir())
+	generated := runProgressiveCommand(t, binary, f.vault, args...)
+	require.NoError(t, generated.err, "%s", generated.stderr)
+	var manifest agentcode.Manifest
+	require.NoError(t, json.Unmarshal([]byte(generated.stdout), &manifest))
+
+	path := filepath.Join(t.TempDir(), "client.mjs")
+	require.NoError(t, os.WriteFile(path, []byte(script), 0o644))
+	env := map[string]string{
+		"PROGRESSIVE_MODULE": manifest.ModulePath,
+		"PROGRESSIVE_BINARY": binary,
+		"PROGRESSIVE_VAULT":  manifest.VaultPath,
+	}
+	maps.Copy(env, extra)
+	result := runNode(t, node, f.vault, env, path)
+	require.NoError(t, result.err, "stdout=%s stderr=%s", result.stdout, result.stderr)
+	return result.stdout
 }
 
 func runNode(t *testing.T, node, dir string, values map[string]string, script string) progressiveProcessResult {

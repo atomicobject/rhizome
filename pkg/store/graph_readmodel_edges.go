@@ -2,6 +2,7 @@ package store
 
 import (
 	"context"
+	"database/sql"
 	"fmt"
 	"github.com/atomicobject/rhizome/pkg/ontology/readmodel"
 	"strings"
@@ -33,14 +34,16 @@ func ontologyEdgesForPathPrefixesQuery(ctx context.Context, q sqlQueryer, prefix
 		return nil, err
 	}
 	defer rows.Close()
+	return scanOntologyEdgeRows(rows)
+}
+
+func scanOntologyEdgeRows(rows *sql.Rows) ([]OntologyEdgeRow, error) {
 	var out []OntologyEdgeRow
 	for rows.Next() {
-		var row OntologyEdgeRow
-		var structural int
-		if err := rows.Scan(&row.SrcPath, &row.SrcNodeID, &row.RelationName, &row.DstPath, &row.DstNodeID, &row.DstType, &row.Provenance, &structural, &row.SchemaHash, &row.UpdatedAt, &row.OccurrencesJSON); err != nil {
+		row, err := scanOntologyEdge(rows)
+		if err != nil {
 			return nil, err
 		}
-		row.Structural = structural != 0
 		out = append(out, row)
 	}
 	return out, rows.Err()
@@ -79,17 +82,7 @@ func ontologyEdgesForEndpointSelectorsQuery(ctx context.Context, q sqlQueryer, s
 		return nil, err
 	}
 	defer rows.Close()
-	var out []OntologyEdgeRow
-	for rows.Next() {
-		var row OntologyEdgeRow
-		var structural int
-		if err := rows.Scan(&row.SrcPath, &row.SrcNodeID, &row.RelationName, &row.DstPath, &row.DstNodeID, &row.DstType, &row.Provenance, &structural, &row.SchemaHash, &row.UpdatedAt, &row.OccurrencesJSON); err != nil {
-			return nil, err
-		}
-		row.Structural = structural != 0
-		out = append(out, row)
-	}
-	return out, rows.Err()
+	return scanOntologyEdgeRows(rows)
 }
 
 func graphEndpointSelectorEdgeCondition(selector readmodel.GraphEndpointSelector) (string, []any) {

@@ -17,7 +17,6 @@ import (
 	"time"
 
 	"github.com/atomicobject/rhizome/tools/cloudproto/internal/cloudapp"
-	"github.com/atomicobject/rhizome/tools/cloudproto/internal/controller"
 	"github.com/atomicobject/rhizome/tools/cloudproto/internal/hosted"
 	"github.com/atomicobject/rhizome/tools/cloudproto/internal/ingress"
 	"github.com/atomicobject/rhizome/tools/cloudproto/internal/modelcall"
@@ -239,11 +238,11 @@ func TestEndToEndAuthCatalogReaderAndModelTurn(t *testing.T) {
 	s.doJSON(http.MethodPost, "/api/vaults/"+added.ID+"/consent", aliceCookie, map[string]any{"enabled": true}, http.StatusOK, &consented)
 	s.model.setHooks(func(context.Context, modelcall.Turn) {
 		_, _ = s.catalog.Consent(context.Background(), aliceSub, added.ID, false)
-	}, nil, nil)
+	}, nil)
 	if resp, body := s.do(http.MethodPost, "/api/vaults/"+added.ID+"/chat", aliceCookie, chatPayload, nil); resp.StatusCode != http.StatusForbidden || strings.Contains(string(body), "Synthetic answer") {
 		t.Fatalf("chat with mid-flight consent revoke = %d %q, want 403 without answer", resp.StatusCode, string(body))
 	}
-	s.model.setHooks(nil, nil, nil)
+	s.model.setHooks(nil, nil)
 
 	// Step 10: Re-enable consent, then revoke GitHub repo access while read grant is still warm.
 	// Model turns require fresh GitHub proof and must deny without contacting the model client.
@@ -644,7 +643,7 @@ func TestForgedInputOriginAndTransportGuards(t *testing.T) {
 // hookReaders wraps a real cloudapp.Registry so tests can pause immediately
 // after the reader produces a queued result, allowing logout to race delivery.
 type hookReaders struct {
-	base cloudapp.Readers
+	cloudapp.Readers
 	mu   sync.Mutex
 	hook func(op string)
 }
@@ -665,15 +664,11 @@ func (h *hookReaders) runHook(op string) {
 }
 
 func (h *hookReaders) Open(ctx context.Context, subject string, v vaultcatalog.Vault) (cloudapp.Reader, error) {
-	r, err := h.base.Open(ctx, subject, v)
+	r, err := h.Readers.Open(ctx, subject, v)
 	if err != nil {
 		return nil, err
 	}
 	return &hookReader{Reader: r, parent: h}, nil
-}
-
-func (h *hookReaders) Webhook(w http.ResponseWriter, r *http.Request) {
-	h.base.Webhook(w, r)
 }
 
 type hookReader struct {
@@ -705,16 +700,12 @@ func (r *hookReader) Read(ctx context.Context, subject string, generation int64,
 	return body, err
 }
 
-func (r *hookReader) Turn(ctx context.Context, subject string, generation int64, session func(context.Context) error) (controller.TurnLease, error) {
-	return r.Reader.Turn(ctx, subject, generation, session)
-}
-
 func TestLogoutRacingQueuedResult(t *testing.T) {
 	t.Parallel()
 	var hooks *hookReaders
 	s := newTestStack(t, stackOptions{
 		wrapReaders: func(base cloudapp.Readers) cloudapp.Readers {
-			hooks = &hookReaders{base: base}
+			hooks = &hookReaders{Readers: base}
 			return hooks
 		},
 	})
@@ -776,10 +767,10 @@ func TestLogoutRacingQueuedResult(t *testing.T) {
 			}
 
 			if tc.useModel {
-				s.model.setHooks(nil, nil, func(context.Context, modelcall.Turn) {
+				s.model.setHooks(nil, func(context.Context, modelcall.Turn) {
 					triggerPause()
 				})
-				defer s.model.setHooks(nil, nil, nil)
+				defer s.model.setHooks(nil, nil)
 			} else {
 				hooks.setHook(func(op string) {
 					if op == tc.hookOp {

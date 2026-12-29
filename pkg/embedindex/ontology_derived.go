@@ -95,13 +95,11 @@ slices:
 			if err == nil && len(got) != end-start {
 				err = fmt.Errorf("embed: unexpected vector count %d for %d texts", len(got), end-start)
 			}
+			copy(vectors[start:end], got)
 			if err != nil {
-				copy(vectors[start:end], got)
 				errs[i] = err
 				failOnce.Do(func() { close(failed) })
-				return
 			}
-			copy(vectors[start:end], got)
 		}()
 	}
 	wg.Wait()

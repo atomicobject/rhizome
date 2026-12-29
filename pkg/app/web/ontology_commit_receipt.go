@@ -105,31 +105,20 @@ func compactOntologyCommitReceiptResponse(response OntologyEditSessionResponse) 
 		CommittedWitness:       response.CommittedWitness,
 		Status:                 response.Status,
 		Outcome:                response.Outcome,
-		TouchedPaths:           append([]string(nil), response.TouchedPaths...),
-		TouchedNodes:           append([]string(nil), response.TouchedNodes...),
-		TouchedNodeRefs:        append([]ontology.NodeRef(nil), response.TouchedNodeRefs...),
-		RefLineage:             append([]ontology.PreviewRefLineage(nil), response.RefLineage...),
-		ChangedFieldsByNode:    cloneStringSliceMap(response.ChangedFieldsByNode),
-		ChangedFieldsByNodeRef: cloneStringSliceMap(response.ChangedFieldsByNodeRef),
-		CollectionChanges:      append([]OntologyCollectionChange(nil), response.CollectionChanges...),
-		StalePaths:             append([]string(nil), response.StalePaths...),
+		TouchedPaths:           response.TouchedPaths,
+		TouchedNodes:           response.TouchedNodes,
+		TouchedNodeRefs:        response.TouchedNodeRefs,
+		RefLineage:             response.RefLineage,
+		ChangedFieldsByNode:    response.ChangedFieldsByNode,
+		ChangedFieldsByNodeRef: response.ChangedFieldsByNodeRef,
+		CollectionChanges:      response.CollectionChanges,
+		StalePaths:             response.StalePaths,
 		Rebased:                response.Rebased,
 		HasUncommittedChanges:  response.HasUncommittedChanges,
-		Warnings:               append([]string(nil), response.Warnings...),
+		Warnings:               response.Warnings,
 		CreatedAt:              response.CreatedAt,
 		UpdatedAt:              response.UpdatedAt,
 	}
-}
-
-func cloneStringSliceMap(values map[string][]string) map[string][]string {
-	if len(values) == 0 {
-		return nil
-	}
-	cloned := make(map[string][]string, len(values))
-	for key, items := range values {
-		cloned[key] = append([]string(nil), items...)
-	}
-	return cloned
 }
 
 func ontologyCommitSubmissionHash(sessionID string, expectedRevision uint64, ops []OntologyEditOp, bases []ontology.EditBaseDocument) string {

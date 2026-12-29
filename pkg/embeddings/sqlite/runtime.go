@@ -66,17 +66,9 @@ func (r *storeRuntime) WithWrite(ctx context.Context, db *sql.DB, fn func(contex
 }
 
 func (r *storeRuntime) WithWriteTx(ctx context.Context, db *sql.DB, exec func(context.Context, *sql.DB, func(*sql.Tx) error) error, fn func(*sql.Tx) error) error {
-	mu := r.writeLock()
-	waitStart := time.Now()
-	mu.Lock()
-	wait := time.Since(waitStart)
-	holdStart := time.Now()
-	err := exec(ctx, db, fn)
-	hold := time.Since(holdStart)
-	mu.Unlock()
-	r.writeInfo.record(ctx, wait, hold)
-	indexingperf.ObserveDBWrite(ctx, r.writeInfo.label, wait, hold)
-	return err
+	return r.WithWrite(ctx, db, func(ctx context.Context, db *sql.DB) error {
+		return exec(ctx, db, fn)
+	})
 }
 
 func (r *storeRuntime) Close(db *sql.DB) error {
@@ -100,9 +92,6 @@ func (r *storeRuntime) writeLock() *sync.Mutex {
 }
 
 func (w *writeStats) record(ctx context.Context, wait, hold time.Duration) {
-	if w == nil {
-		return
-	}
 	w.mu.Lock()
 	w.count++
 	w.totalWait += wait
@@ -110,12 +99,8 @@ func (w *writeStats) record(ctx context.Context, wait, hold time.Duration) {
 	shouldLog := w.count%writeStatsLogEvery == 0
 	now := time.Now()
 	if shouldLog && now.Sub(w.lastLog) >= writeStatsLogInterval {
-		avgWait := time.Duration(0)
-		avgHold := time.Duration(0)
-		if w.count > 0 {
-			avgWait = w.totalWait / time.Duration(w.count)
-			avgHold = w.totalHold / time.Duration(w.count)
-		}
+		avgWait := w.totalWait / time.Duration(w.count)
+		avgHold := w.totalHold / time.Duration(w.count)
 		if recorder := diagnostics.FromContext(ctx); recorder != nil {
 			recorder.Logger("sqlite").InfoContext(ctx, "SQLite write statistics", slog.String("event", "writes.summary"), slog.String("store", w.label), slog.Int64("writes", w.count), slog.Int64("wait_ns", int64(w.totalWait)), slog.Int64("hold_ns", int64(w.totalHold)), slog.Int64("avg_wait_ns", int64(avgWait)), slog.Int64("avg_hold_ns", int64(avgHold)))
 		} else {

@@ -1,6 +1,7 @@
 package mailbox
 
 import (
+	"cmp"
 	"context"
 	"crypto/ed25519"
 	"encoding/hex"
@@ -43,7 +44,6 @@ type SessionConfig struct {
 type Session struct {
 	binding    readerwire.SessionBinding
 	signingKey ed25519.PrivateKey
-	issuerHex  string
 	grantTTL   time.Duration
 	chunkSize  int
 	clock      func() time.Time
@@ -60,7 +60,6 @@ type Session struct {
 	peakRSSKiB       int64
 	openMS           float64
 	hasOpenMS        bool
-	lastQueryMS      float64
 }
 
 func NewSession(cfg SessionConfig) (*Session, error) {
@@ -73,7 +72,7 @@ func NewSession(cfg SessionConfig) (*Session, error) {
 	if err := readerwire.ValidateLabel(cfg.Run); err != nil {
 		return nil, fmt.Errorf("%w: invalid run", ErrInvalidInput)
 	}
-	issuerHex, err := IssuerPublicKeyHex(cfg.SigningKey)
+	_, err := IssuerPublicKeyHex(cfg.SigningKey)
 	if err != nil {
 		return nil, err
 	}
@@ -92,11 +91,11 @@ func NewSession(cfg SessionConfig) (*Session, error) {
 		return nil, fmt.Errorf("mailbox: generate session id: %w", err)
 	}
 
-	grantTTL := defaultDuration(cfg.GrantTTL, readerwire.DefaultGrantTTL)
+	grantTTL := cmp.Or(cfg.GrantTTL, readerwire.DefaultGrantTTL)
 	if grantTTL <= 0 || grantTTL > readerwire.MaxGrantTTL {
 		return nil, fmt.Errorf("%w: grant TTL out of bounds", ErrInvalidInput)
 	}
-	chunkSize := defaultInt(cfg.ChunkSize, DefaultChunkBytes)
+	chunkSize := cmp.Or(cfg.ChunkSize, DefaultChunkBytes)
 	if chunkSize <= 0 || chunkSize > MaxChunkBytes {
 		return nil, fmt.Errorf("%w: chunk size out of bounds", ErrInvalidInput)
 	}
@@ -119,21 +118,12 @@ func NewSession(cfg SessionConfig) (*Session, error) {
 			SessionID:  sessionID,
 		},
 		signingKey: keyCopy,
-		issuerHex:  issuerHex,
 		grantTTL:   grantTTL,
 		chunkSize:  chunkSize,
 		clock:      clockFn,
 		state:      sessionNew,
 	}, nil
 }
-
-func (s *Session) Vault() string              { return s.binding.Vault }
-func (s *Session) Revision() string           { return s.binding.Revision }
-func (s *Session) Run() string                { return s.binding.Run }
-func (s *Session) Generation() uint64         { return s.binding.Generation }
-func (s *Session) Lease() string              { return s.binding.Lease }
-func (s *Session) SessionID() string          { return s.binding.SessionID }
-func (s *Session) IssuerPublicKeyHex() string { return s.issuerHex }
 
 func (s *Session) RecipientKeyHashHex() string {
 	s.mu.Lock()
@@ -171,12 +161,6 @@ func (s *Session) OpenDuration() time.Duration {
 	return msToDuration(s.openMS)
 }
 
-func (s *Session) LastQueryDuration() time.Duration {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	return msToDuration(s.lastQueryMS)
-}
-
 func (s *Session) Close() error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -196,9 +180,7 @@ func (s *Session) Start(
 	ciphertext []byte,
 	authorize hosted.Authorize,
 ) error {
-	if ctx == nil {
-		ctx = context.Background()
-	}
+	ctx = cmp.Or(ctx, context.Background())
 	if exchange == nil || attest == nil || wrap == nil || authorize == nil {
 		return fmt.Errorf("%w: exchange, attest, wrap, and authorize are required", ErrInvalidInput)
 	}

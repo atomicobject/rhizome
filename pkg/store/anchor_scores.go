@@ -3,7 +3,6 @@ package store
 import (
 	"context"
 	"database/sql"
-	"fmt"
 	"strings"
 
 	"github.com/atomicobject/rhizome/pkg/indexingperf"
@@ -51,44 +50,22 @@ func (s *Store) AnchorScoresByIDs(ctx context.Context, anchorIDs []string) (map[
 	if len(ids) == 0 {
 		return map[string]float64{}, nil
 	}
-	const batchSize = 400
 	out := make(map[string]float64, len(ids))
-	for start := 0; start < len(ids); start += batchSize {
-		end := start + batchSize
-		if end > len(ids) {
-			end = len(ids)
+	err := queryPathBatches(ctx, s.db, ids, `
+		SELECT anchor_id, pagerank
+		FROM graph_anchor_scores
+		WHERE anchor_id IN (%s)
+	`, func(rows *sql.Rows) error {
+		var id string
+		var pr float64
+		if err := rows.Scan(&id, &pr); err != nil {
+			return err
 		}
-		batch := ids[start:end]
-		holders := strings.Repeat("?,", len(batch))
-		holders = strings.TrimSuffix(holders, ",")
-		query := fmt.Sprintf(`
-			SELECT anchor_id, pagerank, updated_at
-			FROM graph_anchor_scores
-			WHERE anchor_id IN (%s)
-		`, holders)
-		args := make([]any, 0, len(batch))
-		for _, id := range batch {
-			args = append(args, id)
-		}
-		rows, err := s.db.QueryContext(ctx, query, args...)
-		if err != nil {
-			return nil, err
-		}
-		for rows.Next() {
-			var id string
-			var pr float64
-			var updated int64
-			if err := rows.Scan(&id, &pr, &updated); err != nil {
-				_ = rows.Close()
-				return nil, err
-			}
-			out[id] = pr
-		}
-		if err := rows.Err(); err != nil {
-			_ = rows.Close()
-			return nil, err
-		}
-		_ = rows.Close()
+		out[id] = pr
+		return nil
+	})
+	if err != nil {
+		return nil, err
 	}
 	return out, nil
 }
@@ -114,47 +91,24 @@ func (s *Store) CodePageRankByPaths(ctx context.Context, paths []string) (map[st
 		return map[string]float64{}, nil
 	}
 
-	const batchSize = 400
 	out := make(map[string]float64, len(paths))
-	for start := 0; start < len(paths); start += batchSize {
-		end := start + batchSize
-		if end > len(paths) {
-			end = len(paths)
+	err := queryPathBatches(ctx, s.db, paths, `
+		SELECT a.path, MAX(COALESCE(s.pagerank, 0)) AS pr
+		FROM intel_code_anchors a
+		LEFT JOIN graph_anchor_scores s ON s.anchor_id = a.anchor_id
+		WHERE a.path IN (%s)
+		GROUP BY a.path
+	`, func(rows *sql.Rows) error {
+		var path string
+		var pr float64
+		if err := rows.Scan(&path, &pr); err != nil {
+			return err
 		}
-		batch := paths[start:end]
-		holders := strings.Repeat("?,", len(batch))
-		holders = strings.TrimSuffix(holders, ",")
-		query := fmt.Sprintf(`
-			SELECT a.path, MAX(COALESCE(s.pagerank, 0)) AS pr
-			FROM intel_code_anchors a
-			LEFT JOIN graph_anchor_scores s ON s.anchor_id = a.anchor_id
-			WHERE a.path IN (%s)
-			GROUP BY a.path
-		`, holders)
-
-		args := make([]any, 0, len(batch))
-		for _, p := range batch {
-			args = append(args, p)
-		}
-
-		rows, err := s.db.QueryContext(ctx, query, args...)
-		if err != nil {
-			return nil, err
-		}
-		for rows.Next() {
-			var path string
-			var pr float64
-			if err := rows.Scan(&path, &pr); err != nil {
-				_ = rows.Close()
-				return nil, err
-			}
-			out[path] = pr
-		}
-		if err := rows.Err(); err != nil {
-			_ = rows.Close()
-			return nil, err
-		}
-		_ = rows.Close()
+		out[path] = pr
+		return nil
+	})
+	if err != nil {
+		return nil, err
 	}
 	return out, nil
 }

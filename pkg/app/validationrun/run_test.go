@@ -288,7 +288,6 @@ func TestRunValidation_PropagatesSelectionAndRunnerFailures(t *testing.T) {
 
 type validationProjectionProbe struct {
 	available bool
-	err       error
 	calls     map[validate.ProjectionDomain]int
 }
 
@@ -297,7 +296,7 @@ func (p *validationProjectionProbe) AutoManagedProjection(_ context.Context, _ v
 		p.calls = make(map[validate.ProjectionDomain]int)
 	}
 	p.calls[domain]++
-	return validate.AutoManagedProjectionSnapshot{Domain: domain, Available: p.available, Refreshed: true}, p.err
+	return validate.AutoManagedProjectionSnapshot{Domain: domain, Available: p.available, Refreshed: true}, nil
 }
 
 type validationRunnerSpy struct {

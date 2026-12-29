@@ -99,7 +99,6 @@ type fileEditPlanJob struct {
 }
 
 type fileEditPlanResult struct {
-	index    int
 	notePath string
 	state    *documentState
 	filePlan FileCommitPlan
@@ -136,7 +135,6 @@ func (s *EditSession) planFiles(jobs []fileEditPlanJob, opts planOptions) []file
 
 func (s *EditSession) planFile(job fileEditPlanJob, opts planOptions) fileEditPlanResult {
 	result := fileEditPlanResult{
-		index:    job.index,
 		notePath: job.notePath,
 	}
 	state := &documentState{

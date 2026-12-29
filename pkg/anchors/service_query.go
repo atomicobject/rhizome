@@ -55,7 +55,7 @@ func (s *Service) NotesForFile(ctx context.Context, path string) (FileContext, e
 
 	fileLang, _ := LangForPath(relPath)
 	hasScopes := s.anchorScopesAvailable(ctx)
-	overflow, dirtyIDs := s.dirtyIDsSnapshot()
+	overflow, dirtyIDs := s.DirtyAnchorIDsSnapshot()
 
 	matchedBySymbol := map[int64][]string{}
 	callAnchorSet := map[int64]bool{}
@@ -105,6 +105,28 @@ func (s *Service) NotesForFile(ctx context.Context, path string) (FileContext, e
 		return nil
 	}
 
+	recordMatch := func(anchor Anchor, bySymbol map[int64][]string, callSet map[int64]bool) {
+		switch anchor.Kind {
+		case AnchorFunc:
+			if anchor.BaseSym != nil {
+				base := NormalizeSymbolRef(*anchor.BaseSym)
+				if sliceContainsString(fileSymbols, base) {
+					bySymbol[anchor.ID] = []string{base}
+				} else if fileCallsContain(calls, *anchor.BaseSym) {
+					callSet[anchor.ID] = true
+				}
+			}
+		case AnchorAnnotation:
+			if anchor.Ann != nil {
+				bySymbol[anchor.ID] = []string{NormalizeSymbolRef(anchor.Ann.Symbol)}
+			}
+		default:
+			if anchor.BaseSym != nil {
+				bySymbol[anchor.ID] = []string{NormalizeSymbolRef(*anchor.BaseSym)}
+			}
+		}
+	}
+
 	exactMatch := func() (map[int64][]string, map[int64]bool, []int64, error) {
 		// Exact matching first narrows candidate anchors by indexed symbols/calls,
 		// then verifies selectors against this file. It is still bounded by the
@@ -119,7 +141,7 @@ func (s *Service) NotesForFile(ctx context.Context, path string) (FileContext, e
 			pkgs := make([]string, 0, len(allSymbols))
 			names := make([]string, 0, len(allSymbols))
 			for _, fqn := range allSymbols {
-				pkg, name := splitFQN(fqn)
+				pkg, name := SplitFQN(fqn)
 				if pkg == "" || name == "" {
 					continue
 				}
@@ -204,25 +226,7 @@ func (s *Service) NotesForFile(ctx context.Context, path string) (FileContext, e
 				anchor.Kind = AnchorFunc
 			}
 			if anchorMatchesFile(anchor, fileLang, fileSymbols, allSymbols, calls, annotations) {
-				switch anchor.Kind {
-				case AnchorFunc:
-					if anchor.BaseSym != nil {
-						base := normalizeSymbol(*anchor.BaseSym)
-						if sliceContainsString(fileSymbols, base) {
-							exactBySymbol[anchor.ID] = []string{base}
-						} else if fileCallsContain(calls, *anchor.BaseSym) {
-							exactCallSet[anchor.ID] = true
-						}
-					}
-				case AnchorAnnotation:
-					if anchor.Ann != nil {
-						exactBySymbol[anchor.ID] = []string{normalizeSymbol(anchor.Ann.Symbol)}
-					}
-				default:
-					if anchor.BaseSym != nil {
-						exactBySymbol[anchor.ID] = []string{normalizeSymbol(*anchor.BaseSym)}
-					}
-				}
+				recordMatch(anchor, exactBySymbol, exactCallSet)
 			}
 		}
 
@@ -275,25 +279,7 @@ func (s *Service) NotesForFile(ctx context.Context, path string) (FileContext, e
 				anchor.Kind = AnchorFunc
 			}
 			if anchorMatchesFile(anchor, fileLang, fileSymbols, allSymbols, calls, annotations) {
-				switch anchor.Kind {
-				case AnchorFunc:
-					if anchor.BaseSym != nil {
-						base := normalizeSymbol(*anchor.BaseSym)
-						if sliceContainsString(fileSymbols, base) {
-							matchedBySymbol[anchor.ID] = []string{base}
-						} else if fileCallsContain(calls, *anchor.BaseSym) {
-							callAnchorSet[anchor.ID] = true
-						}
-					}
-				case AnchorAnnotation:
-					if anchor.Ann != nil {
-						matchedBySymbol[anchor.ID] = []string{normalizeSymbol(anchor.Ann.Symbol)}
-					}
-				default:
-					if anchor.BaseSym != nil {
-						matchedBySymbol[anchor.ID] = []string{normalizeSymbol(*anchor.BaseSym)}
-					}
-				}
+				recordMatch(anchor, matchedBySymbol, callAnchorSet)
 			}
 		}
 		s.warmAnchorScopesAsync(nil)
@@ -397,7 +383,7 @@ func (s *Service) NotesForFile(ctx context.Context, path string) (FileContext, e
 				matchedAnchor = true
 				target := relPath
 				if anchor.BaseSym != nil {
-					target = normalizeSymbol(*anchor.BaseSym)
+					target = NormalizeSymbolRef(*anchor.BaseSym)
 				}
 				traces = append(traces, AnchorMatchTrace{
 					AnchorLabel: anchor.Label,
@@ -539,7 +525,7 @@ func anchorMatchesFile(anchor Anchor, fileLang Lang, fileSymbols []string, allSy
 		if fileLang != "" && anchor.BaseSym.Lang != fileLang {
 			return false
 		}
-		target := normalizeSymbol(*anchor.BaseSym)
+		target := NormalizeSymbolRef(*anchor.BaseSym)
 		for _, sym := range allSymbols {
 			if sym == target {
 				return true
@@ -553,7 +539,7 @@ func anchorMatchesFile(anchor Anchor, fileLang Lang, fileSymbols []string, allSy
 		if fileLang != "" && anchor.BaseSym.Lang != fileLang {
 			return false
 		}
-		target := normalizeSymbol(*anchor.BaseSym)
+		target := NormalizeSymbolRef(*anchor.BaseSym)
 		for _, sym := range fileSymbols {
 			if sym == target {
 				return true

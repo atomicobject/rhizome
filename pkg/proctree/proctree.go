@@ -19,6 +19,7 @@
 package proctree
 
 import (
+	"maps"
 	"os"
 	"sync"
 	"time"
@@ -97,10 +98,7 @@ func (t *Tracker) Kill() error {
 		return err
 	}
 	t.mu.Lock()
-	recorded := make(map[int]string, len(t.seen))
-	for pid, start := range t.seen {
-		recorded[pid] = start
-	}
+	recorded := maps.Clone(t.seen)
 	t.mu.Unlock()
 	sessions := map[int]bool{t.process.Pid: true}
 	var victims []int

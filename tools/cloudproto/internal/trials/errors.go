@@ -51,9 +51,6 @@ func deadlineErr(label string) error {
 }
 
 func isDeadline(err error) bool {
-	if err == nil {
-		return false
-	}
 	return errors.Is(err, ErrDeadlineExceeded) || errors.Is(err, errContextDeadline)
 }
 
@@ -77,9 +74,6 @@ func errorTypeName(err error) string {
 }
 
 func safeErrorRecord(stage string, err error, fix *Fixture) ErrorRecord {
-	if err == nil {
-		return ErrorRecord{Stage: stage, Type: "error", Message: "unknown error"}
-	}
 	kind := errorTypeName(err)
 	raw := strings.TrimSpace(strings.Join(strings.Fields(err.Error()), " "))
 	raw = redactString(raw, fix)

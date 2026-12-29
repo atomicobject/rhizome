@@ -77,25 +77,23 @@ func renderCommunitiesBlock(noteMgr obsidian.NoteReader, analysis *vaultgraph.Gr
 		if defaults.CommunityTopNotes > 0 && len(top) > defaults.CommunityTopNotes {
 			top = top[:defaults.CommunityTopNotes]
 		}
-		if len(top) > 0 {
-			for _, n := range top {
-				title := paths.NoteTitle(n.Path)
-				summary := blessedSummary(noteMgr, n.Path)
-				b.WriteString("- ")
-				b.WriteString(title)
-				b.WriteString(" (")
-				b.WriteString(n.Path)
-				b.WriteString(")")
-				if summary != "" {
-					b.WriteString(" — ")
-					// Truncate long summaries
-					if len(summary) > 100 {
-						summary = summary[:97] + "…"
-					}
-					b.WriteString(summary)
+		for _, n := range top {
+			title := paths.NoteTitle(n.Path)
+			summary := blessedSummary(noteMgr, n.Path)
+			b.WriteString("- ")
+			b.WriteString(title)
+			b.WriteString(" (")
+			b.WriteString(n.Path)
+			b.WriteString(")")
+			if summary != "" {
+				b.WriteString(" — ")
+				// Truncate long summaries
+				if len(summary) > 100 {
+					summary = summary[:97] + "…"
 				}
-				b.WriteString("\n")
+				b.WriteString(summary)
 			}
+			b.WriteString("\n")
 		}
 
 		// Top tags (inline, compact)
@@ -104,16 +102,14 @@ func renderCommunitiesBlock(noteMgr obsidian.NoteReader, analysis *vaultgraph.Gr
 			if defaults.CommunityTopTags > 0 && len(tags) > defaults.CommunityTopTags {
 				tags = tags[:defaults.CommunityTopTags]
 			}
-			if len(tags) > 0 {
-				b.WriteString("Tags: ")
-				for idx, t := range tags {
-					if idx > 0 {
-						b.WriteString(", ")
-					}
-					b.WriteString(t.Tag)
+			b.WriteString("Tags: ")
+			for idx, t := range tags {
+				if idx > 0 {
+					b.WriteString(", ")
 				}
-				b.WriteString("\n")
+				b.WriteString(t.Tag)
 			}
+			b.WriteString("\n")
 		}
 	}
 

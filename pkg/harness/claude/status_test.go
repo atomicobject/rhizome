@@ -7,6 +7,7 @@ import (
 	"github.com/atomicobject/rhizome/pkg/harness"
 	"github.com/atomicobject/rhizome/pkg/harness/harnesstest"
 	"github.com/atomicobject/rhizome/pkg/harness/internal/command"
+	"github.com/atomicobject/rhizome/pkg/harness/internal/commandtest"
 	"github.com/stretchr/testify/require"
 )
 
@@ -56,10 +57,10 @@ func TestStatusStates(t *testing.T) {
 		require.True(t, status.Capabilities.SupportsAllowedTools)
 		require.True(t, status.Capabilities.SupportsAllowForSession)
 		require.Empty(t, status.LastError)
-		require.Equal(t, []string{"--version"}, driver.runner.(*fakeRunner).commands[0].Args)
+		require.Equal(t, []string{"--version"}, driver.runner.(*commandtest.Runner).Commands[0].Args)
 	})
 	t.Run("old version", func(t *testing.T) {
-		runner := &fakeRunner{results: []command.Result{{Stdout: "1.9.0 (Claude Code)"}}}
+		runner := &commandtest.Runner{Results: []command.Result{{Stdout: "1.9.0 (Claude Code)"}}}
 		status, err := (&Driver{binary: "claude", runner: runner}).Status(context.Background())
 		require.NoError(t, err)
 		require.True(t, status.Installed)
@@ -70,7 +71,7 @@ func TestStatusStates(t *testing.T) {
 }
 
 func statusDriver(script *harnesstest.ScriptedIO) *Driver {
-	return &Driver{binary: "claude", runner: &fakeRunner{results: []command.Result{{Stdout: "2.1.269 (Claude Code)"}}}, start: func(context.Context, string, []string, string, []string) (transport, error) {
+	return &Driver{binary: "claude", runner: &commandtest.Runner{Results: []command.Result{{Stdout: "2.1.269 (Claude Code)"}}}, start: func(context.Context, string, []string, string, []string) (transport, error) {
 		return newJSONTransport(script, script, script), nil
 	}}
 }

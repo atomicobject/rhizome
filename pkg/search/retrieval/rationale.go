@@ -52,7 +52,7 @@ func (r *RationaleFTSRetriever) Retrieve(ctx context.Context, spec search.QueryS
 	if limit <= 0 {
 		limit = 12
 	}
-	limit = clampInt(limit, 4, 30)
+	limit = min(max(limit, 4), 30)
 	kinds := r.Kinds
 	if len(kinds) == 0 {
 		kinds = defaultRationaleFTSKinds
@@ -89,7 +89,7 @@ func (r *RationaleFTSRetriever) Retrieve(ctx context.Context, spec search.QueryS
 			Details: map[string]string{
 				"rationaleID": row.ID,
 				"kind":        row.Kind,
-				"snippet":     firstRationaleNonEmpty(strings.TrimSpace(row.Snippet), trimRationaleOneLine(row.Content, 180)),
+				"snippet":     firstNonEmptyString(strings.TrimSpace(row.Snippet), trimRationaleOneLine(row.Content, 180)),
 				"startLine":   strconv.FormatInt(row.StartLine, 10),
 				"endLine":     strconv.FormatInt(row.EndLine, 10),
 			},
@@ -248,16 +248,6 @@ func rationaleKindBoost(kind string) float64 {
 	}
 }
 
-func clampInt(v, lo, hi int) int {
-	if v < lo {
-		return lo
-	}
-	if v > hi {
-		return hi
-	}
-	return v
-}
-
 func trimRationaleOneLine(s string, limit int) string {
 	s = strings.Join(strings.Fields(strings.TrimSpace(s)), " ")
 	if limit <= 0 || len(s) <= limit {
@@ -268,13 +258,4 @@ func trimRationaleOneLine(s string, limit int) string {
 		trimAt--
 	}
 	return s[:trimAt] + "..."
-}
-
-func firstRationaleNonEmpty(vals ...string) string {
-	for _, v := range vals {
-		if strings.TrimSpace(v) != "" {
-			return v
-		}
-	}
-	return ""
 }

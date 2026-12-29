@@ -1,4 +1,5 @@
 import { expect, test, type Locator, type Page } from "./fixtures";
+import { chooseCollection } from "./groupViewHelpers";
 import { chooseView, expectView, workspaceView } from "./workspaceView";
 
 // The View demo efforts collection (fixtures/unified-views) has five custom
@@ -10,13 +11,7 @@ const moreChoices = ["Standard table", "Standard cards"];
 
 async function openEfforts(page: Page) {
   await page.goto("/notes");
-  const collections = page.getByRole("region", { name: "Collections" });
-  const expand = collections.getByRole("button", { name: "Expand E2E Views", exact: true });
-
-  await expect(collections.getByRole("button", { name: "E2E Views", exact: true })).toBeVisible();
-
-  if (await expand.count()) await expand.click();
-  await collections.getByRole("button", { name: "View demo efforts (2)", exact: true }).click();
+  await chooseCollection(page, "E2E Views", "View demo efforts (2)");
   await expectView(page, "Demo dashboard");
 }
 

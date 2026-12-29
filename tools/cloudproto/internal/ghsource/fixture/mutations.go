@@ -17,9 +17,6 @@ func (f *Fixture) SetUserOptions(subject string, opts UserOptions) {
 	if !ok {
 		return
 	}
-	if opts.Pull != nil {
-		u.pull = *opts.Pull
-	}
 	if opts.ClearContents {
 		u.contentsPermission = ""
 		u.hasContentsPerm = false
@@ -36,16 +33,8 @@ func (f *Fixture) SetUserOptions(subject string, opts UserOptions) {
 	if opts.LocalRevoked != nil {
 		u.localRevoked = *opts.LocalRevoked
 	}
-	if opts.ClearExpiry {
-		u.localExpiresAt = zeroTime()
-	} else if opts.LocalExpiresAt != nil {
+	if opts.LocalExpiresAt != nil {
 		u.localExpiresAt = *opts.LocalExpiresAt
-	}
-	if opts.OAuthScopes != nil {
-		u.oauthScopes = *opts.OAuthScopes
-	}
-	if opts.AppID != nil {
-		u.appID = *opts.AppID
 	}
 }
 
@@ -127,12 +116,6 @@ func (f *Fixture) UnsuspendInstallation() {
 	f.installationSuspended = false
 }
 
-func (f *Fixture) DeleteInstallation() {
-	f.mu.Lock()
-	defer f.mu.Unlock()
-	f.installationDeleted = true
-}
-
 func (f *Fixture) SetInstallationContentsPermission(perm string) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
@@ -161,12 +144,6 @@ func (f *Fixture) TransferRepo(newOwnerID int64) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	f.currentOwnerID = newOwnerID
-}
-
-func (f *Fixture) DeleteRepo() {
-	f.mu.Lock()
-	defer f.mu.Unlock()
-	f.repoDeleted = true
 }
 
 func (f *Fixture) DisableRepo(disabled bool) {
@@ -242,12 +219,6 @@ func (f *Fixture) InjectFault(rule FaultRule) {
 		unlimited: rule.Count <= 0,
 		delay:     rule.Delay,
 	})
-}
-
-func (f *Fixture) ClearFaults() {
-	f.mu.Lock()
-	defer f.mu.Unlock()
-	f.faults = nil
 }
 
 func (f *Fixture) checkFaultLocked(path string) *activeFault {

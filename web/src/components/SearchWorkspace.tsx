@@ -509,7 +509,6 @@ function SearchAnswer({
 const withCode = (message: string) =>
   message
     .split("`")
-    // oxlint-disable-next-line react/no-array-index-key -- the pieces only have their order
     .map((part, index) => (index % 2 === 1 ? <code key={index}>{part}</code> : part));
 
 /** What the search could not use, with each source's own message behind Details. */

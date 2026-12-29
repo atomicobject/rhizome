@@ -120,11 +120,6 @@ func vectorAvailable(s *semantic.Searcher) bool {
 	return s.CodeProvider != nil || s.NoteProvider != nil
 }
 
-// seedVectorAvailable checks if intel embeddings are available for seed similarity.
-func seedVectorAvailable(s *semantic.Searcher) bool {
-	return s.HasIntelStore()
-}
-
 // graphAvailable checks if graph-based retrieval is available (vault path and note manager present).
 // Returns false if vault path is empty or NoteReader is nil.
 func graphAvailable(vaultDef obsidian.VaultDefinition, note obsidian.NoteReader) bool {

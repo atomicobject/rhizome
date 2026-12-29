@@ -29,8 +29,6 @@ func writeCmdFixture(t *testing.T, root, rel, body string) {
 	require.NoError(t, os.WriteFile(path, []byte(body), 0o644))
 }
 
-// runScopeCLI runs rzm in dir. Cobra keeps a subcommand's first context, so
-// the context is set on the subcommand itself.
 // runScopeCLI binds the selected working directory to a fresh tree.
 func runScopeCLI(t *testing.T, dir string, args ...string) (string, string, error) {
 	t.Helper()

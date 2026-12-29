@@ -223,7 +223,7 @@ func enrichRemediationActions(checks []CheckResult) []CheckResult {
 			if !ok || registration.NonFixableReason != "" {
 				continue
 			}
-			paths := sortedUnique(nonEmptyStrings(issue.Path, issue.Source))
+			paths := nonEmptyUnique([]string{issue.Path, issue.Source})
 			check.Fixes = append(check.Fixes, FixAction{
 				ID:            "remediation:" + strings.TrimPrefix(key, "issue:v1:"),
 				Check:         check.Name,
@@ -262,14 +262,4 @@ func remediationEvidenceIssues(check CheckResult) []Issue {
 		return issues[i].Target < issues[j].Target
 	})
 	return issues
-}
-
-func nonEmptyStrings(values ...string) []string {
-	out := make([]string, 0, len(values))
-	for _, value := range values {
-		if strings.TrimSpace(value) != "" {
-			out = append(out, value)
-		}
-	}
-	return out
 }

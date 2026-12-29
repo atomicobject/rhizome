@@ -208,13 +208,7 @@ func (commandOptions *vaultCommandOptions) newAgentNodeLinkCmd() *cobra.Command 
 }
 
 func writeAgentError(err error) {
-	payload := map[string]any{"error": err.Error()}
-	encoded, marshalErr := json.Marshal(payload)
-	if marshalErr != nil {
-		fmt.Fprintln(os.Stderr, `{"error":"unknown error"}`)
-		return
-	}
-	fmt.Fprintln(os.Stderr, string(encoded))
+	writeAgentJSONError(map[string]any{"error": err.Error()})
 }
 
 // writeAgentToolError preserves typed remediation envelopes returned by shared
@@ -233,7 +227,7 @@ func writeAgentToolError(err error) {
 	writeAgentError(err)
 }
 
-// writeAgentJSONError emits a typed JSON error envelope on stderr. Used by
+// writeAgentJSONError emits a JSON error envelope on stderr. Used by
 // commands like `next-id` that surface stable codes (`type_not_found`,
 // `unsupported_for_type`) so skills can branch without parsing free-form text.
 func writeAgentJSONError(payload map[string]any) {
@@ -306,50 +300,22 @@ func flagNameForKey(key string) string {
 		return "include-frontmatter"
 	case "includeBacklinks":
 		return "include-backlinks"
-	case "includeContent":
-		return "include-content"
 	case "absolutePaths":
 		return "absolute-paths"
-	case "maxDepth":
-		return "max-depth"
-	case "noSuppress":
-		return "no-suppress"
 	case "excludeTags":
 		return "exclude-tags"
-	case "valueLimit":
-		return "value-limit"
-	case "maxValues":
-		return "max-values"
-	case "maxCommunities":
-		return "max-communities"
-	case "maxTopNotes":
-		return "max-top-notes"
-	case "submoduleDepth":
-		return "submodule-depth"
-	case "contextFiles":
-		return "context-file"
 	case "includeTags":
 		return "include-tags"
 	case "recencyCascade":
 		return "recency-cascade"
 	case "graphSummary":
 		return "graph-summary"
-	case "staleDays":
-		return "stale-days"
 	case "includeImages":
 		return "include-images"
 	case "includeTests":
 		return "include-tests"
 	case "requireExactSymbol":
 		return "require-exact-symbol"
-	case "includeCallers":
-		return "include-callers"
-	case "includeCallees":
-		return "include-callees"
-	case "includeDefinitions":
-		return "include-definitions"
-	case "contextLines":
-		return "context-lines"
 	case "valueCounts":
 		return "value-counts"
 	default:

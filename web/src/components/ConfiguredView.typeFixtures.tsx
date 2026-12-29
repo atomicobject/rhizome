@@ -59,13 +59,6 @@ export function summaryRow(row: ViewTableRow, summary: string): ViewTableRow {
   return { ...row, fields: { ...row.fields, summary } };
 }
 
-export function monthKey(offset: number) {
-  const now = new Date();
-  const date = new Date(now.getFullYear(), now.getMonth() + offset, 1);
-
-  return `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, "0")}`;
-}
-
 /** A type collection view element, for tests that rerender it with new props. */
 export function typeView(props: Partial<ComponentProps<typeof ConfiguredView>> = {}) {
   return (

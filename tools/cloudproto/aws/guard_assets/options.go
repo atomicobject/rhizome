@@ -139,28 +139,15 @@ func waitUntilLoop(
 	sleepFn func(context.Context, time.Duration) error,
 	customSleep bool,
 ) (bool, error) {
-	if !customSleep {
-		deadline := time.Now().Add(timeout)
-		for {
-			done, err := predicate()
-			if err != nil {
-				return false, err
-			}
-			if done {
-				return true, nil
-			}
-			if !time.Now().Before(deadline) {
-				return false, nil
-			}
-			if err := sleepFn(ctx, pollInterval); err != nil {
-				return false, err
-			}
+	var deadline time.Time
+	var elapsed, step time.Duration
+	if customSleep {
+		step = pollInterval
+		if step <= 0 {
+			step = time.Second
 		}
-	}
-	var elapsed time.Duration
-	step := pollInterval
-	if step <= 0 {
-		step = time.Second
+	} else {
+		deadline = time.Now().Add(timeout)
 	}
 	for {
 		done, err := predicate()
@@ -170,7 +157,7 @@ func waitUntilLoop(
 		if done {
 			return true, nil
 		}
-		if elapsed >= timeout {
+		if (customSleep && elapsed >= timeout) || (!customSleep && !time.Now().Before(deadline)) {
 			return false, nil
 		}
 		if err := sleepFn(ctx, pollInterval); err != nil {

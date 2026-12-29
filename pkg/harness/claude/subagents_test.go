@@ -33,7 +33,7 @@ func TestCapturedClaudeAgentLifecycle(t *testing.T) {
 			for _, frame := range harnesstest.ReadCapture(t, "testdata/"+name+"-agent-2.1.333.golden.jsonl") {
 				script.Push(string(frame.Recv))
 			}
-			start := awaitEvent(t, session.Events(), harness.EventSubagent)
+			start := harnesstest.AwaitEvent(t, session.Events(), harness.EventSubagent)
 			require.Equal(t, harness.PhaseStarted, start.Phase)
 			require.Equal(t, "Explore", start.Name)
 			require.NotEmpty(t, start.Text)
@@ -104,7 +104,7 @@ func TestClaudeTaskNotificationResultDoesNotFinishNewTurn(t *testing.T) {
 	require.NotEmpty(t, backgroundResult)
 	script.Push(result)
 	require.NoError(t, <-first)
-	awaitEvent(t, session.Events(), harness.EventTurnCompleted)
+	harnesstest.AwaitEvent(t, session.Events(), harness.EventTurnCompleted)
 
 	done := make(chan error, 1)
 	go func() { done <- session.SendTurn(t.Context(), "second turn") }()
@@ -119,7 +119,7 @@ func TestClaudeTaskNotificationResultDoesNotFinishNewTurn(t *testing.T) {
 	case <-time.After(time.Second):
 		t.Fatal("missing turn start")
 	}
-	reply := awaitEvent(t, session.Events(), harness.EventAssistantTextDelta)
+	reply := harnesstest.AwaitEvent(t, session.Events(), harness.EventAssistantTextDelta)
 	require.Equal(t, "second reply", reply.Text)
 	script.Push(result)
 	require.NoError(t, <-done)
@@ -136,10 +136,10 @@ func TestCapturedClaudeBackgroundApproval(t *testing.T) {
 		}
 		script.Push(string(frame.Recv))
 	}
-	child := awaitEvent(t, session.Events(), harness.EventSubagent)
+	child := harnesstest.AwaitEvent(t, session.Events(), harness.EventSubagent)
 	require.Equal(t, harness.PhaseStarted, child.Phase)
 	require.NoError(t, <-done)
-	approval := awaitEvent(t, session.Events(), harness.EventApprovalRequested)
+	approval := harnesstest.AwaitEvent(t, session.Events(), harness.EventApprovalRequested)
 	require.Equal(t, child.ItemID, approval.ParentItemID)
 	require.Equal(t, child.TurnID, approval.TurnID)
 	require.Contains(t, approval.Command, "touch approval-probe.txt")

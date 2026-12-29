@@ -130,7 +130,7 @@ func (s *Store) CurrentNoteMetadataRowsByPaths(ctx context.Context, paths []stri
 		return map[string]NoteMetadataRow{}, err
 	}
 	paths = normalizeNonEmptyStrings(paths)
-	return s.noteMetadataRowsByPaths(ctx, paths)
+	return noteMetadataRowsByPaths(ctx, s.db, paths)
 }
 
 // DurableNoteMetadataRowsByPaths returns exactly the requested materialized
@@ -142,5 +142,5 @@ func (s *Store) DurableNoteMetadataRowsByPaths(ctx context.Context, paths []stri
 	if err != nil {
 		return nil, err
 	}
-	return s.noteMetadataRowsByPaths(ctx, canonical)
+	return noteMetadataRowsByPaths(ctx, s.db, canonical)
 }

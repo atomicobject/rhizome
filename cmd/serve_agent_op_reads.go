@@ -63,7 +63,6 @@ func (l liveCodeModeReads) QueryDeps(schema *ontoschema.Schema, exec *ontologyqu
 	runtime := &ontologyQueryRuntime{
 		live:       l.rt,
 		runtime:    &ontology.Runtime{Schema: schema, Store: store, Ready: true},
-		service:    ontology.NewService(store, schema),
 		noteReader: noteReader,
 		schema:     schema,
 		execSchema: exec,

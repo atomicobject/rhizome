@@ -1,6 +1,7 @@
 package desktop
 
 import (
+	"cmp"
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
@@ -117,19 +118,13 @@ func (s *Service) inspect(path string) (FolderInfo, repoexec.Plan, error) {
 		info.Executable = plan.Target
 	}
 	if info.Executable != "" && (plan.DevApp || (plan.Authority == "local-override" && plan.OverrideAppOwned)) {
-		if own, ownErr := desktopExecutable(); ownErr == nil {
-			if bundled, bErr := bundledExecutable(own); bErr == nil && bundled != "" && repoexec.SameExecutablePath(info.Executable, bundled) {
-				b := version.Current()
-				b.BuildID = appruntime.BuildID(b.Version, bundled)
-				info.SelectedBuild = &b
-			}
+		if bundled := ownBundledExecutable(); bundled != "" && repoexec.SameExecutablePath(info.Executable, bundled) {
+			b := version.Current()
+			b.BuildID = appruntime.BuildID(b.Version, bundled)
+			info.SelectedBuild = &b
 		}
 	}
-	root = trustRoot
-	if root == "" {
-		root = canonical
-	}
-	info.Trusted, err = s.trust.Trusted(root)
+	info.Trusted, err = s.trust.Trusted(cmp.Or(trustRoot, canonical))
 	if err != nil {
 		return info, plan, err
 	}
@@ -151,11 +146,8 @@ func (s *Service) Trust(path string) (FolderInfo, error) {
 	if filepath.Clean(path) != info.Path {
 		return info, problem("invalid_request", fmt.Sprintf("Confirm the canonical folder %s before trusting it.", info.Path))
 	}
-	root := repoexec.Resolve(plan, repoexec.Caller{}).TrustRoot
-	if root == "" {
-		root = info.Path
-	}
-	if _, err = s.trust.Trust(root); err != nil {
+	trustRoot := repoexec.Resolve(plan, repoexec.Caller{}).TrustRoot
+	if _, err = s.trust.Trust(cmp.Or(trustRoot, info.Path)); err != nil {
 		return info, err
 	}
 	return s.Inspect(info.Path)

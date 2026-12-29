@@ -8,7 +8,6 @@ import (
 	"maps"
 	"path"
 	"slices"
-	"sort"
 	"strconv"
 	"strings"
 	"time"
@@ -23,17 +22,12 @@ func (s *Store) ReplaceGoPackageRelationships(ctx context.Context, replacements 
 		return nil
 	}
 	return s.withWriteTx(ctx, func(tx *sql.Tx) error {
-		changed := false
 		for _, replacement := range replacements {
 			if err := replaceGoPackageRelationshipsTx(ctx, tx, replacement); err != nil {
 				return err
 			}
-			changed = true
 		}
-		if changed {
-			return incrementGoRelationshipGenerationTx(ctx, tx)
-		}
-		return nil
+		return incrementGoRelationshipGenerationTx(ctx, tx)
 	})
 }
 
@@ -92,7 +86,7 @@ func (s *Store) GoPackageSnapshotsForPaths(ctx context.Context, sourcePaths []st
 // GoPackageRelationshipStates returns persisted relationship analysis state
 // keyed by package_key so callers can skip unchanged valid Go packages.
 func (s *Store) GoPackageRelationshipStates(ctx context.Context, packageKeys []string) (map[string]codeanchor.GoPackageRelationshipState, error) {
-	keys := dedupeSortedGoRelationshipStrings(packageKeys)
+	keys := normalizeNonEmptyStrings(packageKeys)
 	if len(keys) == 0 {
 		return nil, nil
 	}
@@ -140,7 +134,7 @@ func goPackageKeysForSnapshotTx(ctx context.Context, tx *sql.Tx, sourcePaths []s
 		keys[key] = struct{}{}
 		return nil
 	}
-	if sourcePaths = dedupeSortedGoRelationshipStrings(sourcePaths); len(sourcePaths) == 0 {
+	if sourcePaths = normalizeNonEmptyStrings(sourcePaths); len(sourcePaths) == 0 {
 		rows, err := tx.QueryContext(ctx, `SELECT package_key FROM intel_go_package_files UNION SELECT package_key FROM intel_go_package_relationship_state`)
 		if err != nil {
 			return nil, err
@@ -162,7 +156,7 @@ func goPackageKeysForSnapshotTx(ctx context.Context, tx *sql.Tx, sourcePaths []s
 		if err := queryPathBatches(ctx, tx, sourcePaths, `SELECT package_key FROM intel_go_package_files WHERE source_path IN (%s)`, scan); err != nil {
 			return nil, err
 		}
-		if err := queryPathBatches(ctx, tx, dedupeSortedGoRelationshipStrings(directories), `SELECT package_key FROM intel_go_package_relationship_state WHERE directory IN (%s)`, scan); err != nil {
+		if err := queryPathBatches(ctx, tx, normalizeNonEmptyStrings(directories), `SELECT package_key FROM intel_go_package_relationship_state WHERE directory IN (%s)`, scan); err != nil {
 			return nil, err
 		}
 	}
@@ -269,34 +263,8 @@ func replaceGoPackageRelationshipsTx(ctx context.Context, tx *sql.Tx, replacemen
 }
 
 func goPackageMembershipDigestTx(ctx context.Context, tx *sql.Tx, key codeanchor.GoPackageKey) (string, error) {
-	query := `
-		SELECT f.path, IFNULL(f.hash, ''), f.parse_status, IFNULL(pf.package_key, '')
-		FROM files f
-		LEFT JOIN intel_go_package_files pf ON pf.source_path = f.path
-		WHERE f.lang = ? AND `
-	args := []any{codeanchor.LangGo}
-	if key.Directory == "." {
-		query += `instr(f.path, '/') = 0`
-	} else {
-		query += `substr(f.path, 1, length(?) + 1) = ? || '/'
-			AND instr(substr(f.path, length(?) + 2), '/') = 0`
-		args = append(args, key.Directory, key.Directory, key.Directory)
-	}
-	query += ` ORDER BY f.path`
-	rows, err := tx.QueryContext(ctx, query, args...)
+	members, err := goPackageMembersForDirectoryTx(ctx, tx, key.Directory)
 	if err != nil {
-		return "", err
-	}
-	defer rows.Close()
-	var members []codeanchor.GoPackageMember
-	for rows.Next() {
-		var member codeanchor.GoPackageMember
-		if err := rows.Scan(&member.Path, &member.Hash, &member.ParseStatus, &member.PackageKey); err != nil {
-			return "", err
-		}
-		members = append(members, member)
-	}
-	if err := rows.Err(); err != nil {
 		return "", err
 	}
 	return codeanchor.GoPackageMembershipDigest(key, members), nil
@@ -308,7 +276,7 @@ func goPackageMembershipDigestTx(ctx context.Context, tx *sql.Tx, key codeanchor
 func (s *Store) GoDerivedRelationshipsByTargets(ctx context.Context, kind codeanchor.GoRelationshipKind, targetFQNs []string) (map[string][]codeanchor.GoDerivedRelationship, error) {
 	out := make(map[string][]codeanchor.GoDerivedRelationship)
 	// Targets are sorted and unique, so each target's rows stay in one batch.
-	err := queryInBatches(ctx, s.db, dedupeSortedGoRelationshipStrings(targetFQNs), sqliteValuesBatchMaxParams, func(holders string, batch []any) (string, []any) {
+	err := queryInBatches(ctx, s.db, normalizeNonEmptyStrings(targetFQNs), sqliteValuesBatchMaxParams, func(holders string, batch []any) (string, []any) {
 		return `
 			SELECT r.kind, r.source_path, r.source_fqn, r.target_fqn, r.pointer_only
 			FROM intel_go_derived_relationships r
@@ -344,7 +312,7 @@ func replaceAndInvalidateGoPackageMembershipTx(ctx context.Context, tx *sql.Tx, 
 			paths = append(paths, meta.Path)
 		}
 	}
-	paths = dedupeSortedGoRelationshipStrings(paths)
+	paths = normalizeNonEmptyStrings(paths)
 	if len(paths) == 0 {
 		return nil
 	}
@@ -400,13 +368,8 @@ func replaceAndInvalidateGoPackageMembershipTx(ctx context.Context, tx *sql.Tx, 
 	if len(oldKeys) == 0 {
 		return nil
 	}
-	keys := make([]string, 0, len(oldKeys))
-	for key := range oldKeys {
-		keys = append(keys, key)
-	}
-	sort.Strings(keys)
 	changed := false
-	for _, key := range keys {
+	for _, key := range slices.Sorted(maps.Keys(oldKeys)) {
 		result, err := tx.ExecContext(ctx, `
 			UPDATE intel_go_package_relationship_state
 			SET valid = 0, complete = 0,
@@ -467,22 +430,4 @@ func goRelationshipGeneration(ctx context.Context, query interface {
 		return 0, fmt.Errorf("invalid Go relationship generation %q", raw)
 	}
 	return generation, nil
-}
-
-func dedupeSortedGoRelationshipStrings(values []string) []string {
-	seen := make(map[string]struct{}, len(values))
-	out := make([]string, 0, len(values))
-	for _, value := range values {
-		value = strings.TrimSpace(value)
-		if value == "" {
-			continue
-		}
-		if _, ok := seen[value]; ok {
-			continue
-		}
-		seen[value] = struct{}{}
-		out = append(out, value)
-	}
-	sort.Strings(out)
-	return out
 }

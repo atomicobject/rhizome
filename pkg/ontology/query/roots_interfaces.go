@@ -15,30 +15,21 @@ import (
 
 // shortcut: roots cover homogeneous note-only or RECORD-only interfaces; mixed node kinds need shared hydration before exposing a root.
 func noteInterfaceRootTypes(schema *ontoschema.Schema, name string) []string {
-	if schema.Interfaces[name] == nil {
-		return nil
-	}
-	if _, builtin := runtimeTypeNames()[name]; builtin {
-		return nil
-	}
-	var names []string
-	for typeName, noteType := range schema.Types {
-		if !ontoschema.TypeMatchesOrImplements(schema, typeName, name) {
-			continue
-		}
-		if noteType == nil || noteType.Role != ontoschema.TypeRoleNote {
-			return nil
-		}
-		names = append(names, typeName)
-	}
-	sort.Strings(names)
-	return names
+	return homogeneousInterfaceRootTypes(schema, name, func(t *ontoschema.NoteType) bool {
+		return t.Role == ontoschema.TypeRoleNote
+	})
 }
 
 // embeddedInterfaceRootTypes returns concrete implementors when an interface is
 // implemented exclusively by structured RECORD embedded types. Mixed note/embedded
 // interfaces and non-RECORD embedded interfaces remain without a collection root.
 func embeddedInterfaceRootTypes(schema *ontoschema.Schema, name string) []string {
+	return homogeneousInterfaceRootTypes(schema, name, func(t *ontoschema.NoteType) bool {
+		return t.Role == ontoschema.TypeRoleEmbeddedNode && t.Record != nil
+	})
+}
+
+func homogeneousInterfaceRootTypes(schema *ontoschema.Schema, name string, accepts func(*ontoschema.NoteType) bool) []string {
 	if schema.Interfaces[name] == nil {
 		return nil
 	}
@@ -50,7 +41,7 @@ func embeddedInterfaceRootTypes(schema *ontoschema.Schema, name string) []string
 		if !ontoschema.TypeMatchesOrImplements(schema, typeName, name) {
 			continue
 		}
-		if noteType == nil || noteType.Role != ontoschema.TypeRoleEmbeddedNode || noteType.Record == nil {
+		if noteType == nil || !accepts(noteType) {
 			return nil
 		}
 		names = append(names, typeName)

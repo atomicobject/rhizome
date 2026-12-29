@@ -458,40 +458,14 @@ func TestSealProjectionRenameDeletionAndVerifiedEmptyVault(t *testing.T) {
 	// 2. Rename carrying stable ID across revisions, deletion of a note, then deletion of the last note.
 	idKeep := "aaaaaaaaaaaaaaaa0000000000000001"
 	idDrop := "aaaaaaaaaaaaaaaa0000000000000002"
-	workDir := t.TempDir()
-	vaultDir := filepath.Join(workDir, "proj")
-	rhizomeDir := filepath.Join(vaultDir, ".rhizome")
-	for _, dir := range []string{
-		vaultDir, rhizomeDir, filepath.Join(vaultDir, "notes"),
-		filepath.Join(workDir, "home"), filepath.Join(workDir, "xdg", "config"),
-		filepath.Join(workDir, "xdg", "cache"), filepath.Join(workDir, "xdg", "data"),
-		filepath.Join(workDir, "xdg", "state"), filepath.Join(workDir, "tmp"),
-	} {
-		if err := os.MkdirAll(dir, 0o700); err != nil {
-			t.Fatalf("mkdir %s: %v", dir, err)
-		}
-	}
-	if err := os.WriteFile(filepath.Join(rhizomeDir, "config.yml"), []byte(offlineVaultConfig), 0o600); err != nil {
-		t.Fatalf("write config: %v", err)
-	}
-	tmp := isolatedTempDir(t)
-
 	bodyKeepV1 := []byte("# Original Title\n\nKeepv1token lives here.\n")
 	bodyDropV1 := []byte("# Temporary\n\nDropv1token will be deleted.\n")
-	if err := os.WriteFile(filepath.Join(vaultDir, "notes", "orig.md"), bodyKeepV1, 0o600); err != nil {
-		t.Fatalf("write orig.md: %v", err)
-	}
-	if err := os.WriteFile(filepath.Join(vaultDir, "notes", "drop.md"), bodyDropV1, 0o600); err != nil {
-		t.Fatalf("write drop.md: %v", err)
-	}
-	runRzmIndex(t, cliPath, workDir, vaultDir, "--rebuild")
-
-	sumKeepV1 := sha256.Sum256(bodyKeepV1)
-	sumDropV1 := sha256.Sum256(bodyDropV1)
-	manifest1 := []ManifestEntry{
-		{Path: "notes/orig.md", SHA256: hex.EncodeToString(sumKeepV1[:]), ID: idKeep},
-		{Path: "notes/drop.md", SHA256: hex.EncodeToString(sumDropV1[:]), ID: idDrop},
-	}
+	vaultDir, manifest1 := setupRealProjection(t, cliPath, []projectionSpecNote{
+		{path: "notes/orig.md", id: idKeep, body: bodyKeepV1},
+		{path: "notes/drop.md", id: idDrop, body: bodyDropV1},
+	}, false)
+	workDir := filepath.Dir(vaultDir)
+	tmp := isolatedTempDir(t)
 	k1, ct1, err := SealProjection(ctx, vaultDir, "vault-evolve", "rev1", manifest1)
 	if err != nil {
 		t.Fatalf("SealProjection rev1: %v", err)

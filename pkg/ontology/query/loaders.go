@@ -131,10 +131,6 @@ type loaders struct {
 	typeKnown    map[string]bool
 }
 
-func newLoaders(deps Deps, schema *ontoschema.Schema) (*loaders, error) {
-	return newLoadersWithSharedPaths(deps, schema, nil)
-}
-
 func newLoadersWithVaultPaths(deps Deps, schema *ontoschema.Schema, vaultPaths paths.VaultPaths, sharedPaths *noderead.SharedNotePathCache) *loaders {
 	return &loaders{
 		deps:       deps,
@@ -389,14 +385,6 @@ func (l *loaders) ontologyTypesByPaths(ctx context.Context, pathsList []string) 
 		}
 	}
 	return out, nil
-}
-
-func (l *loaders) assessmentsByPaths(ctx context.Context, pathsList []string) (map[string]*ontology.NoteAssessment, error) {
-	return l.scope.AssessmentsByPaths(ctx, pathsList)
-}
-
-func (l *loaders) issueAssessmentsByPaths(ctx context.Context, pathsList []string) (map[string]*ontology.NoteAssessment, error) {
-	return l.scope.IssueAssessmentsByPaths(ctx, pathsList)
 }
 
 func (l *loaders) structuralEdges(ctx context.Context, sources []string, relation string) (map[string][]semdb.OntologyEdgeRow, error) {

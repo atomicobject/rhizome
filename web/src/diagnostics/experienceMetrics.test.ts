@@ -19,7 +19,6 @@ import {
   recordExperienceCount,
   recordExperiencePhase,
   recordPagesRetained,
-  resetExperienceMetrics,
   takeExperiences,
 } from "./experienceMetrics";
 
@@ -108,7 +107,7 @@ beforeEach(() => {
 });
 
 afterEach(() => {
-  resetExperienceMetrics();
+  takeExperiences();
   vi.useRealTimers();
   vi.restoreAllMocks();
   vi.unstubAllEnvs();

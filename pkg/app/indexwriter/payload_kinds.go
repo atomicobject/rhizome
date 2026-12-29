@@ -164,9 +164,7 @@ func newQueueState(q *Writer) *queueState {
 	validation.drain = true
 	metas := payload(noteMeta, func(embeddings.NoteFileInfo) int { return 1 }, q.flushNoteMetaBatch)
 	metas.observe = observeNoteMetaQueueMetrics
-	syncs := payload(noteSync, noteChunkSyncRows, func(ctx context.Context, b *queueBatch[embeddings.NoteChunkSync]) error {
-		return q.flushNoteChunkSyncBatch(ctx, b.items)
-	})
+	syncs := payload(noteSync, noteChunkSyncRows, q.flushNoteChunkSyncBatch)
 	syncs.observe = observeNoteChunkSyncQueueMetrics
 	metadataKind := payload(metadata, func(v noteMetadataDeltaWrite) int { return noteMetadataDeltaRows(v.delta) }, q.flushNoteMetadataDeltas)
 	metadataKind.observe = func(ctx context.Context, b *queueBatch[noteMetadataDeltaWrite]) {
@@ -175,12 +173,10 @@ func newQueueState(q *Writer) *queueState {
 	codeKind := payload(code, func(codeanchor.CodeIndexWork) int { return 1 }, applyItems(q, q.applyCodeIndexBatch))
 	return &queueState{codeKind: codeKind, kinds: []payloadKind{
 		codeKind,
-		payload(basic("intel.replace_doc_sections", q.handlers.ApplyNoteIndexBatch != nil), func(codeanchor.NoteIndexWork) int { return 1 }, applyItems(q, q.applyNoteIndexBatch)),
+		payload(basic("intel.replace_doc_sections", q.handlers.ApplyNoteIndexBatch != nil), func(codeanchor.NoteIndexWork) int { return 1 }, applyItems(q, q.handlers.ApplyNoteIndexBatch)),
 		metas,
 		payload(itemEmb, func(codeindex.ItemEmbeddingUpsert) int { return 1 }, applyItems(q, q.handlers.ApplyCodeItemEmbeddingBatch)),
-		payload(chunks, func(v codeindex.ItemChunksUpsert) int { return len(v.Chunks) }, func(ctx context.Context, b *queueBatch[codeindex.ItemChunksUpsert]) error {
-			return q.flushCodeChunkBatch(ctx, b.items)
-		}),
+		payload(chunks, func(v codeindex.ItemChunksUpsert) int { return len(v.Chunks) }, q.flushCodeChunkBatch),
 		syncs,
 		payload(intelChunks, func(v intelChunkWrite) int { return len(v.chunks) }, q.flushIntelChunkWrites),
 		payload(intelEmb, func(v intelEmbeddingWrite) int { return len(v.rows) }, q.flushIntelEmbeddingWrites),
@@ -193,21 +189,6 @@ func newQueueState(q *Writer) *queueState {
 		payload(vectorCache, func(semdb.EmbeddingCacheEntry) int { return 1 }, applyItems(q, q.handlers.ApplyEmbeddingCache)),
 		payload(validation, func(ValidationStateWrite) int { return 1 }, q.flushValidationState),
 	}}
-}
-
-func normalizePayload(value any) any {
-	switch v := value.(type) {
-	case codeItemEmbeddingBatchWrite:
-		return v.items
-	case codeChunkBatchWrite:
-		return v.items
-	case noteChunkSyncWrite:
-		return v.item
-	case ontologyNodeStateWrite:
-		return v.states
-	default:
-		return value
-	}
 }
 
 func (q *Writer) flushIntelChunkWrites(ctx context.Context, b *queueBatch[intelChunkWrite]) error {

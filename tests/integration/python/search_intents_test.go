@@ -50,7 +50,6 @@ func TestSearchIntents_P3(t *testing.T) {
 	require.NotEmpty(t, anchors)
 	defID := anchors[0].AnchorID
 	require.NotEmpty(t, defID)
-	root := filepath.ToSlash(ws.VaultRoot)
 
 	t.Run("go_to_def_top1", func(t *testing.T) {
 		spec := search.QuerySpec{
@@ -74,22 +73,7 @@ func TestSearchIntents_P3(t *testing.T) {
 			Intent: search.IntentFindUsages,
 			Limits: search.Limits{Total: 5},
 		}
-		plan, err := planner.Plan(ctx, spec)
-		require.NoError(t, err)
-
-		svc := &plan
-		resp, err := svc.Search(ctx, spec)
-		require.NoError(t, err)
-		require.NotEmpty(t, resp.Results)
-
-		paths := map[string]struct{}{}
-		for _, r := range resp.Results {
-			path := filepath.ToSlash(r.Path)
-			if root != "" && strings.HasPrefix(path, root+"/") {
-				path = strings.TrimPrefix(path, root+"/")
-			}
-			paths[path] = struct{}{}
-		}
+		paths := searchPaths(t, ctx, &planner, spec)
 		require.Contains(t, paths, "src/todoapp/services/tasks.py")
 		require.Contains(t, paths, "scripts/worker.py")
 	})
@@ -100,26 +84,8 @@ func TestSearchIntents_P3(t *testing.T) {
 			Intent: search.IntentTestsForCode,
 			Limits: search.Limits{Total: 5},
 		}
-		plan, err := planner.Plan(ctx, spec)
-		require.NoError(t, err)
-
-		svc := &plan
-		resp, err := svc.Search(ctx, spec)
-		require.NoError(t, err)
-		require.NotEmpty(t, resp.Results)
-
-		found := false
-		for _, r := range resp.Results {
-			path := filepath.ToSlash(r.Path)
-			if root != "" && strings.HasPrefix(path, root+"/") {
-				path = strings.TrimPrefix(path, root+"/")
-			}
-			if path == "src/todoapp/services/tasks_test.py" {
-				found = true
-				break
-			}
-		}
-		require.True(t, found, "expected tests_for_code to return tasks_test.py")
+		paths := searchPaths(t, ctx, &planner, spec)
+		require.Contains(t, paths, "src/todoapp/services/tasks_test.py", "expected tests_for_code to return tasks_test.py")
 	})
 
 	t.Run("callers_top5", func(t *testing.T) {
@@ -128,22 +94,7 @@ func TestSearchIntents_P3(t *testing.T) {
 			Intent: search.IntentCallers,
 			Limits: search.Limits{Total: 5},
 		}
-		plan, err := planner.Plan(ctx, spec)
-		require.NoError(t, err)
-
-		svc := &plan
-		resp, err := svc.Search(ctx, spec)
-		require.NoError(t, err)
-		require.NotEmpty(t, resp.Results)
-
-		paths := map[string]struct{}{}
-		for _, r := range resp.Results {
-			path := filepath.ToSlash(r.Path)
-			if root != "" && strings.HasPrefix(path, root+"/") {
-				path = strings.TrimPrefix(path, root+"/")
-			}
-			paths[path] = struct{}{}
-		}
+		paths := searchPaths(t, ctx, &planner, spec)
 		require.Contains(t, paths, "src/todoapp/services/tasks.py")
 		require.Contains(t, paths, "scripts/worker.py")
 	})
@@ -154,22 +105,23 @@ func TestSearchIntents_P3(t *testing.T) {
 			Intent: search.IntentCallees,
 			Limits: search.Limits{Total: 5},
 		}
-		plan, err := planner.Plan(ctx, spec)
-		require.NoError(t, err)
-
-		svc := &plan
-		resp, err := svc.Search(ctx, spec)
-		require.NoError(t, err)
-		require.NotEmpty(t, resp.Results)
-
-		paths := map[string]struct{}{}
-		for _, r := range resp.Results {
-			path := filepath.ToSlash(r.Path)
-			if root != "" && strings.HasPrefix(path, root+"/") {
-				path = strings.TrimPrefix(path, root+"/")
-			}
-			paths[path] = struct{}{}
-		}
+		paths := searchPaths(t, ctx, &planner, spec)
 		require.Contains(t, paths, "src/todoapp/services/sync.py")
 	})
+}
+
+func searchPaths(t *testing.T, ctx context.Context, planner *searchplanner.Planner, spec search.QuerySpec) map[string]struct{} {
+	t.Helper()
+	plan, err := planner.Plan(ctx, spec)
+	require.NoError(t, err)
+	resp, err := plan.Search(ctx, spec)
+	require.NoError(t, err)
+	require.NotEmpty(t, resp.Results)
+
+	prefix := filepath.ToSlash(planner.Deps.VaultPath) + "/"
+	paths := map[string]struct{}{}
+	for _, result := range resp.Results {
+		paths[strings.TrimPrefix(filepath.ToSlash(result.Path), prefix)] = struct{}{}
+	}
+	return paths
 }

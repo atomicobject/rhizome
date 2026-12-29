@@ -14,15 +14,6 @@ export type StandaloneViewGroup = {
   items: StandaloneViewItem[];
 };
 
-function compareOrderThenName(
-  leftOrder: number,
-  leftName: string,
-  rightOrder: number,
-  rightName: string,
-): number {
-  return leftOrder - rightOrder || leftName.localeCompare(rightName);
-}
-
 /** Top-level views keep their (order, name) order; folders follow alphabetically. */
 function buildGroupItems(views: ViewCatalogEntry[]): StandaloneViewItem[] {
   const items: StandaloneViewItem[] = [];
@@ -53,7 +44,8 @@ export function groupStandaloneViews(views: ViewCatalogEntry[]): StandaloneViewG
       (a, b) =>
         // An ungrouped view sorts as Views, so it shares a bucket with views grouped under Views.
         (a.mount?.group || "Views").localeCompare(b.mount?.group || "Views") ||
-        compareOrderThenName(a.mount?.order ?? 0, a.name, b.mount?.order ?? 0, b.name),
+        (a.mount?.order ?? 0) - (b.mount?.order ?? 0) ||
+        a.name.localeCompare(b.name),
     );
 
   const buckets: Array<{ group: string; views: ViewCatalogEntry[] }> = [];

@@ -40,10 +40,6 @@ func TestResolveURIProjectionLinkUsesCommonCandidatesForSuffixesAndAliases(t *te
 			"notes/spec.md":     {"SPEC-0042.US1"},
 		},
 	)
-	uriLink := func(path string) noteformat.UnresolvedAuthoredLinkFact {
-		uri := noteformat.URIReferenceFact{Path: path, Encoding: noteformat.URIEncodingPercent}
-		return noteformat.UnresolvedAuthoredLinkFact{Resolution: noteformat.LinkResolutionURI, URI: &uri}
-	}
 
 	target, ok := ResolveURIProjectionLink(cache, "notes/source.html", nil, uriLink("report.html"))
 	require.True(t, ok)
@@ -132,11 +128,7 @@ func TestResolveProjectedURILinkExplicitPathUsesPlatformCasing(t *testing.T) {
 	}
 	target, ok := ResolveProjectedLink(cache, "efforts/workspace.html", nil, link)
 	require.True(t, ok)
-	if ok {
-		require.Equal(t, "Specs/Feature.MD", target, "return the stored path with authored casing")
-	} else {
-		require.Empty(t, target)
-	}
+	require.Equal(t, "Specs/Feature.MD", target, "return the stored path with authored casing")
 	require.Equal(t, "../specs/feature.md", link.URI.Path, "do not rewrite the authored URI")
 
 	cache = obsidian.BuildNotePathCache([]string{"Specs/Feature.MD", "specs/feature.md"})

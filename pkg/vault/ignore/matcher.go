@@ -38,7 +38,7 @@ type Matcher struct {
 type assembled struct {
 	// patterns is the boundary-suppressed, boundary-stripped ordered rule list.
 	patterns []patternWithMeta
-	compiled compiledMatcher
+	compiled *patternMatcher
 	// unsuppressed is the same ordered list with boundary declarations
 	// stripped but no suppression applied; Explain uses it to attribute
 	// re-inclusions to their boundary.
@@ -50,7 +50,7 @@ type assembled struct {
 // NewMatcher compiles patterns expressed in gitignore-like syntax.
 // Lines may include comments (#...) and negations (!...).
 func NewMatcher(lines []string) *Matcher {
-	patterns := parsePatterns(lines, nil)
+	patterns := parsePatternsWithSource(lines, nil, "", "")
 	return NewMatcherFromPatterns(patterns)
 }
 

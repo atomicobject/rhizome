@@ -219,7 +219,6 @@ func TestRebuildGoPackageRelationships_ParallelEquivalenceOrderingAndSpan(t *tes
 		[]codeanchor.LanguageIndexer{codeanchor.NewGoIndexer()},
 		codeanchor.WithBasePath(root),
 		codeanchor.WithWriteAccess(),
-		codeanchor.WithoutWarmCache(),
 	)
 
 	const pkgCount = 6
@@ -287,7 +286,6 @@ func TestRebuildGoPackageRelationships_SkipsUnchangedPackagesWhenStateStoreMatch
 		[]codeanchor.LanguageIndexer{codeanchor.NewGoIndexer()},
 		codeanchor.WithBasePath(root),
 		codeanchor.WithWriteAccess(),
-		codeanchor.WithoutWarmCache(),
 	)
 
 	pkgDirs := []string{"pkg_cached", "pkg_stale_digest", "pkg_invalid", "pkg_incomplete", "pkg_old_version"}
@@ -383,7 +381,6 @@ func TestRebuildGoPackageRelationships_HonorsContextCancellation(t *testing.T) {
 		[]codeanchor.LanguageIndexer{codeanchor.NewGoIndexer()},
 		codeanchor.WithBasePath(root),
 		codeanchor.WithWriteAccess(),
-		codeanchor.WithoutWarmCache(),
 	)
 
 	dirPath := filepath.Join(root, "dispatch")
@@ -414,7 +411,6 @@ func TestRebuildGoPackageRelationships_RecoversAfterTransientMissingSource(t *te
 		[]codeanchor.LanguageIndexer{codeanchor.NewGoIndexer()},
 		codeanchor.WithBasePath(root),
 		codeanchor.WithWriteAccess(),
-		codeanchor.WithoutWarmCache(),
 	)
 
 	dirPath := filepath.Join(root, "recoverpkg")

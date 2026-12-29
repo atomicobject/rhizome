@@ -1,8 +1,6 @@
 package schema
 
 import (
-	"os"
-	"path/filepath"
 	"testing"
 
 	"github.com/stretchr/testify/require"
@@ -128,17 +126,13 @@ type Spec @node(paths: ["specs/*.md"]) @requiresWhen(field: "status", equals: "d
 			root := t.TempDir()
 			writeOntologySchema(t, root, tc.schema)
 			_, err := LoadSchema(root)
-			require.Error(t, err)
 			requireCompileError(t, err, tc.code)
 		})
 	}
 }
 
 func TestLoadSchema_RejectsItemSourceFieldUnlessSingularString(t *testing.T) {
-	root := t.TempDir()
-	dir := filepath.Join(root, ".rhizome", "ontology")
-	require.NoError(t, os.MkdirAll(dir, 0o755))
-	require.NoError(t, os.WriteFile(filepath.Join(dir, "schema.graphql"), []byte(`
+	_, err := loadSDL(t, `
 type AcceptanceCriterion implements Section @node(locator: EMBEDDED) {
   detail: [String!] @field(sourceKind: ITEM_DETAIL)
 }
@@ -150,18 +144,12 @@ type AcceptanceCriteriaSection implements Section {
 type Spec @node(paths: ["specs/*.md"]) {
   acceptanceCriteria: AcceptanceCriteriaSection @contains(level: H2, heading: "Acceptance Criteria")
 }
-`), 0o644))
-
-	_, err := LoadSchema(root)
-	require.Error(t, err)
+`)
 	requireCompileError(t, err, "item_field_type")
 }
 
 func TestLoadSchema_RejectsSingularSectionFieldWithoutHeading(t *testing.T) {
-	root := t.TempDir()
-	dir := filepath.Join(root, ".rhizome", "ontology")
-	require.NoError(t, os.MkdirAll(dir, 0o755))
-	require.NoError(t, os.WriteFile(filepath.Join(dir, "bad.graphql"), []byte(`
+	_, err := loadSDL(t, `
 type Story implements Section {
   title: String!
   content: String!
@@ -172,18 +160,12 @@ type Spec @node(paths: ["specs/*.md"]) {
   summary: String!
   story: Story @contains(level: H3)
 }
-`), 0o644))
-
-	_, err := LoadSchema(root)
-	require.Error(t, err)
+`)
 	requireCompileError(t, err, "contains_heading")
 }
 
 func TestLoadSchema_CompilesSectionTypeScalarFields(t *testing.T) {
-	root := t.TempDir()
-	dir := filepath.Join(root, ".rhizome", "ontology")
-	require.NoError(t, os.MkdirAll(dir, 0o755))
-	require.NoError(t, os.WriteFile(filepath.Join(dir, "stories.graphql"), []byte(`
+	schema, err := loadSDL(t, `
 enum StoryStatus { PLANNED IN_PROGRESS COMPLETE }
 
 type Story implements Section {
@@ -195,9 +177,7 @@ type Spec @node(paths: ["specs/*.md"]) {
   summary: String!
   stories: [Story!] @contains(level: H3)
 }
-`), 0o644))
-
-	schema, err := LoadSchema(root)
+`)
 	require.NoError(t, err)
 	story := schema.Types["Story"]
 	require.NotNil(t, story)
@@ -217,10 +197,7 @@ type Spec @node(paths: ["specs/*.md"]) {
 }
 
 func TestLoadSchema_RejectsSectionTypeFieldWithFrontmatterSource(t *testing.T) {
-	root := t.TempDir()
-	dir := filepath.Join(root, ".rhizome", "ontology")
-	require.NoError(t, os.MkdirAll(dir, 0o755))
-	require.NoError(t, os.WriteFile(filepath.Join(dir, "bad.graphql"), []byte(`
+	_, err := loadSDL(t, `
 type Story implements Section {
   status: String @field(sourceKind: FRONTMATTER)
 }
@@ -229,18 +206,12 @@ type Spec @node(paths: ["specs/*.md"]) {
   summary: String!
   stories: [Story!] @contains(level: H3)
 }
-`), 0o644))
-
-	_, err := LoadSchema(root)
-	require.Error(t, err)
+`)
 	requireCompileError(t, err, "section_field_source_kind")
 }
 
 func TestLoadSchema_AllowsSectionTypeFieldWithExplicitInlineSourceKind(t *testing.T) {
-	root := t.TempDir()
-	dir := filepath.Join(root, ".rhizome", "ontology")
-	require.NoError(t, os.MkdirAll(dir, 0o755))
-	require.NoError(t, os.WriteFile(filepath.Join(dir, "schema.graphql"), []byte(`
+	schema, err := loadSDL(t, `
 type Story implements Section {
   status: String @field(sourceKind: INLINE)
 }
@@ -249,18 +220,13 @@ type Spec @node(paths: ["specs/*.md"]) {
   summary: String!
   stories: [Story!] @contains(level: H3)
 }
-`), 0o644))
-
-	schema, err := LoadSchema(root)
+`)
 	require.NoError(t, err)
 	require.Equal(t, FieldSourceInline, schema.Types["Story"].ByName["status"].SourceKind)
 }
 
 func TestLoadSchema_RejectsSectionTypeFieldWithExplicitSource(t *testing.T) {
-	root := t.TempDir()
-	dir := filepath.Join(root, ".rhizome", "ontology")
-	require.NoError(t, os.MkdirAll(dir, 0o755))
-	require.NoError(t, os.WriteFile(filepath.Join(dir, "bad.graphql"), []byte(`
+	_, err := loadSDL(t, `
 type Story implements Section {
   status: String @field(source: "Status")
 }
@@ -269,18 +235,12 @@ type Spec @node(paths: ["specs/*.md"]) {
   summary: String!
   stories: [Story!] @contains(level: H3)
 }
-`), 0o644))
-
-	_, err := LoadSchema(root)
-	require.Error(t, err)
+`)
 	requireCompileError(t, err, "section_field_source")
 }
 
 func TestLoadSchema_RejectsSectionTypeFieldWithoutFieldDirective(t *testing.T) {
-	root := t.TempDir()
-	dir := filepath.Join(root, ".rhizome", "ontology")
-	require.NoError(t, os.MkdirAll(dir, 0o755))
-	require.NoError(t, os.WriteFile(filepath.Join(dir, "bad.graphql"), []byte(`
+	_, err := loadSDL(t, `
 type Story implements Section {
   status: String
 }
@@ -289,9 +249,6 @@ type Spec @node(paths: ["specs/*.md"]) {
   summary: String!
   stories: [Story!] @contains(level: H3)
 }
-`), 0o644))
-
-	_, err := LoadSchema(root)
-	require.Error(t, err)
+`)
 	requireCompileError(t, err, "section_field_binding")
 }

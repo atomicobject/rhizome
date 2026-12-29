@@ -2,33 +2,14 @@
 
 package integration
 
-import (
-	"encoding/json"
-	"os"
-	"path/filepath"
-	"testing"
-
-	"github.com/atomicobject/rhizome/pkg/app/agentcode"
-	"github.com/stretchr/testify/require"
-)
+import "testing"
 
 func TestPersistentClientPreservesWriteAuthorityAndValidationOutcomes(t *testing.T) {
 	t.Parallel()
 	node := nodePathOrSkip(t)
 	fixture := newProgressiveCodeFixture(t)
 	binary := buildProgressiveBinary(t)
-	generated := runProgressiveCommand(t, binary, fixture.vault, "agent", "code", "generate", "--operation", "files", "--operation", "note_move", "--operation", "current_user", "--operation", "validate", "--output", t.TempDir())
-	require.NoError(t, generated.err, "%s", generated.stderr)
-	var manifest agentcode.Manifest
-	require.NoError(t, json.Unmarshal([]byte(generated.stdout), &manifest))
-	script := filepath.Join(t.TempDir(), "mutations.mjs")
-	require.NoError(t, os.WriteFile(script, []byte(mutationScript), 0o644))
-	result := runNode(t, node, fixture.vault, map[string]string{
-		"PROGRESSIVE_MODULE": manifest.ModulePath,
-		"PROGRESSIVE_BINARY": binary,
-		"PROGRESSIVE_VAULT":  manifest.VaultPath,
-	}, script)
-	require.NoError(t, result.err, "stdout=%s stderr=%s", result.stdout, result.stderr)
+	fixture.runPersistent(t, node, binary, mutationScript, nil, "files", "note_move", "current_user", "validate")
 }
 
 const mutationScript = `import assert from "node:assert/strict";

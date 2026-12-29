@@ -4,21 +4,10 @@
   padding: var(--sp-3) var(--agent-inline) var(--sp-5);
 }
 
-/* An empty thread's one instruction, just above the field it points at. */
-.agent-composer__hint {
-  margin: 0 0 var(--sp-3);
-  color: var(--text-muted);
-  font-size: var(--fs-base);
-}
-
 .agent-composer__frame {
   border: 1px solid var(--text-faint);
   border-radius: var(--r-lg);
   background: var(--surface);
-}
-
-.agent-composer__frame:focus-within {
-  border-color: var(--text-faint);
 }
 
 .agent-composer__frame.is-dragging {

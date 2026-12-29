@@ -27,9 +27,7 @@ func (s *Session) startLocked(
 	}
 
 	var attestNonce [32]byte
-	if _, err := rand.Read(attestNonce[:]); err != nil {
-		return fmt.Errorf("mailbox: generate attest nonce: %w", err)
-	}
+	rand.Read(attestNonce[:])
 	attestResp, err := exchangeJSON(ctx, exchange, readerwire.OpAttest, attestReq{
 		V:     ProtocolVersion,
 		Op:    readerwire.OpAttest,
@@ -59,9 +57,7 @@ func (s *Session) startLocked(
 	}
 
 	var sessionSecret [32]byte
-	if _, err := rand.Read(sessionSecret[:]); err != nil {
-		return fmt.Errorf("mailbox: generate session secret: %w", err)
-	}
+	rand.Read(sessionSecret[:])
 	defer readerwire.ZeroBytes(sessionSecret[:])
 
 	challengeEnv, err := wrap(ctx, document, sessionSecret[:])

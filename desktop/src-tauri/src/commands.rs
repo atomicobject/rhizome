@@ -36,6 +36,23 @@ fn announce(app: &AppHandle, snapshot: &Value) {
         .broadcast(&json!({"type": "library", "library": snapshot}));
 }
 
+fn provider_access_changed(app: &AppHandle) {
+    app.state::<Panes>()
+        .broadcast(&json!({"type": "provider-access-changed"}));
+    app.state::<Presence>().rediscover();
+}
+
+pub(crate) fn change_preferences(
+    app: &AppHandle,
+    change: impl FnOnce(&mut Preferences),
+) -> Result<(), String> {
+    let desktop = app.state::<Desktop>();
+    let _saving = desktop.preferences.lock().unwrap();
+    let mut saved = Preferences::load(&desktop.directory);
+    change(&mut saved);
+    saved.save(&desktop.directory)
+}
+
 /// Merges library entries saved under another identity into the repositories
 /// discovery resolved them to.
 pub async fn adopt(app: &AppHandle, found: &[Discovery]) {
@@ -79,13 +96,6 @@ pub enum Action {
         id: String,
         worktree: Option<String>,
     },
-    SetExecutable {
-        id: String,
-        worktree: String,
-        executable: Option<String>,
-        #[serde(default)]
-        bundled: bool,
-    },
     SetLocalOverride {
         id: String,
         worktree: String,
@@ -95,8 +105,6 @@ pub enum Action {
     SetGlobalExecutable {
         executable: Option<String>,
     },
-    /// Returns this app's own bundled Rhizome path, independent of any global override.
-    AppExecutable,
     GlobalStatus,
     CredentialStatus,
     CredentialImport {
@@ -395,36 +403,6 @@ pub async fn desktop_request(
             app.state::<Presence>().rediscover();
             Ok(snapshot)
         }
-        Action::SetExecutable {
-            id,
-            worktree,
-            executable,
-            bundled,
-        } => {
-            absolute_worktree(&worktree)?;
-            absolute_executable(&executable)?;
-            let (_lock, mut library) = state.library().await?;
-            library.bundled_executables_tracked = true;
-            let repository = library.repository_mut(&id)?;
-            match executable {
-                Some(_) if bundled => {
-                    let current = app_executable_path(&bridge::sidecar()?)?;
-                    repository.bundled_executables.insert(worktree.clone());
-                    repository.executables.insert(worktree, current);
-                }
-                Some(executable) => {
-                    repository.bundled_executables.remove(&worktree);
-                    repository.executables.insert(worktree, executable);
-                }
-                None => {
-                    repository.bundled_executables.remove(&worktree);
-                    repository.executables.remove(&worktree);
-                }
-            }
-            let snapshot = save(&app, &state, &library)?;
-            app.state::<Presence>().refresh();
-            Ok(snapshot)
-        }
         Action::SetLocalOverride {
             id,
             worktree,
@@ -469,14 +447,10 @@ pub async fn desktop_request(
             app.state::<Presence>().refresh();
             Ok(snapshot)
         }
-        Action::AppExecutable => Ok(json!(app_executable_path(&bridge::sidecar()?)?)),
         Action::CredentialStatus => {
             bridge::call(
                 &state.directory,
-                Request {
-                    operation: "credential-status",
-                    ..Request::default()
-                },
+                Request::new("credential-status"),
                 bridge::TIMEOUT,
             )
             .await
@@ -488,9 +462,7 @@ pub async fn desktop_request(
                 .await;
             // Cancellation may race an already committed save. Every window
             // must refresh after either outcome.
-            app.state::<Panes>()
-                .broadcast(&json!({"type": "provider-access-changed"}));
-            app.state::<Presence>().rediscover();
+            provider_access_changed(&app);
             result
         }
         Action::CredentialCancel => {
@@ -513,9 +485,7 @@ pub async fn desktop_request(
                 &state.global,
             )
             .await;
-            app.state::<Panes>()
-                .broadcast(&json!({"type": "provider-access-changed"}));
-            app.state::<Presence>().rediscover();
+            provider_access_changed(&app);
             result
         }
         Action::ProviderKeySet { provider, key } => {
@@ -530,9 +500,7 @@ pub async fn desktop_request(
                 &state.global,
             )
             .await;
-            app.state::<Panes>()
-                .broadcast(&json!({"type": "provider-access-changed"}));
-            app.state::<Presence>().rediscover();
+            provider_access_changed(&app);
             result
         }
         Action::ProviderKeyClear { provider } => {
@@ -546,18 +514,13 @@ pub async fn desktop_request(
                 &state.global,
             )
             .await;
-            app.state::<Panes>()
-                .broadcast(&json!({"type": "provider-access-changed"}));
-            app.state::<Presence>().rediscover();
+            provider_access_changed(&app);
             result
         }
         Action::ChatSettings { refresh } => {
             let report = bridge::call(
                 &state.directory,
-                Request {
-                    operation: "chat-settings",
-                    ..Request::default()
-                },
+                Request::new("chat-settings"),
                 bridge::TIMEOUT,
             )
             .await?;
@@ -658,12 +621,7 @@ pub async fn desktop_request(
             appearance: chosen,
         } => Ok(json!(appearance::update(&app, theme, chosen)?)),
         Action::SetRenderProfiling { enabled } => {
-            {
-                let _saving = state.preferences.lock().unwrap();
-                let mut saved = Preferences::load(&state.directory);
-                saved.render_profiling = enabled;
-                saved.save(&state.directory)?;
-            }
+            change_preferences(&app, |saved| saved.render_profiling = enabled)?;
             Ok(json!(page::profiling_for(&app)))
         }
         #[cfg(any(target_os = "macos", target_os = "linux"))]
@@ -705,10 +663,7 @@ pub async fn desktop_request(
                 &state,
                 &id,
                 &worktree,
-                Request {
-                    operation: "pin-advance",
-                    ..Request::default()
-                },
+                Request::new("pin-advance"),
             )
             .await
         }
@@ -717,10 +672,7 @@ pub async fn desktop_request(
                 &state,
                 &id,
                 &worktree,
-                Request {
-                    operation: "upgrade-plan",
-                    ..Request::default()
-                },
+                Request::new("upgrade-plan"),
             )
             .await
         }
@@ -734,10 +686,7 @@ pub async fn desktop_request(
                 &state,
                 &id,
                 &worktree,
-                Request {
-                    operation: "trust",
-                    ..Request::default()
-                },
+                Request::new("trust"),
             )
             .await
         }
@@ -816,10 +765,7 @@ pub async fn desktop_request(
                 &state,
                 &id,
                 &worktree,
-                Request {
-                    operation: "scope",
-                    ..Request::default()
-                },
+                Request::new("scope"),
             )
             .await
         }
@@ -828,10 +774,7 @@ pub async fn desktop_request(
                 &state,
                 &id,
                 &worktree,
-                Request {
-                    operation: "preview",
-                    ..Request::default()
-                },
+                Request::new("preview"),
             )
             .await
         }

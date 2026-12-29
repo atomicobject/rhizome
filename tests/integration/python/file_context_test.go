@@ -10,7 +10,6 @@ import (
 	"strings"
 	"testing"
 
-	codeanchor "github.com/atomicobject/rhizome/pkg/anchors"
 	actions "github.com/atomicobject/rhizome/pkg/app/operations"
 	"github.com/atomicobject/rhizome/tests/integration/internal/fixture"
 	"github.com/stretchr/testify/require"
@@ -22,9 +21,6 @@ func TestPython_FileContext(t *testing.T) {
 	ws := fixture.NewWorkspace(t)
 	ws.IndexCodeAnchors(t, ctx)
 
-	if ws.CodeAnchor == nil || !ws.CodeAnchor.HasIndexer(codeanchor.LangPy) {
-		t.Skip("Python indexer unavailable in this build")
-	}
 	tasksPath := ws.CodePath("src/todoapp/services/tasks.py")
 	syncPath := ws.CodePath("src/todoapp/services/sync.py")
 	workerPath := ws.CodePath("scripts/worker.py")

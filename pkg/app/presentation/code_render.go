@@ -34,9 +34,6 @@ func truncateCode(s string, maxChars int) string {
 	if s == "" {
 		return ""
 	}
-	if maxChars <= 0 {
-		return s
-	}
 	if runeLen(s) <= maxChars {
 		return s
 	}
@@ -56,9 +53,6 @@ func truncateCode(s string, maxChars int) string {
 }
 
 func trimToRunes(s string, maxRunes int) string {
-	if maxRunes <= 0 {
-		return s
-	}
 	r := []rune(s)
 	if len(r) <= maxRunes {
 		return s

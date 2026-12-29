@@ -35,7 +35,6 @@ func TestPythonExternalBuiltinsPersistThroughProductionBatch(t *testing.T) {
 		[]codeanchor.LanguageIndexer{codeanchor.NewPythonIndexerWithRoots([]string{"python-external"})},
 		codeanchor.WithBasePath(ws.CodeRoot),
 		codeanchor.WithWriteAccess(),
-		codeanchor.WithoutWarmCache(),
 	)
 	result := fixture.IndexCodeRoot(t, ctx, lease, svc, ws.CodeRoot, root)
 	require.Equal(t, 1, result.Indexed)
@@ -59,7 +58,6 @@ func TestPythonExternalBuiltinsPersistThroughProductionBatch(t *testing.T) {
 
 	targets, err := store.ExternalTargets(ctx)
 	require.NoError(t, err)
-	require.Len(t, targets, 1)
+	require.Len(t, targets, 1, "shadowed parameter must not become an external builtin")
 	require.Equal(t, "len", targets[0].SymbolPath)
-	require.NotEqual(t, "print", targets[0].SymbolPath, "shadowed parameter must not become an external builtin")
 }

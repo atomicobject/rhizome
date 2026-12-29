@@ -41,9 +41,6 @@ func (rt *LiveRuntime) failAllCapabilities(err error) {
 // whether this process owns the vault. A lock error is treated as a loss so
 // two processes can never both believe they own the vault.
 func (rt *LiveRuntime) electRuntimeOwner() bool {
-	if rt.disableLeaderWork {
-		return false
-	}
 	// A serve from before SPEC-0104 elected on watcher.lock and knows nothing
 	// about runtime.lock. Treat a live one as the owner so an upgrade never
 	// runs two watchers on one vault; the operator stops it by hand.

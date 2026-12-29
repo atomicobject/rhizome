@@ -36,66 +36,90 @@ func (s *Store) OntologyPublishedRoots(ctx context.Context, typeNames, fieldName
 	}
 	var out []OntologyPublishedRoot
 	for _, batch := range batches {
-		roots, err := s.ontologyPublishedRootsBatch(ctx, typeNames, lowered, batch)
+		var err error
+		out, err = appendOntologyPublishedRoots(ctx, s.db, out, typeNames, lowered, batch)
 		if err != nil {
 			return nil, err
 		}
-		out = append(out, roots...)
 	}
 	return out, nil
 }
 
-func (s *Store) ontologyPublishedRootsBatch(ctx context.Context, typeNames, fieldNames, paths []string) ([]OntologyPublishedRoot, error) {
-	typeHolders, typeArgs := placeholders(typeNames)
-	pathFilter, pathArgs := "", []any(nil)
+func appendOntologyPublishedRoots(ctx context.Context, q noteMetadataQueryer, out []OntologyPublishedRoot, typeNames, fieldNames, paths []string) ([]OntologyPublishedRoot, error) {
+	allTypedRoots := typeNames == nil
+	var pathHolders string
+	var pathArgs []any
 	if paths != nil {
-		var holders string
-		holders, pathArgs = placeholders(paths)
-		pathFilter = fmt.Sprintf(" AND o.note_path IN (%s)", holders)
+		pathHolders, pathArgs = placeholders(paths)
 	}
-	rows, err := s.db.QueryContext(ctx, fmt.Sprintf(`
+
+	rootFilter := "o.type_name != ''"
+	rootArgs := pathArgs
+	var typeHolders string
+	var typeArgs []any
+	if !allTypedRoots {
+		typeHolders, typeArgs = placeholders(typeNames)
+		rootFilter = fmt.Sprintf("o.type_name IN (%s)", typeHolders)
+		rootArgs = slices.Concat(typeArgs, pathArgs)
+	}
+	if paths != nil {
+		rootFilter += " AND o.note_path IN (" + pathHolders + ")"
+	}
+	rows, err := q.QueryContext(ctx, fmt.Sprintf(`
 		SELECT o.note_path, COALESCE(o.type_name, ''), o.node_ref_json, COALESCE(n.format_id, '')
 		FROM ontology_nodes o LEFT JOIN notes n ON n.path = o.note_path
-		WHERE o.node_kind = 'NOTE' AND o.type_name IN (%s)%s
+		WHERE o.node_kind = 'NOTE' AND %s
 		ORDER BY o.note_path
-	`, typeHolders, pathFilter), joinArgs(typeArgs, pathArgs)...)
+	`, rootFilter), rootArgs...)
 	if err != nil {
 		return nil, err
 	}
-	var out []OntologyPublishedRoot
-	index := map[string]int{}
+	start := len(out)
 	for rows.Next() {
 		var root OntologyPublishedRoot
 		if err := rows.Scan(&root.NotePath, &root.TypeName, &root.NodeRefJSON, &root.FormatID); err != nil {
 			rows.Close()
 			return nil, err
 		}
-		index[root.NotePath] = len(out)
 		out = append(out, root)
 	}
 	err = rows.Err()
-	rows.Close()
+	if closeErr := rows.Close(); err == nil {
+		err = closeErr
+	}
 	if err != nil {
 		return nil, err
 	}
-	if len(out) == 0 || len(fieldNames) == 0 {
+	if len(out) == start || (!allTypedRoots && len(fieldNames) == 0) {
 		return out, nil
 	}
-	fieldHolders, fieldArgs := placeholders(fieldNames)
-	pathFilter = strings.Replace(pathFilter, "o.note_path", "f.note_path", 1)
-	rows, err = s.db.QueryContext(ctx, fmt.Sprintf(`
+	index := make(map[string]int, len(out)-start)
+	for i := start; i < len(out); i++ {
+		index[out[i].NotePath] = i
+	}
+	var filters []string
+	fieldArgs := pathArgs
+	if !allTypedRoots {
+		fieldHolders, names := placeholders(fieldNames)
+		fieldArgs = slices.Concat(typeArgs, names, pathArgs)
+		filters = append(filters, fmt.Sprintf("f.type_name IN (%s) AND f.field_name IN (%s)", typeHolders, fieldHolders))
+	}
+	if paths != nil {
+		filters = append(filters, fmt.Sprintf("f.note_path IN (%s)", pathHolders))
+	}
+	rows, err = q.QueryContext(ctx, fmt.Sprintf(`
 		SELECT f.note_path, f.field_name, COALESCE(f.value_text, '')
 		FROM ontology_node_field_values f JOIN ontology_nodes o ON o.node_id = f.node_id AND o.node_kind = 'NOTE'
-		WHERE f.type_name IN (%s) AND f.field_name IN (%s)%s
+		WHERE %s
 		ORDER BY f.note_path, f.field_name, f.list_ordinal
-	`, typeHolders, fieldHolders, pathFilter), joinArgs(typeArgs, fieldArgs, pathArgs)...)
+	`, strings.Join(filters, " AND ")), fieldArgs...)
 	if err != nil {
 		return nil, err
 	}
-	defer rows.Close()
 	for rows.Next() {
 		var path, field, value string
 		if err := rows.Scan(&path, &field, &value); err != nil {
+			rows.Close()
 			return nil, err
 		}
 		i, ok := index[path]
@@ -105,9 +129,16 @@ func (s *Store) ontologyPublishedRootsBatch(ctx context.Context, typeNames, fiel
 		if out[i].Fields == nil {
 			out[i].Fields = map[string][]string{}
 		}
+		if allTypedRoots {
+			field = strings.ToLower(field)
+		}
 		out[i].Fields[field] = append(out[i].Fields[field], value)
 	}
-	return out, rows.Err()
+	err = rows.Err()
+	if closeErr := rows.Close(); err == nil {
+		err = closeErr
+	}
+	return out, err
 }
 
 // ontologyPublishedRootsByPathsTx captures the currently published typed root
@@ -120,66 +151,8 @@ func ontologyPublishedRootsByPathsTx(ctx context.Context, tx *sql.Tx, paths []st
 	}
 	var out []OntologyPublishedRoot
 	for batch := range slices.Chunk(paths, 400) {
-		holders, args := placeholders(batch)
-		rows, err := tx.QueryContext(ctx, fmt.Sprintf(`
-			SELECT o.note_path, COALESCE(o.type_name, ''), o.node_ref_json, COALESCE(n.format_id, '')
-			FROM ontology_nodes o LEFT JOIN notes n ON n.path = o.note_path
-			WHERE o.node_kind = 'NOTE' AND o.type_name != '' AND o.note_path IN (%s)
-			ORDER BY o.note_path
-		`, holders), args...)
-		if err != nil {
-			return nil, err
-		}
-		batchStart := len(out)
-		index := map[string]int{}
-		for rows.Next() {
-			var root OntologyPublishedRoot
-			if err := rows.Scan(&root.NotePath, &root.TypeName, &root.NodeRefJSON, &root.FormatID); err != nil {
-				_ = rows.Close()
-				return nil, err
-			}
-			index[root.NotePath] = len(out)
-			out = append(out, root)
-		}
-		err = rows.Err()
-		if closeErr := rows.Close(); err == nil {
-			err = closeErr
-		}
-		if err != nil {
-			return nil, err
-		}
-		if len(out) == batchStart {
-			continue
-		}
-		fieldRows, err := tx.QueryContext(ctx, fmt.Sprintf(`
-			SELECT f.note_path, f.field_name, COALESCE(f.value_text, '')
-			FROM ontology_node_field_values f JOIN ontology_nodes o ON o.node_id = f.node_id AND o.node_kind = 'NOTE'
-			WHERE f.note_path IN (%s)
-			ORDER BY f.note_path, f.field_name, f.list_ordinal
-		`, holders), args...)
-		if err != nil {
-			return nil, err
-		}
-		for fieldRows.Next() {
-			var path, field, value string
-			if err := fieldRows.Scan(&path, &field, &value); err != nil {
-				_ = fieldRows.Close()
-				return nil, err
-			}
-			i, ok := index[path]
-			if !ok {
-				continue
-			}
-			if out[i].Fields == nil {
-				out[i].Fields = map[string][]string{}
-			}
-			key := strings.ToLower(field)
-			out[i].Fields[key] = append(out[i].Fields[key], value)
-		}
-		err = fieldRows.Err()
-		if closeErr := fieldRows.Close(); err == nil {
-			err = closeErr
-		}
+		var err error
+		out, err = appendOntologyPublishedRoots(ctx, tx, out, nil, nil, batch)
 		if err != nil {
 			return nil, err
 		}
@@ -206,7 +179,7 @@ func (s *Store) OntologyReferencedTargetPaths(ctx context.Context, typeNames, fi
 		rows, err := s.db.QueryContext(ctx, fmt.Sprintf(`
 			SELECT DISTINCT target_note_path FROM ontology_node_field_values
 			WHERE type_name IN (%s) AND field_name IN (%s) AND target_note_path != '' AND target_node_id != '' AND target_note_path IN (%s)
-		`, typeHolders, fieldHolders, pathHolders), joinArgs(typeArgs, fieldArgs, pathArgs)...)
+		`, typeHolders, fieldHolders, pathHolders), slices.Concat(typeArgs, fieldArgs, pathArgs)...)
 		if err != nil {
 			return nil, err
 		}
@@ -225,12 +198,4 @@ func (s *Store) OntologyReferencedTargetPaths(ctx context.Context, typeNames, fi
 		}
 	}
 	return out, nil
-}
-
-func joinArgs(groups ...[]any) []any {
-	var out []any
-	for _, group := range groups {
-		out = append(out, group...)
-	}
-	return out
 }

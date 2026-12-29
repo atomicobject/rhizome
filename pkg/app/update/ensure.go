@@ -79,9 +79,13 @@ func EnsurePinnedBinary(ctx context.Context, opts EnsureOptions) error {
 		opts.LockPoll = defaultLockPoll
 	}
 
-	target, _, err := targetPath("", opts.CfgDir, opts.Config)
+	invocation, err := ResolveInvocation("", opts.CfgDir, opts.Config)
 	if err != nil {
 		return err
+	}
+	target := invocation.ExecutablePath
+	if invocation.RepoPinned {
+		target = invocation.RepoTargetPath
 	}
 	if pinnedBinaryCurrent(target, pin) {
 		return nil
@@ -101,16 +105,16 @@ func EnsurePinnedBinary(ctx context.Context, opts EnsureOptions) error {
 		return nil
 	}
 
-	manifest, err := fetchPinnedManifest(opts.HTTPClient, opts.ManifestURL, pin)
+	// Resolve the exact release directly so bootstrap doesn't spend a GitHub
+	// API request discovering a latest version it won't use.
+	prepared, err := prepareVersionArtifact(ctx, opts.HTTPClient, opts.ManifestURL, Manifest{}, pin)
 	if err != nil {
 		return err
 	}
-	artifact, err := manifest.ArtifactFor(CurrentPlatformKey())
+	err = replaceFile(prepared.path, target)
+	prepared.cleanup()
 	if err != nil {
-		return stageErr(StageManifest, err)
-	}
-	if err := installArtifact(ctx, opts.HTTPClient, artifact, target); err != nil {
-		return err
+		return stageErr(StageReplace, err)
 	}
 	if err := WriteVersionMarker(target, pin); err != nil {
 		return stageErr(StageReplace, err)
@@ -161,14 +165,4 @@ func acquireInstallLock(ctx context.Context, opts EnsureOptions, target, pin str
 			return nil, false, err
 		}
 	}
-}
-
-// fetchPinnedManifest resolves the exact release directly so pinned bootstrap
-// does not spend a GitHub API request discovering a latest version it will not use.
-func fetchPinnedManifest(client *http.Client, manifestURL, version string) (Manifest, error) {
-	manifest, err := FetchVersionManifest(client, manifestURL, version)
-	if err != nil {
-		return Manifest{}, stageErr(StageManifest, err)
-	}
-	return manifest, nil
 }

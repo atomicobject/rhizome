@@ -18,8 +18,7 @@ from urllib.request import HTTPSHandler, Request, build_opener
 
 from desktop_candidates import REQUIRED_TARGETS, TARGETS
 from release_advertise import (API, DOWNLOAD, AdvertisementError, ApiError, GitHub, SafeRedirect,
-                               advertisement_environment, advertisement_resume_available, advertise,
-                               expected_bundle, resume_advertisement)
+                               advertisement_resume_available, advertise, expected_bundle)
 from verify_desktop_signing import DesktopSigningError
 
 COMMIT = "a" * 40
@@ -256,9 +255,7 @@ class AdvertisementTest(unittest.TestCase):
         self.assertEqual(self.api.latest_id, 1)
         self.assertTrue(advertisement_resume_available(self.receipt, expected_commit=COMMIT, expected_version=VERSION))
         self.api.anonymous_failure = False
-        resume_advertisement(self.root, self.receipt, expected_commit=COMMIT, expected_version=VERSION,
-                             environ={"GITHUB_TOKEN": "synthetic"}, api=self.api, verifier=self.verifier,
-                             sleep=self.sleeps.append)
+        self.advertise(expected=False)
         self.assertEqual(self.api.patches.count(("releases/2", {"tag_name": "v" + VERSION, "draft": False, "make_latest": "false"})), 1)
         self.assertEqual(self.api.latest_id, 2)
 
@@ -424,17 +421,9 @@ class AdvertisementTest(unittest.TestCase):
             self.advertise()
         self.assertFalse(advertisement_resume_available(self.receipt, expected_commit="b" * 40, expected_version=VERSION))
         self.assertFalse(advertisement_resume_available(self.receipt, expected_commit=COMMIT, expected_version="3.0.0"))
-        with self.assertRaisesRegex(AdvertisementError, "no exact verified-upload"):
-            resume_advertisement(self.root, self.receipt, expected_commit="b" * 40, expected_version=VERSION, environ={})
 
 
 class TransportTest(unittest.TestCase):
-    def test_promotion_environment_has_only_release_credential(self):
-        env = advertisement_environment({"PATH": "/bin", "RZM_RELEASE_GITHUB_TOKEN": "synthetic-release",
-            "BREW_GITHUB_TOKEN": "synthetic-brew", "GH_TOKEN": "synthetic-other", "APPLE_API_PRIVATE_KEY": "synthetic-apple",
-            "TAURI_SIGNING_PRIVATE_KEY": "synthetic-updater", "VOYAGE_API_KEY": "synthetic-provider"})
-        self.assertEqual(env, {"PATH": "/bin", "GITHUB_TOKEN": "synthetic-release"})
-
     def test_authenticated_redirect_drops_token_and_rejects_downgrade(self):
         request = Request(API + "/releases/assets/1", headers={"Authorization": "Bearer synthetic"})
         redirected = SafeRedirect().redirect_request(request, None, 302, "Found", {}, "https://objects.githubusercontent.com/file")

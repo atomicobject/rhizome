@@ -77,7 +77,7 @@ func (i Indexer) SyncPaths(ctx context.Context, vaultDef obsidian.VaultDefinitio
 // DiscoverDirtyPaths returns raw-source changes and expands to all paths when
 // the selected provider/projection fingerprint changes without a byte change.
 func (i Indexer) DiscoverDirtyPaths(ctx context.Context, vaultDef obsidian.VaultDefinition, noteMgr obsidian.NoteReader, store Store) (*DirtyPaths, error) {
-	formats, err := i.runtime()
+	formats, err := i.FormatRuntime()
 	if err != nil {
 		return nil, err
 	}
@@ -96,7 +96,7 @@ func (i Indexer) NotesMatchPublishedState(ctx context.Context, vaultDef obsidian
 	if store == nil || noteMgr == nil {
 		return false, nil
 	}
-	formats, err := i.runtime()
+	formats, err := i.FormatRuntime()
 	if err != nil {
 		return false, err
 	}
@@ -117,7 +117,7 @@ func (i Indexer) NotesMatchPublishedState(ctx context.Context, vaultDef obsidian
 // MetadataStateCurrent verifies source freshness, selected provider versions,
 // materialized paths, and per-row current projection provenance.
 func (i Indexer) MetadataStateCurrent(ctx context.Context, vaultDef obsidian.VaultDefinition, noteMgr obsidian.NoteReader, store Store) (bool, error) {
-	formats, err := i.runtime()
+	formats, err := i.FormatRuntime()
 	if err != nil {
 		return false, err
 	}
@@ -349,7 +349,7 @@ func (i Indexer) projectionRowsCurrent(ctx context.Context, store Store, paths [
 // no executable projection. Unknown or path-mismatched stale rows remain
 // retryable so they cannot be treated as provider-current.
 func (i Indexer) projectionRowsStale(ctx context.Context, store Store, notePaths []string) (bool, error) {
-	formats, err := i.runtime()
+	formats, err := i.FormatRuntime()
 	if err != nil {
 		return false, err
 	}
@@ -374,7 +374,6 @@ func projectedPaths(entries []projectedNoteEntry) []string {
 	for _, entry := range entries {
 		paths = append(paths, entry.Source.Path().String())
 	}
-	sort.Strings(paths)
 	return dedupeStrings(paths)
 }
 

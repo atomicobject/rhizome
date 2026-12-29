@@ -22,7 +22,7 @@ func (s *Server) previewSessionEditor(ctx context.Context, session *ontologyEdit
 	if err != nil {
 		return ontology.CommitPlan{}, nil, err
 	}
-	session.Rebased = planHasRebased(plan)
+	session.Rebased = ontology.PlanHasRebased(plan)
 	session.StalePaths = stalePathsFromPlan(plan)
 	if len(conflicts) > 0 {
 		return plan, conflicts, nil
@@ -31,10 +31,7 @@ func (s *Server) previewSessionEditor(ctx context.Context, session *ontologyEdit
 	if err != nil {
 		return ontology.CommitPlan{}, nil, err
 	}
-	if len(relationConflicts) > 0 {
-		return plan, relationConflicts, nil
-	}
-	return plan, nil, nil
+	return plan, relationConflicts, nil
 }
 
 func (s *Server) validateOntologyRelationOpsAgainstPlan(ctx context.Context, defs *ontologyDefinitions, ops []OntologyEditOp, plan ontology.CommitPlan) ([]ontology.ConflictReport, error) {

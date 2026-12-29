@@ -1,6 +1,7 @@
 package warmpool
 
 import (
+	"cmp"
 	"crypto/rand"
 	"encoding/hex"
 	"fmt"
@@ -300,19 +301,7 @@ func (p *Pool) prepareLaunchLocked(now time.Time) (string, launchSnapshot, bool)
 	var token string
 	if len(unresolved) > 0 {
 		slices.SortFunc(unresolved, func(a, b LaunchTokenRecord) int {
-			if !a.CreatedAt.Equal(b.CreatedAt) {
-				if a.CreatedAt.Before(b.CreatedAt) {
-					return -1
-				}
-				return 1
-			}
-			if a.ClientToken < b.ClientToken {
-				return -1
-			}
-			if a.ClientToken > b.ClientToken {
-				return 1
-			}
-			return 0
+			return cmp.Or(a.CreatedAt.Compare(b.CreatedAt), cmp.Compare(a.ClientToken, b.ClientToken))
 		})
 		token = unresolved[0].ClientToken
 	} else {

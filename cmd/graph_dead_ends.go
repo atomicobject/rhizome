@@ -73,12 +73,10 @@ use 'graph orphans' to find those.`,
 				return nil
 			}
 
-			// Sort by path
 			sort.Slice(deadEnds, func(i, j int) bool {
 				return deadEnds[i].Path < deadEnds[j].Path
 			})
 
-			// Determine limit
 			limit := commandOptions.deadEndsLimit
 			if commandOptions.deadEndsAll {
 				limit = 0 // 0 means no limit
@@ -93,7 +91,6 @@ use 'graph orphans' to find those.`,
 				shown++
 			}
 
-			// Show total count
 			fmt.Fprintf(cmd.OutOrStdout(), "\nTotal: %d dead-end note(s)", len(deadEnds))
 			if limit > 0 && shown < len(deadEnds) {
 				fmt.Fprintf(cmd.OutOrStdout(), "  (showing %d of %d)", shown, len(deadEnds))

@@ -5,7 +5,6 @@ import "context"
 type SubsystemOverviewShaper struct{}
 
 func (s *SubsystemOverviewShaper) Shape(ctx context.Context, spec QuerySpec, results []RankedResult) ([]RankedResult, error) {
-	_ = ctx
 	if spec.Intent != IntentSubsystemOverview || !spec.HasExplicitSeeds || len(results) < 2 {
 		return results, nil
 	}
@@ -46,19 +45,7 @@ func (s *SubsystemOverviewShaper) Shape(ctx context.Context, spec QuerySpec, res
 	appendBucket(func(rr RankedResult) bool {
 		return rr.DocClass != DocClassRepoGlobal && rr.DocClass != DocClassGenerated
 	})
-	for i, rr := range results {
-		if used[i] {
-			continue
-		}
-		used[i] = true
-		fam := resultFamilyKey(rr)
-		if !seenFamilies[fam] {
-			seenFamilies[fam] = true
-			ordered = append(ordered, rr)
-			continue
-		}
-		deferred = append(deferred, rr)
-	}
+	appendBucket(func(RankedResult) bool { return true })
 
 	ordered = append(ordered, deferred...)
 	ensureLocalCodeEarly(spec, ordered)

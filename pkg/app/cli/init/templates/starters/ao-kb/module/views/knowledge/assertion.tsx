@@ -48,6 +48,7 @@ import { noteRef } from "./lib/queries.ts";
 import { collapseContradictions } from "./lib/relations.ts";
 import { laterThan, replacements, replacementsOf, shortDate } from "./lib/replacements.ts";
 import { savedAssertion } from "./lib/saved-analysis.ts";
+import { citationState } from "./lib/site.ts";
 import type { Root, Site } from "./lib/site.ts";
 import { FieldsLeaf, NoteLeaf, NotePage, NoteView, OWN, noteRow } from "./note-page.tsx";
 import type { NotePart, NoteRow } from "./note-page.tsx";
@@ -594,13 +595,7 @@ function ClaimPage({ own, path }: { own: Own; path: string }) {
     (passages.data ?? []).map((p) => ({
       ...p,
       at: undefined,
-      state: !p.citation.source
-        ? "unresolved"
-        : p.citation.locator
-          ? p.passage.status === "resolved"
-            ? "passage"
-            : "locator"
-          : "not-linked",
+      state: citationState(p.citation, p.passage, false),
     }));
   const past = a && scope ? history(a, scope) : undefined;
   const against = a && scope ? disputes(a, scope) : undefined;

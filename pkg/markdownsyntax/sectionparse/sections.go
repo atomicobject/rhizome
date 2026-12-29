@@ -260,7 +260,7 @@ func ItemBlockID(line string) (id, malformed string) {
 }
 
 func ProseBlockIDCandidate(trimmed string) (string, bool, bool) {
-	clean := stripInlineCodeSpans(trimmed)
+	clean := markdownsyntax.MaskProtected(trimmed)
 	trim := strings.TrimSpace(clean)
 	if strings.HasPrefix(trim, "^") {
 		rest := strings.TrimSpace(strings.TrimPrefix(trim, "^"))
@@ -289,7 +289,7 @@ func ProseBlockIDCandidate(trimmed string) (string, bool, bool) {
 }
 
 func InlineIdentifierBlockID(line string) (string, bool) {
-	line = stripInlineCodeSpans(line)
+	line = markdownsyntax.MaskProtected(line)
 	idx := strings.Index(line, "::")
 	if idx <= 0 {
 		return "", false
@@ -305,8 +305,6 @@ func InlineIdentifierBlockID(line string) (string, bool) {
 	}
 	return candidate, true
 }
-
-func stripInlineCodeSpans(line string) string { return markdownsyntax.MaskProtected(line) }
 
 func firstBlockIDToken(s string) string {
 	s = strings.TrimLeft(s, " \t")

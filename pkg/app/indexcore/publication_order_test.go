@@ -3,8 +3,6 @@ package indexcore_test
 import (
 	"context"
 	"errors"
-	"os"
-	"path/filepath"
 	"sync"
 	"testing"
 
@@ -40,19 +38,14 @@ func (f *fixture) publishThrough(t *testing.T, writer indexcore.Writer) error {
 	return err
 }
 
-func writeFixtureFile(t *testing.T, f *fixture, rel, content string) {
-	t.Helper()
-	require.NoError(t, os.WriteFile(filepath.Join(f.root, filepath.FromSlash(rel)), []byte(content), 0o600))
-}
-
 func TestPublishMakesOntologyCurrentBeforeIndexingCode(t *testing.T) {
 	t.Parallel()
 	f := newCodeAndNotesFixture(t, nil)
 	ackAll(t, f, f.publish(t, f.request).DerivedWork)
 
-	writeFixtureFile(t, f, ".rhizome/ontology/schema.graphql", "type Entry @node(paths: [\"notes/*.md\"]) { title: String }\n")
-	writeFixtureFile(t, f, "notes/source.md", "# Source\nEdited. See [[target]].\n")
-	writeFixtureFile(t, f, "src/alpha.go", "package sample\n\nfunc Alpha() int { return 3 }\n")
+	writeFixtureNote(t, f, ".rhizome/ontology/schema.graphql", "type Entry @node(paths: [\"notes/*.md\"]) { title: String }\n")
+	writeFixtureNote(t, f, "notes/source.md", "# Source\nEdited. See [[target]].\n")
+	writeFixtureNote(t, f, "src/alpha.go", "package sample\n\nfunc Alpha() int { return 3 }\n")
 	schema, err := ontoschema.LoadSchema(f.root)
 	require.NoError(t, err)
 
@@ -89,8 +82,8 @@ func TestPublishResolvesNoteMentionsOfCodeIndexedInTheSameRun(t *testing.T) {
 	t.Run("first index", func(t *testing.T) {
 		t.Parallel()
 		f := newCodeAndNotesFixture(t, nil)
-		writeFixtureFile(t, f, "notes/source.md", note)
-		writeFixtureFile(t, f, "src/gamma.go", code)
+		writeFixtureNote(t, f, "notes/source.md", note)
+		writeFixtureNote(t, f, "src/gamma.go", code)
 		f.publish(t, f.request)
 		require.Equal(t, want, mentions(t, f))
 	})
@@ -99,8 +92,8 @@ func TestPublishResolvesNoteMentionsOfCodeIndexedInTheSameRun(t *testing.T) {
 		t.Parallel()
 		f := newCodeAndNotesFixture(t, nil)
 		ackAll(t, f, f.publish(t, f.request).DerivedWork)
-		writeFixtureFile(t, f, "notes/source.md", note)
-		writeFixtureFile(t, f, "src/gamma.go", code)
+		writeFixtureNote(t, f, "notes/source.md", note)
+		writeFixtureNote(t, f, "src/gamma.go", code)
 		f.publish(t, f.request)
 		require.Equal(t, want, mentions(t, f))
 	})
@@ -109,8 +102,8 @@ func TestPublishResolvesNoteMentionsOfCodeIndexedInTheSameRun(t *testing.T) {
 		t.Parallel()
 		f := newCodeAndNotesFixture(t, nil)
 		ackAll(t, f, f.publish(t, f.request).DerivedWork)
-		writeFixtureFile(t, f, "notes/source.md", note)
-		writeFixtureFile(t, f, "src/gamma.go", code)
+		writeFixtureNote(t, f, "notes/source.md", note)
+		writeFixtureNote(t, f, "src/gamma.go", code)
 		stop := errors.New("stop before code")
 		var once sync.Once
 		require.ErrorIs(t, f.publishThrough(t, codeIndexObserver{Writer: f.writer, once: &once, observe: func() error { return stop }}), stop)
@@ -123,8 +116,8 @@ func TestPublishIndexesCodeWhenOntologyFails(t *testing.T) {
 	t.Parallel()
 	f := newCodeAndNotesFixture(t, nil)
 	ackAll(t, f, f.publish(t, f.request).DerivedWork)
-	writeFixtureFile(t, f, "notes/source.md", "# Source\nEdited. See [[target]].\n")
-	writeFixtureFile(t, f, "src/gamma.go", "package sample\n\nfunc Gamma() int { return 3 }\n")
+	writeFixtureNote(t, f, "notes/source.md", "# Source\nEdited. See [[target]].\n")
+	writeFixtureNote(t, f, "src/gamma.go", "package sample\n\nfunc Gamma() int { return 3 }\n")
 	failed := errors.New("ontology publication failed")
 	require.ErrorIs(t, f.publishThrough(t, stopBeforeOntology{Writer: f.writer, err: failed}), failed)
 	require.NoError(t, f.writer.FlushAndWait(t.Context()))

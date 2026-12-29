@@ -113,6 +113,10 @@ func queryReferenceClassifications(ctx context.Context, db *sql.DB, stats *CodeS
 	}
 	defer rows.Close()
 
+	return tallyReferenceClassifications(rows, stats)
+}
+
+func tallyReferenceClassifications(rows *sql.Rows, stats *CodeStats) error {
 	if stats.ReferenceClassifications == nil {
 		stats.ReferenceClassifications = map[string]ReferenceClassificationStats{}
 	}
@@ -126,7 +130,8 @@ func queryReferenceClassifications(ctx context.Context, db *sql.DB, stats *CodeS
 		if langStats.ByKind == nil {
 			langStats.ByKind = map[string]ReferenceKindClassificationStats{}
 		}
-		if relationKind == "*" {
+		const allRelationKinds = "*"
+		if relationKind == allRelationKinds {
 			setClassificationCount(&langStats.Associations, class, associations)
 			setClassificationCount(&langStats.UniqueTargets, class, uniqueTargets)
 		} else {
@@ -207,35 +212,7 @@ func queryLegacyReferenceClassifications(ctx context.Context, db *sql.DB, stats 
 	}
 	defer rows.Close()
 
-	if stats.ReferenceClassifications == nil {
-		stats.ReferenceClassifications = map[string]ReferenceClassificationStats{}
-	}
-	for rows.Next() {
-		var lang, relationKind, class string
-		var associations, uniqueTargets int
-		if err := rows.Scan(&lang, &relationKind, &class, &associations, &uniqueTargets); err != nil {
-			return err
-		}
-		langStats := stats.ReferenceClassifications[lang]
-		if langStats.ByKind == nil {
-			langStats.ByKind = map[string]ReferenceKindClassificationStats{}
-		}
-		if relationKind == "*" {
-			setClassificationCount(&langStats.Associations, class, associations)
-			setClassificationCount(&langStats.UniqueTargets, class, uniqueTargets)
-		} else {
-			kindStats := langStats.ByKind[relationKind]
-			setClassificationCount(&kindStats.Associations, class, associations)
-			setClassificationCount(&kindStats.UniqueTargets, class, uniqueTargets)
-			langStats.ByKind[relationKind] = kindStats
-		}
-		stats.ReferenceClassifications[lang] = langStats
-	}
-	if err := rows.Err(); err != nil {
-		return err
-	}
-	ensureExplicitReferenceClassificationVocabulary(stats)
-	return nil
+	return tallyReferenceClassifications(rows, stats)
 }
 
 func ensureExplicitReferenceClassificationVocabulary(stats *CodeStats) {

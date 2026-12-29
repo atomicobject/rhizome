@@ -42,11 +42,15 @@ func generateDeclarations(description DescribeResponse) (string, error) {
 }
 
 func camelCase(value string) string {
-	if value == "" {
-		return ""
-	}
+	return camelIdentifier(value, false)
+}
+
+func typePrefix(value string) string {
+	return camelIdentifier(value, true)
+}
+
+func camelIdentifier(value string, upper bool) string {
 	var out strings.Builder
-	upper := false
 	for _, r := range value {
 		if r == '_' || r == '-' {
 			upper = true
@@ -200,21 +204,4 @@ func projectSchema(raw any, aliases map[string]string) (string, error) {
 	default:
 		return "unknown", nil
 	}
-}
-
-func typePrefix(value string) string {
-	var out strings.Builder
-	upper := true
-	for _, r := range value {
-		if r == '_' || r == '-' {
-			upper = true
-			continue
-		}
-		if upper {
-			r = unicode.ToUpper(r)
-			upper = false
-		}
-		out.WriteRune(r)
-	}
-	return out.String()
 }

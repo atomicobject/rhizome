@@ -47,7 +47,7 @@ func (s *NoteStore) searchChunksByVector(ctx context.Context, query embeddings.E
 		WHERE c.dimensions = ?`
 	args := make([]any, 0, 2+len(allowedRowIDs))
 	args = append(args, queryBlob, queryDims)
-	if gen, ok, err := s.currentVisibleGeneration(ctx); err != nil {
+	if gen, ok, err := s.VisibleGeneration(ctx); err != nil {
 		return nil, 0, err
 	} else if ok {
 		querySQL += ` AND n.sync_generation = ?`
@@ -129,7 +129,7 @@ func (s *NoteStore) SearchNotesByText(ctx context.Context, query string, k int) 
 		FROM ` + tableNotes + `
 		WHERE lower(title) LIKE ?`
 	args := []any{pat}
-	if gen, ok, err := s.currentVisibleGeneration(ctx); err != nil {
+	if gen, ok, err := s.VisibleGeneration(ctx); err != nil {
 		return nil, err
 	} else if ok {
 		querySQL += ` AND sync_generation = ?`

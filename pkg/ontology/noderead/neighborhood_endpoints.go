@@ -45,10 +45,6 @@ func (s *Scope) canonicalizeNeighborhoodEdgeRefsLocked(ctx context.Context, edge
 	return nil
 }
 
-func (s *Scope) canonicalizeNodeRefsLocked(ctx context.Context, refs []ontology.NodeRef) ([]ontology.NodeRef, error) {
-	return s.canonicalizeRelationRefsLocked(ctx, refs, nil)
-}
-
 func (s *Scope) canonicalizeRelationRefsLocked(ctx context.Context, refs []ontology.NodeRef, bound map[string]ontology.NodeRef) ([]ontology.NodeRef, error) {
 	embedded := make([]ontology.NodeRef, 0, len(refs))
 	seen := map[string]bool{}

@@ -669,8 +669,6 @@ function withoutGroupedColumns(
 
   if (grouped.size === 0) return columns;
 
-  const keyOf = (field: string) => capabilityFor(capabilities, field)?.key ?? field;
-
   const keepsColumn = (field: string) => {
     const capability = capabilityFor(capabilities, field);
     const kind = capability?.valueKind;
@@ -680,15 +678,11 @@ function withoutGroupedColumns(
     );
   };
 
-  const groupedKeys = new Set(
-    [...grouped].flatMap((field) => (keepsColumn(field) ? [] : [keyOf(field)])),
-  );
+  const groupedKeys = new Set([...grouped].filter((field) => !keepsColumn(field)));
 
   const titleIndex = primaryColumn(columns, capabilities);
 
-  return columns.filter(
-    (column, index) => index === titleIndex || !groupedKeys.has(keyOf(column.field)),
-  );
+  return columns.filter((column, index) => index === titleIndex || !groupedKeys.has(column.field));
 }
 
 /** Every field the groups nest by, at any depth. */

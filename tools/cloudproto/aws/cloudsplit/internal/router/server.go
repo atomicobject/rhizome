@@ -314,12 +314,12 @@ func (s *Server) lockVaultEnsure(ctx context.Context, vault string) (func(), err
 	}
 }
 
-func (s *Server) releaseClaim(vc *vaultClaim) {
-	if vc == nil {
-		return
-	}
+func (s *Server) releaseClaim(vc *vaultClaim, traffic *vaultTraffic) {
 	var toRelease hosted.Claim
 	s.mu.Lock()
+	if traffic != nil && traffic.inFlight > 0 {
+		traffic.inFlight--
+	}
 	if vc.inFlight > 0 {
 		vc.inFlight--
 	}

@@ -15,6 +15,7 @@ import (
 	"sync"
 	"testing"
 
+	"github.com/atomicobject/rhizome/tools/cloudproto/internal/ghsource"
 	"github.com/atomicobject/rhizome/tools/cloudproto/internal/hosted"
 	"github.com/atomicobject/rhizome/tools/cloudproto/internal/ingress"
 )
@@ -60,7 +61,7 @@ func signJSON(t *testing.T, event, deliveryID string, payload any, secret []byte
 
 func makePushPayload(b hosted.Binding, before, after string, forced, deleted bool) map[string]any {
 	return map[string]any{
-		"ref":          ingress.Ref(b),
+		"ref":          ghsource.BindingRef(b),
 		"before":       before,
 		"after":        after,
 		"forced":       forced,
@@ -86,7 +87,7 @@ func postWebhook(t *testing.T, h http.Handler, method, path string, hdr http.Hea
 
 func TestBindingValidationAndOpaqueKey(t *testing.T) {
 	b := testBinding("release/v1.2")
-	if got := ingress.Ref(b); got != "refs/heads/release/v1.2" {
+	if got := ghsource.BindingRef(b); got != "refs/heads/release/v1.2" {
 		t.Fatalf("unexpected ref %q", got)
 	}
 	key, err := ingress.OpaqueKey(b)
@@ -134,6 +135,7 @@ func TestBindingValidationAndOpaqueKey(t *testing.T) {
 		{InstallationID: 1, OwnerID: 2, RepoID: 3, Branch: "a/.hidden"},
 		{InstallationID: 1, OwnerID: 2, RepoID: 3, Branch: "has space"},
 		{InstallationID: 1, OwnerID: 2, RepoID: 3, Branch: "bad\x00null"},
+		{InstallationID: 1, OwnerID: 2, RepoID: 3, Branch: "bad\xff"},
 		{InstallationID: 1, OwnerID: 2, RepoID: 3, Branch: strings.Repeat("a", 256)},
 	}
 	for _, bad := range badBindings {
@@ -686,9 +688,6 @@ func TestWebhookSecretRedactionAndEnqueueFailure(t *testing.T) {
 		if strings.Contains(repr, string(testSecret)) {
 			t.Fatalf("handler formatting leaked secret: %q", repr)
 		}
-	}
-	if redacted := ingress.Redact("failed: "+string(testSecret), string(testSecret)); strings.Contains(redacted, string(testSecret)) || !strings.Contains(redacted, "[REDACTED]") {
-		t.Fatalf("Redact failed: %q", redacted)
 	}
 
 	hdr, body := signJSON(t, "push", "del-retry-1", makePushPayload(b, strings.Repeat("1", 40), strings.Repeat("2", 40), false, false), testSecret)

@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"github.com/atomicobject/rhizome/pkg/harness"
+	"github.com/atomicobject/rhizome/pkg/harness/harnesstest"
 	"github.com/stretchr/testify/require"
 )
 
@@ -41,7 +42,7 @@ func TestClaudeProcessProtocolFailureRetiresSession(t *testing.T) {
 			})
 			turn := make(chan error, 1)
 			go func() { turn <- active.SendTurn(context.Background(), "synthetic turn") }()
-			awaitEvent(t, active.Events(), harness.EventApprovalRequested)
+			harnesstest.AwaitEvent(t, active.Events(), harness.EventApprovalRequested)
 			closed := make(chan bool, 1)
 			go func() {
 				sawError := false

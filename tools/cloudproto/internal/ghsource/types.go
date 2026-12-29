@@ -36,13 +36,9 @@ type RateLimitError struct {
 	HasRetryAfter bool
 	ResetEpoch    int64
 	HasResetEpoch bool
-	Message       string
 }
 
 func (e *RateLimitError) Error() string {
-	if e.Message != "" {
-		return e.Message
-	}
 	return fmt.Sprintf("github api rate limit exceeded (%d)", e.Status)
 }
 

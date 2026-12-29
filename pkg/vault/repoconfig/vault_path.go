@@ -58,8 +58,6 @@ func (v *Vault) Definition() (obsidian.VaultDefinition, error) {
 	}, nil
 }
 
-// definitionFromLocalConfig checks if v.Name is a path to a directory
-// containing a .rhizome/config.yml file.
 // ResolvePathName resolves a path-shaped name against this invocation's
 // working directory. It never consults the process working directory.
 func (v *Vault) ResolvePathName(name string) (string, error) {
@@ -97,7 +95,7 @@ func looksLikePath(s string) bool {
 }
 
 func (v *Vault) definitionFromCliConfig() (obsidian.VaultDefinition, bool, error) {
-	cfg, err := readCliConfig(v.Env, true)
+	cfg, err := LoadCliConfig(v.Env, true)
 	if err != nil {
 		return obsidian.VaultDefinition{}, false, err
 	}
@@ -119,24 +117,12 @@ func (v *Vault) definitionFromCliConfig() (obsidian.VaultDefinition, bool, error
 }
 
 func (v *Vault) pathFromObsidianConfig() (string, error) {
-	obsidianConfigFile, err := v.Env.ObsidianFile()
+	vaults, err := ListObsidianVaults(v.Env)
 	if err != nil {
 		return "", err
 	}
 
-	content, err := os.ReadFile(obsidianConfigFile)
-	if err != nil {
-		return "", errors.New(ObsidianConfigReadError)
-	}
-
-	vaultsContent := ObsidianVaultConfig{}
-	err = json.Unmarshal(content, &vaultsContent)
-
-	if err != nil {
-		return "", errors.New(ObsidianConfigParseError)
-	}
-
-	for _, element := range vaultsContent.Vaults {
+	for _, element := range vaults {
 		// Obsidian stores vaults keyed by UUID-ish ids; historically Rhizome
 		// matched by the path suffix users type as the vault name.
 		if strings.HasSuffix(element.Path, v.Name) {
@@ -151,17 +137,8 @@ func (v *Vault) SavePathToPreferences(path string, force bool) error {
 	return setCliVaultPath(v.Env, v.Name, path, force)
 }
 
-// SaveDefinitionToPreferences saves a full VaultDefinition to CLI preferences.
-func SaveDefinitionToPreferences(env config.Env, def obsidian.VaultDefinition, force bool) error {
-	return setCliVaultDefinition(env, def, force)
-}
-
 func (v *Vault) RemoveFromPreferences() error {
 	return removeCliVaultPath(v.Env, v.Name)
-}
-
-func ListPreferenceVaults(env config.Env) (map[string]obsidian.VaultDefinition, string, error) {
-	return listCliVaults(env)
 }
 
 func ListObsidianVaults(env config.Env) (map[string]VaultPathEntry, error) {

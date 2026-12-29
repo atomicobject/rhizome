@@ -113,11 +113,8 @@ func isFrontmatterBlockScalar(value string) bool {
 	return strings.HasPrefix(trimmed, "|") || strings.HasPrefix(trimmed, ">")
 }
 
-func patchFrontmatterBlockScalar(content string, lines []frontmatterSourceLine, keyLine frontmatterKeyLine, field *ontoschema.Field, values []string, asLinks bool) string {
+func patchFrontmatterBlockScalar(content string, lines []frontmatterSourceLine, keyLine frontmatterKeyLine, values []string, asLinks bool) string {
 	lineIndex := frontmatterLineIndex(lines, keyLine.line.start)
-	if lineIndex < 0 {
-		return content
-	}
 	marker := literalBlockScalarMarker(strings.TrimSpace(content[keyLine.valueStart:keyLine.valueEnd]))
 	indent := frontmatterBlockScalarIndent(marker, keyLine.indent, lines, lineIndex)
 	endIndex := frontmatterBlockScalarEndIndex(lines, lineIndex, indent)
@@ -140,7 +137,6 @@ func patchFrontmatterBlockScalar(content string, lines []frontmatterSourceLine, 
 		b.WriteString(line)
 		b.WriteString(lineEnding)
 	}
-	_ = field
 	return replaceRange(content, ByteRange{Start: keyLine.valueStart, End: end}, b.String())
 }
 

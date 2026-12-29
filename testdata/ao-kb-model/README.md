@@ -30,14 +30,14 @@ To recapture an intentional fixture/contract update, run the adapter against thi
 
 ## Provider parity
 
-`parity_test.go` is an executable harness for the built-in YAML/JSON providers:
+The offline Go suite checks the built-in YAML and JSON providers by default. Run the parity test on its own with this command.
 
 ```sh
-AOKB_RUN_PROVIDER_PARITY=1 GOCACHE=$PWD/.gocache \
+GOCACHE=$PWD/.gocache \
   go test -tags fts5 ./testdata/ao-kb-model -run TestProviderParity -v
 ```
 
-The opt-in flag enables the original M2 harness. It projects the original YAML/JSON bytes through `noteformat.Runtime`, prepares the real RECORD schema, binds all hosts together and builds Rhizome's in-memory index. If YAML registration requires an explicit configured runtime, call `assertProviderParity(t, runtime)` from the package's integration test with Lane Y2's constructor.
+The test projects the original YAML/JSON bytes through `noteformat.Runtime`, prepares the real RECORD schema, binds all hosts together and builds Rhizome's in-memory index.
 
 The harness asserts:
 

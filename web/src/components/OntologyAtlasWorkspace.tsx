@@ -8,7 +8,7 @@ import { OntologyAtlasHome } from "./OntologyAtlasHome";
 import { sectionStatus } from "./ledger";
 import { OntologyTypeDetail } from "./OntologyTypeDetail";
 import { notifyLocationChange, useLocationSnapshot } from "./locationStore";
-import { buildRailGroups, groupLabel } from "./noteRailGroups";
+import { buildRailGroups, catalogGroupLabels, labelAndSortRailGroups } from "./noteRailGroups";
 import { buildOntologyPath, parseOntologyRoute } from "./ontologyRoute";
 import type { NavigateOntology } from "./OntologyTypeList";
 import { RailIcon, TypeTree, useRail } from "./RailTree";
@@ -37,27 +37,14 @@ export function OntologyAtlasWorkspace({
   const catalogQuery = useViewCatalogQuery();
   const summary = summaryQuery.data ?? null;
 
-  const groups = useMemo(() => {
-    const labels = new Map<string, string>();
-
-    for (const target of catalogQuery.data?.targets ?? []) {
-      if (target.kind === "group" && target.label) labels.set(target.name, target.label);
-    }
-
-    return buildRailGroups(summary, { includeEmbedded: true })
-      .map((group) => {
-        const display = labels.get(group.name);
-
-        return display ? { ...group, label: display } : group;
-      })
-      .sort((left, right) =>
-        left.name === "Other"
-          ? 1
-          : right.name === "Other"
-            ? -1
-            : groupLabel(left).localeCompare(groupLabel(right)),
-      );
-  }, [summary, catalogQuery.data?.targets]);
+  const groups = useMemo(
+    () =>
+      labelAndSortRailGroups(
+        buildRailGroups(summary, { includeEmbedded: true }),
+        catalogGroupLabels(catalogQuery.data?.targets),
+      ),
+    [summary, catalogQuery.data?.targets],
+  );
 
   const { railProps, ...expansion } = useRail(EXPANDED_KEY, groups, selected);
 

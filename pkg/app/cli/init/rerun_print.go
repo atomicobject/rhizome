@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"io"
 	"path/filepath"
+	"slices"
 	"sort"
 	"strings"
 
@@ -274,19 +275,15 @@ func rerunNextSteps(plan rerunPlan, report syncReport, removeAddon string) [][2]
 	if selector := starterValidationSelector(report.changedPaths()); selector != "" {
 		steps = append(steps, [2]string{"rzm validate " + selector, "check the updated schema, saved queries, and views"})
 	}
-	if removedLegacyAssessmentSkill(report.Removed) && !containsCSVToken(removeAddon, "legacy-assessment") {
-		steps = append(steps, [2]string{"rzm init --add-addon legacy-assessment", "re-enable the legacy-assessment skills if you use them"})
-	}
-	return steps
-}
-
-func containsCSVToken(raw, target string) bool {
-	for _, part := range strings.Split(raw, ",") {
-		if strings.EqualFold(strings.TrimSpace(part), target) {
-			return true
+	if removedLegacyAssessmentSkill(report.Removed) {
+		explicitlyRemoved := slices.ContainsFunc(splitList(removeAddon), func(id string) bool {
+			return strings.EqualFold(id, "legacy-assessment")
+		})
+		if !explicitlyRemoved {
+			steps = append(steps, [2]string{"rzm init --add-addon legacy-assessment", "re-enable the legacy-assessment skills if you use them"})
 		}
 	}
-	return false
+	return steps
 }
 
 func removedLegacyAssessmentSkill(removed []string) bool {

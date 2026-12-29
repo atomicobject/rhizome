@@ -53,9 +53,6 @@ export function findSkillTrigger(
   }
 
   const token = text.slice(start, end);
-
-  if (token.length === 0) return null;
-
   const char = token[0];
 
   if (char !== "$" && char !== "/") return null;

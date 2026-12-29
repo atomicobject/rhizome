@@ -3,7 +3,7 @@ import { useMemo } from "react";
 
 import { isJsonObject, isJsonValue, type JsonValue } from "../api/parse";
 import type { FileView, GraphResponse } from "../api/types";
-import { convertWikilinks, resolveLinkTarget, stripFrontmatter } from "../lib/content";
+import { convertWikilinks, resolveRenderedLinkTarget, stripFrontmatter } from "../lib/content";
 import { explorerHref, openNoteWorkspace } from "./explorerNavigation";
 import { FILE_NOTE_RELATIONS } from "./fileFocusGraph";
 import { FileLeaf, fileName } from "./FileLeaf";
@@ -27,23 +27,22 @@ export function FilePanel({
   onClose,
   onSelectFile,
 }: {
-  file: FileView | null;
+  file: FileView;
   graph?: GraphResponse;
   line?: number;
   onClose: () => void;
   onSelectFile: (path: string, kind?: string) => void;
 }) {
   const textFile =
-    file?.kind === "code" || file?.kind === "file" || (file?.kind === "note" && line !== undefined);
+    file.kind === "code" || file.kind === "file" || (file.kind === "note" && line !== undefined);
 
   const markdown = useMemo(() => {
-    if (file?.kind !== "note") return "";
+    if (file.kind !== "note") return "";
 
     return convertWikilinks(stripFrontmatter(file.content || ""));
   }, [file]);
 
   const linkGroups = useMemo(() => {
-    if (!file) return [];
     const groups = new Map<string, Map<string, { label: string; path: string; count: number }>>();
 
     const add = (relation: string, path: string, label: string) => {
@@ -76,7 +75,7 @@ export function FilePanel({
       }
     } else {
       for (const link of file.links ?? []) {
-        const target = resolveLinkTarget(link.target, file);
+        const target = resolveRenderedLinkTarget(link.target, file);
 
         // A link with no words of its own has its address for text; the name reads better.
         const text = /^\S*(?:\/|\.md)\S*$/.test(link.text ?? "") ? "" : link.text;
@@ -89,8 +88,6 @@ export function FilePanel({
       .sort(([a], [b]) => FILE_NOTE_RELATIONS.indexOf(a) - FILE_NOTE_RELATIONS.indexOf(b))
       .map(([relation, rows]) => ({ relation, rows: [...rows.values()] }));
   }, [file, graph]);
-
-  if (!file) return null;
 
   const { path, kind } = file;
   const content = file.content ?? "";
@@ -191,7 +188,7 @@ export function FilePanel({
           <Markdown
             components={{
               a: ({ href, children }) => {
-                const target = resolveLinkTarget(href, file);
+                const target = resolveRenderedLinkTarget(href, file);
 
                 if (target) {
                   return (

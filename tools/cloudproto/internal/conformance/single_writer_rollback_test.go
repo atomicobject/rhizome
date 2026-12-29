@@ -56,7 +56,7 @@ func TestConformance_SingleWriterRollback_HandoffCrashRestoreAndObjectLock(t *te
 	t.Cleanup(func() { _ = manifest.Close() })
 
 	keys := writestore.NewKeyStore()
-	genesisBlob, genesisDEK, err := writestore.BootstrapGenesisSQLite(ctx, particleID, keys, func(db *sql.DB) error {
+	genesisBlob, _, err := writestore.BootstrapGenesisSQLite(ctx, particleID, keys, func(db *sql.DB) error {
 		_, err := db.Exec(`CREATE TABLE notes (id INTEGER PRIMARY KEY AUTOINCREMENT, body TEXT NOT NULL);`)
 		if err != nil {
 			return err
@@ -127,7 +127,6 @@ func TestConformance_SingleWriterRollback_HandoffCrashRestoreAndObjectLock(t *te
 	if err != nil {
 		t.Fatalf("GetObject(seq1): %v", err)
 	}
-	_ = genesisDEK
 
 	// 1. Failed handoff (AbortStaging) leaves original active writer healthy and able to commit.
 	if _, err := manifest.StageReplacement(ctx, writestore.StageRequest{

@@ -206,21 +206,6 @@
   background: var(--type-8);
 }
 
-/* A drawn link: the folder graph's neutral line, heavier where more links run. */
-.graph-type-legend__line {
-  display: inline-block;
-  width: 18px;
-  height: 0;
-  border-top: 2px solid var(--type-8);
-  border-radius: 1px;
-}
-
-.graph-type-legend__group .graph-type-legend__links {
-  grid-template-columns: 18px auto;
-  max-width: none;
-  margin-left: var(--sp-4);
-}
-
 .graph-type-legend__group .graph-type-legend__count,
 .graph-type-legend--folders .graph-type-legend__count {
   color: var(--text-muted);
@@ -229,14 +214,7 @@
   font-variant-numeric: tabular-nums;
 }
 
-.graph-type-legend__note {
-  align-self: center;
-  color: var(--text-muted);
-  font-size: var(--fs-sm);
-}
-
-/* The folder view's key: the colors its folders take, what size and lines
-   mean, and what the counts cover. Every type waits behind "All types". */
+/* The folder legend stacks the type, node, and link keys. */
 .graph-container .graph-type-legend--folders {
   flex-direction: column;
   align-items: stretch;
@@ -291,23 +269,7 @@
   min-height: 24px;
   color: var(--text-muted);
   font-size: var(--fs-sm);
-}
-
-/* A folder: an outlined disc, since its fill is one of the colors above. */
-.graph-type-legend__size {
-  box-sizing: border-box;
-  width: 12px;
-  height: 12px;
-  border: 1.5px solid var(--type-8);
-  border-radius: 50%;
-}
-
-.graph-type-legend--folders .graph-type-legend__caption {
-  flex: none;
-  margin: 0;
-  overflow: visible;
-  text-align: left;
-  white-space: normal;
+  font-weight: 500;
 }
 
 .graph-type-legend--folders .graph-type-legend__all {
@@ -335,14 +297,7 @@
 .graph-edge-legend__line--folder-minor {
   border-top: 1px dashed var(--type-8);
 }
-.graph-type-legend__key {
-  font-size: 13px;
-  font-weight: 500;
-}
 
-.explorer-focus .graph-type-legend__size {
-  border-radius: 3px;
-}
 .explorer-focus .graph-edge-legend__line--folder-containment {
   border-top: 1.5px solid var(--type-8);
 }

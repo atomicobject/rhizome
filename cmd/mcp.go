@@ -12,10 +12,6 @@ import (
 )
 
 func (commandOptions *vaultCommandOptions) makeMcpCmd() *cobra.Command {
-	return commandOptions.newMCPCommand()
-}
-
-func (commandOptions *vaultCommandOptions) newMCPCommand() *cobra.Command {
 	command := &cobra.Command{
 		Use:   "mcp",
 		Short: "Serve Rhizome tools over MCP",
@@ -60,7 +56,9 @@ func (commandOptions *vaultCommandOptions) newMCPServeCommand() *cobra.Command {
 					return cfg, func() { _ = runtime.Close() }, nil
 				},
 				PrepareBound: func(ctx context.Context, name string, operationID oneshotruntime.OperationID, _ map[string]any) (agentapi.Config, func(), error) {
-					cfg, runtime, err := commandOptions.buildAgentConfigWithOperationRequirements(ctx, 0, name, operationID, bootstrap.RequireRuntimeCapabilities())
+					cfg, runtime, err := commandOptions.buildAgentConfigWithOperationRequirementsAndPlan(
+						ctx, 0, name, operationID, bootstrap.RequireRuntimeCapabilities(), nil,
+					)
 					if err != nil || runtime == nil {
 						return cfg, nil, err
 					}

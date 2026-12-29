@@ -7,6 +7,7 @@
 // that needs more ground than it has shrinks its claim-sized things instead (`Atlas.s`), so the
 // land grows relative to a claim and the camera goes that much deeper to reach one. Pure and
 // kit-free so `node --test` can import it.
+import { cmp } from "../lib/kinds.ts";
 import type { AreaVM, ConceptVM, VaultOutline } from "../vault/model.ts";
 import {
   TAU,
@@ -149,8 +150,6 @@ export type Atlas = {
   /** The deepest zoom over the whole-atlas fit: twice Street. */
   zmax: number;
 };
-
-const cmp = (a: string, b: string) => (a < b ? -1 : a > b ? 1 : 0);
 
 /** The deepest of these areas, ties broken by the lowest id; null when none is known. */
 export function displayHome(areaIds: string[], depthOf: (id: string) => number | undefined) {
@@ -601,13 +600,12 @@ function lay(outline: VaultOutline, aspect: number | undefined, shrink: number):
   for (const t of territories) {
     if (t.depth !== 0) continue;
     const mine = cities.filter((c) => c.regionId === t.id);
-    const fill = t.id === UNMAPPED ? 0.8 : 0.8;
     const ground = t.id === UNMAPPED ? t.cell : cells[tops.findIndex((a) => a.id === t.id)];
 
     const coast = coastline(
       t.id,
       ground,
-      fill,
+      0.8,
       t.id === UNMAPPED ? 56 : 84,
       mine.map((c): [number, number, number] => [c.x, c.y, c.R + 16 * scale]),
     );

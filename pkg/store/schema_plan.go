@@ -20,9 +20,7 @@ var forwardSchemaMigrations = []domains.TxStep{
 	func(ctx context.Context, tx *sql.Tx) error { // v56 -> v57
 		return createNoteFragmentTargetsSchema(ctx, tx)
 	},
-	func(ctx context.Context, tx *sql.Tx) error { // v57 -> v58
-		return addOntologyMaterializationVersionSchema(ctx, tx)
-	},
+	addOntologyMaterializationVersionSchema, // v57 -> v58
 	func(ctx context.Context, tx *sql.Tx) error { // v58 -> v59
 		return createExternalTargetSchema(ctx, tx)
 	},
@@ -50,30 +48,18 @@ var forwardSchemaMigrations = []domains.TxStep{
 		}
 		return createGraphRevisionSchema(ctx, tx)
 	},
-	func(ctx context.Context, tx *sql.Tx) error { // v63 -> v64
-		return addOntologyAssessmentFlagsSchema(ctx, tx)
-	},
-	func(ctx context.Context, tx *sql.Tx) error { // v64 -> v65
-		return migrateNotePublicationFactsSchema(ctx, tx)
-	},
-	func(ctx context.Context, tx *sql.Tx) error { // v65 -> v66
-		return migrateValidationDiagnosticSchema(ctx, tx)
-	},
-	func(ctx context.Context, tx *sql.Tx) error { // v66 -> v67
-		return migrateIntelVecOwnerPartitions(ctx, tx)
-	},
+	addOntologyAssessmentFlagsSchema,  // v63 -> v64
+	migrateNotePublicationFactsSchema, // v64 -> v65
+	migrateValidationDiagnosticSchema, // v65 -> v66
+	migrateIntelVecOwnerPartitions,    // v66 -> v67
 	func(ctx context.Context, tx *sql.Tx) error { // v67 -> v68
 		return createGoRelationshipSchema(ctx, tx)
 	},
-	func(ctx context.Context, tx *sql.Tx) error { // v68 -> v69
-		return addSymbolRefTargetMemberSchema(ctx, tx)
-	},
-	func(ctx context.Context, tx *sql.Tx) error { // v69 -> v70
-		return addValidationDiagnosticVariantSchema(ctx, tx)
-	},
-	createDerivedWorkSchema,       // v70 -> v71
-	addGraphDocEdgeLinkTextSchema, // v71 -> v72
-	createNoteLinkInputsSchema,    // v72 -> v73
+	addSymbolRefTargetMemberSchema,       // v68 -> v69
+	addValidationDiagnosticVariantSchema, // v69 -> v70
+	createDerivedWorkSchema,              // v70 -> v71
+	addGraphDocEdgeLinkTextSchema,        // v71 -> v72
+	createNoteLinkInputsSchema,           // v72 -> v73
 	func(ctx context.Context, tx *sql.Tx) error { // v73 -> v74
 		_, err := tx.ExecContext(ctx, `DROP TABLE IF EXISTS schema_version`)
 		return err
@@ -112,18 +98,11 @@ func (s *Store) intelMigrationPlan(_ context.Context, target int) (migration.Dom
 			To:     intelBaselineVersion + len(forwardSchemaMigrations) + 1,
 		}
 	}
-	steps := make([]domains.TxStep, 0, stepCount)
-	for _, migrate := range forwardSchemaMigrations[:stepCount] {
-		migrateFn := migrate
-		steps = append(steps, func(ctx context.Context, tx *sql.Tx) error {
-			return migrateFn(ctx, tx)
-		})
-	}
 	validate := s.validateIntelSchemaTx
 	if target < currentSchemaVersion {
 		validate = nil
 	}
-	plan := domains.IntelPlanFrom(intelBaselineVersion, target, steps, validate)
+	plan := domains.IntelPlanFrom(intelBaselineVersion, target, forwardSchemaMigrations[:stepCount], validate)
 	if target == currentSchemaVersion {
 		plan.SchemaFingerprint = currentIntelSchemaFingerprint
 	}

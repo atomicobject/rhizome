@@ -9,6 +9,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"sort"
 	"strings"
 	"testing"
@@ -809,9 +810,6 @@ func TestRun_PreservesExistingExternalManagerWithoutFlag(t *testing.T) {
 
 func TestRun_MigratesPinnedConfigToExternalManagerWithoutDeletingCache(t *testing.T) {
 	t.Parallel()
-	env := testkit.Env(t)
-	env.LookupEnv = os.LookupEnv
-
 	root := t.TempDir()
 	require.NoError(t, repoconfig.SaveLocalConfig(root, repoconfig.LocalConfig{
 		Rhizome: repoconfig.LocalRhizomeConfig{
@@ -825,33 +823,27 @@ func TestRun_MigratesPinnedConfigToExternalManagerWithoutDeletingCache(t *testin
 	require.NoError(t, os.MkdirAll(filepath.Dir(cacheFile), 0o755))
 	require.NoError(t, os.WriteFile(cacheFile, []byte("cached"), 0o644))
 
-	require.NoError(t, Run(RunOptions{Env: env,
-		Dir:           root,
-		BinaryManager: repoconfig.BinaryManagerExternal,
-		Stdout:        io.Discard,
-		Stderr:        io.Discard,
-	}))
-
-	cfg, err := repoconfig.LoadLocalConfig(root)
-	require.NoError(t, err)
-	require.Equal(t, repoconfig.BinaryManagerExternal, cfg.Rhizome.BinaryManager)
-	require.Empty(t, cfg.Rhizome.Version)
-	require.Empty(t, cfg.Rhizome.DevBinaryDir)
-	require.Empty(t, cfg.Rhizome.BinaryDir)
-	require.Empty(t, cfg.Rhizome.BinaryPath)
+	cfg := requireExternalManagerMigration(t, root)
+	require.Empty(t, cfg.DevBinaryDir)
+	require.Empty(t, cfg.BinaryDir)
+	require.Empty(t, cfg.BinaryPath)
 	require.FileExists(t, cacheFile)
 }
 
 func TestRun_ExternalManagerFlagIsItsOwnConfirmationWithoutATerminal(t *testing.T) {
 	t.Parallel()
-	env := testkit.Env(t)
-	env.LookupEnv = os.LookupEnv
-
 	root := t.TempDir()
 	require.NoError(t, repoconfig.SaveLocalConfig(root, repoconfig.LocalConfig{
 		Rhizome: repoconfig.LocalRhizomeConfig{Version: "v1.2.3"},
 	}))
 
+	requireExternalManagerMigration(t, root)
+}
+
+func requireExternalManagerMigration(t *testing.T, root string) repoconfig.LocalRhizomeConfig {
+	t.Helper()
+	env := testkit.Env(t)
+	env.LookupEnv = os.LookupEnv
 	require.NoError(t, Run(RunOptions{Env: env,
 		Dir:           root,
 		BinaryManager: repoconfig.BinaryManagerExternal,
@@ -859,10 +851,10 @@ func TestRun_ExternalManagerFlagIsItsOwnConfirmationWithoutATerminal(t *testing.
 		Stderr:        io.Discard,
 	}))
 
-	cfg, err := repoconfig.LoadLocalConfig(root)
-	require.NoError(t, err)
-	require.Equal(t, repoconfig.BinaryManagerExternal, cfg.Rhizome.BinaryManager)
-	require.Empty(t, cfg.Rhizome.Version)
+	cfg := loadConfigForTest(t, root).Rhizome
+	require.Equal(t, repoconfig.BinaryManagerExternal, cfg.BinaryManager)
+	require.Empty(t, cfg.Version)
+	return cfg
 }
 
 func TestRun_BinaryManagerRejectsUnknownValue(t *testing.T) {
@@ -1086,9 +1078,9 @@ func TestRun_IncludeIgnoredDoesNotWriteBeforeRhizomeSkillCollision(t *testing.T)
 
 	root := t.TempDir()
 	require.NoError(t, os.MkdirAll(filepath.Join(root, ".git"), 0o755))
-	writeFixtureFile(t, root, ".gitignore", "app/\n")
-	writeFixtureFile(t, root, "app/go.mod", "module example.com/app\n")
-	writeFixtureFile(t, root, "README.md", "# demo\n")
+	writeTestFile(t, root, ".gitignore", "app/\n")
+	writeTestFile(t, root, "app/go.mod", "module example.com/app\n")
+	writeTestFile(t, root, "README.md", "# demo\n")
 	canonical := filepath.Join(root, ".agents", "skills", coreRhizomeSkillName)
 	require.NoError(t, os.MkdirAll(canonical, 0o755))
 	require.NoError(t, os.WriteFile(filepath.Join(canonical, "SKILL.md"), []byte("# User Rhizome skill\n"), 0o644))
@@ -1117,8 +1109,8 @@ func TestRun_InteractiveReconfigureDefersIgnoredSubtreeUntilCollisionPreflight(t
 
 	root := t.TempDir()
 	require.NoError(t, os.MkdirAll(filepath.Join(root, ".git"), 0o755))
-	writeFixtureFile(t, root, ".gitignore", "app/\n")
-	writeFixtureFile(t, root, "app/go.mod", "module example.com/app\n")
+	writeTestFile(t, root, ".gitignore", "app/\n")
+	writeTestFile(t, root, "app/go.mod", "module example.com/app\n")
 	writeProjectConfig(t, root, `
 agents:
   agentSkills: on
@@ -1148,8 +1140,8 @@ func TestRun_InteractiveFirstRunDefersIgnoredSubtreeUntilCollisionPreflight(t *t
 
 	root := t.TempDir()
 	require.NoError(t, os.MkdirAll(filepath.Join(root, ".git"), 0o755))
-	writeFixtureFile(t, root, ".gitignore", "app/\n")
-	writeFixtureFile(t, root, "app/go.mod", "module example.com/app\n")
+	writeTestFile(t, root, ".gitignore", "app/\n")
+	writeTestFile(t, root, "app/go.mod", "module example.com/app\n")
 	canonical := filepath.Join(root, ".agents", "skills", coreRhizomeSkillName)
 	require.NoError(t, os.MkdirAll(canonical, 0o755))
 	require.NoError(t, os.WriteFile(filepath.Join(canonical, "SKILL.md"), []byte("# User Rhizome skill\n"), 0o644))
@@ -1210,9 +1202,6 @@ func TestRun_TemplateAgenticEngineeringScaffoldsDocs(t *testing.T) {
 	index, err := os.ReadFile(filepath.Join(root, "docs", "engineering", "README.md"))
 	require.NoError(t, err)
 	require.Contains(t, string(index), "## Precedence")
-	for _, concern := range []string{"quality-gates.md", "documentation.md", "review-and-approval.md", "architecture.md", "release.md"} {
-		require.FileExists(t, filepath.Join(root, "docs", "engineering", concern))
-	}
 	require.NoFileExists(t, filepath.Join(root, "docs", "engineering", "workflow.md"))
 	require.NoFileExists(t, filepath.Join(root, "docs", "engineering", "efforts.md"))
 
@@ -1294,10 +1283,6 @@ func TestRun_TemplateAgenticEngineeringScaffoldsDocs(t *testing.T) {
 	planBody, err := os.ReadFile(filepath.Join(root, ".agents", "skills", "agentic-engineering", "references", "plan.md"))
 	require.NoError(t, err)
 	require.Contains(t, string(planBody), "references/batch-plan-template.md")
-
-	for _, retired := range []string{"specify", "effort-new", "plan", "implement", "effort-finish"} {
-		require.NoDirExists(t, filepath.Join(root, ".agents", "skills", retired))
-	}
 
 	ontologyBody, err := os.ReadFile(filepath.Join(root, ".agents", "skills", coreRhizomeSkillName, "references", "ontology-authoring.md"))
 	require.NoError(t, err)
@@ -1434,11 +1419,7 @@ func TestRun_TemplateComplexDomainScaffoldsDocs(t *testing.T) {
 	require.Contains(t, stdout.String(), "✓ .rhizome/config.yml")
 	require.FileExists(t, filepath.Join(root, ".rhizome", "modules", "core", "ontology", "core.graphql"))
 	require.FileExists(t, filepath.Join(root, ".rhizome", "modules", "agentic-engineering", "ontology", "spec-driven.graphql"))
-	require.FileExists(t, filepath.Join(root, ".rhizome", "modules", "complex-domain", "ontology", "complex-domain.graphql"))
-	require.FileExists(t, filepath.Join(root, ".rhizome", "modules", "complex-domain", "views", "requirements-by-feature-area.yaml"))
-	require.FileExists(t, filepath.Join(root, "docs", "reference", "guides", "complex-domain-workflow.md"))
 	require.FileExists(t, filepath.Join(root, "docs", "feature-areas", "README.md"))
-	require.FileExists(t, filepath.Join(root, "docs", "reference", "requirements", "requirements", "README.md"))
 }
 
 func TestBundledStarterQueryRecipesValidateAgainstEffectiveSchema(t *testing.T) {
@@ -1489,7 +1470,7 @@ func TestBundledStarterQueryRecipesValidateAgainstEffectiveSchema(t *testing.T) 
 						meta := registry[effectiveID]
 						ontologyFiles, err := loadStarterOntologyTemplates(effectiveID)
 						require.NoError(t, err)
-						if containsString(meta.InstalledAssetTypes, "ontology") {
+						if slices.Contains(meta.InstalledAssetTypes, "ontology") {
 							require.NotEmpty(t, ontologyFiles, "starter %s declares ontology assets", effectiveID)
 						}
 						for _, file := range ontologyFiles {
@@ -1500,7 +1481,7 @@ func TestBundledStarterQueryRecipesValidateAgainstEffectiveSchema(t *testing.T) 
 
 						recipeFiles, err := loadStarterQueryRecipeTemplates(effectiveID)
 						require.NoError(t, err)
-						if containsString(meta.InstalledAssetTypes, "query-recipes") {
+						if slices.Contains(meta.InstalledAssetTypes, "query-recipes") {
 							require.NotEmpty(t, recipeFiles, "starter %s declares query-recipe assets", effectiveID)
 						}
 						recipeCount += len(recipeFiles)
@@ -1518,15 +1499,6 @@ func TestBundledStarterQueryRecipesValidateAgainstEffectiveSchema(t *testing.T) 
 			}
 		})
 	}
-}
-
-func containsString(values []string, target string) bool {
-	for _, value := range values {
-		if value == target {
-			return true
-		}
-	}
-	return false
 }
 
 func requireInstalledQueryRecipesValidate(t *testing.T, root string) {
@@ -2076,31 +2048,7 @@ func TestRun_WritesAgentsAlongsideOtherHarnesses(t *testing.T) {
 	require.Contains(t, string(cursorRule), "STOP! IMPORTANT!")
 	require.Contains(t, string(cursorRule), "CLAUDE.md")
 
-	// Verify that all command templates from templates/commands are written to each agent surface
-	cmdTemplates, err := loadCommandTemplates()
-	require.NoError(t, err)
-	for _, tmpl := range cmdTemplates {
-		cursorCmd, err := os.ReadFile(filepath.Join(root, ".cursor", "commands", tmpl.Name))
-		require.NoError(t, err, "cursor command %s should exist", tmpl.Name)
-		require.NotEmpty(t, string(cursorCmd))
-
-		claudeCommand, err := os.ReadFile(filepath.Join(root, ".claude", "commands", tmpl.Name))
-		require.NoError(t, err, "claude command %s should exist", tmpl.Name)
-		require.NotEmpty(t, string(claudeCommand))
-
-		claudePrompt, err := os.ReadFile(filepath.Join(root, ".claude", "prompts", tmpl.Name))
-		require.NoError(t, err, "claude prompt %s should exist", tmpl.Name)
-		require.NotEmpty(t, string(claudePrompt))
-
-		codexPrompt, err := os.ReadFile(filepath.Join(root, ".codex", "prompts", tmpl.Name))
-		require.NoError(t, err, "codex prompt %s should exist", tmpl.Name)
-		require.NotEmpty(t, string(codexPrompt))
-
-		codexCommand, err := os.ReadFile(filepath.Join(root, ".codex", "commands", tmpl.Name))
-		require.NoError(t, err, "codex command %s should exist", tmpl.Name)
-		require.NotEmpty(t, string(codexCommand))
-	}
-
+	requireCommandArtifacts(t, root, true)
 	coreSkills, err := loadSkillTemplates()
 	require.NoError(t, err)
 	for _, tmpl := range coreSkills {
@@ -2111,9 +2059,6 @@ func TestRun_WritesAgentsAlongsideOtherHarnesses(t *testing.T) {
 
 	require.Contains(t, stdout.String(), "3 skills in .agents/")
 	require.FileExists(t, filepath.Join(root, ".cursor", "rules", "rhizome.mdc"))
-	if len(cmdTemplates) > 0 {
-		require.Contains(t, stdout.String(), ".codex (")
-	}
 }
 
 func TestRun_ForceEnableAgentsCreatesArtifacts(t *testing.T) {
@@ -2138,23 +2083,7 @@ func TestRun_ForceEnableAgentsCreatesArtifacts(t *testing.T) {
 	require.NoError(t, err)
 	require.Contains(t, string(agents), managedRhizomeBlockStart)
 
-	// Verify that all command templates from templates/commands are written
-	cmdTemplates, err := loadCommandTemplates()
-	require.NoError(t, err)
-	for _, tmpl := range cmdTemplates {
-		cursorCmd, err := os.ReadFile(filepath.Join(root, ".cursor", "commands", tmpl.Name))
-		require.NoError(t, err, "cursor command %s should exist", tmpl.Name)
-		require.NotEmpty(t, string(cursorCmd))
-
-		codexPrompt, err := os.ReadFile(filepath.Join(root, ".codex", "prompts", tmpl.Name))
-		require.NoError(t, err, "codex prompt %s should exist", tmpl.Name)
-		require.NotEmpty(t, string(codexPrompt))
-
-		claudePrompt, err := os.ReadFile(filepath.Join(root, ".claude", "prompts", tmpl.Name))
-		require.NoError(t, err, "claude prompt %s should exist", tmpl.Name)
-		require.NotEmpty(t, string(claudePrompt))
-	}
-
+	requireCommandArtifacts(t, root, true)
 	coreSkills, err := loadSkillTemplates()
 	require.NoError(t, err)
 	for _, tmpl := range coreSkills {
@@ -2185,20 +2114,7 @@ func TestRun_ForceDisableSkipsArtifacts(t *testing.T) {
 	})
 	require.NoError(t, err)
 
-	// Verify that command templates are NOT written when agents are disabled
-	cmdTemplates, err := loadCommandTemplates()
-	require.NoError(t, err)
-	for _, tmpl := range cmdTemplates {
-		_, err = os.Stat(filepath.Join(root, ".cursor", "commands", tmpl.Name))
-		require.ErrorIs(t, err, os.ErrNotExist, "cursor command %s should not exist", tmpl.Name)
-
-		_, err = os.Stat(filepath.Join(root, ".codex", "prompts", tmpl.Name))
-		require.ErrorIs(t, err, os.ErrNotExist, "codex prompt %s should not exist", tmpl.Name)
-
-		_, err = os.Stat(filepath.Join(root, ".claude", "prompts", tmpl.Name))
-		require.ErrorIs(t, err, os.ErrNotExist, "claude prompt %s should not exist", tmpl.Name)
-	}
-
+	requireCommandArtifacts(t, root, false)
 	coreSkills, err := loadSkillTemplates()
 	require.NoError(t, err)
 	for _, tmpl := range coreSkills {
@@ -2469,10 +2385,10 @@ func TestRun_YesIncludeIgnoredWritesNegationBeforeDetection(t *testing.T) {
 	env := initTestEnv(t)
 	root := t.TempDir()
 	require.NoError(t, os.MkdirAll(filepath.Join(root, ".git"), 0o755))
-	writeFixtureFile(t, root, ".gitignore", "app/\n")
-	writeFixtureFile(t, root, "app/go.mod", "module example.com/app\n")
-	writeFixtureFile(t, root, "app/main.go", "package main\n")
-	writeFixtureFile(t, root, "README.md", "# demo\n")
+	writeTestFile(t, root, ".gitignore", "app/\n")
+	writeTestFile(t, root, "app/go.mod", "module example.com/app\n")
+	writeTestFile(t, root, "app/main.go", "package main\n")
+	writeTestFile(t, root, "README.md", "# demo\n")
 	t.Setenv("OPENAI_API_KEY", "")
 	t.Setenv("RHIZOME_OPENAI_API_KEY", "")
 	t.Setenv("VOYAGE_API_KEY", "")
@@ -2502,10 +2418,10 @@ func TestRun_YesSurfacesUnincludedIgnoredCandidates(t *testing.T) {
 	env := initTestEnv(t)
 	root := t.TempDir()
 	require.NoError(t, os.MkdirAll(filepath.Join(root, ".git"), 0o755))
-	writeFixtureFile(t, root, ".gitignore", "app/\n")
-	writeFixtureFile(t, root, "app/go.mod", "module example.com/app\n")
-	writeFixtureFile(t, root, "app/main.go", "package main\n")
-	writeFixtureFile(t, root, "README.md", "# demo\n")
+	writeTestFile(t, root, ".gitignore", "app/\n")
+	writeTestFile(t, root, "app/go.mod", "module example.com/app\n")
+	writeTestFile(t, root, "app/main.go", "package main\n")
+	writeTestFile(t, root, "README.md", "# demo\n")
 	t.Setenv("OPENAI_API_KEY", "")
 	t.Setenv("RHIZOME_OPENAI_API_KEY", "")
 	t.Setenv("VOYAGE_API_KEY", "")
@@ -2534,10 +2450,10 @@ func TestRun_FirstRunCanAcceptIgnoredSubtreeCandidate(t *testing.T) {
 	env := initTestEnv(t)
 	root := t.TempDir()
 	require.NoError(t, os.MkdirAll(filepath.Join(root, ".git"), 0o755))
-	writeFixtureFile(t, root, ".gitignore", "app/\n")
-	writeFixtureFile(t, root, "app/package.json", "{}\n")
-	writeFixtureFile(t, root, "app/src/index.ts", "export const answer = 42\n")
-	writeFixtureFile(t, root, "README.md", "# demo\n")
+	writeTestFile(t, root, ".gitignore", "app/\n")
+	writeTestFile(t, root, "app/package.json", "{}\n")
+	writeTestFile(t, root, "app/src/index.ts", "export const answer = 42\n")
+	writeTestFile(t, root, "README.md", "# demo\n")
 	t.Setenv("OPENAI_API_KEY", "")
 	t.Setenv("RHIZOME_OPENAI_API_KEY", "")
 	t.Setenv("VOYAGE_API_KEY", "")

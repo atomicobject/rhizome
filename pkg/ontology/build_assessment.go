@@ -83,7 +83,7 @@ func resolveNoteAssessment(doc *noteDoc, schema *ontoschema.Schema) *NoteAssessm
 				TypeName: declaredType,
 				Message:  fmt.Sprintf("note declares unknown type %q", declaredType),
 			}, declaredType))
-		} else if containsString(candidates, declaredType) {
+		} else if slices.Contains(candidates, declaredType) {
 			assessment.ResolvedType = declaredType
 		} else {
 			assessment.Issues = append(assessment.Issues, declaredTypeMismatch(doc.Path, declaredType, candidates,
@@ -587,12 +587,6 @@ func baseFieldAssessment(field *ontoschema.Field) FieldAssessment {
 	}
 }
 
-func emptyFieldAssessment(field *ontoschema.Field) FieldAssessment {
-	fieldAssessment := baseFieldAssessment(field)
-	fieldAssessment.Present = false
-	return fieldAssessment
-}
-
 func baseRelationAssessment(field *ontoschema.Field) RelationAssessment {
 	return RelationAssessment{
 		Name:          field.Name,
@@ -606,19 +600,6 @@ func baseRelationAssessment(field *ontoschema.Field) RelationAssessment {
 		Direction:     field.Direction,
 		Semantics:     field.Semantics,
 	}
-}
-
-func emptyRelationAssessment(field *ontoschema.Field) RelationAssessment {
-	return baseRelationAssessment(field)
-}
-
-func containsString(values []string, target string) bool {
-	for _, value := range values {
-		if value == target {
-			return true
-		}
-	}
-	return false
 }
 
 func hasSectionHeadingAtOtherLevel(nodes []*SectionNode, heading string, expected ontoschema.SectionLevel) bool {

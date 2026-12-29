@@ -142,16 +142,16 @@ class DeploySafetyTest(unittest.TestCase):
             return {"Parameter": {"Value": json.dumps({"bundle_digest": pinned, "pcr0": pcr0})}}
 
         with mock.patch.object(deploy, "aws", side_effect=ok_aws):
-            deploy.verify_bundle_digest_pin(outputs, pinned, pinned_pcr0=pcr0, require_pins=True)
+            deploy.verify_bundle_digest_pin(outputs, pinned, pinned_pcr0=pcr0)
             with self.assertRaises(ValueError):
-                deploy.verify_bundle_digest_pin(outputs, different, pinned_pcr0=pcr0, require_pins=True)
+                deploy.verify_bundle_digest_pin(outputs, different, pinned_pcr0=pcr0)
             with self.assertRaises(ValueError):
-                deploy.verify_bundle_digest_pin(outputs, pinned, pinned_pcr0=other_pcr0, require_pins=True)
+                deploy.verify_bundle_digest_pin(outputs, pinned, pinned_pcr0=other_pcr0)
 
-        # S15: Empty '{}' placeholder config fails closed when require_pins=True.
+        # S15: Empty '{}' placeholder config fails closed.
         with mock.patch.object(deploy, "aws", return_value={"Parameter": {"Value": "{}"}}):
             with self.assertRaises(ValueError):
-                deploy.verify_bundle_digest_pin(outputs, pinned, require_pins=True)
+                deploy.verify_bundle_digest_pin(outputs, pinned)
 
         # S15: Router vs Publisher PCR0 disagreement fails closed.
         def split_pcr0(*args):
@@ -164,7 +164,7 @@ class DeploySafetyTest(unittest.TestCase):
 
         with mock.patch.object(deploy, "aws", side_effect=split_pcr0):
             with self.assertRaises(ValueError):
-                deploy.verify_bundle_digest_pin(outputs, pinned, require_pins=True)
+                deploy.verify_bundle_digest_pin(outputs, pinned)
 
         # S15: Whitespace-padded bundle_digest or pcr0 MUST fail closed (Go uses exact unstripped strings).
         def padded_digest(*args):
@@ -175,7 +175,7 @@ class DeploySafetyTest(unittest.TestCase):
 
         with mock.patch.object(deploy, "aws", side_effect=padded_digest):
             with self.assertRaises(ValueError):
-                deploy.verify_bundle_digest_pin(outputs, pinned, require_pins=True)
+                deploy.verify_bundle_digest_pin(outputs, pinned)
 
         def padded_pcr0(*args):
             name = args[3]
@@ -185,7 +185,7 @@ class DeploySafetyTest(unittest.TestCase):
 
         with mock.patch.object(deploy, "aws", side_effect=padded_pcr0):
             with self.assertRaises(ValueError):
-                deploy.verify_bundle_digest_pin(outputs, pinned, require_pins=True)
+                deploy.verify_bundle_digest_pin(outputs, pinned)
 
     def test_deploy_stack_requires_exactly_one_asset_mode(self):
         # S15: Reject deployment when neither or both asset modes are supplied (before any AWS call).

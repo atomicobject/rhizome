@@ -30,7 +30,6 @@ func runMultiQuery(ctx context.Context, inputs []QueryInput, fallbackIntent sear
 	results := make([]queryRunResult, len(inputs))
 	var wg sync.WaitGroup
 	for i, input := range inputs {
-		i, input := i, input
 		wg.Add(1)
 		go func() {
 			defer wg.Done()

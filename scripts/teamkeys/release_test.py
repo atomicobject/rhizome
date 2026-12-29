@@ -25,7 +25,6 @@ class ReleaseCredentialsTest(unittest.TestCase):
         env.update(ATOMIC_RHIZOME_KEY=base64.b64encode(bytes(32)).decode(), VOYAGE_API_KEY="synthetic-voyage", TYPESAFE_API_KEY="synthetic-typesafe", GITHUB_TOKEN="synthetic-github")
         if internal:
             env["RZM_INTERNAL_S3_BUCKET"] = "example-bucket"
-        env.pop("GOFLAGS", None)
         return env
 
     def test_public_release_never_generates_or_passes_team_keys(self):

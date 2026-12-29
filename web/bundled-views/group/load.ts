@@ -203,7 +203,6 @@ function useSubjectModel(
   const records = useGraphQL<JsonObject>(document, guidePath ? { guide: guidePath } : undefined, {
     enabled: document !== "",
     placeholderData: keepPreviousData,
-    // A record missing a required field still belongs on the page; its issue count says why.
     partial: true,
   });
 

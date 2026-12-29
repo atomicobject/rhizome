@@ -69,12 +69,11 @@ func OpenPublishedRuntime(ctx context.Context, noteMetadata notemeta.Indexer, va
 	} else if err != nil {
 		return &Runtime{}, nil, err
 	}
-	resolvedConfig1, configErr1 := repoconfig.Load(root)
-	cfg, err := resolvedConfig1.Code, configErr1
+	cfg, err := repoconfig.Load(root)
 	if err != nil {
 		return nil, nil, err
 	}
-	store, err := semdb.OpenReadOnlyExisting(repoconfig.UnifiedIndexPath(root, cfg.IndexPath), ctx, sqliteutil.Options{})
+	store, err := semdb.OpenReadOnlyExisting(repoconfig.UnifiedIndexPath(root, cfg.Code.IndexPath), ctx, sqliteutil.Options{})
 	if errors.Is(err, os.ErrNotExist) {
 		return &Runtime{}, nil, fmt.Errorf("ontology index is not ready; run `rzm index`")
 	}

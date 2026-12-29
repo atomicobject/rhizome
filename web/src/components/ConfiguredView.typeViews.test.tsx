@@ -19,7 +19,7 @@ import {
   secondRow,
   sheet,
 } from "./ConfiguredView.testFixtures";
-import { monthKey, STATUS, typeExecution } from "./ConfiguredView.typeFixtures";
+import { STATUS, typeExecution } from "./ConfiguredView.typeFixtures";
 
 const http = withFakeFetch();
 
@@ -134,16 +134,6 @@ describe("ConfiguredView type collections", () => {
           total: 12,
           issueCount: 2,
           staleCount: 0,
-          dates: {
-            field: "date",
-            first: "2025-05-04",
-            last: new Date().toISOString().slice(0, 10),
-            months: [
-              { value: "2025-05", count: 7 },
-              { value: monthKey(-1), count: 4 },
-              { value: monthKey(0), count: 1 },
-            ],
-          },
         },
       }),
     });

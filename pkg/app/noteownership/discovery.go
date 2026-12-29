@@ -173,33 +173,16 @@ func Discover(ctx context.Context, input DiscoveryInput) (Snapshot, error) {
 	candidates := make(map[string]Candidate)
 	walkStarted := time.Now()
 	links := paths.NewSymlinkCache()
+	inScope := func(string) bool { return true }
 	err = filepath.WalkDir(vaultPaths.Root(), discoveryWalk(ctx, selector, links, candidates))
 	if err == nil {
-		err = keepIndexedContextNotes(ctx, selector, links, previous, func(string) bool { return true }, candidates)
+		err = keepIndexedContextNotes(ctx, selector, links, previous, inScope, candidates)
 	}
 	indexingperf.ObserveLatency(ctx, indexingperf.FsWalk, time.Since(walkStarted))
 	if err != nil {
 		return Snapshot{}, err
 	}
-	for path, owner := range previous {
-		candidate, found := candidates[path]
-		if !found {
-			candidate = Candidate{Path: paths.RelPath(path), Owner: notediscovery.Unowned}
-		}
-		candidate.PreviousOwner = owner
-		candidates[path] = candidate
-	}
-	for path, candidate := range candidates {
-		if _, found := previous[path]; !found {
-			candidate.PreviousOwner = notediscovery.Unowned
-			candidates[path] = candidate
-		}
-	}
-	result := make([]Candidate, 0, len(candidates))
-	for _, candidate := range candidates {
-		result = append(result, candidate)
-	}
-	return newSnapshot(result)
+	return snapshotWithPreviousOwners(candidates, previous, inScope)
 }
 
 // DiscoverScoped observes only the requested files and directory subtrees.
@@ -244,8 +227,12 @@ func DiscoverScoped(ctx context.Context, input DiscoveryInput, requested []paths
 		return Snapshot{}, err
 	}
 	indexingperf.ObserveLatency(ctx, indexingperf.FsWalk, time.Since(walkStarted))
+	return snapshotWithPreviousOwners(candidates, previous, inScope)
+}
+
+func snapshotWithPreviousOwners(candidates map[string]Candidate, previous map[string]notediscovery.Owner, inScope func(string) bool) (Snapshot, error) {
 	for path, owner := range previous {
-		if !inDiscoveryScope(path, scopes) {
+		if !inScope(path) {
 			continue
 		}
 		candidate, found := candidates[path]

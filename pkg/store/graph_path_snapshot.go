@@ -117,24 +117,13 @@ func (snap *GraphPathSnapshot) HasAnyGraphPathEdge(ctx context.Context) (bool, e
 	if snap == nil || snap.tx == nil {
 		return false, sql.ErrTxDone
 	}
-	checks := []string{
+	return snap.anyGraphPathQueryHasRow(ctx, []string{
 		`SELECT 1 FROM ontology_edges WHERE TRIM(src_path) != '' AND TRIM(dst_path) != '' AND TRIM(src_path) != TRIM(dst_path) LIMIT 1`,
 		`SELECT 1 FROM graph_doc_edges WHERE (kind = 'wikilink' OR kind = 'mdlink' OR kind GLOB 'note_link:*') AND TRIM(src_path) != '' AND TRIM(dst_path) != '' AND TRIM(src_path) != TRIM(dst_path) LIMIT 1`,
 		`SELECT 1 FROM doc_links WHERE src_type = 'code' AND dst_kind = 'note' AND TRIM(src_path) != '' AND TRIM(dst_path) != '' LIMIT 1`,
 		`SELECT 1 FROM intel_edges e JOIN intel_doc_sections d ON e.src_type = 'doc_section' AND d.id = e.src_row_id JOIN intel_code_anchors a ON e.dst_type = 'anchor' AND a.id = e.dst_row_id WHERE e.kind = 'mentions' AND TRIM(d.path) != '' AND TRIM(a.path) != '' LIMIT 1`,
 		`SELECT 1 FROM ontology_nodes WHERE node_kind = 'EMBEDDED' AND TRIM(note_path) != '' AND TRIM(node_id) != '' LIMIT 1`,
-	}
-	for _, q := range checks {
-		var one int
-		err := snap.tx.QueryRowContext(ctx, q).Scan(&one)
-		if err == nil {
-			return true, nil
-		}
-		if err != sql.ErrNoRows {
-			return false, err
-		}
-	}
-	return false, nil
+	})
 }
 
 // OntologyNodeNotePathsByIDs resolves owning note paths for a batch of node IDs

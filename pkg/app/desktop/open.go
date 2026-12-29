@@ -143,12 +143,8 @@ func (s *Service) bundledMatch(plan repoexec.Plan) string {
 	if version.Development() {
 		return ""
 	}
-	own, err := desktopExecutable()
-	if err != nil {
-		return ""
-	}
-	bundled, err := bundledExecutable(own)
-	if err != nil || bundled == "" {
+	bundled := ownBundledExecutable()
+	if bundled == "" {
 		return ""
 	}
 	order, comparable := appupdate.CompareVersions(plan.PinnedVersion, version.Version)

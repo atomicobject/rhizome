@@ -72,8 +72,8 @@ func subtractByteRanges(owner ByteRange, children []ByteRange) []ByteRange {
 	}
 	clean := make([]ByteRange, 0, len(children))
 	for _, child := range children {
-		start := maxInt(child.Start, owner.Start)
-		end := minInt(child.End, owner.End)
+		start := max(child.Start, owner.Start)
+		end := min(child.End, owner.End)
 		if start < end {
 			clean = append(clean, ByteRange{Start: start, End: end})
 		}
@@ -121,18 +121,4 @@ func isTopLevelATXHeading(line string) bool {
 	}
 	left := strings.TrimLeft(line, " ")
 	return strings.HasPrefix(left, "#") && strings.TrimSpace(left) != ""
-}
-
-func maxInt(a, b int) int {
-	if a > b {
-		return a
-	}
-	return b
-}
-
-func minInt(a, b int) int {
-	if a < b {
-		return a
-	}
-	return b
 }

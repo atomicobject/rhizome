@@ -216,20 +216,9 @@ func RunFrozenScopeDriftWithRuntime(ctx context.Context, runCtx RunContext, runt
 	}
 
 	idByEffort := make(map[string]string, len(liveEfforts))
-	for _, row := range effortRows {
-		// Re-scan for `id` separately so we don't dirty the status/created-at loop above.
-		if row.PropertyName == "id" {
+	if idRows, err := runtime.Store.CurrentNotePropertyValues(ctx, liveEfforts, []string{"id"}, semdb.NotePropertySourceFrontmatter); err == nil {
+		for _, row := range idRows {
 			idByEffort[row.NotePath] = strings.TrimSpace(row.ValueText)
-		}
-	}
-	if len(idByEffort) == 0 {
-		idRows, err := runtime.Store.CurrentNotePropertyValues(ctx, liveEfforts, []string{"id"}, semdb.NotePropertySourceFrontmatter)
-		if err == nil {
-			for _, row := range idRows {
-				if row.PropertyName == "id" {
-					idByEffort[row.NotePath] = strings.TrimSpace(row.ValueText)
-				}
-			}
 		}
 	}
 
@@ -355,7 +344,6 @@ func parseLooseTime(s string) (time.Time, bool) {
 	}
 	for _, layout := range []string{
 		time.RFC3339,
-		time.RFC3339Nano,
 		"2006-01-02T15:04:05",
 		"2006-01-02 15:04:05",
 		"2006-01-02",
@@ -394,9 +382,6 @@ func extractDeviationsSection(body string) string {
 // text contains both the acknowledgement marker and the spec's identifier.
 // Matching is case-insensitive on the marker (the spec id stays uppercase).
 func deviationsAcknowledgeDrift(deviationsBody, specID string) bool {
-	if specID == "" {
-		return false
-	}
 	if !strings.Contains(deviationsBody, specID) {
 		return false
 	}

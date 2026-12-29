@@ -58,7 +58,7 @@ func TestCapabilityEventsRetainReadinessAndSkippedReason(t *testing.T) {
 	}{
 		{name: "ready", status: "success", ready: true},
 		{name: "unindexed read", status: "skipped", reason: "index_missing", readOnly: true, err: os.ErrNotExist},
-		{name: "not requested", status: "skipped", reason: "capability_not_requested", err: capabilityNotRequested(RuntimeCapabilityCodeIndex)},
+		{name: "not requested", status: "skipped", reason: "capability_not_requested", err: ErrCapabilityNotRequested{Capability: RuntimeCapabilityCodeIndex}},
 	} {
 		t.Run(test.name, func(t *testing.T) {
 			root := t.TempDir()

@@ -3,11 +3,7 @@ package readerclient
 import (
 	"bytes"
 	"context"
-	"crypto/rand"
-	"crypto/rsa"
 	"crypto/sha256"
-	"crypto/x509"
-	"encoding/base64"
 	"encoding/binary"
 	"encoding/hex"
 	"encoding/json"
@@ -24,6 +20,7 @@ import (
 	"time"
 
 	"github.com/atomicobject/rhizome/tools/cloudproto/internal/confidential"
+	"github.com/atomicobject/rhizome/tools/cloudproto/internal/confidential/recipienttest"
 	"github.com/atomicobject/rhizome/tools/cloudproto/internal/snapshot"
 	"github.com/atomicobject/rhizome/tools/cloudproto/internal/testcli"
 )
@@ -31,26 +28,6 @@ import (
 type probeRecord struct {
 	query string
 	body  []byte
-}
-
-func findRepoRoot(t *testing.T) string {
-	t.Helper()
-	dir, err := os.Getwd()
-	if err != nil {
-		t.Fatalf("getwd: %v", err)
-	}
-	for {
-		if _, err := os.Stat(filepath.Join(dir, "go.mod")); err == nil {
-			if _, err := os.Stat(filepath.Join(dir, "tools/cloudproto/cmd/cloudguest")); err == nil {
-				return dir
-			}
-		}
-		parent := filepath.Dir(dir)
-		if parent == dir {
-			t.Fatal("unable to locate repository root")
-		}
-		dir = parent
-	}
 }
 
 var (
@@ -89,7 +66,11 @@ func buildTestCLI(t *testing.T) string {
 func buildTestRelay(t *testing.T) string {
 	t.Helper()
 	sharedRelayOne.Do(func() {
-		root := findRepoRoot(t)
+		root, err := testcli.FindRepoRoot()
+		if err != nil {
+			sharedRelayErr = err
+			return
+		}
 		outDir, err := os.MkdirTemp("", "rzm-readerclient-relay-*")
 		if err != nil {
 			sharedRelayErr = err
@@ -125,88 +106,14 @@ func buildTestSnapshot(t *testing.T, cli, vault, rev string, count int) ([32]byt
 	return [32]byte(key), ct, probes
 }
 
-type inProcessTestRecipient struct {
-	mu         sync.Mutex
-	key        *rsa.PrivateKey
-	pubDER     []byte
-	prepared   bool
-	bound      bool
-	boundRun   string
-	boundVault string
-}
-
-func newInProcessTestRecipient(t *testing.T) *inProcessTestRecipient {
+func newInProcessTestRecipient(t *testing.T) *recipienttest.Recipient {
 	t.Helper()
-	key, err := rsa.GenerateKey(rand.Reader, 2048)
+	rec, err := recipienttest.New(ExpectedTestPCR16)
 	if err != nil {
-		t.Fatalf("rsa keygen: %v", err)
+		t.Fatalf("new test recipient: %v", err)
 	}
-	pubDER, err := x509.MarshalPKIXPublicKey(&key.PublicKey)
-	if err != nil {
-		t.Fatalf("marshal spki: %v", err)
-	}
-	return &inProcessTestRecipient{key: key, pubDER: pubDER}
+	return rec
 }
-
-func (r *inProcessTestRecipient) Prepare(context.Context) ([]byte, error) {
-	r.mu.Lock()
-	defer r.mu.Unlock()
-	if r.prepared || r.bound {
-		return nil, errors.New("already prepared")
-	}
-	r.prepared = true
-	return append([]byte(nil), r.pubDER...), nil
-}
-
-func (r *inProcessTestRecipient) Bind(_ context.Context, run, vault string) error {
-	r.mu.Lock()
-	defer r.mu.Unlock()
-	if !r.prepared || r.bound {
-		return errors.New("not bindable")
-	}
-	r.bound = true
-	r.boundRun = run
-	r.boundVault = vault
-	return nil
-}
-
-func (r *inProcessTestRecipient) Attest(_ context.Context, nonce [32]byte) ([]byte, []byte, error) {
-	r.mu.Lock()
-	defer r.mu.Unlock()
-	if !r.bound {
-		return nil, nil, errors.New("not bound")
-	}
-	pcr16, err := ExpectedTestPCR16(r.boundRun, r.boundVault)
-	if err != nil {
-		return nil, nil, err
-	}
-	doc, err := json.Marshal(map[string]any{
-		"test_only":    true,
-		"pooled":       true,
-		"nonce":        base64.StdEncoding.EncodeToString(nonce[:]),
-		"public_key":   base64.StdEncoding.EncodeToString(r.pubDER),
-		"run":          r.boundRun,
-		"vault":        r.boundVault,
-		"pcr16":        pcr16,
-		"pcr16_locked": true,
-	})
-	if err != nil {
-		return nil, nil, err
-	}
-	return doc, append([]byte(nil), r.pubDER...), nil
-}
-
-func (r *inProcessTestRecipient) Unwrap(_ context.Context, envelope []byte) ([32]byte, error) {
-	plain, err := rsa.DecryptOAEP(sha256.New(), rand.Reader, r.key, envelope, []byte(testEnvelopeLabel))
-	if err != nil || len(plain) != 32 {
-		return [32]byte{}, errors.New("unwrap failed")
-	}
-	var out [32]byte
-	copy(out[:], plain)
-	return out, nil
-}
-
-func (r *inProcessTestRecipient) Close() error { return nil }
 
 type nopWriteCloser struct{ *bytes.Buffer }
 
@@ -489,17 +396,13 @@ func TestObjectWriterSecurityAndPoisoning(t *testing.T) {
 func TestBuildRelayCommandValidation(t *testing.T) {
 	t.Parallel()
 	cmd, err := BuildRelayCommand("/bin/relay", RelayOptions{
-		SocketPath:  "/tmp/g.sock",
-		ObjectsDir:  "/tmp/objs",
-		VsockPort:   5000,
-		IdleTimeout: "10s",
-		MaxLifetime: "1h",
-		MaxFrames:   500,
+		SocketPath: "/tmp/g.sock",
+		ObjectsDir: "/tmp/objs",
 	})
 	if err != nil {
 		t.Fatalf("valid local relay command: %v", err)
 	}
-	want := []string{"/bin/relay", "--pooled", "--socket", "/tmp/g.sock", "--vsock-port", "5000", "--objects", "/tmp/objs", "--idle-timeout", "10s", "--max-lifetime", "1h", "--max-frames", "500"}
+	want := []string{"/bin/relay", "--pooled", "--socket", "/tmp/g.sock", "--objects", "/tmp/objs"}
 	if len(cmd) != len(want) {
 		t.Fatalf("cmd len mismatch: got %v want %v", cmd, want)
 	}
@@ -509,14 +412,11 @@ func TestBuildRelayCommandValidation(t *testing.T) {
 		}
 	}
 
-	if _, err := BuildRelayCommand("/bin/relay", RelayOptions{SocketPath: "/tmp/g.sock", ObjectsDir: "/tmp/o", Bucket: "b", Region: "us-east-1"}); !errors.Is(err, ErrRelayValidation) {
-		t.Fatalf("mixed objects and S3: got %v, want ErrRelayValidation", err)
+	if _, err := BuildRelayCommand("/bin/relay", RelayOptions{ObjectsDir: "/tmp/o"}); !errors.Is(err, ErrRelayValidation) {
+		t.Fatalf("missing socket: got %v, want ErrRelayValidation", err)
 	}
-	if _, err := BuildRelayCommand("/bin/relay", RelayOptions{SocketPath: "/tmp/g.sock", Bucket: "b"}); !errors.Is(err, ErrRelayValidation) {
-		t.Fatalf("S3 missing region: got %v, want ErrRelayValidation", err)
-	}
-	if _, err := BuildRelayCommand("/bin/relay", RelayOptions{SocketPath: "/tmp/g.sock", Bucket: "b", Region: "us-east-1", ObjectPrefix: "../escape"}); !errors.Is(err, ErrRelayValidation) {
-		t.Fatalf("invalid object prefix: got %v, want ErrRelayValidation", err)
+	if _, err := BuildRelayCommand("/bin/relay", RelayOptions{SocketPath: "/tmp/g.sock", ObjectsDir: "/tmp/\x00"}); !errors.Is(err, ErrRelayValidation) {
+		t.Fatalf("NUL in objects dir: got %v, want ErrRelayValidation", err)
 	}
 }
 
@@ -582,13 +482,13 @@ func TestGoRelayPooledWithObjectWriterAndRealGuestEndToEnd(t *testing.T) {
 	}()
 
 	cmdArgs, err := BuildRelayCommand(relayBin, RelayOptions{
-		SocketPath:  sockPath,
-		ObjectsDir:  objDir,
-		IdleTimeout: "10s",
+		SocketPath: sockPath,
+		ObjectsDir: objDir,
 	})
 	if err != nil {
 		t.Fatalf("BuildRelayCommand: %v", err)
 	}
+	cmdArgs = append(cmdArgs, "--idle-timeout", "10s")
 	inR, inW, _ := os.Pipe()
 	outR, outW, _ := os.Pipe()
 	var stderrBuf bytes.Buffer

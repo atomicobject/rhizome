@@ -86,10 +86,7 @@ export const RETAINED_FRAMES = 3;
  */
 export const SUSPEND_GRACE_MS = 250;
 
-type GenerationSnapshot =
-  | string
-  | { generation?: string; validationGeneration?: string }
-  | undefined;
+type GenerationSnapshot = { generation?: string; validationGeneration?: string } | undefined;
 
 type Options = {
   fetchInvocation: (showing: ExperienceShowing) => Promise<Invocation>;
@@ -571,9 +568,7 @@ export class ExperienceFrames {
     const snapshot = await this.options.fetchGeneration().catch(() => undefined);
 
     if (snapshot === undefined) return;
-    const generation = isString(snapshot) ? snapshot : snapshot.generation;
-
-    const validationGeneration = isString(snapshot) ? undefined : snapshot.validationGeneration;
+    const { generation, validationGeneration } = snapshot;
 
     if (validationGeneration !== undefined) this.validationGeneration = validationGeneration;
 

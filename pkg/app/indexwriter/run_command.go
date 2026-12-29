@@ -8,7 +8,6 @@ import (
 func (s *queueState) handleCommand(q *Writer, raw any) bool {
 	switch cmd := raw.(type) {
 	case queuedPayload:
-		cmd.value = normalizePayload(cmd.value)
 		for _, kind := range s.kinds {
 			matched, err := kind.offer(q, s, cmd, time.Now())
 			if err != nil {

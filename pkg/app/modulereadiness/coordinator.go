@@ -66,15 +66,7 @@ func (c *Coordinator) Snapshot() []Snapshot {
 		}
 		result = append(result, snapshot)
 	}
-	slices.SortFunc(result, func(a, b Snapshot) int {
-		if a.Module < b.Module {
-			return -1
-		}
-		if a.Module > b.Module {
-			return 1
-		}
-		return 0
-	})
+	slices.SortFunc(result, func(a, b Snapshot) int { return strings.Compare(a.Module, b.Module) })
 	return result
 }
 func (c *Coordinator) Recover(module string, r Request) error {

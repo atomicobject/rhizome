@@ -246,9 +246,7 @@ func NewServer(ctx context.Context, cfg Config, assets fs.FS) (*Server, error) {
 	s.reads = s.newReadCache()
 	s.finder = finder.NewLive(s.loadFinderCatalog, finderRebuildDelay)
 	s.lastReady = status
-	if runtime != nil {
-		runtime.OnWatchHubSet(s.attachWatchHub)
-	}
+	runtime.OnWatchHubSet(s.attachWatchHub)
 	s.registerRoutes()
 	ready = true
 	return s, nil
@@ -328,7 +326,6 @@ func (s *Server) codeAnchorService() *codeanchor.Service {
 		intelStore,
 		nil,
 		codeanchor.WithBasePath(s.cfg.VaultPath),
-		codeanchor.WithoutWarmCache(),
 	)
 	return s.anchorSvc
 }

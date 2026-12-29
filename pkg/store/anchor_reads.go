@@ -2,11 +2,8 @@ package store
 
 import (
 	"context"
-	"database/sql"
-	"encoding/json"
 	"fmt"
 	codeanchor "github.com/atomicobject/rhizome/pkg/anchors"
-	"strings"
 )
 
 // Anchors returns all anchors.
@@ -26,17 +23,12 @@ func (s *Store) AnchorsByIDs(ctx context.Context, ids []int64) ([]codeanchor.Anc
 	if len(ids) == 0 {
 		return nil, nil
 	}
-	holders := make([]string, len(ids))
-	args := make([]any, len(ids))
-	for i, id := range ids {
-		holders[i] = "?"
-		args[i] = id
-	}
+	holders, args := placeholders(ids)
 	query := fmt.Sprintf(`
 		SELECT id, label, kind, lang, base_lang, base_pkg, base_name, base_member, ann_lang, ann_pkg, ann_name, ann_args_json, path_prefix
 		FROM anchors
 		WHERE id IN (%s)
-	`, strings.Join(holders, ","))
+	`, holders)
 	rows, err := s.db.QueryContext(ctx, query, args...)
 	if err != nil {
 		return nil, err
@@ -50,19 +42,14 @@ func (s *Store) AnchorsByNotePaths(ctx context.Context, paths []string) (map[str
 	if len(paths) == 0 {
 		return nil, nil
 	}
-	holders := make([]string, len(paths))
-	args := make([]any, len(paths))
-	for i, path := range paths {
-		holders[i] = "?"
-		args[i] = path
-	}
+	holders, args := placeholders(paths)
 	rows, err := s.db.QueryContext(ctx, fmt.Sprintf(`
 		SELECT n.path, a.id, a.label, a.kind, a.lang, a.base_lang, a.base_pkg, a.base_name, a.base_member, a.ann_lang, a.ann_pkg, a.ann_name, a.ann_args_json, a.path_prefix
 		FROM notes n
 		JOIN note_anchors na ON na.note_id = n.id
 		JOIN anchors a ON a.id = na.anchor_id
 		WHERE n.path IN (%s)
-	`, strings.Join(holders, ",")), args...)
+	`, holders), args...)
 	if err != nil {
 		return nil, err
 	}
@@ -72,32 +59,12 @@ func (s *Store) AnchorsByNotePaths(ctx context.Context, paths []string) (map[str
 	globIDs := make(map[int64]struct{})
 	for rows.Next() {
 		var notePath string
-		var a codeanchor.Anchor
-		var kind, lang, baseLang, basePkg, baseName, annLang, annPkg, annName, annArgs string
-		var baseMember int
-		var pathPrefix sql.NullString
-		if err := rows.Scan(&notePath, &a.ID, &a.Label, &kind, &lang, &baseLang, &basePkg, &baseName, &baseMember, &annLang, &annPkg, &annName, &annArgs, &pathPrefix); err != nil {
+		a, err := scanAnchor(rows, &notePath)
+		if err != nil {
 			return nil, err
-		}
-		a.Kind = codeanchor.AnchorKind(kind)
-		a.Lang = codeanchor.Lang(lang)
-		if pathPrefix.Valid {
-			a.PathPrefix = pathPrefix.String
 		}
 		if a.Kind == codeanchor.AnchorGlob {
 			globIDs[a.ID] = struct{}{}
-		}
-		if baseName != "" {
-			a.BaseSym = &codeanchor.SymbolRef{Lang: codeanchor.Lang(baseLang), Pkg: basePkg, Name: baseName, Member: baseMember != 0}
-		}
-		if annName != "" {
-			selector := codeanchor.AnnotationSelector{
-				Symbol: codeanchor.SymbolRef{Lang: codeanchor.Lang(annLang), Pkg: annPkg, Name: annName},
-			}
-			if annArgs != "" {
-				_ = json.Unmarshal([]byte(annArgs), &selector.ArgFilters)
-			}
-			a.Ann = &selector
 		}
 		out[notePath] = append(out[notePath], a)
 	}

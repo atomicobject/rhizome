@@ -147,7 +147,12 @@ func (s *Syncer) PlanPaths(ctx context.Context, paths []string) (SyncPlan, error
 // cross-file call-edge state. That later slice stays deferred so fallback and
 // rebuild correctness still win over maximum eagerness.
 func (s *Syncer) PreparePathsEarly(ctx context.Context, paths []string) (PreparedCodePaths, error) {
-	return s.preparePathsEarly(ctx, paths, nil)
+	prepared, err := s.loadPreparedPaths(ctx, paths, nil)
+	if err != nil || len(prepared.paths) == 0 {
+		return prepared, err
+	}
+	s.prepareEarlyTasks(ctx, &prepared)
+	return prepared, nil
 }
 
 // PlanPublishedPaths uses source bytes sealed by the coordinator against the
@@ -177,15 +182,6 @@ func (s *Syncer) planPaths(ctx context.Context, paths []string, publishedLoader 
 		return SyncPlan{skipEmbed: true}, nil
 	}
 	return s.planTasksForEmbedding(ctx, tasks, forceReembed)
-}
-
-func (s *Syncer) preparePathsEarly(ctx context.Context, paths []string, publishedLoader FileLoader) (PreparedCodePaths, error) {
-	prepared, err := s.loadPreparedPaths(ctx, paths, publishedLoader)
-	if err != nil || len(prepared.paths) == 0 {
-		return prepared, err
-	}
-	s.prepareEarlyTasks(ctx, &prepared)
-	return prepared, nil
 }
 
 func (s *Syncer) loadPreparedPaths(ctx context.Context, paths []string, publishedLoader FileLoader) (PreparedCodePaths, error) {

@@ -25,7 +25,7 @@ func ApplySourceOwnership(policy *sourceownership.Policy, workspace *NodeWorkspa
 		workspace.Fields[i].Capability.ReadOnlyReason = reason
 	}
 	if workspace.Version != "" {
-		workspace.Version = buildNodeVersion(workspace)
+		workspace.Version = NodeWorkspaceVersion(workspace)
 	}
 }
 

@@ -161,12 +161,6 @@ func (s *Searcher) searchWithIntelStore(ctx context.Context, req SearchRequest) 
 	if candidateLimit < 50 {
 		candidateLimit = 50
 	}
-	mergeScores := func(items []semdb.ScoredChunk) {
-		if len(items) == 0 {
-			return
-		}
-		scored = append(scored, items...)
-	}
 	searchFilteredResults := func(query embeddings.Embedding, filters semdb.EmbeddingSearchFilters, weight float64, ownerTypes ...string) ([]semdb.ScoredChunk, error) {
 		if len(query) == 0 {
 			return nil, nil
@@ -189,26 +183,22 @@ func (s *Searcher) searchWithIntelStore(ctx context.Context, req SearchRequest) 
 		if err != nil {
 			return err
 		}
-		mergeScores(found)
+		scored = append(scored, found...)
 		return nil
 	}
-	search := func(query embeddings.Embedding, ownerTypes ...string) error {
-		return searchFiltered(query, baseFilters, 1, ownerTypes...)
-	}
 
-	if allowsType(req.Filters, "code") {
-		if err := search(embs.Code, "anchor"); err != nil {
+	typeFilter := search.Filters{Types: req.Filters.Types}
+	if typeFilter.AllowsType("code") {
+		if err := searchFiltered(embs.Code, baseFilters, 1, "anchor"); err != nil {
 			return nil, err
 		}
 	}
-	if allowsType(req.Filters, "note") {
+	if typeFilter.AllowsType("note") {
 		visibleFilters := baseFilters
 		visibleFilters.ExcludeGranularity = append(visibleFilters.ExcludeGranularity, embeddings.GranularityOntologyNodeSupplemental)
-		docFilters := visibleFilters
-		// Supplemental chunks are generated only for ontology_node owners. Avoid
-		// forcing every doc-section KNN through an irrelevant eligible-set scan;
-		// all other authored granularity filters remain intact.
-		docFilters.ExcludeGranularity = removeFoldedValue(docFilters.ExcludeGranularity, embeddings.GranularityOntologyNodeSupplemental)
+		// Keep section KNN free of the node-only exclusion to avoid an eligible-set scan.
+		docFilters := baseFilters
+		docFilters.ExcludeGranularity = make([]string, 0, 1)
 		docVisible, err := searchFilteredResults(embs.Note, docFilters, 1, "doc_section")
 		if err != nil {
 			return nil, err
@@ -218,7 +208,7 @@ func (s *Searcher) searchWithIntelStore(ctx context.Context, req SearchRequest) 
 			return nil, err
 		}
 		visible := mergeVisibleNoteCandidates(docVisible, nodeVisible, candidateLimit)
-		mergeScores(visible)
+		scored = append(scored, visible...)
 		if allowsSupplementalGranularity(req.Filters.Granularity) {
 			supplementalFilters := baseFilters
 			supplementalFilters.Granularity = []string{embeddings.GranularityOntologyNodeSupplemental}
@@ -266,17 +256,6 @@ func mergeVisibleNoteCandidates(docSections, ontologyNodes []semdb.ScoredChunk, 
 	return out
 }
 
-func removeFoldedValue(values []string, removed string) []string {
-	out := make([]string, 0, len(values))
-	for _, value := range values {
-		if strings.EqualFold(strings.TrimSpace(value), removed) {
-			continue
-		}
-		out = append(out, value)
-	}
-	return out
-}
-
 const supplementalSemanticWeight = 0.78
 
 func allowsSupplementalGranularity(filters []string) bool {
@@ -285,26 +264,6 @@ func allowsSupplementalGranularity(filters []string) bool {
 	}
 	for _, value := range filters {
 		if strings.EqualFold(strings.TrimSpace(value), embeddings.GranularityOntologyNodeSupplemental) {
-			return true
-		}
-	}
-	return false
-}
-
-func allowsType(filters SearchFilters, t string) bool {
-	if len(filters.Types) == 0 {
-		return true
-	}
-	t = strings.ToLower(strings.TrimSpace(t))
-	for _, allowed := range filters.Types {
-		allowed = strings.ToLower(strings.TrimSpace(allowed))
-		switch allowed {
-		case "notes", "doc_section", "note_chunk":
-			allowed = "note"
-		case "anchor", "code_chunk":
-			allowed = "code"
-		}
-		if allowed == t {
 			return true
 		}
 	}

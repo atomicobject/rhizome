@@ -10,7 +10,7 @@ import (
 
 // NewHubSubscriber constructs a watcher that consumes WatchHub events instead of fsnotify.
 func NewHubSubscriber(service *Service, noteRoots, codeRoots []string, sourceFactory NoteSourceFactory, opts ...WatcherOption) (*Watcher, error) {
-	return newWatcher(service, noteRoots, codeRoots, sourceFactory, opts...)
+	return NewWatcherWithOptions(service, noteRoots, codeRoots, sourceFactory, opts...)
 }
 
 // HandleWatchEvents feeds WatchHub events into the watcher loop.

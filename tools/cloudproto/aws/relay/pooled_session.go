@@ -64,28 +64,26 @@ func runPooledRelay(
 	}()
 
 	// Idle watchdog across both directions without busy polling.
-	if cfg.idleTimeout > 0 {
-		go func() {
-			for {
-				last := time.Unix(0, lastActivity.Load())
-				wait := cfg.idleTimeout - time.Since(last)
-				if wait <= 0 {
-					cancelRun(errIdleExpired)
-					return
-				}
-				timer := time.NewTimer(wait)
-				select {
-				case <-runCtx.Done():
-					timer.Stop()
-					return
-				case <-watchStop:
-					timer.Stop()
-					return
-				case <-timer.C:
-				}
+	go func() {
+		for {
+			last := time.Unix(0, lastActivity.Load())
+			wait := cfg.idleTimeout - time.Since(last)
+			if wait <= 0 {
+				cancelRun(errIdleExpired)
+				return
 			}
-		}()
-	}
+			timer := time.NewTimer(wait)
+			select {
+			case <-runCtx.Done():
+				timer.Stop()
+				return
+			case <-watchStop:
+				timer.Stop()
+				return
+			case <-timer.C:
+			}
+		}
+	}()
 
 	var (
 		upFrames   atomic.Uint64
@@ -96,8 +94,16 @@ func runPooledRelay(
 		downErrCh  = make(chan error, 1)
 	)
 
+	runPump := func(result chan<- error, pump func() error) {
+		err := pump()
+		if err != nil {
+			cancelRun(err)
+		}
+		result <- err
+	}
+
 	// Upstream (stdin) -> Guest pump.
-	go func() {
+	go runPump(upErrCh, func() error {
 		inReader := bufio.NewReaderSize(stdin, streamBufBytes)
 		guestWriter := bufio.NewWriterSize(conn, streamBufBytes)
 		buf := make([]byte, streamBufBytes)
@@ -107,104 +113,68 @@ func runPooledRelay(
 			if err != nil {
 				if errors.Is(err, errCleanEOF) {
 					closeWriteConn(conn)
-					upErrCh <- nil
-					return
+					return nil
 				}
 				if downClean.Load() || runCtx.Err() != nil {
-					upErrCh <- nil
-					return
+					return nil
 				}
-				cancelRun(err)
-				upErrCh <- err
-				return
+				return err
 			}
 
 			nFrames := upFrames.Add(1)
 			if nFrames > cfg.maxFrames {
-				err := errors.New("upstream frame limit exceeded")
-				cancelRun(err)
-				upErrCh <- err
-				return
+				return errors.New("upstream frame limit exceeded")
 			}
 			touch()
 
 			if hdr == objectRefHeader {
 				if store == nil {
-					err := errors.New("object reference received without configured object store")
-					cancelRun(err)
-					upErrCh <- err
-					return
+					return errors.New("object reference received without configured object store")
 				}
 				size, digest, err := readObjectRefBody(inReader)
 				if err != nil {
-					cancelRun(err)
-					upErrCh <- err
-					return
-				}
-				if size > cfg.maxInFrameBytes {
-					err := errors.New("object reference size exceeds configured frame limit")
-					cancelRun(err)
-					upErrCh <- err
-					return
+					return err
 				}
 				objStream, err := store.Open(runCtx, digest, size)
 				if err != nil {
-					cancelRun(err)
-					upErrCh <- err
-					return
+					return err
 				}
 				streamErr := streamVerifiedRawFrame(guestWriter, objStream.body, digest, size, buf, touch)
 				_ = objStream.body.Close()
 				if streamErr != nil {
-					cancelRun(streamErr)
-					upErrCh <- streamErr
-					return
+					return streamErr
 				}
 				if err := guestWriter.Flush(); err != nil {
 					if downClean.Load() || runCtx.Err() != nil {
-						upErrCh <- nil
-						return
+						return nil
 					}
-					err = errors.New("flush resolved object frame to guest failed")
-					cancelRun(err)
-					upErrCh <- err
-					return
+					return errors.New("flush resolved object frame to guest failed")
 				}
 				objCount.Add(1)
 				continue
 			}
 
-			if hdr == 0 || hdr > cfg.maxInFrameBytes {
-				err := errors.New("upstream frame length out of bounds")
-				cancelRun(err)
-				upErrCh <- err
-				return
+			if hdr == 0 || hdr > maxPooledSnapshotBytes {
+				return errors.New("upstream frame length out of bounds")
 			}
 
 			if err := streamBoundedFrame(guestWriter, inReader, hdr, buf, touch); err != nil {
 				if downClean.Load() || runCtx.Err() != nil {
-					upErrCh <- nil
-					return
+					return nil
 				}
-				cancelRun(err)
-				upErrCh <- err
-				return
+				return err
 			}
 			if err := guestWriter.Flush(); err != nil {
 				if downClean.Load() || runCtx.Err() != nil {
-					upErrCh <- nil
-					return
+					return nil
 				}
-				err = errors.New("flush upstream frame to guest failed")
-				cancelRun(err)
-				upErrCh <- err
-				return
+				return errors.New("flush upstream frame to guest failed")
 			}
 		}
-	}()
+	})
 
 	// Guest -> Upstream (stdout) pump.
-	go func() {
+	go runPump(downErrCh, func() error {
 		guestReader := bufio.NewReaderSize(conn, streamBufBytes)
 		outWriter := bufio.NewWriterSize(stdout, streamBufBytes)
 		buf := make([]byte, streamBufBytes)
@@ -215,47 +185,31 @@ func runPooledRelay(
 				if errors.Is(err, errCleanEOF) {
 					downClean.Store(true)
 					cancelRun(nil)
-					downErrCh <- nil
-					return
+					return nil
 				}
 				if runCtx.Err() != nil {
-					downErrCh <- nil
-					return
+					return nil
 				}
-				err = fmt.Errorf("guest stream read failed: %w", err)
-				cancelRun(err)
-				downErrCh <- err
-				return
+				return fmt.Errorf("guest stream read failed: %w", err)
 			}
 
 			nFrames := downFrames.Add(1)
 			if nFrames > cfg.maxFrames {
-				err := errors.New("guest frame limit exceeded")
-				cancelRun(err)
-				downErrCh <- err
-				return
+				return errors.New("guest frame limit exceeded")
 			}
-			if hdr == 0 || hdr > cfg.maxOutFrameBytes {
-				err := errors.New("guest frame length out of bounds")
-				cancelRun(err)
-				downErrCh <- err
-				return
+			if hdr == 0 || hdr > maxPooledControlBytes {
+				return errors.New("guest frame length out of bounds")
 			}
 			touch()
 
 			if err := streamBoundedFrame(outWriter, guestReader, hdr, buf, touch); err != nil {
-				cancelRun(err)
-				downErrCh <- err
-				return
+				return err
 			}
 			if err := outWriter.Flush(); err != nil {
-				err = errors.New("flush guest frame to stdout failed")
-				cancelRun(err)
-				downErrCh <- err
-				return
+				return errors.New("flush guest frame to stdout failed")
 			}
 		}
-	}()
+	})
 
 	// Guest stream exit terminates the pooled session (no reconnect).
 	downErr := <-downErrCh

@@ -245,7 +245,6 @@ func TestSearch_Deadline_ReturnsPartialResults(t *testing.T) {
 	var vector *TimingEvent
 	for _, ev := range timings.Snapshot() {
 		if ev.Kind == "retriever" && ev.Name == "vector" {
-			ev := ev
 			vector = &ev
 		}
 	}

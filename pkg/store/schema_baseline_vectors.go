@@ -21,12 +21,7 @@ func intelBaselineStep17(ctx context.Context, db execer) error { // v17 -> v18
 				FOREIGN KEY(chunk_id) REFERENCES intel_chunks(chunk_id) ON DELETE CASCADE
 			) WITHOUT ROWID, STRICT;`,
 	}
-	for _, stmt := range stmts {
-		if _, err := db.ExecContext(ctx, stmt); err != nil {
-			return err
-		}
-	}
-	return nil
+	return execStatements(ctx, db, stmts)
 }
 
 func intelBaselineStep18(ctx context.Context, db execer) error { // v18 -> v19
@@ -150,12 +145,7 @@ func intelBaselineStep20(ctx context.Context, db execer) error { // v20 -> v21
 			) WITHOUT ROWID, STRICT;`,
 		`CREATE INDEX IF NOT EXISTS idx_intent_embeddings_intent ON intent_embeddings(intent);`,
 	}
-	for _, stmt := range stmts {
-		if _, err := db.ExecContext(ctx, stmt); err != nil {
-			return err
-		}
-	}
-	return nil
+	return execStatements(ctx, db, stmts)
 }
 
 func intelBaselineStep25(ctx context.Context, db execer) error { // v25 -> v26
@@ -190,10 +180,8 @@ func intelBaselineStep36(ctx context.Context, db execer) error { // v36 -> v37
 		`CREATE INDEX IF NOT EXISTS idx_intel_symbol_ref_targets_name ON intel_symbol_ref_targets(dst_lang, dst_name);`,
 		`CREATE INDEX IF NOT EXISTS idx_intel_symbol_ref_targets_fqn ON intel_symbol_ref_targets(dst_lang, dst_fqn);`,
 	}
-	for _, stmt := range stmts {
-		if _, err := tx.ExecContext(ctx, stmt); err != nil {
-			return err
-		}
+	if err := execStatements(ctx, tx, stmts); err != nil {
+		return err
 	}
 
 	hasRefsTable, err := tableExistsQuery(ctx, tx, "intel_symbol_refs")
@@ -279,7 +267,7 @@ func intelBaselineStep36(ctx context.Context, db execer) error { // v36 -> v37
 func intelBaselineStep37(ctx context.Context, db execer) error { // v37 -> v38
 	tx, ok := db.(*sql.Tx)
 	if ok {
-		if err := dropVecTablesByPrefixTx(ctx, tx, intelVecTablePrefix); err != nil {
+		if err := dropSchemaObjectsByPrefix(ctx, tx, "table", intelVecTablePrefix); err != nil {
 			return err
 		}
 	}
@@ -385,10 +373,5 @@ func intelBaselineStep37(ctx context.Context, db execer) error { // v37 -> v38
 		`UPDATE files SET hash = NULL;`,
 		`UPDATE notes SET mtime = 0, content_hash = '', indexer_version = '';`,
 	}
-	for _, stmt := range stmts {
-		if _, err := db.ExecContext(ctx, stmt); err != nil {
-			return err
-		}
-	}
-	return nil
+	return execStatements(ctx, db, stmts)
 }

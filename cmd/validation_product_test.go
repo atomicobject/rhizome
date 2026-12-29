@@ -74,10 +74,6 @@ func TestAgentValidateProductCarriesExactAgentApplyCommand(t *testing.T) {
 func TestAgentValidateProductCarriesInheritedVaultIntoRequestAndApplyCommand(t *testing.T) {
 	commandOptions := newRuntimeOptionsForTest(t)
 
-	originalVault := commandOptions.vaultName
-	commandOptions.vaultName = ""
-	t.Cleanup(func() { commandOptions.vaultName = originalVault })
-
 	spy := &validationProductRunnerSpy{result: cleanValidationProductResult("broken-links")}
 	root := &cobra.Command{Use: "rzm", SilenceUsage: true, SilenceErrors: true}
 	agent := &cobra.Command{Use: "agent", SilenceUsage: true, SilenceErrors: true}
@@ -347,7 +343,6 @@ func TestAgentValidateProductMirrorsMenuAsJSONWithoutPromptState(t *testing.T) {
 	require.True(t, spy.requests[0].AllowHistorical)
 	require.True(t, spy.requests[0].NonInteractive)
 	require.Nil(t, spy.requests[0].Confirm)
-	require.NotContains(t, stdout, "Continue?")
 	var payload actions.ValidationResult
 	require.NoError(t, json.Unmarshal([]byte(stdout), &payload))
 	require.Equal(t, "audit", payload.Selector)

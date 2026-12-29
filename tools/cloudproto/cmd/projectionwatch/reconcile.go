@@ -49,7 +49,7 @@ func (w *projectionWatcher) syncOnce(ctx context.Context) error {
 		}
 		return nil
 	}
-	w.prepareSync(changed, needsFullSync)
+	w.restoreWatchBatch(changed, needsFullSync, false)
 	handle := w.submitBatch()
 	if handle == nil {
 		if w.ctx.Err() != nil {
@@ -228,7 +228,7 @@ func (w *projectionWatcher) reconcileOwnershipBatch(
 		if w.shouldDropVaultRelPath(cfg, clean.String()) {
 			continue
 		}
-		if watchhub.HasHiddenSegment(clean.String()) && !hiddenPathExplicitlyIncluded(cfg.noteIncludes, clean.String(), false) {
+		if watchhub.HasHiddenSegment(clean.String()) && !watchhub.HiddenPathExplicitlyIncluded(cfg.noteIncludes, clean.String(), false) {
 			continue
 		}
 		affected[clean.String()] = struct{}{}

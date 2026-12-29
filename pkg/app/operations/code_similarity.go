@@ -1,6 +1,7 @@
 package operations
 
 import (
+	"cmp"
 	"context"
 	"fmt"
 	"sort"
@@ -77,10 +78,9 @@ type codeSimilarityGroup struct {
 }
 
 type codeSimilarityCandidate struct {
-	row          CodeSimilarityRow
-	sourceID     string
-	matchID      string
-	matchChunkID string
+	row      CodeSimilarityRow
+	sourceID string
+	matchID  string
 }
 
 // CodeSimilarity reports semantically similar function-like anchors and structurally overlapping type-like anchors.
@@ -234,7 +234,7 @@ func runSimilarityGroup(ctx context.Context, intel CodeSimilarityIntel, anchors 
 			seen[key] = struct{}{}
 			rowSource, rowMatch := canonicalSimilarityPair(source, match, sourceSet)
 			row := buildCodeSimilarityRow(rowSource, rowMatch, sc.Score, refs[rowSource.FQN], refs[rowMatch.FQN], ancestors[rowSource.FQN], ancestors[rowMatch.FQN], group.weightStruct)
-			candidates = append(candidates, codeSimilarityCandidate{row: row, sourceID: rowSource.AnchorID, matchID: rowMatch.AnchorID, matchChunkID: sc.ChunkID})
+			candidates = append(candidates, codeSimilarityCandidate{row: row, sourceID: rowSource.AnchorID, matchID: rowMatch.AnchorID})
 		}
 	}
 
@@ -278,29 +278,10 @@ func canonicalSimilarityPair(a, b codeanchor.IntelAnchor, sourceSet map[string]s
 }
 
 func compareSimilarityAnchor(a, b codeanchor.IntelAnchor) int {
-	if a.Path != b.Path {
-		if a.Path < b.Path {
-			return -1
-		}
-		return 1
-	}
-	if a.StartByte != b.StartByte {
-		if a.StartByte < b.StartByte {
-			return -1
-		}
-		return 1
-	}
-	if a.StartLine != b.StartLine {
-		if a.StartLine < b.StartLine {
-			return -1
-		}
-		return 1
-	}
-	if a.AnchorID < b.AnchorID {
-		return -1
-	}
-	if a.AnchorID > b.AnchorID {
-		return 1
-	}
-	return 0
+	return cmp.Or(
+		cmp.Compare(a.Path, b.Path),
+		cmp.Compare(a.StartByte, b.StartByte),
+		cmp.Compare(a.StartLine, b.StartLine),
+		cmp.Compare(a.AnchorID, b.AnchorID),
+	)
 }

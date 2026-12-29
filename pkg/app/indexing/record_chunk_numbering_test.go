@@ -2,8 +2,10 @@ package indexing
 
 import (
 	"context"
+	"maps"
 	"os"
 	"path/filepath"
+	"slices"
 	"testing"
 
 	"github.com/atomicobject/rhizome/internal/testkit"
@@ -105,7 +107,7 @@ func TestRecordChunksKeepComposedPositionalNumbering(t *testing.T) {
 	})
 	vault.index(t, nil, nil, true)
 	full := vault.state(t)
-	require.ElementsMatch(t, []string{"1", "2"}, mapValues(full.catalogTitles))
+	require.ElementsMatch(t, []string{"1", "2"}, slices.Collect(maps.Values(full.catalogTitles)))
 	require.Equal(t, full.catalogTitles, full.headings, "chunk headings use the catalog's composed numbering")
 
 	// Adding a row to a.yaml renumbers b.yaml's unchanged row in the catalog;
@@ -114,7 +116,7 @@ func TestRecordChunksKeepComposedPositionalNumbering(t *testing.T) {
 	before := len(vault.provider.Texts())
 	vault.index(t, []string{"entries/a.yaml"}, nil, false)
 	incremental := vault.state(t)
-	require.ElementsMatch(t, []string{"1", "2", "3"}, mapValues(incremental.catalogTitles))
+	require.ElementsMatch(t, []string{"1", "2", "3"}, slices.Collect(maps.Values(incremental.catalogTitles)))
 	require.Equal(t, incremental.catalogTitles, incremental.headings)
 
 	fresh := newRecordChunkVault(t, map[string]string{
@@ -136,18 +138,10 @@ func TestRecordChunksKeepComposedPositionalNumbering(t *testing.T) {
 	require.NoError(t, os.Remove(filepath.Join(vault.root, "entries", "a.yaml")))
 	vault.index(t, nil, []string{"entries/a.yaml"}, false)
 	deleted := vault.state(t)
-	require.Equal(t, []string{"1"}, mapValues(deleted.catalogTitles))
+	require.Equal(t, []string{"1"}, slices.Collect(maps.Values(deleted.catalogTitles)))
 	require.Equal(t, deleted.catalogTitles, deleted.headings)
 
 	before = len(vault.provider.Texts())
 	vault.index(t, nil, nil, true)
 	require.Len(t, vault.provider.Texts(), before, "unchanged chunk text is never re-embedded")
-}
-
-func mapValues(values map[string]string) []string {
-	out := make([]string, 0, len(values))
-	for _, value := range values {
-		out = append(out, value)
-	}
-	return out
 }

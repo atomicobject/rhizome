@@ -158,12 +158,10 @@ test('in-flight: merge commits land, paths compare separately, and pull-request 
   const raceHead = git('rev-parse', 'HEAD').trim();
   git('checkout', '-q', 'main');
   git('branch', '-q', '-f', 'race', 'main');
-  writeFileSync(join(bin, 'gh'), `#!/bin/sh\necho '${JSON.stringify([
-    { number: 9, title: 'Race', url: 'u9', state: 'OPEN', headRefName: 'race', headRefOid: raceHead, isCrossRepository: false, isDraft: false, statusCheckRollup: [] },
-    { number: 10, title: 'Fork', url: 'u10', state: 'OPEN', headRefName: 'main', headRefOid: 'f'.repeat(40), isCrossRepository: true, headRepositoryOwner: { login: 'someone' }, isDraft: false, statusCheckRollup: [] },
-  ])}'\n`);
-  chmodSync(join(bin, 'gh'), 0o755);
-  t.after(() => rmSync(join(bin, 'gh'), { force: true }));
+  fakeGh(t, [
+    pr(9, 'race', raceHead),
+    { ...pr(10, 'main', 'f'.repeat(40)), isCrossRepository: true, headRepositoryOwner: { login: 'someone' } },
+  ]);
 
   const result = await inFlight(root);
   assert.deepEqual(result.refs.map(r => r.name).sort(), ['copy', 'race', 'someone:main']);

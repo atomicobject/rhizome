@@ -79,7 +79,6 @@ type Collector struct {
 	counters             map[Metric]statCounter
 	gauges               map[Metric]int64
 	gaugeStats           map[Metric]statCounter
-	gaugePeaks           map[Metric]int64
 	windowGaugePeaks     map[Metric]int64
 	windowLatencies      map[Metric]statLatency
 	windowSamples        map[Metric]statSample
@@ -94,35 +93,30 @@ type Collector struct {
 	spanAllowed          func(string) bool
 	collectDBWrites      bool
 
-	lastCounters      map[Metric]int64
-	lastLatencyCounts map[Metric]int64
-	lastGaugeStats    map[Metric]statCounter
-	lastLatencies     map[Metric]time.Duration
-	lastSampleCounts  map[Metric]int64
-	lastDBWrites      map[string]DBWriteMetric
+	lastCounters     map[Metric]int64
+	lastGaugeStats   map[Metric]statCounter
+	lastLatencies    map[Metric]time.Duration
+	lastSampleCounts map[Metric]int64
 }
 
 func newCollector() *Collector {
 	return &Collector{
-		startedAt:         time.Now(),
-		counters:          make(map[Metric]statCounter),
-		gauges:            make(map[Metric]int64),
-		gaugeStats:        make(map[Metric]statCounter),
-		gaugePeaks:        make(map[Metric]int64),
-		windowGaugePeaks:  make(map[Metric]int64),
-		latencies:         make(map[Metric]statLatency),
-		samples:           make(map[Metric]statSample),
-		intervals:         make(map[Metric][]timeWindow),
-		intervalCounts:    make(map[Metric]int64),
-		dbWrites:          make(map[string]DBWriteMetric),
-		spans:             make(map[string]spanMetric),
-		collectDBWrites:   true,
-		lastCounters:      make(map[Metric]int64),
-		lastLatencyCounts: make(map[Metric]int64),
-		lastGaugeStats:    make(map[Metric]statCounter),
-		lastLatencies:     make(map[Metric]time.Duration),
-		lastSampleCounts:  make(map[Metric]int64),
-		lastDBWrites:      make(map[string]DBWriteMetric),
+		startedAt:        time.Now(),
+		counters:         make(map[Metric]statCounter),
+		gauges:           make(map[Metric]int64),
+		gaugeStats:       make(map[Metric]statCounter),
+		windowGaugePeaks: make(map[Metric]int64),
+		latencies:        make(map[Metric]statLatency),
+		samples:          make(map[Metric]statSample),
+		intervals:        make(map[Metric][]timeWindow),
+		intervalCounts:   make(map[Metric]int64),
+		dbWrites:         make(map[string]DBWriteMetric),
+		spans:            make(map[string]spanMetric),
+		collectDBWrites:  true,
+		lastCounters:     make(map[Metric]int64),
+		lastGaugeStats:   make(map[Metric]statCounter),
+		lastLatencies:    make(map[Metric]time.Duration),
+		lastSampleCounts: make(map[Metric]int64),
 	}
 }
 
@@ -386,9 +380,6 @@ func (c *Collector) setGauge(m Metric, value int64) {
 		stats.Max = value
 	}
 	c.gaugeStats[m] = stats
-	if value > c.gaugePeaks[m] {
-		c.gaugePeaks[m] = value
-	}
 	if value > c.windowGaugePeaks[m] {
 		c.windowGaugePeaks[m] = value
 	}

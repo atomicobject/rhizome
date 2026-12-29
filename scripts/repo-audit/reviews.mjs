@@ -1,7 +1,6 @@
 import * as fs from "node:fs/promises";
-import { createHash } from "node:crypto";
+import { hash } from "./inventory.mjs";
 
-const hash = (value) => createHash("sha256").update(JSON.stringify(value)).digest("hex");
 const required = (record, field) => {
   if (typeof record[field] !== "string" || !record[field].trim())
     throw new Error(`Review requires ${field}`);

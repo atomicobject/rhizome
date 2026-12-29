@@ -46,8 +46,6 @@ export const kitQueryKeys = {
   displayGroups: () => [...queryKeys.all, "display-groups"] as const,
   schema: () => [...queryKeys.all, "ontology"] as const,
   typeDoc: (name: string) => [...kitQueryKeys.schema(), "type-doc", name] as const,
-  validation: () => queryKeys.validationAll(),
-  validationEnvelope: () => queryKeys.validation(),
 } as const;
 
 type EventClass = "data" | "schema" | "validation" | "everything";
@@ -73,7 +71,7 @@ const startsWith = (query: Query, prefix: readonly string[]) =>
 const isSchemaQuery = (query: Query) =>
   startsWith(query, kitQueryKeys.schema()) && !startsWith(query, queryKeys.ontology.summary());
 
-const isValidationQuery = (query: Query) => startsWith(query, kitQueryKeys.validation());
+const isValidationQuery = (query: Query) => startsWith(query, queryKeys.validationAll());
 
 const isDisplayGroupsQuery = (query: Query) => startsWith(query, kitQueryKeys.displayGroups());
 
@@ -157,25 +155,16 @@ function changedFolder(data: string | undefined) {
   return isJsonObject(payload) && isString(payload.folder) ? normalizeFolder(payload.folder) : null;
 }
 
-function eventGeneration({ data, generation }: FreshnessEvent) {
+function eventGeneration(message: FreshnessEvent, field: "generation" | "validationGeneration") {
+  const { data, [field]: generation } = message;
+
   if (generation !== undefined) return generation;
   const payload = parsePayload(data);
 
-  if (isString(payload?.generation)) return payload.generation;
+  if (isString(payload?.[field])) return payload[field];
 
-  return isJsonObject(payload?.data) && isString(payload.data.generation)
-    ? payload.data.generation
-    : undefined;
-}
-
-function eventValidationGeneration({ data, validationGeneration }: FreshnessEvent) {
-  if (validationGeneration !== undefined) return validationGeneration;
-  const payload = parsePayload(data);
-
-  if (isString(payload?.validationGeneration)) return payload.validationGeneration;
-
-  return isJsonObject(payload?.data) && isString(payload.data.validationGeneration)
-    ? payload.data.validationGeneration
+  return isJsonObject(payload?.data) && isString(payload.data[field])
+    ? payload.data[field]
     : undefined;
 }
 
@@ -232,7 +221,9 @@ export function connectFreshness(queryClient: QueryClient, options: FreshnessOpt
     if (event === STREAM_RECONNECTED_EVENT) options.onReconnect?.();
 
     const kind = eventClass(event);
-    const named = event === STREAM_RECONNECTED_EVENT ? undefined : eventGeneration(message);
+
+    const named =
+      event === STREAM_RECONNECTED_EVENT ? undefined : eventGeneration(message, "generation");
 
     if (kind === "validation") {
       if (
@@ -242,7 +233,7 @@ export function connectFreshness(queryClient: QueryClient, options: FreshnessOpt
       )
         generation.set(named);
 
-      const namedValidation = eventValidationGeneration(message);
+      const namedValidation = eventGeneration(message, "validationGeneration");
 
       if (namedValidation !== undefined && namedValidation !== generation.currentValidation()) {
         generation.setValidation(namedValidation);

@@ -146,7 +146,6 @@ def main() -> int:
     if help_result.returncode or "--environment " not in help_result.stdout:
         parser.error("this op version lacks Environment support; update 1Password CLI to 2.41.0 or newer")
     os.execvpe(executable, [executable, "run", "--environment", selected, "--", sys.executable, str(Path(__file__).resolve()), "--loaded", args.profile, *command], env)
-    return 0
 
 
 if __name__ == "__main__":

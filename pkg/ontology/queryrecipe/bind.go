@@ -62,9 +62,6 @@ func Placeholders(query string) []string {
 	seen := map[string]struct{}{}
 	out := make([]string, 0, len(matches))
 	for _, match := range matches {
-		if len(match) < 2 {
-			continue
-		}
 		name := strings.TrimSpace(match[1])
 		if _, ok := seen[name]; ok {
 			continue
@@ -178,8 +175,6 @@ func sampleValue(input Input) string {
 		return "1"
 	case "bool", "boolean":
 		return "false"
-	case "enum":
-		return "example"
 	default:
 		return "example"
 	}

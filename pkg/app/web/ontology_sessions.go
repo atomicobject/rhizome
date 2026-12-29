@@ -193,9 +193,7 @@ func (s *Server) ensureEditSessionWithWitness(defs *ontologyDefinitions, session
 
 func newOntologyEditSessionID() string {
 	buf := make([]byte, 8)
-	if _, err := rand.Read(buf); err != nil {
-		return fmt.Sprintf("sess-%d", time.Now().UnixNano())
-	}
+	_, _ = rand.Read(buf)
 	return "sess-" + hex.EncodeToString(buf)
 }
 
@@ -288,7 +286,7 @@ func (s *Server) buildOntologyEditSessionResponseLocked(ctx context.Context, ses
 	response.BaseDocuments = session.Editor.BaseDocuments()
 	response.SessionWitness = editSessionWitness(session.ID, session.Revision, session.Ops, response.BaseDocuments)
 	response.StalePaths = stalePathsFromPlan(plan)
-	response.Rebased = planHasRebased(plan)
+	response.Rebased = ontology.PlanHasRebased(plan)
 	response.Conflicts = attachOntologyConflictOperationIDs(conflicts, response.Ops)
 	if includePlan {
 		response.Plan = &plan
@@ -358,7 +356,7 @@ func ontologyEditSessionStatus(ops []OntologyEditOp, plan ontology.CommitPlan, c
 	switch {
 	case len(conflicts) > 0:
 		return OntologyEditSessionStatusConflicted
-	case planHasRebased(plan):
+	case ontology.PlanHasRebased(plan):
 		return OntologyEditSessionStatusRebased
 	case len(ops) == 0:
 		return OntologyEditSessionStatusClean

@@ -199,7 +199,6 @@ func (c sequentialIdentifierContract) Allocate(request IdentifierAllocationReque
 	}
 	if max < 0 {
 		max = 0
-		result.HighWatermark = nil
 	}
 	if count > math.MaxInt-max {
 		return IdentifierAllocationResult{}, fmt.Errorf("%w: SEQUENTIAL identifier range ends at %d", ErrIdentifierStrategyExhausted, math.MaxInt)
@@ -333,11 +332,9 @@ func (c dateTimeIdentifierContract) Allocate(request IdentifierAllocationRequest
 			reservedByFamily[family] = make(map[int]struct{})
 		}
 		ordinal := 1
-		if _, exists := reservedByFamily[family][ordinal]; exists {
-			for ordinal = 2; ; ordinal++ {
-				if _, exists := reservedByFamily[family][ordinal]; !exists {
-					break
-				}
+		for ; ; ordinal++ {
+			if _, exists := reservedByFamily[family][ordinal]; !exists {
+				break
 			}
 		}
 		reservedByFamily[family][ordinal] = struct{}{}
@@ -469,11 +466,7 @@ func (c dateTimeIdentifierContract) Replacement(current IdentifierValue, invento
 		if err != nil || candidateFamily != family {
 			continue
 		}
-		ordinal := parsed.Ordinal
-		if ordinal == 0 {
-			ordinal = 1
-		}
-		reservedOrdinals[ordinal] = struct{}{}
+		reservedOrdinals[parsed.Ordinal] = struct{}{}
 	}
 	for ordinal := 2; ; ordinal++ {
 		if _, exists := reservedOrdinals[ordinal]; !exists {

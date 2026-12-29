@@ -197,15 +197,11 @@ If --kind/--value are omitted, treats [query] as an anchor label (or substring) 
 						return err
 					}
 					needle := strings.ToLower(query)
-					seen := map[int64]bool{}
 					for _, a := range anchors {
 						if strings.Contains(strings.ToLower(a.Label), needle) ||
 							(a.BaseSym != nil && strings.ToLower(a.BaseSym.Name) == needle) ||
 							(a.Ann != nil && strings.ToLower(a.Ann.Symbol.Name) == needle) {
-							if !seen[a.ID] {
-								seen[a.ID] = true
-								ids = append(ids, a.ID)
-							}
+							ids = append(ids, a.ID)
 						}
 					}
 				}

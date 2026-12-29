@@ -17,11 +17,11 @@ import (
 )
 
 func (f *Fixture) checkRepoAccessLocked(repoIDStr, authKind string, principal any, requireContents bool) *apiResp {
-	if repoIDStr != strconv.FormatInt(f.binding.RepoID, 10) || f.repoDeleted {
+	if repoIDStr != strconv.FormatInt(f.binding.RepoID, 10) {
 		r := f.jsonRespLocked(http.StatusNotFound, map[string]any{"message": "Not Found"}, nil)
 		return &r
 	}
-	if f.installationDeleted || f.installationSuspended {
+	if f.installationSuspended {
 		r := f.jsonRespLocked(http.StatusForbidden, map[string]any{"message": "Installation unavailable"}, nil)
 		return &r
 	}
@@ -194,10 +194,7 @@ func (f *Fixture) compareCommitsLocked(baseSHA, headSHA string) (string, int, in
 		if bi < hi {
 			return "ahead", hi - bi, 0, baseSHA
 		}
-		if bi > hi {
-			return "behind", 0, bi - hi, headSHA
-		}
-		return "identical", 0, 0, baseSHA
+		return "behind", 0, bi - hi, headSHA
 	}
 	return "diverged", 1, 1, headSHA
 }
@@ -240,12 +237,12 @@ func (f *Fixture) serveGitHTTP(w http.ResponseWriter, r *http.Request) {
 		_, _ = w.Write(fault.body)
 		return
 	}
-	if f.originDir == "" || f.repoDeleted || f.repoDisabled || !f.installationRepos[f.binding.RepoID] || f.currentOwnerID != f.binding.OwnerID {
+	if f.originDir == "" || f.repoDisabled || !f.installationRepos[f.binding.RepoID] || f.currentOwnerID != f.binding.OwnerID {
 		f.mu.Unlock()
 		http.Error(w, "not found", http.StatusNotFound)
 		return
 	}
-	if f.installationDeleted || f.installationSuspended {
+	if f.installationSuspended {
 		f.mu.Unlock()
 		http.Error(w, "forbidden", http.StatusForbidden)
 		return

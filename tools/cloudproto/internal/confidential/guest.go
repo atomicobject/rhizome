@@ -3,6 +3,7 @@ package confidential
 import (
 	"bufio"
 	"bytes"
+	"cmp"
 	"context"
 	"crypto/ed25519"
 	"crypto/rand"
@@ -135,9 +136,7 @@ func (g *Guest) Close() error {
 }
 
 func (g *Guest) ServeStdio(ctx context.Context, in io.Reader, out io.Writer) error {
-	if ctx == nil {
-		ctx = context.Background()
-	}
+	ctx = cmp.Or(ctx, context.Background())
 	defer func() { _ = g.Close() }()
 
 	reader := bufio.NewReaderSize(in, 64<<10)
@@ -161,16 +160,14 @@ func (g *Guest) ServeStdio(ctx context.Context, in io.Reader, out io.Writer) err
 		if len(resp) > readerwire.MaxLineBytes {
 			return readerwire.ErrMessageTooLong
 		}
-		if err := writeAll(out, resp); err != nil {
+		if _, err := out.Write(resp); err != nil {
 			return err
 		}
 	}
 }
 
 func (g *Guest) HandleLine(ctx context.Context, raw []byte) ([]byte, error) {
-	if ctx == nil {
-		ctx = context.Background()
-	}
+	ctx = cmp.Or(ctx, context.Background())
 	trimmed := bytes.TrimSpace(raw)
 	if len(trimmed) == 0 || trimmed[0] != '{' {
 		return nil, readerwire.ErrMalformedFrame
@@ -305,10 +302,7 @@ func (g *Guest) handleChallenge(ctx context.Context, raw []byte) ([]byte, error)
 	}
 
 	var guestChallenge [32]byte
-	if _, err := rand.Read(guestChallenge[:]); err != nil {
-		keys.Zero()
-		return marshalError(readerwire.OpChallenge, readerwire.CodeInternal)
-	}
+	rand.Read(guestChallenge[:])
 	proof := readerwire.ComputeProof(keys.ProofKey, transHash, guestChallenge)
 
 	g.binding = binding

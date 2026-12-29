@@ -274,7 +274,6 @@ func TestSharedEmbeddingNodeReportsOnePhysicalMixedBatch(t *testing.T) {
 	start := make(chan struct{})
 	errs := make(chan error, 2)
 	for _, phase := range []string{"embed_code", "embed_ontology_nodes"} {
-		phase := phase
 		go func() {
 			<-start
 			_, err := node.Submit(ctx, phase, []string{phase + "-a", phase + "-b"})

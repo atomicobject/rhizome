@@ -268,9 +268,6 @@ func (c *RefreshCoordinator) ApplyRepairReview(ctx context.Context, id string, r
 	}
 	// Terminal retries are retrieval of a recorded outcome, not new mutation
 	// authority. Preserve their idempotent result after later refreshes.
-	if review.State == validate.RepairReviewApplied || review.State == validate.RepairReviewFailed {
-		return c.repairStore.Apply(ctx, id, request)
-	}
 	if review.State != validate.RepairReviewPending && review.State != validate.RepairReviewApplying {
 		return c.repairStore.Apply(ctx, id, request)
 	}

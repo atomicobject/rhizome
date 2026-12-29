@@ -120,11 +120,8 @@ func (r *ontologyViewPlanReader) PageNodes(
 }
 
 func viewBucketNorm(bucket *readmodel.ViewBucketFilter) string {
-	if bucket != nil && bucket.ValueNorm != "" {
+	if bucket.ValueNorm != "" {
 		return bucket.ValueNorm
-	}
-	if bucket == nil {
-		return ""
 	}
 	return strings.ToLower(strings.TrimSpace(bucket.Value))
 }

@@ -28,17 +28,8 @@ func ownershipAffectedSourcePathsTx(ctx context.Context, tx *sql.Tx, paths []str
 	for _, source := range dependents {
 		seen[source] = struct{}{}
 	}
-	for start := 0; start < len(paths); start += 400 {
-		end := start + 400
-		if end > len(paths) {
-			end = len(paths)
-		}
-		batch := paths[start:end]
-		holders := strings.TrimSuffix(strings.Repeat("?,", len(batch)), ",")
-		args := make([]any, len(batch))
-		for i, path := range batch {
-			args[i] = path
-		}
+	for batch := range slices.Chunk(paths, 400) {
+		holders, args := placeholders(batch)
 		for _, query := range []string{
 			`SELECT src_path FROM graph_doc_edges WHERE dst_path IN (%s)`,
 			`SELECT src_path FROM doc_links WHERE dst_kind = 'note' AND dst_path IN (%s)`,
@@ -95,13 +86,8 @@ func ownershipNoteAnchorIDsByPathsTx(ctx context.Context, tx *sql.Tx, paths []st
 }
 
 func deleteOrphanedOwnershipAnchorsTx(ctx context.Context, tx *sql.Tx, anchorIDs []int64) error {
-	for start := 0; start < len(anchorIDs); start += 400 {
-		end := start + 400
-		if end > len(anchorIDs) {
-			end = len(anchorIDs)
-		}
-		batch := anchorIDs[start:end]
-		holders := strings.TrimSuffix(strings.Repeat("?,", len(batch)), ",")
+	for batch := range slices.Chunk(anchorIDs, 400) {
+		holders := sqlPlaceholderList(len(batch))
 		args := make([]any, len(batch))
 		for i, anchorID := range batch {
 			args[i] = anchorID
@@ -136,7 +122,7 @@ func deleteOrphanedOwnershipAnchorsTx(ctx context.Context, tx *sql.Tx, anchorIDs
 		if len(orphanIDs) == 0 {
 			continue
 		}
-		orphanHolders := strings.TrimSuffix(strings.Repeat("?,", len(orphanIDs)), ",")
+		orphanHolders := sqlPlaceholderList(len(orphanIDs))
 		orphanArgs := make([]any, len(orphanIDs))
 		for i, anchorID := range orphanIDs {
 			orphanArgs[i] = anchorID
@@ -189,10 +175,7 @@ func (s *Store) AcknowledgeOwnershipReconciliation(ctx context.Context, generati
 		if current != generation {
 			return nil
 		}
-		if _, err := tx.ExecContext(ctx, `
-			INSERT INTO index_metadata(key, value) VALUES (?, ?)
-			ON CONFLICT(key) DO UPDATE SET value = excluded.value
-		`, ownershipReconciliationAcknowledgedMetadataKey, strconv.FormatInt(generation, 10)); err != nil {
+		if err := setMetadata(ctx, tx, ownershipReconciliationAcknowledgedMetadataKey, strconv.FormatInt(generation, 10)); err != nil {
 			return err
 		}
 		acknowledged = true
@@ -210,23 +193,16 @@ func advanceOwnershipReconciliationGenerationTx(ctx context.Context, tx *sql.Tx)
 		return 0, fmt.Errorf("ownership reconciliation generation overflow")
 	}
 	next := current + 1
-	if _, err := tx.ExecContext(ctx, `
-		INSERT INTO index_metadata(key, value) VALUES (?, ?)
-		ON CONFLICT(key) DO UPDATE SET value = excluded.value
-	`, ownershipReconciliationGenerationMetadataKey, strconv.FormatInt(next, 10)); err != nil {
+	if err := setMetadata(ctx, tx, ownershipReconciliationGenerationMetadataKey, strconv.FormatInt(next, 10)); err != nil {
 		return 0, err
 	}
 	return next, nil
 }
 
-type ownershipMetadataReader interface {
-	QueryRowContext(context.Context, string, ...any) *sql.Row
-}
-
 // ownershipReconciliationMetadataSnapshot reads both values in one SQLite
 // statement. A single statement has one read snapshot, so a committed
 // transition cannot appear between the generation and acknowledgement values.
-func ownershipReconciliationMetadataSnapshot(ctx context.Context, db ownershipMetadataReader) (int64, int64, error) {
+func ownershipReconciliationMetadataSnapshot(ctx context.Context, db queryRower) (int64, int64, error) {
 	var generationRaw, acknowledgedRaw sql.NullString
 	err := db.QueryRowContext(ctx, `
 		SELECT
@@ -247,7 +223,7 @@ func ownershipReconciliationMetadataSnapshot(ctx context.Context, db ownershipMe
 	return generation, acknowledged, nil
 }
 
-func ownershipReconciliationMetadataGeneration(ctx context.Context, reader ownershipMetadataReader, key string) (int64, error) {
+func ownershipReconciliationMetadataGeneration(ctx context.Context, reader queryRower, key string) (int64, error) {
 	var raw string
 	err := reader.QueryRowContext(ctx, `SELECT value FROM index_metadata WHERE key = ?`, key).Scan(&raw)
 	if err == sql.ErrNoRows {
@@ -268,20 +244,6 @@ func parseOwnershipReconciliationGeneration(raw sql.NullString) (int64, error) {
 		return 0, fmt.Errorf("invalid ownership reconciliation generation %q", raw.String)
 	}
 	return generation, nil
-}
-
-func sortedUniqueInt64(values []int64) []int64 {
-	if len(values) == 0 {
-		return nil
-	}
-	sort.Slice(values, func(i, j int) bool { return values[i] < values[j] })
-	out := values[:0]
-	for _, value := range values {
-		if len(out) == 0 || value != out[len(out)-1] {
-			out = append(out, value)
-		}
-	}
-	return out
 }
 
 func filterTransitionedSourcePaths(sources, transitionedPaths []string) []string {

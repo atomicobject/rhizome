@@ -3,7 +3,6 @@ import type {
   NodeWorkspaceGraph,
   StructuralNode,
   WorkspaceContentNode,
-  WorkspaceFieldNode,
   WorkspaceNode,
 } from "../../api/types";
 import { isContentNode } from "../../api/types";
@@ -46,37 +45,25 @@ export function extractChildIdentity(
   let status = "";
   let summary = "";
 
-  // Primary source: field nodes parented on this child (focused-node case).
-  const fieldNodes = (workspace.nodes || []).filter(
-    (node): node is WorkspaceFieldNode => node.kind === "field" && node.parentId === child.id,
-  );
+  function readField(key: string, value: string | undefined) {
+    if (!value) return;
+    const name = key.toLowerCase();
 
-  for (const fieldNode of fieldNodes) {
-    const name = (fieldNode.field.name || "").toLowerCase();
-    const value = (fieldNode.field.values || [])[0];
-
-    if (!value) continue;
-
-    if (name === identifierField) preferredID = preferredID || value;
-    else if (name === "id") genericID = genericID || value;
-    else if (name === "summary") summary = summary || value;
-    else if (name.endsWith("status")) status = status || value;
+    if (name === identifierField) preferredID ||= value;
+    else if (name === "id") genericID ||= value;
+    else if (name === "summary") summary ||= value;
+    else if (name.endsWith("status")) status ||= value;
   }
 
-  // Fallback: typed-section binding properties (descendants of a focused
-  // parent, where field nodes aren't emitted).
+  // Focused field nodes take precedence over binding properties.
+  for (const node of workspace.nodes || []) {
+    if (node.kind === "field" && node.parentId === child.id)
+      readField(node.field.name || "", node.field.values?.[0]);
+  }
+
   if (isContentNode(child)) {
-    const props = child.data.binding?.properties || {};
-
-    for (const [rawKey, value] of Object.entries(props)) {
-      if (!value) continue;
-      const name = rawKey.toLowerCase();
-
-      if (name === identifierField) preferredID = preferredID || value;
-      else if (name === "id") genericID = genericID || value;
-      else if (name === "summary") summary = summary || value;
-      else if (name.endsWith("status")) status = status || value;
-    }
+    for (const [name, value] of Object.entries(child.data.binding?.properties || {}))
+      readField(name, value);
   }
 
   return { ...base, id: preferredID || genericID, status, summary };

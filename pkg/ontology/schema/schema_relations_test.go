@@ -9,10 +9,7 @@ import (
 )
 
 func TestLoadSchema_RejectsInvalidNeighborFields(t *testing.T) {
-	root := t.TempDir()
-	dir := filepath.Join(root, ".rhizome", "ontology")
-	require.NoError(t, os.MkdirAll(dir, 0o755))
-	require.NoError(t, os.WriteFile(filepath.Join(dir, "bad.graphql"), []byte(`
+	_, err := loadSDL(t, `
 type Decision @node(paths: ["notes/decisions/*.md"]) {
   name: String!
 }
@@ -21,18 +18,12 @@ type Project @node(paths: ["notes/projects/*.md"]) {
   name: String!
   decision: Decision @neighbors(direction: BOTH, type: "Decision")
 }
-`), 0o644))
-
-	_, err := LoadSchema(root)
-	require.Error(t, err)
+`)
 	requireCompileError(t, err, "neighbor_list")
 }
 
 func TestLoadSchema_RejectsInverseThatIsNotLinkField(t *testing.T) {
-	root := t.TempDir()
-	dir := filepath.Join(root, ".rhizome", "ontology")
-	require.NoError(t, os.MkdirAll(dir, 0o755))
-	require.NoError(t, os.WriteFile(filepath.Join(dir, "bad.graphql"), []byte(`
+	_, err := loadSDL(t, `
 type Team @node(paths: ["teams/*.md"]) {
   name: String!
 }
@@ -40,10 +31,7 @@ type Team @node(paths: ["teams/*.md"]) {
 type Person @node(paths: ["people/*.md"]) {
   team: Team @link(inverse: "name")
 }
-`), 0o644))
-
-	_, err := LoadSchema(root)
-	require.Error(t, err)
+`)
 	requireCompileError(t, err, "inverse_field_kind")
 }
 
@@ -117,10 +105,7 @@ type ZEvidenceNote implements ZEvidence @node(paths: ["evidence/*.md"]) {
 }
 
 func TestLoadSchema_RejectsInverseWithWrongTargetType(t *testing.T) {
-	root := t.TempDir()
-	dir := filepath.Join(root, ".rhizome", "ontology")
-	require.NoError(t, os.MkdirAll(dir, 0o755))
-	require.NoError(t, os.WriteFile(filepath.Join(dir, "bad.graphql"), []byte(`
+	_, err := loadSDL(t, `
 type Project @node(paths: ["projects/*.md"]) {
   name: String
 }
@@ -132,8 +117,6 @@ type Team @node(paths: ["teams/*.md"]) {
 type Person @node(paths: ["people/*.md"]) {
   team: Team @link(inverse: "project")
 }
-`), 0o644))
-
-	_, err := LoadSchema(root)
+`)
 	requireCompileError(t, err, "inverse_field_target")
 }

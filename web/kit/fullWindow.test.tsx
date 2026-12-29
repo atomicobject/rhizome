@@ -2,6 +2,7 @@ import { act, fireEvent, render, screen } from "@testing-library/react";
 import { afterEach, expect, it, vi } from "vitest";
 
 import { FULL_WINDOW_MESSAGE, SET_FULL_WINDOW_MESSAGE } from "../src/lib/customViewMessages";
+import { framedKit, workspaceWindow } from "./framedKit.test-support";
 // Loaded once up front, so the first test's fresh import reuses the transform.
 import "./index";
 
@@ -13,23 +14,6 @@ afterEach(() => {
   vi.restoreAllMocks();
   document.body.replaceChildren();
 });
-
-/** The kit as a framed view, under a same-origin workspace window. */
-async function framedKit(workspace: Window) {
-  Object.defineProperty(window, "parent", { configurable: true, value: workspace });
-  vi.resetModules();
-
-  return import("./index");
-}
-
-function workspaceWindow() {
-  const host = document.createElement("iframe");
-  document.body.append(host);
-  const workspace = host.contentWindow!;
-  const sent = vi.spyOn(workspace, "postMessage").mockImplementation(() => undefined);
-
-  return { workspace, asked: () => sent.mock.calls.map(([message]) => message) };
-}
 
 function FullWindowButton({ kit }: { kit: Awaited<ReturnType<typeof framedKit>> }) {
   const { full, setFull, available } = kit.useFullWindow();

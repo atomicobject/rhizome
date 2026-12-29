@@ -92,12 +92,6 @@ func newLanguageSpec(language string, family commentFamily) languageSpec {
 func buildLanguageSpecsByName(byExt map[string]languageSpec) map[string]languageSpec {
 	out := make(map[string]languageSpec, len(byExt))
 	for _, spec := range byExt {
-		if spec.Language == "" {
-			continue
-		}
-		if _, ok := out[spec.Language]; ok {
-			continue
-		}
 		out[spec.Language] = spec
 	}
 	return out
@@ -134,9 +128,7 @@ func ExtractCommentBlocks(lang, source string) []TextBlock {
 	// Fallback to slash+block comments for unknown languages.
 	extract := extractSlashLineBlockComments
 	if spec, ok := languageSpecsByName[strings.ToLower(lang)]; ok {
-		if extractor := spec.extractor(); extractor != nil {
-			extract = extractor
-		}
+		extract = spec.extractor()
 	}
 	blocks := extract(source)
 	// Lines come from offsets here, so an extractor cannot lose count of the

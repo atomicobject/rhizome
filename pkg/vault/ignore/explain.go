@@ -125,16 +125,9 @@ func pathAncestors(relPath string) []string {
 	if dir == "." || dir == "/" || dir == "" {
 		return nil
 	}
-	parts := strings.Split(dir, "/")
-	out := make([]string, 0, len(parts))
-	current := ""
-	for _, part := range parts {
-		if current == "" {
-			current = part
-		} else {
-			current = current + "/" + part
-		}
-		out = append(out, current)
+	ancestors := dirAncestors(dir)
+	if strings.HasPrefix(dir, "/") {
+		return ancestors
 	}
-	return out
+	return ancestors[1:]
 }

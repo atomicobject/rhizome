@@ -128,9 +128,6 @@ func Open(vaultPath string, opts Options) (*semdb.Store, func(), error) {
 
 // isEmbeddingsCorruption checks if a corruption error mentions embeddings tables.
 func isEmbeddingsCorruption(err error) bool {
-	if err == nil {
-		return false
-	}
 	msg := strings.ToLower(err.Error())
 	return strings.Contains(msg, "emb_")
 }

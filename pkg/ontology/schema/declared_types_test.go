@@ -16,12 +16,12 @@ extend type Raw @node(declaredTypes:["raw-file"])`, "declared_types_extension"},
 		{"embedded type", `type Item implements Section @node(locator:EMBEDDED, declaredTypes:["item"]){extra:String}`, "declared_type_alias_role"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			_, err := recordSchema(t, tc.sdl)
+			_, err := loadSDL(t, tc.sdl)
 			requireCompileError(t, err, tc.code)
 		})
 	}
 
-	schema, err := recordSchema(t, `type B @node(paths:["b/*.md"], declaredTypes:["shared", "b"]){a:String}
+	schema, err := loadSDL(t, `type B @node(paths:["b/*.md"], declaredTypes:["shared", "b"]){a:String}
 type A @node(paths:["a/*.md"], declaredTypes:["shared"]){a:String}`)
 	require.NoError(t, err)
 	require.Equal(t, []string{"A", "B"}, schema.TypesDeclaredAs("Shared"))

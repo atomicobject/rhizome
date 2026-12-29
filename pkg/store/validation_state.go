@@ -6,7 +6,6 @@ import (
 	"database/sql"
 	"fmt"
 	"github.com/atomicobject/rhizome/pkg/indexingperf"
-	"strings"
 	"time"
 )
 
@@ -91,23 +90,7 @@ func (s *Store) ValidationStateRevision(ctx context.Context) (string, error) {
 }
 
 func (s *Store) GetValidationState(ctx context.Context) (ValidationState, error) {
-	row := s.db.QueryRowContext(ctx, `
-		SELECT status, result_json, error, generation, published_generation,
-			COALESCE(started_at, 0), COALESCE(finished_at, 0), duration_ms
-		FROM validation_state
-		WHERE id = 1
-	`)
-	var state ValidationState
-	if err := row.Scan(&state.Status, &state.ResultJSON, &state.Error, &state.Generation, &state.PublishedGeneration, &state.StartedAt, &state.FinishedAt, &state.DurationMs); err != nil {
-		if err == sql.ErrNoRows {
-			return ValidationState{Status: ValidationStatusNeverRan}, nil
-		}
-		return ValidationState{}, err
-	}
-	if strings.TrimSpace(state.Status) == "" {
-		state.Status = ValidationStatusNeverRan
-	}
-	return state, nil
+	return validationStateFromQuery(ctx, s.db)
 }
 
 func (s *Store) SetValidationRunning(ctx context.Context) (int64, error) {

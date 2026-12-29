@@ -41,7 +41,6 @@ func (commandOptions *noteInvocationOptions) makeRenameCmd() *cobra.Command {
 				VaultPath: vaultPath, VaultDef: definition, NoteMetadata: indexer, NoteReader: &obsidian.Note{},
 			}
 
-			// Load code ref config
 			if localCfg, err := repoconfig.LoadLocalConfig(vaultPath); err == nil {
 				if inc, exc := repoconfig.NormalizeCodeRefPatterns(*localCfg); len(inc) > 0 {
 					params.CodeRefConfig = coderefs.NewConfig(true, inc, exc)

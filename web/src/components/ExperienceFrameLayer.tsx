@@ -29,7 +29,7 @@ import type { ExperienceShowing } from "./experienceFrameRecords";
 import { ExperienceFrames } from "./experienceFrames";
 import { useViewHeaderSlots } from "./ConfiguredViewHeader";
 import { ViewHeaderChromePortals } from "../views/ViewHeaderChrome";
-import { NOTES_ROOT_PATH } from "./notesRoute";
+import { isNotesPath } from "./notesRoute";
 
 const LayerContext = createContext<ExperienceFrames | null>(null);
 
@@ -235,9 +235,6 @@ export function FrameLayer({
     </div>
   );
 }
-
-const isNotesPath = (pathname: string) =>
-  pathname === NOTES_ROOT_PATH || pathname.startsWith(`${NOTES_ROOT_PATH}/`);
 
 type PageProps = {
   layer: NonNullable<ReturnType<typeof useExperienceLayer>>;

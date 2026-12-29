@@ -1,5 +1,4 @@
 //go:build cgo && integration
-// +build cgo,integration
 
 package codeanchor_test
 
@@ -646,14 +645,6 @@ export function updateUser(user: User): void {
 	require.NoError(t, err)
 	require.NotEmpty(t, serviceSyms, "TypeScript indexer must produce UserService.ts symbols")
 
-	// Get all anchors before rebuilding edges to verify they exist.
-	allAnchors, err := store.IntelAnchors(ctx)
-	require.NoError(t, err)
-	t.Logf("Intel code anchors before RebuildAllCallEdges: %d anchors", len(allAnchors))
-	for _, a := range allAnchors {
-		t.Logf("  anchor: lang=%s kind=%s path=%s symbol=%s fqn=%s", a.Lang, a.Kind, a.Path, a.Symbol, a.FQN)
-	}
-
 	// Rebuild edges (includes type_ref edges now).
 	err = svc.RebuildAllCallEdges(ctx)
 	require.NoError(t, err)
@@ -661,10 +652,6 @@ export function updateUser(user: User): void {
 	// Query edges and verify type_ref edges exist.
 	edges, err := store.IntelEdges(ctx)
 	require.NoError(t, err)
-	t.Logf("Total edges after RebuildAllCallEdges: %d", len(edges))
-	for _, e := range edges {
-		t.Logf("  edge: kind=%s src=%s dst=%s", e.Kind, e.SrcID, e.DstID)
-	}
 
 	var typeRefEdges []codeanchor.IntelEdge
 	for _, e := range edges {

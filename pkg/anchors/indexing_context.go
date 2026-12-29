@@ -34,15 +34,11 @@ func WithForceReindex(ctx context.Context) context.Context {
 
 type forceReindexKey struct{}
 
-func isForceReindex(ctx context.Context) bool {
+// IsForceReindex reports whether ctx disables incremental hash short-circuiting.
+func IsForceReindex(ctx context.Context) bool {
 	if ctx == nil {
 		return false
 	}
 	v, _ := ctx.Value(forceReindexKey{}).(bool)
 	return v
-}
-
-// IsForceReindex reports whether ctx disables incremental hash short-circuiting.
-func IsForceReindex(ctx context.Context) bool {
-	return isForceReindex(ctx)
 }

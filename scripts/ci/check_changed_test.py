@@ -8,15 +8,9 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 
 import check_changed as cc  # noqa: E402
 import select_go_packages as sel  # noqa: E402
+from select_go_packages_test import pkg  # noqa: E402
 
 M = sel.MODULE
-
-
-def pkg(rel, deps=(), test_imports=()):
-    path = M if rel == "." else f"{M}/{rel}"
-    full = lambda items: frozenset(M if r == "." else f"{M}/{r}" for r in items)  # noqa: E731
-    return sel.Package(path=path, dir=rel, deps=full(deps) | {"fmt"}, test_imports=full(test_imports))
-
 
 FAKE = {p.path: p for p in [
     pkg(".", deps=["cmd", "pkg/store", "pkg/teamapi/wire"]),

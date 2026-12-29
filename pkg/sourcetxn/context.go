@@ -16,8 +16,6 @@ type writerContext struct {
 	role               WriterRole
 }
 
-func (c writerContext) canonicalCheck(check string) (string, bool) { return check, check != "" }
-
 type CompletionArtifact struct {
 	Path    string
 	Content []byte `json:"-"`

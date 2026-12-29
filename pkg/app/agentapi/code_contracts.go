@@ -180,8 +180,6 @@ func schemaForType(typ reflect.Type, visiting map[reflect.Type]bool) codeSchema 
 					for key, rawProperty := range embeddedProperties {
 						if property, ok := rawProperty.(codeSchema); ok {
 							properties[key] = property
-						} else if property, ok := rawProperty.(map[string]any); ok {
-							properties[key] = codeSchema(property)
 						}
 					}
 				}

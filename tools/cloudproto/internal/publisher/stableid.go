@@ -37,9 +37,6 @@ func (p *Publisher) assignStableIDs(
 	currBlobs map[string][]byte,
 	existingFiles map[string]struct{},
 ) (map[string]string, error) {
-	if ctx == nil {
-		ctx = context.Background()
-	}
 	if err := ctx.Err(); err != nil {
 		return nil, err
 	}

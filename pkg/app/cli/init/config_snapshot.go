@@ -26,14 +26,7 @@ func (r *initRun) checkConfigSnapshot() error {
 	if err != nil {
 		return err
 	}
-	expected := r.configSnapshot
-	if expected == "" && r.layout.HasExistingConfig {
-		expected, err = configSnapshot(r.layout.ExistingLocal)
-		if err != nil {
-			return err
-		}
-	}
-	if actual != expected {
+	if actual != r.configSnapshot {
 		return fmt.Errorf("repository settings changed while setup was being prepared; retry setup")
 	}
 	return nil

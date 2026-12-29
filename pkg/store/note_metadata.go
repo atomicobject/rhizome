@@ -5,8 +5,8 @@ import (
 	"database/sql"
 )
 
-func currentNoteMetadataStateTx(ctx context.Context, tx *sql.Tx) (NoteMetadataState, error) {
-	row := tx.QueryRowContext(ctx, `
+func currentNoteMetadataStateTx(ctx context.Context, q queryRower) (NoteMetadataState, error) {
+	row := q.QueryRowContext(ctx, `
 		SELECT notes_hash, COALESCE(raw_notes_hash, ''), loaded_at, ready
 		FROM note_metadata_state
 		ORDER BY loaded_at DESC
@@ -26,23 +26,7 @@ func currentNoteMetadataStateTx(ctx context.Context, tx *sql.Tx) (NoteMetadataSt
 }
 
 func (s *Store) GetNoteMetadataState(ctx context.Context) (NoteMetadataState, error) {
-	row := s.db.QueryRowContext(ctx, `
-		SELECT notes_hash, COALESCE(raw_notes_hash, ''), loaded_at, ready
-		FROM note_metadata_state
-		ORDER BY loaded_at DESC
-		LIMIT 1
-	`)
-	var state NoteMetadataState
-	var ready int
-	err := row.Scan(&state.NotesHash, &state.RawNotesHash, &state.LoadedAt, &ready)
-	if err == sql.ErrNoRows {
-		return NoteMetadataState{}, nil
-	}
-	if err != nil {
-		return NoteMetadataState{}, err
-	}
-	state.Ready = ready != 0
-	return state, nil
+	return currentNoteMetadataStateTx(ctx, s.db)
 }
 
 func (s *Store) CurrentNoteMetadataRows(ctx context.Context) ([]NoteMetadataRow, error) {
@@ -88,11 +72,7 @@ func (s *Store) PublishedNoteMetadataRows(ctx context.Context) ([]NoteMetadataRo
 	return out, true, rows.Err()
 }
 
-type noteMetadataRowScanner interface {
-	Scan(...any) error
-}
-
-func scanNoteMetadataRow(scanner noteMetadataRowScanner, row *NoteMetadataRow) error {
+func scanNoteMetadataRow(scanner *sql.Rows, row *NoteMetadataRow) error {
 	return scanner.Scan(
 		&row.NoteID, &row.Path, &row.Title, &row.ContentHash, &row.IndexerVersion,
 		&row.Mtime, &row.Size, &row.IndexedAt, &row.FormatID,

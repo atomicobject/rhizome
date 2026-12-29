@@ -42,11 +42,6 @@ func TestMain(m *testing.M) {
 	testcli.Main(m)
 }
 
-func resolveTestCLI(t *testing.T) string {
-	t.Helper()
-	return testcli.Resolve(t)
-}
-
 func buildRealProjection(t *testing.T, cliPath string, files map[string][]byte, ids map[string]string) (string, string) {
 	t.Helper()
 	work := t.TempDir()
@@ -117,7 +112,7 @@ func buildRealProjection(t *testing.T, cliPath string, files map[string][]byte, 
 
 func TestCloudsealWritesPrivateArtifactsFromLiveWALProjection(t *testing.T) {
 	t.Parallel()
-	cli := resolveTestCLI(t)
+	cli := testcli.Resolve(t)
 	ctx := context.Background()
 
 	idOne := "abcdef0123456789abcdef0123456789"
@@ -250,7 +245,7 @@ func TestCloudsealWritesPrivateArtifactsFromLiveWALProjection(t *testing.T) {
 
 func TestCloudsealSupportsVerifiedEmptyVault(t *testing.T) {
 	t.Parallel()
-	cli := resolveTestCLI(t)
+	cli := testcli.Resolve(t)
 	ctx := context.Background()
 
 	projRoot, manifestPath := buildRealProjection(t, cli, map[string][]byte{}, map[string]string{})
@@ -290,7 +285,7 @@ func TestCloudsealSupportsVerifiedEmptyVault(t *testing.T) {
 
 func TestCloudsealValidatesArgsAndCleansUpOnFailure(t *testing.T) {
 	t.Parallel()
-	cli := resolveTestCLI(t)
+	cli := testcli.Resolve(t)
 	parent := t.TempDir()
 	revSHA := "2222222222222222222222222222222222222222"
 

@@ -124,13 +124,8 @@ fn image_directory(executable: &Path) -> Option<&Path> {
     let hash_dir = executable.parent()?;
     let hash = hash_dir.file_name()?.to_str()?;
     let images = hash_dir.parent()?;
-    (executable.file_name()? == filename
-        && images.file_name()? == "images"
-        && hash.len() == 64
-        && hash
-            .bytes()
-            .all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(&b)))
-    .then_some(images)
+    (executable.file_name()? == filename && images.file_name()? == "images" && sha256_hex(hash))
+        .then_some(images)
 }
 
 pub fn integration_error() -> Option<String> {
@@ -150,16 +145,20 @@ pub fn disable() -> Result<(), String> {
 }
 
 pub fn expected_generation() -> Result<u64, String> {
-    let Some(prepared) = PREPARED.get() else {
+    checked_generation(PREPARED.get(), "changing its integration")
+}
+
+fn checked_generation(prepared: Option<&Prepared>, action: &str) -> Result<u64, String> {
+    let Some(prepared) = prepared else {
         return Ok(0);
     };
     let _lock = lock(&prepared.root)?;
     let current = read_registration(&prepared.root)?.ok_or("Desktop registration is missing.")?;
     let generation = prepared.generation.load(Ordering::Acquire);
     if current.generation != generation || current.app_path != prepared.app_path {
-        return Err(
-            "The installed app changed. Reopen Rhizome before changing its integration.".into(),
-        );
+        return Err(format!(
+            "The installed app changed. Reopen Rhizome before {action}."
+        ));
     }
     Ok(generation)
 }
@@ -214,17 +213,7 @@ fn change_prepared_registration(prepared: &Prepared, enabled: bool) -> Result<()
 
 /// Reject a delayed updater from an obsolete process before it replaces app files.
 pub fn prepare_update() -> Result<(), String> {
-    let Some(prepared) = PREPARED.get() else {
-        return Ok(());
-    };
-    let _lock = lock(&prepared.root)?;
-    let current = read_registration(&prepared.root)?.ok_or("Desktop registration is missing.")?;
-    if current.generation != prepared.generation.load(Ordering::Acquire)
-        || current.app_path != prepared.app_path
-    {
-        return Err("The installed app changed. Reopen Rhizome before updating it.".into());
-    }
-    Ok(())
+    checked_generation(PREPARED.get(), "updating it").map(|_| ())
 }
 
 impl Prepared {
@@ -395,11 +384,7 @@ fn read_registration(root: &Path) -> Result<Option<Registration>, String> {
         || root.file_name().and_then(|name| name.to_str()) != Some(record.identifier.as_str())
         || !record.app_path.is_absolute()
         || record.version.is_empty()
-        || record.image_hash.len() != 64
-        || !record
-            .image_hash
-            .bytes()
-            .all(|value| value.is_ascii_digit() || (b'a'..=b'f').contains(&value))
+        || !sha256_hex(&record.image_hash)
     {
         return Err("The desktop registration is invalid. Reinstall Rhizome.".into());
     }
@@ -439,6 +424,13 @@ fn lock(root: &Path) -> Result<File, String> {
         }
     }
     Ok(file)
+}
+
+fn sha256_hex(value: &str) -> bool {
+    value.len() == 64
+        && value
+            .bytes()
+            .all(|byte| byte.is_ascii_digit() || (b'a'..=b'f').contains(&byte))
 }
 
 fn file_hash(path: &Path) -> Result<String, String> {

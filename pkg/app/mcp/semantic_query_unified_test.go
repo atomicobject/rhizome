@@ -8,12 +8,11 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/atomicobject/rhizome/internal/testkit"
 	ontologytest "github.com/atomicobject/rhizome/internal/testkit/ontology"
 	codeanchor "github.com/atomicobject/rhizome/pkg/anchors"
 	"github.com/atomicobject/rhizome/pkg/app/answer"
 	"github.com/atomicobject/rhizome/pkg/app/unifiedsearch"
-	"github.com/atomicobject/rhizome/pkg/noteformat/builtin"
-	"github.com/atomicobject/rhizome/pkg/notemeta"
 	"github.com/atomicobject/rhizome/pkg/ontology"
 	"github.com/atomicobject/rhizome/pkg/search"
 	"github.com/atomicobject/rhizome/pkg/search/knowledge"
@@ -448,11 +447,7 @@ func TestNotePreviewFromContentUsesProjectableHTML(t *testing.T) {
 
 func previewTestConfig(t *testing.T) Config {
 	t.Helper()
-	runtime, err := builtin.NewRuntime()
-	require.NoError(t, err)
-	indexer, err := notemeta.NewIndexer(runtime)
-	require.NoError(t, err)
-	return Config{NoteMetadata: indexer}
+	return Config{NoteMetadata: testkit.NoteMetadataIndexer(t)}
 }
 
 func TestAdjustOptionRatio_PenalizesSimilarity(t *testing.T) {
@@ -645,15 +640,15 @@ func TestPreviewFromBodyRendersUsefulPreview(t *testing.T) {
 			want:    "func DoThing() {}",
 		},
 		{
-			name:  "code anchors summarize top hits and remaining spread",
+			name:  "code anchors summarize top hits",
 			match: SemanticMatchPayload{Type: "code", Path: "missing.go"},
-			group: semanticQueryGroup{spread: 4, hits: hits("a1", "a2", "a3")},
+			group: semanticQueryGroup{hits: hits("a1", "a2", "a3")},
 			anchors: map[string]codeanchor.IntelAnchor{
 				"a1": {AnchorID: "a1", Signature: "func Search(q string) error", DocComment: "Run the query."},
 				"a2": {AnchorID: "a2", Signature: "type Searcher struct", DocComment: "Coordinates retrieval."},
 				"a3": {AnchorID: "a3", Signature: "func (s *Searcher) Execute() error"},
 			},
-			want: "func Search(q string) error — Run the query.\ntype Searcher struct — Coordinates retrieval.\nfunc (s *Searcher) Execute() error\n…and 1 more matches",
+			want: "func Search(q string) error — Run the query.\ntype Searcher struct — Coordinates retrieval.\nfunc (s *Searcher) Execute() error",
 		},
 	}
 	for _, tt := range tests {

@@ -39,7 +39,7 @@ func subscribeNodeEvents(t *testing.T, baseURL, ref string) (chan ontology.NodeE
 	events := make(chan ontology.NodeEvent, 8)
 	go func() {
 		for {
-			event, ok := readSSEEvent(reader)
+			event, ok := readSSEEvent[ontology.NodeEvent](reader)
 			if !ok {
 				return
 			}

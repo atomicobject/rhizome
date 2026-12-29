@@ -8,11 +8,12 @@ import (
 	codeanchor "github.com/atomicobject/rhizome/pkg/anchors"
 	"github.com/atomicobject/rhizome/pkg/noteformat/builtin"
 	vaultconfig "github.com/atomicobject/rhizome/pkg/vault/config"
-	"io"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"runtime"
 	"strings"
+	"sync"
 	"testing"
 
 	"github.com/atomicobject/rhizome/pkg/app/operations"
@@ -44,19 +45,12 @@ type Workspace struct {
 func NewWorkspace(t *testing.T) *Workspace {
 	t.Helper()
 
-	workspace := t.TempDir()
-	require.NoError(t, CopyDir(PolyglotFixtureRoot(t), workspace))
+	projectRoot := t.TempDir()
+	require.NoError(t, os.CopyFS(projectRoot, os.DirFS(PolyglotFixtureRoot(t))))
 
-	projectRoot := workspace
 	projectRootResolved := paths.ResolveSymlinks(projectRoot).String()
-	if projectRootResolved == "" {
-		projectRootResolved = projectRoot
-	}
 	vaultRoot := filepath.Join(projectRoot, "vault")
 	vaultRootResolved := paths.ResolveSymlinks(vaultRoot).String()
-	if vaultRootResolved == "" {
-		vaultRootResolved = vaultRoot
-	}
 
 	vault := &repoconfig.Vault{Env: vaultconfig.SystemEnv(), Name: projectRoot}
 	vaultDef, err := vault.Definition()
@@ -154,12 +148,6 @@ func (w *Workspace) IndexCodeAnchors(t *testing.T, ctx context.Context) {
 		// keeping the rule: target function file first when the string-arg callee is external).
 		{codeanchor.LangPhp, "php/default-filters-style.php"},
 	} {
-		if file.lang == codeanchor.LangCs && !svc.HasIndexer(codeanchor.LangCs) {
-			continue
-		}
-		if file.lang == codeanchor.LangPhp && !svc.HasIndexer(codeanchor.LangPhp) {
-			continue
-		}
 		full := w.CodePath(file.rel)
 		content := MustReadBytes(t, full)
 		require.NoError(t, svc.IndexCodeFile(ctx, file.lang, full, content))
@@ -243,6 +231,46 @@ func PrebuiltBinary() (string, bool) {
 	return path, true
 }
 
+var binary struct {
+	once      sync.Once
+	dir, path string
+	output    []byte
+	err       error
+}
+
+// RzmBinary reuses a prebuilt executable or builds one per test package.
+func RzmBinary(t *testing.T) string {
+	t.Helper()
+	binary.once.Do(func() {
+		if path, ok := PrebuiltBinary(); ok {
+			binary.path = path
+			return
+		}
+		binary.dir, binary.err = os.MkdirTemp("", "rzm-integration-")
+		if binary.err != nil {
+			return
+		}
+		binary.path = filepath.Join(binary.dir, "rzm")
+		if runtime.GOOS == "windows" {
+			binary.path += ".exe"
+		}
+		build := exec.Command("go", "build", "-mod=vendor", "-tags", "fts5", "-o", binary.path, ".")
+		build.Dir = RepoRoot(t)
+		binary.output, binary.err = build.CombinedOutput()
+	})
+	require.NoError(t, binary.err, "go build output: %s", binary.output)
+	return binary.path
+}
+
+// RunWithRzmBinary removes only the local build after all tests finish.
+func RunWithRzmBinary(m *testing.M) int {
+	code := m.Run()
+	if binary.dir != "" {
+		_ = os.RemoveAll(binary.dir)
+	}
+	return code
+}
+
 func RepoRoot(t *testing.T) string {
 	t.Helper()
 	_, file, _, ok := runtime.Caller(0)
@@ -257,49 +285,6 @@ func RepoRoot(t *testing.T) string {
 		require.NotEqual(t, dir, parent, "could not find repo root (go.mod)")
 		dir = parent
 	}
-}
-
-func CopyDir(src, dst string) error {
-	rootPaths, _ := paths.NewVaultPaths(src)
-	return filepath.WalkDir(src, func(path string, d os.DirEntry, err error) error {
-		if err != nil {
-			return err
-		}
-		rel, err := rootPaths.RelStrict(path)
-		if err != nil {
-			return err
-		}
-		target := filepath.Join(dst, rel.String())
-		if d.IsDir() {
-			return os.MkdirAll(target, 0o755)
-		}
-
-		info, err := d.Info()
-		if err != nil {
-			return err
-		}
-		return copyFile(path, target, info.Mode())
-	})
-}
-
-func copyFile(src, dst string, perm os.FileMode) error {
-	in, err := os.Open(src)
-	if err != nil {
-		return err
-	}
-	defer in.Close()
-
-	if err := os.MkdirAll(filepath.Dir(dst), 0o755); err != nil {
-		return err
-	}
-	out, err := os.OpenFile(dst, os.O_CREATE|os.O_WRONLY|os.O_TRUNC, perm)
-	if err != nil {
-		return err
-	}
-	defer out.Close()
-
-	_, err = io.Copy(out, in)
-	return err
 }
 
 func ingestNotes(ctx context.Context, svc *codeanchor.Service, notesDir string) error {

@@ -164,11 +164,7 @@ func (g *Guest) finalizeOpenLocked(ctx context.Context, op string, vaultKeyEnvel
 	}
 
 	var nextChallenge [32]byte
-	if _, err := rand.Read(nextChallenge[:]); err != nil {
-		_ = reader.Close()
-		g.failClosedLocked()
-		return marshalError(op, readerwire.CodeInternal)
-	}
+	rand.Read(nextChallenge[:])
 	ackPlain, err := json.Marshal(openAckPlaintext{
 		NextChallenge: base64.StdEncoding.EncodeToString(nextChallenge[:]),
 		OpenMS:        openMS,
@@ -181,11 +177,7 @@ func (g *Guest) finalizeOpenLocked(ctx context.Context, op string, vaultKeyEnvel
 	}
 
 	var aeadNonce [12]byte
-	if _, err := rand.Read(aeadNonce[:]); err != nil {
-		_ = reader.Close()
-		g.failClosedLocked()
-		return marshalError(op, readerwire.CodeInternal)
-	}
+	rand.Read(aeadNonce[:])
 	aad := readerwire.OpenAckAAD(g.binding, expectedHash)
 	sealed, err := readerwire.SealAESGCM(g.keys.G2CKey, aeadNonce, ackPlain, aad)
 	if err != nil {

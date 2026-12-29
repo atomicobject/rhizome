@@ -130,7 +130,7 @@ func (i Indexer) PreparePublishedMetadata(
 	if err := ctx.Err(); err != nil {
 		return PublishedMetadataPreparation{}, err
 	}
-	formats, err := i.runtime()
+	formats, err := i.FormatRuntime()
 	if err != nil {
 		return PublishedMetadataPreparation{}, err
 	}

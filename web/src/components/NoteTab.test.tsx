@@ -1,18 +1,12 @@
 import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { isString } from "../api/parse";
 import type {
   PublicGraphQLResult,
   PublicNode,
   PublicNodeDetailData,
 } from "../api/publicGraphQLTypes";
-import {
-  deferredReply,
-  type FakeFetchRequest,
-  graphQLRequestBody,
-  jsonReply,
-  withFakeFetch,
-} from "../test/fakeFetch";
+import { deferredReply, jsonReply, withFakeFetch } from "../test/fakeFetch";
+import { requestedRef } from "../test/publicNode";
 import { withFakeEventSource } from "../test/fakeEventSource";
 import { NoteTab } from "./NoteTab";
 import { parseNotesLocation } from "./notesRoute";
@@ -20,12 +14,6 @@ import { useNoteTabs } from "./useNoteTabs";
 import { viewSegment } from "../test/workspaceView";
 
 type NodeReply = PublicGraphQLResult<PublicNodeDetailData>;
-
-function requestedRef(request: FakeFetchRequest): string {
-  const ref = graphQLRequestBody(request).variables?.ref;
-
-  return isString(ref) ? ref : "";
-}
 
 function publicNode(ref: string): PublicNode {
   const [notePath, fragment] = ref.split("#", 2);

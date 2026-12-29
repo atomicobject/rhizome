@@ -1072,9 +1072,6 @@ label.choice {
   color: var(--text-muted);
   background: var(--surface-sunk);
 }
-.settings-lede {
-  margin-bottom: 17px;
-}
 /* A change that is not applied yet: the gold triangle, as everywhere. */
 .changed-mark {
   display: inline-block;

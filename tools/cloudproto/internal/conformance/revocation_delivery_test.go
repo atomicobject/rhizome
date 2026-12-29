@@ -380,11 +380,10 @@ func TestConformance_RevocationAndDelivery_DualCheckAtomicGateAndSpliceRejection
 		viewer controlplane.ViewerID,
 		seq uint64,
 		op, value string,
-		sealResp bool,
 		beforeGate func(rawWireResp readerclient.E2ERelayResponse),
 	) (readerclient.E2ERelayResponse, [32]byte, [readerwire.E2ERequestNonceSize]byte, error) {
 		t.Helper()
-		relayReq, digest, reqNonce := sess.sealRequest(t, policyPriv, string(viewer), seq, op, value, sealResp, clk.Now().Add(-time.Second), clk.Now().Add(20*time.Second))
+		relayReq, digest, reqNonce := sess.sealRequest(t, policyPriv, string(viewer), seq, op, value, true, clk.Now().Add(-time.Second), clk.Now().Add(20*time.Second))
 		permit, err := policy.IssuePermit(ctx, controlplane.PermitRequest{
 			Viewer:        viewer,
 			ParticleID:    particle,
@@ -417,56 +416,47 @@ func TestConformance_RevocationAndDelivery_DualCheckAtomicGateAndSpliceRejection
 			beforeGate(relayResp)
 		}
 
-		if sealResp {
-			gateWrappedRaw, decErr := readerwire.DecodeBase64Strict(relayResp.WrappedKey, 1024)
-			if decErr != nil {
-				t.Fatalf("decode gate wrapped_key: %v", decErr)
-			}
-			respKeyAAD := readerwire.E2EResponseKeyAAD(
-				sess.binding.Vault,
-				sess.binding.Revision,
-				sess.binding.Lease,
-				sess.binding.Generation,
-				sess.sessionID,
-				sess.bundleDigest,
-				seq,
-				digest,
-				reqNonce,
-			)
-			// Gate the per-response wrapped_key release atomically under PolicyService.mu,
-			// stripping the outer DeliveryGate ECDH layer ONLY if live authorization succeeds.
-			releasedWK, gateErr := gate.ReleaseDecryptionKey(
-				viewer,
-				particle,
-				replyEnv.AssignmentID,
-				replyEnv.Generation,
-				permit,
-				gateWrappedRaw,
-				func(wrapped []byte) ([]byte, error) {
-					return readerwire.OpenForDeliveryGate(gatePriv, respKeyAAD, wrapped)
-				},
-			)
-			if gateErr != nil {
-				// Revoked/stale/expired: withhold wrapped_key completely!
-				relayResp.WrappedKey = ""
-				return relayResp, digest, reqNonce, gateErr
-			}
-			relayResp.WrappedKey = base64.StdEncoding.EncodeToString(releasedWK)
-			return relayResp, digest, reqNonce, nil
+		gateWrappedRaw, decErr := readerwire.DecodeBase64Strict(relayResp.WrappedKey, 1024)
+		if decErr != nil {
+			t.Fatalf("decode gate wrapped_key: %v", decErr)
 		}
-
-		var released readerclient.E2ERelayResponse
-		gateErr := gate.Deliver(viewer, particle, replyEnv.AssignmentID, replyEnv.Generation, permit, func() error {
-			released = relayResp
-			return nil
-		})
-		return released, digest, reqNonce, gateErr
+		respKeyAAD := readerwire.E2EResponseKeyAAD(
+			sess.binding.Vault,
+			sess.binding.Revision,
+			sess.binding.Lease,
+			sess.binding.Generation,
+			sess.sessionID,
+			sess.bundleDigest,
+			seq,
+			digest,
+			reqNonce,
+		)
+		// Gate the per-response wrapped_key release atomically under PolicyService.mu,
+		// stripping the outer DeliveryGate ECDH layer ONLY if live authorization succeeds.
+		releasedWK, gateErr := gate.ReleaseDecryptionKey(
+			viewer,
+			particle,
+			replyEnv.AssignmentID,
+			replyEnv.Generation,
+			permit,
+			gateWrappedRaw,
+			func(wrapped []byte) ([]byte, error) {
+				return readerwire.OpenForDeliveryGate(gatePriv, respKeyAAD, wrapped)
+			},
+		)
+		if gateErr != nil {
+			// Revoked/stale/expired: withhold wrapped_key completely!
+			relayResp.WrappedKey = ""
+			return relayResp, digest, reqNonce, gateErr
+		}
+		relayResp.WrappedKey = base64.StdEncoding.EncodeToString(releasedWK)
+		return relayResp, digest, reqNonce, nil
 	}
 
 	// 1. Revoke u1 in-flight AFTER VM produces sealed reply, BEFORE DeliveryGate releases wrapped_key.
 	//    Proves: NoDeliveryToRevokedViewer (defeats split-send gap AND hostile relay bypass!).
 	var capturedU1Raw readerclient.E2ERelayResponse
-	respU1Revoked, dU1, nU1, err := routeAndGate(t, sessU1A, particleA, "u1", 1, readerwire.ActionSearch, probesA[0].query, true, func(raw readerclient.E2ERelayResponse) {
+	respU1Revoked, dU1, nU1, err := routeAndGate(t, sessU1A, particleA, "u1", 1, readerwire.ActionSearch, probesA[0].query, func(raw readerclient.E2ERelayResponse) {
 		capturedU1Raw = raw
 		if revErr := policy.RevokeViewer(particleA, "u1"); revErr != nil {
 			t.Fatalf("RevokeViewer(u1): %v", revErr)
@@ -493,13 +483,13 @@ func TestConformance_RevocationAndDelivery_DualCheckAtomicGateAndSpliceRejection
 
 	// 2. Forged always-allow Lambda alone CANNOT authorize revoked viewer u1
 	//    (ForgedLambdaCannotAuthorize).
-	if _, _, _, err := routeAndGate(t, sessU1A, particleA, "u1", 2, readerwire.ActionSearch, probesA[0].query, true, nil); !errors.Is(err, controlplane.ErrUnauthorized) {
+	if _, _, _, err := routeAndGate(t, sessU1A, particleA, "u1", 2, readerwire.ActionSearch, probesA[0].query, nil); !errors.Is(err, controlplane.ErrUnauthorized) {
 		t.Fatalf("forged always-allow Lambda admitted revoked viewer u1: got %v, want ErrUnauthorized", err)
 	}
 
 	// 3. Authorized peer u2 continues reading unimpeded after u1's revocation
 	//    (CoverRevocationAndPeerSurvival).
-	respU2Search, dU2S, nU2S, err := routeAndGate(t, sessU2A, particleA, "u2", 1, readerwire.ActionSearch, probesA[0].query, true, nil)
+	respU2Search, dU2S, nU2S, err := routeAndGate(t, sessU2A, particleA, "u2", 1, readerwire.ActionSearch, probesA[0].query, nil)
 	if err != nil {
 		t.Fatalf("authorized peer u2 search failed after u1 revoked: %v", err)
 	}
@@ -514,7 +504,7 @@ func TestConformance_RevocationAndDelivery_DualCheckAtomicGateAndSpliceRejection
 	if err := json.Unmarshal(plainSearch, &searchOut); err != nil || !searchOut.OK || len(searchOut.IDs) != 1 {
 		t.Fatalf("unexpected u2 search reply: %s (err=%v)", string(plainSearch), err)
 	}
-	respU2Read, dU2R, nU2R, err := routeAndGate(t, sessU2A, particleA, "u2", 2, readerwire.ActionRead, searchOut.IDs[0], true, nil)
+	respU2Read, dU2R, nU2R, err := routeAndGate(t, sessU2A, particleA, "u2", 2, readerwire.ActionRead, searchOut.IDs[0], nil)
 	if err != nil {
 		t.Fatalf("authorized peer u2 read failed: %v", err)
 	}
@@ -541,7 +531,7 @@ func TestConformance_RevocationAndDelivery_DualCheckAtomicGateAndSpliceRejection
 		t.Fatal("splicing genuine reply from req 1 onto req 2 succeeded; want AEAD auth failure")
 	}
 	// 4b. Obtain genuine sealed reply from Particle B and splice it onto Particle A.
-	respU2B, _, _, err := routeAndGate(t, sessU2B, particleB, "u2", 1, readerwire.ActionSearch, probesB[0].query, true, nil)
+	respU2B, _, _, err := routeAndGate(t, sessU2B, particleB, "u2", 1, readerwire.ActionSearch, probesB[0].query, nil)
 	if err != nil {
 		t.Fatalf("Particle B genuine search failed: %v", err)
 	}
@@ -705,7 +695,7 @@ func TestConformance_RevocationAndDelivery_DualCheckAtomicGateAndSpliceRejection
 
 	// 7. Advancing assignment / VM move rejects in-flight replies from stale assignment
 	//    (NoDeliveryFromStaleAssignment).
-	_, _, _, err = routeAndGate(t, sessU2A, particleA, "u2", 4, readerwire.ActionSearch, probesA[1].query, true, func(readerclient.E2ERelayResponse) {
+	_, _, _, err = routeAndGate(t, sessU2A, particleA, "u2", 4, readerwire.ActionSearch, probesA[1].query, func(readerclient.E2ERelayResponse) {
 		if _, moveErr := policy.AdvanceAssignment(particleA, "lease-a-2"); moveErr != nil {
 			t.Fatalf("AdvanceAssignment: %v", moveErr)
 		}
@@ -726,7 +716,7 @@ func TestConformance_RevocationAndDelivery_DualCheckAtomicGateAndSpliceRejection
 			t.Fatalf("gated guest accepted seal_response=false: resp=%+v err=%v, want ErrAuthentication", resp, err)
 		}
 
-		ungatedGuest, _ := startRealPooledGuest(t, routerPriv, policyPub, bundleA, clk.Now)
+		ungatedGuest, _ := startRealPooledGuestWithGate(t, routerPriv, policyPub, nil, bundleA, clk.Now)
 		if err := ungatedGuest.Open(ctx, makeHostedAssignment("run-ungated", "alpha", "r1", "lease-ungated-1", 1, keyA, ctA), noopAuthorize); err != nil {
 			t.Fatalf("ungatedGuest.Open: %v", err)
 		}

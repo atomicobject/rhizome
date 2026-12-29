@@ -20,16 +20,8 @@ func (c *RunCleaner) scheduleOwnedKMSDeletions(ctx context.Context, actions, err
 	if err != nil {
 		return err
 	}
-	ownedKeyIDs := make(map[string]struct{}, len(ownedKeys))
-	for _, meta := range ownedKeys {
-		ownedKeyIDs[aws.ToString(meta.KeyId)] = struct{}{}
-	}
 	for _, alias := range ownedAliases {
 		aliasName := aws.ToString(alias.AliasName)
-		targetKeyID := aws.ToString(alias.TargetKeyId)
-		if _, ok := ownedKeyIDs[targetKeyID]; targetKeyID == "" || !ok {
-			continue
-		}
 		_, err := c.clients.KMS.DeleteAlias(ctx, &kms.DeleteAliasInput{AliasName: aws.String(aliasName)})
 		if err != nil {
 			if !IsNotFound(err) {

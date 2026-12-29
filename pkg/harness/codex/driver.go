@@ -87,13 +87,13 @@ func (d *Driver) StartSession(ctx context.Context, options harness.SessionOption
 	var threadID string
 	if options.Resume != "" {
 		params.ThreadID, params.ExcludeTurns = options.Resume, true
-		threadID, err = s.client.resumeThread(ctx, params, nil)
+		threadID, err = s.client.startThread(ctx, "thread/resume", params, nil)
 		if err != nil && recoverableThreadError(err) {
 			params.ThreadID, params.ExcludeTurns = "", false
-			threadID, err = s.client.startThread(ctx, params, nil)
+			threadID, err = s.client.startThread(ctx, "thread/start", params, nil)
 		}
 	} else {
-		threadID, err = s.client.startThread(ctx, params, nil)
+		threadID, err = s.client.startThread(ctx, "thread/start", params, nil)
 	}
 	if err != nil {
 		_ = s.Stop()
@@ -284,7 +284,7 @@ func (s *session) cancelTurn(ctxErr error, done <-chan error) error {
 	for {
 		if !interruptSent {
 			interruptCtx, cancel := context.WithTimeout(context.Background(), time.Second)
-			interruptSent = s.sendInterrupt(interruptCtx) == nil
+			interruptSent = s.Interrupt(interruptCtx) == nil
 			cancel()
 		}
 		select {
@@ -321,9 +321,7 @@ func (s *session) currentTurnDone() <-chan error {
 	return s.turnDone
 }
 
-func (s *session) Interrupt(ctx context.Context) error { return s.sendInterrupt(ctx) }
-
-func (s *session) sendInterrupt(ctx context.Context) error {
+func (s *session) Interrupt(ctx context.Context) error {
 	s.stateMu.Lock()
 	threadID, turnID, running := s.threadID, s.turnID, s.running
 	s.stateMu.Unlock()

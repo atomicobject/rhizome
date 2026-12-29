@@ -33,12 +33,7 @@ func writeLegacyRecoveryWaitFixture(path string, value legacyRecoveryWaitJournal
 	}
 	return os.WriteFile(path, encoded, 0600)
 }
-func mustReadRecoveryWaitFile(t *testing.T, path string) string {
-	t.Helper()
-	content, err := os.ReadFile(path)
-	require.NoError(t, err)
-	return string(content)
-}
+
 func TestRecoverInterruptedEditsContextWaitsForWriterBeforeReplayingJournal(t *testing.T) {
 	root := paths.ResolveSymlinks(t.TempDir()).String()
 	notePath := filepath.Join(root, "a.md")
@@ -76,10 +71,10 @@ func TestRecoverInterruptedEditsContextWaitsForWriterBeforeReplayingJournal(t *t
 		t.Fatalf("recovery returned while a writer held the vault: %v", err)
 	case <-time.After(100 * time.Millisecond):
 	}
-	require.Equal(t, "new\n", mustReadRecoveryWaitFile(t, notePath))
+	require.Equal(t, "new\n", mustReadEditTransactionFile(t, notePath))
 	require.FileExists(t, journalPath)
 	require.NoError(t, release())
 	require.NoError(t, <-done)
-	require.Equal(t, "old\n", mustReadRecoveryWaitFile(t, notePath))
+	require.Equal(t, "old\n", mustReadEditTransactionFile(t, notePath))
 	require.NoFileExists(t, journalPath)
 }

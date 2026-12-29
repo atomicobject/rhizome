@@ -129,7 +129,6 @@ export function ConfiguredViewLeaf({
           vaultKey={vaultKey}
           row={row}
           field={capability.key}
-          columnIndex={1}
           capability={capability}
           editSession={editSession}
           onStageOps={onStageOps}

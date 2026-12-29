@@ -105,7 +105,6 @@ type secretToken struct {
 }
 
 func (secretToken) String() string               { return "[REDACTED]" }
-func (secretToken) GoString() string             { return "[REDACTED]" }
 func (secretToken) Format(s fmt.State, _ rune)   { _, _ = s.Write([]byte("[REDACTED]")) }
 func (secretToken) MarshalJSON() ([]byte, error) { return []byte(`"[REDACTED]"`), nil }
 

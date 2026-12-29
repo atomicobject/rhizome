@@ -48,19 +48,10 @@ func TestMain(m *testing.M) {
 	os.Exit(code)
 }
 
-func findRepoRoot() (string, error) {
-	return testcli.FindRepoRoot()
-}
-
-func resolveTestCLI(t *testing.T) string {
-	t.Helper()
-	return testcli.Resolve(t)
-}
-
 func resolveTestRecipient(t *testing.T) string {
 	t.Helper()
 	testRecipientOnce.Do(func() {
-		repoRoot, err := findRepoRoot()
+		repoRoot, err := testcli.FindRepoRoot()
 		if err != nil {
 			testRecipientErr = fmt.Errorf("find repo root: %w", err)
 			return
@@ -124,7 +115,7 @@ func TestCloudguestArgumentValidation(t *testing.T) {
 
 func TestCloudguestLiveDependencyGraphExcludesAWSAndTestRecipient(t *testing.T) {
 	t.Parallel()
-	repoRoot, err := findRepoRoot()
+	repoRoot, err := testcli.FindRepoRoot()
 	if err != nil {
 		t.Fatalf("find repo root: %v", err)
 	}
@@ -142,7 +133,7 @@ func TestCloudguestLiveDependencyGraphExcludesAWSAndTestRecipient(t *testing.T) 
 }
 
 func TestCloudguestWithExternalTestRecipientSubprocess(t *testing.T) {
-	cli := resolveTestCLI(t)
+	cli := testcli.Resolve(t)
 	recBin := resolveTestRecipient(t)
 
 	tmp := t.TempDir()
@@ -409,7 +400,7 @@ func exercisePipeGuest(t *testing.T, w io.Writer, r io.Reader, priv ed25519.Priv
 }
 
 func TestCloudguestPooledWithExternalTestRecipientSubprocess(t *testing.T) {
-	cli := resolveTestCLI(t)
+	cli := testcli.Resolve(t)
 	recBin := resolveTestRecipient(t)
 
 	tmp := t.TempDir()

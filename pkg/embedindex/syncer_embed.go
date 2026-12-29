@@ -191,18 +191,11 @@ func (s *Syncer) embed(ctx context.Context, plan SyncPlan, updateLastSync bool) 
 	// row reflects reality before the next sync cycle.
 	_ = s.ensureReady(ctx)
 	s.progressf("Sync complete")
-	if updateLastSync {
-		return s.markPlanFreshness(ctx, plan, true)
-	}
-	return s.markPlanFreshness(ctx, plan, false)
+	return s.markPlanFreshness(ctx, plan, updateLastSync)
 }
 
 // persistIntelChunks converts semantic chunks to intel chunks and persists them.
 func (s *Syncer) persistIntelChunks(ctx context.Context, tasks []codeTask) error {
-	if s.ChunkWriter == nil {
-		return nil
-	}
-
 	now := time.Now().Unix()
 	var ownerIDs []string
 	var chunks []codeanchor.IntelChunk

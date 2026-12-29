@@ -61,7 +61,10 @@ function watchCaptureVisibility(doc: Document, invalidateSelections: () => void)
 
 type DocumentWatch = { stop: () => void; invalidateSelection: () => void };
 
-function toViewport(rect: DOMRect | ViewportRect, frame: HTMLIFrameElement | null): ViewportRect {
+export function toViewport(
+  rect: DOMRect | ViewportRect,
+  frame: HTMLIFrameElement | null,
+): ViewportRect {
   const { left, top, width, height } = rect;
 
   if (!frame) return { left, top, width, height };

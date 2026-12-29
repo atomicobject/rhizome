@@ -8,12 +8,10 @@ import (
 	"regexp"
 	"strconv"
 	"strings"
-	"sync/atomic"
 	"testing"
 
 	codeanchor "github.com/atomicobject/rhizome/pkg/anchors"
 	"github.com/atomicobject/rhizome/pkg/indexingperf"
-	"github.com/atomicobject/rhizome/pkg/paths"
 	semdb "github.com/atomicobject/rhizome/pkg/store"
 )
 
@@ -23,111 +21,86 @@ var benchmarkFilesPattern = regexp.MustCompile(`\bfiles=(\d+)\b`)
 
 func BenchmarkWarmNoopCodeIndex(b *testing.B) {
 	for _, fileCount := range []int{1000, 5000} {
-		for _, mode := range []string{"candidates"} {
-			b.Run(fmt.Sprintf("%s/%d", mode, fileCount), func(b *testing.B) {
-				root := b.TempDir()
-				codeRoot := filepath.Join(root, "src")
-				if err := os.MkdirAll(codeRoot, 0o755); err != nil {
+		b.Run(fmt.Sprintf("candidates/%d", fileCount), func(b *testing.B) {
+			root := b.TempDir()
+			codeRoot := filepath.Join(root, "src")
+			if err := os.MkdirAll(codeRoot, 0o755); err != nil {
+				b.Fatal(err)
+			}
+			candidates := make([]FileCandidate, 0, fileCount)
+			for n := range fileCount {
+				content := benchmarkGoFile(warmNoopCodeFileBytes, n)
+				relPath := filepath.ToSlash(filepath.Join("src", fmt.Sprintf("file%05d.go", n)))
+				absPath := filepath.Join(root, filepath.FromSlash(relPath))
+				if err := os.WriteFile(absPath, content, 0o644); err != nil {
 					b.Fatal(err)
 				}
-				candidates := make([]FileCandidate, 0, fileCount)
-				for n := range fileCount {
-					content := benchmarkGoFile(warmNoopCodeFileBytes, n)
-					relPath := filepath.ToSlash(filepath.Join("src", fmt.Sprintf("file%05d.go", n)))
-					absPath := filepath.Join(root, filepath.FromSlash(relPath))
-					if err := os.WriteFile(absPath, content, 0o644); err != nil {
-						b.Fatal(err)
-					}
-					info, err := os.Stat(absPath)
-					if err != nil {
-						b.Fatal(err)
-					}
-					candidates = append(candidates, FileCandidate{
-						AbsPath: absPath,
-						RelPath: relPath,
-						ModTime: info.ModTime().Unix(),
-						Kind:    FileKindCode,
-						Lang:    codeanchor.LangGo,
-					})
-				}
-
-				store, err := semdb.Open(filepath.Join(root, "benchmark.sqlite"))
+				info, err := os.Stat(absPath)
 				if err != nil {
 					b.Fatal(err)
 				}
-				b.Cleanup(func() { _ = store.Close() })
-				countingStore := &benchmarkCodePersistenceStore{Store: store}
-				indexer := &benchmarkLanguageIndexer{delegate: codeanchor.NewGoIndexer()}
-				service := codeanchor.NewServiceWithOptions(
-					countingStore,
-					[]codeanchor.LanguageIndexer{indexer},
-					codeanchor.WithBasePath(root),
-					codeanchor.WithoutWarmCache(),
-				)
-				writer := newCandidateTestWriter(b, service)
-				if result, err := IndexCandidates(context.Background(), service, writer, root, candidates, nil); err != nil || result.Indexed != fileCount {
-					b.Fatalf("seed index: indexed=%d err=%v", result.Indexed, err)
-				}
-				indexer.calls.Store(0)
-				countingStore.batches.Store(0)
+				candidates = append(candidates, FileCandidate{
+					AbsPath: absPath,
+					RelPath: relPath,
+					ModTime: info.ModTime().Unix(),
+					Kind:    FileKindCode,
+					Lang:    codeanchor.LangGo,
+				})
+			}
 
-				var observedReads int64
-				b.ReportAllocs()
-				b.ResetTimer()
-				for b.Loop() {
-					collector := indexingperf.New()
-					ctx := indexingperf.WithPhase(indexingperf.WithCollector(context.Background(), collector), "index_code")
-					finish := indexingperf.StartSpan(ctx, "index_code")
-					var result IndexResult
-					var err error
-					result, err = IndexCandidates(ctx, service, writer, root, candidates, nil)
-					finish(err)
-					if err != nil {
-						b.Fatal(err)
-					}
-					if result.Indexed != 0 || result.Unchanged != fileCount {
-						b.Fatalf("indexed=%d unchanged=%d, want 0/%d", result.Indexed, result.Unchanged, fileCount)
-					}
-					b.StopTimer()
-					observedReads += benchmarkReadCount(b, collector.RenderSummary())
-					b.StartTimer()
+			store, err := semdb.Open(filepath.Join(root, "benchmark.sqlite"))
+			if err != nil {
+				b.Fatal(err)
+			}
+			b.Cleanup(func() { _ = store.Close() })
+			countingStore := &countingCodePersistenceStore{Store: store}
+			indexer := &countingLanguageIndexer{delegate: codeanchor.NewGoIndexer()}
+			service := codeanchor.NewServiceWithOptions(
+				countingStore,
+				[]codeanchor.LanguageIndexer{indexer},
+				codeanchor.WithBasePath(root),
+			)
+			writer := newCandidateTestWriter(b, service)
+			if result, err := IndexCandidates(context.Background(), service, writer, root, candidates, nil); err != nil || result.Indexed != fileCount {
+				b.Fatalf("seed index: indexed=%d err=%v", result.Indexed, err)
+			}
+			indexer.calls.Store(0)
+			countingStore.batches.Store(0)
+
+			var observedReads int64
+			b.ReportAllocs()
+			b.ResetTimer()
+			for b.Loop() {
+				collector := indexingperf.New()
+				ctx := indexingperf.WithPhase(indexingperf.WithCollector(context.Background(), collector), "index_code")
+				finish := indexingperf.StartSpan(ctx, "index_code")
+				var result IndexResult
+				var err error
+				result, err = IndexCandidates(ctx, service, writer, root, candidates, nil)
+				finish(err)
+				if err != nil {
+					b.Fatal(err)
+				}
+				if result.Indexed != 0 || result.Unchanged != fileCount {
+					b.Fatalf("indexed=%d unchanged=%d, want 0/%d", result.Indexed, result.Unchanged, fileCount)
 				}
 				b.StopTimer()
-				if got := indexer.calls.Load(); got != 0 {
-					b.Fatalf("warm no-op parsed %d files", got)
-				}
-				if got := countingStore.batches.Load(); got != 0 {
-					b.Fatalf("warm no-op persisted %d batches", got)
-				}
-				b.ReportMetric(float64(observedReads)/float64(b.N), "reads/op")
-				b.ReportMetric(float64(observedReads*warmNoopCodeFileBytes)/float64(b.N), "read-bytes/op")
-				b.ReportMetric(float64(indexer.calls.Load())/float64(b.N), "parses/op")
-				b.ReportMetric(float64(countingStore.batches.Load())/float64(b.N), "persist-batches/op")
-			})
-		}
+				observedReads += benchmarkReadCount(b, collector.RenderSummary())
+				b.StartTimer()
+			}
+			b.StopTimer()
+			if got := indexer.calls.Load(); got != 0 {
+				b.Fatalf("warm no-op parsed %d files", got)
+			}
+			if got := countingStore.batches.Load(); got != 0 {
+				b.Fatalf("warm no-op persisted %d batches", got)
+			}
+			b.ReportMetric(float64(observedReads)/float64(b.N), "reads/op")
+			b.ReportMetric(float64(observedReads*warmNoopCodeFileBytes)/float64(b.N), "read-bytes/op")
+			b.ReportMetric(float64(indexer.calls.Load())/float64(b.N), "parses/op")
+			b.ReportMetric(float64(countingStore.batches.Load())/float64(b.N), "persist-batches/op")
+		})
 	}
-}
-
-type benchmarkLanguageIndexer struct {
-	delegate codeanchor.LanguageIndexer
-	calls    atomic.Int64
-}
-
-func (i *benchmarkLanguageIndexer) IndexFile(content []byte, path paths.CodePathRef) (codeanchor.FileSummary, error) {
-	i.calls.Add(1)
-	return i.delegate.IndexFile(content, path)
-}
-
-func (i *benchmarkLanguageIndexer) Lang() codeanchor.Lang { return i.delegate.Lang() }
-
-type benchmarkCodePersistenceStore struct {
-	*semdb.Store
-	batches atomic.Int64
-}
-
-func (s *benchmarkCodePersistenceStore) ApplyCodePersistenceBatch(ctx context.Context, batch codeanchor.CodePersistenceBatch) error {
-	s.batches.Add(1)
-	return s.Store.ApplyCodePersistenceBatch(ctx, batch)
 }
 
 func benchmarkGoFile(size, ordinal int) []byte {

@@ -10,6 +10,7 @@
 package credentials
 
 import (
+	"github.com/atomicobject/rhizome/pkg/app/contextpack/compress"
 	"github.com/atomicobject/rhizome/pkg/vault/repoconfig"
 	"sort"
 	"strings"
@@ -18,9 +19,6 @@ import (
 // AtomicRhizomeKey is the env var holding the Atomic Object team key that
 // unlocks all team-covered providers (voyage, typesafe).
 const AtomicRhizomeKey = "ATOMIC_RHIZOME_KEY"
-
-// defaultCompressionProvider applies only to explicitly enabled compression.
-const defaultCompressionProvider = "cerebras"
 
 // Need describes one credential requirement derived from vault config.
 type Need struct {
@@ -115,26 +113,10 @@ func CollectEmbeddingsNeeds(cfg *repoconfig.LocalConfig) []Need {
 	if cfg == nil {
 		return nil
 	}
-	var needs []Need
-	seen := map[string]struct{}{}
-	add := func(provider string) {
-		need, ok := NeedForProvider(provider, "semantic search")
-		if !ok {
-			return
-		}
-		if _, exists := seen[need.Key]; exists {
-			return
-		}
-		seen[need.Key] = struct{}{}
-		needs = append(needs, need)
-	}
-	if cfg.NoteEmbeddings != nil && cfg.NoteEmbeddings.Enabled {
-		add(cfg.NoteEmbeddings.Provider)
-	}
-	if cfg.CodeEmbeddings != nil && cfg.CodeEmbeddings.Enabled {
-		add(cfg.CodeEmbeddings.Provider)
-	}
-	return needs
+	return CollectNeeds(&repoconfig.LocalConfig{
+		NoteEmbeddings: cfg.NoteEmbeddings,
+		CodeEmbeddings: cfg.CodeEmbeddings,
+	})
 }
 
 // ActiveCompressionProvider returns the provider compression will use, or ""
@@ -145,7 +127,7 @@ func ActiveCompressionProvider(cfg *repoconfig.LocalConfig) string {
 	}
 	provider := strings.ToLower(strings.TrimSpace(cfg.Compression.Provider))
 	if provider == "" {
-		return defaultCompressionProvider
+		return compress.DefaultProvider
 	}
 	return provider
 }

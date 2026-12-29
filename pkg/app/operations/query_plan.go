@@ -3,6 +3,7 @@ package operations
 import (
 	"context"
 	"fmt"
+	"maps"
 	"sort"
 	"strings"
 
@@ -58,7 +59,7 @@ func classifyLeafStrategy(input *ListInput) plannedLeafStrategy {
 	}
 	switch input.Type {
 	case InputTypeFile:
-		if stringValue(input.Value) == "*" {
+		if strings.TrimSpace(input.Value) == "*" {
 			return plannedLeafUniverse
 		}
 		return plannedLeafPath
@@ -105,9 +106,8 @@ func evaluatePlannedExpressionMatchesWithStore(ctx context.Context, store *semdb
 }
 
 type storePlannerState struct {
-	store      *semdb.Store
-	universe   map[string]struct{} // nil until loadUniverse
-	rowsByPath map[string]semdb.NoteMetadataRow
+	store    *semdb.Store
+	universe map[string]struct{} // nil until loadUniverse
 }
 
 // loadUniverse reads every indexed path. Only expressions that no index can
@@ -131,12 +131,6 @@ func (s *storePlannerState) metadataRows(ctx context.Context, candidates map[str
 	rows, err := s.store.CurrentNoteMetadataRowsByPaths(ctx, paths)
 	if err != nil {
 		return nil, err
-	}
-	if s.rowsByPath == nil {
-		s.rowsByPath = make(map[string]semdb.NoteMetadataRow, len(rows))
-	}
-	for path, row := range rows {
-		s.rowsByPath[path] = row
 	}
 	return rows, nil
 }
@@ -202,13 +196,13 @@ func evalPlannedLeafSet(ctx context.Context, state *storePlannerState, expr *pla
 	switch expr.Strategy {
 	case plannedLeafUniverse:
 		if candidate != nil {
-			return clonePathSet(candidate), true, nil
+			return maps.Clone(candidate), true, nil
 		}
 		universe, err := state.loadUniverse(ctx)
 		if err != nil {
 			return nil, false, err
 		}
-		return clonePathSet(universe), true, nil
+		return maps.Clone(universe), true, nil
 	case plannedLeafPath:
 		normalized := string(paths.Normalize(expr.Input.Value))
 		if strings.TrimSpace(normalized) != normalized {
@@ -238,7 +232,7 @@ func evalPlannedLeafSet(ctx context.Context, state *storePlannerState, expr *pla
 				return nil, false, err
 			}
 		}
-		return evalFallbackFindSet(ctx, state, expr.Input, fallbackBase)
+		return validateFindCandidates(ctx, state, expr.Input, nil, fallbackBase)
 	}
 
 	result := sliceToPathSet(matched)
@@ -246,55 +240,35 @@ func evalPlannedLeafSet(ctx context.Context, state *storePlannerState, expr *pla
 		result = intersectPathSets(result, candidate)
 	}
 	if expr.Strategy == plannedLeafIndexedFind {
-		return validateFindCandidates(ctx, state, expr.Input.Value, result, candidate)
+		return validateFindCandidates(ctx, state, expr.Input, result, candidate)
 	}
 	return result, true, nil
 }
 
-func evalFallbackFindSet(ctx context.Context, state *storePlannerState, input *ListInput, base map[string]struct{}) (map[string]struct{}, bool, error) {
-	rows, err := state.metadataRows(ctx, base)
+func validateFindCandidates(ctx context.Context, state *storePlannerState, input *ListInput, indexHits, scope map[string]struct{}) (map[string]struct{}, bool, error) {
+	pathsToMatch := indexHits
+	if indexHits == nil {
+		pathsToMatch = scope
+	}
+	rows, err := state.metadataRows(ctx, pathsToMatch)
 	if err != nil {
 		return nil, false, err
 	}
-	out := make(map[string]struct{})
-	for path := range base {
+	out := make(map[string]struct{}, len(indexHits))
+	for path := range pathsToMatch {
 		row := rows[path]
 		if obsidian.FuzzyMatch(input.Value, path) || obsidian.FuzzyMatch(input.Value, row.Title) {
 			out[path] = struct{}{}
 		}
 	}
-	if input != nil && input.Type == InputTypeFind {
-		if key := findAliasLookupKey(input.Value); key != "" {
-			aliasPaths, err := state.store.CurrentNotePathsByPropertyValue(ctx, "aliases", key, semdb.NotePropertySourceFrontmatter)
-			if err == nil {
-				for _, path := range aliasPaths {
-					if candidateAllows(base, path) {
-						out[path] = struct{}{}
-					}
-				}
-			}
-		}
+	if input.Type != InputTypeFind {
+		return out, true, nil
 	}
-	return out, true, nil
-}
-
-func validateFindCandidates(ctx context.Context, state *storePlannerState, pattern string, candidates map[string]struct{}, outerCandidate map[string]struct{}) (map[string]struct{}, bool, error) {
-	rows, err := state.metadataRows(ctx, candidates)
-	if err != nil {
-		return nil, false, err
-	}
-	out := make(map[string]struct{}, len(candidates))
-	for path := range candidates {
-		row := rows[path]
-		if obsidian.FuzzyMatch(pattern, path) || obsidian.FuzzyMatch(pattern, row.Title) {
-			out[path] = struct{}{}
-		}
-	}
-	if key := findAliasLookupKey(pattern); key != "" {
+	if key := findAliasLookupKey(input.Value); key != "" {
 		aliasPaths, err := state.store.CurrentNotePathsByPropertyValue(ctx, "aliases", key, semdb.NotePropertySourceFrontmatter)
 		if err == nil {
 			for _, path := range aliasPaths {
-				if candidateAllows(outerCandidate, path) {
+				if candidateAllows(scope, path) {
 					out[path] = struct{}{}
 				}
 			}
@@ -343,14 +317,6 @@ func sliceToPathSet(paths []string) map[string]struct{} {
 	return out
 }
 
-func clonePathSet(paths map[string]struct{}) map[string]struct{} {
-	out := make(map[string]struct{}, len(paths))
-	for path := range paths {
-		out[path] = struct{}{}
-	}
-	return out
-}
-
 func pathSetToSortedSlice(paths map[string]struct{}) []string {
 	out := make([]string, 0, len(paths))
 	for path := range paths {
@@ -366,10 +332,6 @@ func candidateAllows(candidate map[string]struct{}, path string) bool {
 	}
 	_, ok := candidate[path]
 	return ok
-}
-
-func stringValue(value string) string {
-	return strings.TrimSpace(value)
 }
 
 func findAliasLookupKey(raw string) string {

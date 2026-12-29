@@ -34,7 +34,7 @@ func renderOntologyNodeContext(ctx context.Context, p *DefaultPacker, scope *nod
 	}
 
 	if matchedBody := ontologyMatchedNodeBodyMarkdown(projection, r.ChunkIndex); matchedBody != "" {
-		lines = append(lines, "", "Matched body:", contextpack.TrimToBudget(matchedBody, minPositive(900, budget/2)))
+		lines = append(lines, "", "Matched body:", contextpack.TrimToBudget(matchedBody, min(900, budget/2)))
 	}
 
 	if contextLines := ontologyContextIncludeLines(ctx, p, scope, projection); len(contextLines) > 0 {
@@ -240,16 +240,6 @@ func ontologyProjectionTitle(projection *ontology.NodeProjection) string {
 		}
 	}
 	return projection.Ref.String()
-}
-
-func minPositive(a, b int) int {
-	if a <= 0 {
-		return b
-	}
-	if b <= 0 || a < b {
-		return a
-	}
-	return b
 }
 
 func nonEmptyStrings(values ...string) []string {

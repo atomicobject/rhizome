@@ -26,9 +26,9 @@ import type {
 } from "../../api/types";
 import type { ChatSubmission } from "../chat/chatDraft";
 import { DeletedChatSend, isChatRejection, UnconfirmedChatSend } from "../chat/chatSession";
-import { endsTurn, joinDeltas } from "./transcriptRows";
+import { joinDeltas } from "./transcriptRows";
 import { answerPageRequest, type PageIdentity } from "./pageText";
-import { isTreeEvent } from "./subagentTree";
+import { endsTurn, isTreeEvent } from "./subagentTree";
 
 export function upsertListedSession(queryClient: QueryClient, session: AgentSession) {
   if (session.archived || session.role === "subagent" || session.scheduledTaskId) return;
@@ -143,7 +143,6 @@ export function useAgentThread(
 ) {
   const queryClient = useQueryClient();
   const [thread, setThread] = useState<Thread>({ sessionID: "", messages: [], events: [] });
-  const [isSending, setIsSending] = useState(false);
   // The session whose send reply is pending; the server may not know its turn yet.
   const [sendingID, setSendingID] = useState("");
   // The session whose turn this window started and has not seen end.
@@ -428,7 +427,6 @@ export function useAgentThread(
       messages: mergeMessages(current.sessionID === targetID ? current.messages : [], [optimistic]),
       events: current.sessionID === targetID ? current.events : [],
     }));
-    setIsSending(true);
     requestsRef.current += 1;
     setStartedID(targetID);
     updateSession(targetID, { turnRunning: true });
@@ -486,7 +484,6 @@ export function useAgentThread(
     } finally {
       requestsRef.current -= 1;
       settleStreams();
-      setIsSending(false);
       setSendingID("");
     }
   };
@@ -528,7 +525,7 @@ export function useAgentThread(
     sessionQuery,
     messages: current ? messages : [],
     events: current ? thread.events : [],
-    isSending,
+    isSending: Boolean(sendingID),
     sendingID,
     /** A turn runs: one this window started, or one the server reports. */
     turnRunning:

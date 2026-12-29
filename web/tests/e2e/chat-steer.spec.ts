@@ -12,7 +12,7 @@ async function send(page: Page, text: string) {
 const replies = (page: Page) => page.getByRole("article", { name: "Assistant response" });
 
 for (const place of ["Agent page", "sidebar"]) {
-  test(`steers, queues, and retries from the ${place}`, async ({ page }, testInfo) => {
+  test(`steers, queues, and retries from the ${place}`, async ({ page }) => {
     await page.setViewportSize({ width: 1440, height: 900 });
     await page.goto(place === "sidebar" ? "/" : "/agent?session=");
 
@@ -40,7 +40,6 @@ for (const place of ["Agent page", "sidebar"]) {
     const queue = page.getByRole("region", { name: "Queued messages" });
 
     await expect(queue).toContainText("then this");
-    await page.screenshot({ path: testInfo.outputPath("queued.png") });
     await expect(replies(page).filter({ hasText: "Ran queued:" })).toBeVisible();
     await expect(queue).toBeHidden();
     await expect(page.locator(".transcript-turn").last()).toContainText("then this");
@@ -51,11 +50,9 @@ for (const place of ["Agent page", "sidebar"]) {
     const failure = page.getByRole("alert").filter({ hasText: "stopped this turn with an error" });
 
     await expect(failure).toBeVisible();
-    await page.screenshot({ path: testInfo.outputPath("failed.png") });
     await failure.getByRole("button", { name: "Retry" }).click();
     await expect(replies(page).filter({ hasText: "Recovered after retry." })).toBeVisible();
     await expect(failure.getByRole("button", { name: "Retry" })).toBeHidden();
     await expect(page.locator(".user-message").filter({ hasText: "fail-once" })).toHaveCount(1);
-    await page.screenshot({ path: testInfo.outputPath("recovered.png") });
   });
 }

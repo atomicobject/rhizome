@@ -7,14 +7,14 @@ import (
 )
 
 func migrateIntelEmbeddingsToVecPrimaryTx(ctx context.Context, tx *sql.Tx) ([]int, error) {
-	hasEmbeddingBlob, err := tableHasColumnTx(ctx, tx, "intel_embeddings", "embedding")
+	hasEmbeddingBlob, err := tableHasColumnQuery(ctx, tx, "intel_embeddings", "embedding")
 	if err != nil {
 		return nil, err
 	}
 	if !hasEmbeddingBlob {
 		return nil, nil
 	}
-	hasChunkRowID, err := tableHasColumnTx(ctx, tx, "intel_chunks", "id")
+	hasChunkRowID, err := tableHasColumnQuery(ctx, tx, "intel_chunks", "id")
 	if err != nil {
 		return nil, err
 	}
@@ -96,7 +96,7 @@ func migrateIntelEmbeddingsToVecPrimaryTx(ctx context.Context, tx *sql.Tx) ([]in
 		}
 	}
 
-	if err := dropTriggersByPrefixTx(ctx, tx, "trg_"+intelVecTablePrefix); err != nil {
+	if err := dropSchemaObjectsByPrefix(ctx, tx, "trigger", "trg_"+intelVecTablePrefix); err != nil {
 		return nil, err
 	}
 

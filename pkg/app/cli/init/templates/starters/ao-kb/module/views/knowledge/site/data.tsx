@@ -20,7 +20,7 @@ import { GAPS, buildSite, folderLabel } from "../lib/site.ts";
 import type { CitationRead, OConcept, Orientation, Root, Site } from "../lib/site.ts";
 import { makeResolver, resolvedNoteLinks } from "../lib/relations.ts";
 import type { FileLink } from "../lib/relations.ts";
-import { plainNote, sentence } from "../lib/labels.ts";
+import { plainNote, plural, sentence } from "../lib/labels.ts";
 import { readVaultText } from "../lib/passage.ts";
 import { BINDING_MANIFESTS } from "../lib/model.ts";
 import "./site.css";
@@ -158,8 +158,7 @@ export function useKbFacts() {
   });
 }
 
-export const plural = (n: number, one: string, many = `${one}s`) =>
-  `${n.toLocaleString("en-US")} ${n === 1 ? one : many}`;
+export { plural };
 
 /** The presentation each record type opens in. Maps of content open as notes. */
 export const VIEW_OF: Record<string, string | undefined> = {

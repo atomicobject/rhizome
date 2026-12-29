@@ -7,6 +7,7 @@ import (
 	"github.com/atomicobject/rhizome/pkg/harness"
 	"github.com/atomicobject/rhizome/pkg/harness/harnesstest"
 	"github.com/atomicobject/rhizome/pkg/harness/internal/command"
+	"github.com/atomicobject/rhizome/pkg/harness/internal/commandtest"
 	"github.com/stretchr/testify/require"
 )
 
@@ -49,7 +50,7 @@ func TestStatusSignedOutModelListFailureIsNotAnError(t *testing.T) {
 }
 
 func TestStatusOldVersionIsProbeError(t *testing.T) {
-	driver := &Driver{binary: "codex", runner: &fakeRunner{results: []command.Result{{Stdout: "codex-cli 0.149.0"}}}}
+	driver := &Driver{binary: "codex", runner: &commandtest.Runner{Results: []command.Result{{Stdout: "codex-cli 0.149.0"}}}}
 	status, err := driver.Status(context.Background())
 	require.NoError(t, err)
 	require.True(t, status.Installed)

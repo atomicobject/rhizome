@@ -196,10 +196,6 @@ func sectionOwnEnd(node *SectionNode) int {
 // inside a section and they stay attached to that section regardless of
 // whether subsections trail after them.
 func SectionOwnContent(node *SectionNode) string {
-	return sectionOwnContent(node, true)
-}
-
-func sectionOwnContent(node *SectionNode, stripBlockIDs bool) string {
 	if node == nil {
 		return ""
 	}
@@ -210,13 +206,6 @@ func sectionOwnContent(node *SectionNode, stripBlockIDs bool) string {
 		bodyStart = idx + 1
 	} else {
 		return ""
-	}
-	if len(node.Children) == 0 {
-		out := strings.TrimSpace(content[bodyStart:])
-		if stripBlockIDs {
-			out = stripStandaloneBlockIDLines(out)
-		}
-		return strings.TrimSpace(out)
 	}
 	// Direct children's [StartByte, EndByte] ranges already cover their entire
 	// subtrees, so subtracting them is sufficient — no recursive walk needed.
@@ -245,13 +234,12 @@ func sectionOwnContent(node *SectionNode, stripBlockIDs bool) string {
 		}
 		cursor = childEnd
 	}
-	if cursor < len(content) {
-		b.WriteString(content[cursor:])
+	out := content[cursor:]
+	if b.Len() > 0 {
+		b.WriteString(out)
+		out = b.String()
 	}
-	out := strings.TrimSpace(b.String())
-	if stripBlockIDs {
-		out = stripStandaloneBlockIDLines(out)
-	}
+	out = stripStandaloneBlockIDLines(strings.TrimSpace(out))
 	return strings.TrimSpace(out)
 }
 

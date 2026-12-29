@@ -125,11 +125,12 @@ func (i *Identity) invokeAuthorizer(ctx context.Context, snapshot authSnapshot, 
 	return parseAndVerifyLambdaReply(resp.Payload, snapshot.principalID, operation, vault, corrID)
 }
 
-func (i *Identity) checkAVPWithToken(ctx context.Context, snapshot authSnapshot, vault, operation string) error {
-	callCtx, cancel := context.WithTimeout(ctx, i.lambdaTimeout)
-	defer cancel()
-
-	resp, err := i.clients.avp.IsAuthorizedWithToken(callCtx, &verifiedpermissions.IsAuthorizedWithTokenInput{
+func (i *Identity) authorizeWithToken(
+	ctx context.Context,
+	snapshot authSnapshot,
+	vault, operation string,
+) (*verifiedpermissions.IsAuthorizedWithTokenOutput, error) {
+	return i.clients.avp.IsAuthorizedWithToken(ctx, &verifiedpermissions.IsAuthorizedWithTokenInput{
 		PolicyStoreId: aws.String(snapshot.policyStoreID),
 		AccessToken:   aws.String(snapshot.accessToken.value),
 		Action: &avptypes.ActionIdentifier{
@@ -141,6 +142,13 @@ func (i *Identity) checkAVPWithToken(ctx context.Context, snapshot authSnapshot,
 			EntityId:   aws.String(vault),
 		},
 	})
+}
+
+func (i *Identity) checkAVPWithToken(ctx context.Context, snapshot authSnapshot, vault, operation string) error {
+	callCtx, cancel := context.WithTimeout(ctx, i.lambdaTimeout)
+	defer cancel()
+
+	resp, err := i.authorizeWithToken(callCtx, snapshot, vault, operation)
 	if err != nil {
 		return permErr("Verified Permissions token authorization failed")
 	}

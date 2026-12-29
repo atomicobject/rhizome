@@ -43,7 +43,7 @@ func (r *tsModuleResolver) resolveConfigPaths(importerDir, specifier string) ([]
 	if configPath == "" {
 		return nil, tsConfigMatchNone
 	}
-	config := r.loadTSConfig(configPath, make(map[string]bool))
+	config := r.loadTSConfigEntry(configPath, make(map[string]bool)).resolution
 	if config == nil {
 		return nil, tsConfigMatchNone
 	}
@@ -102,11 +102,6 @@ func (r *tsModuleResolver) nearestTSConfig(start string) string {
 		cur = parent
 	}
 	return ""
-}
-
-func (r *tsModuleResolver) loadTSConfig(path string, visiting map[string]bool) *tsConfigResolution {
-	entry := r.loadTSConfigEntry(path, visiting)
-	return entry.resolution
 }
 
 func (r *tsModuleResolver) loadTSConfigEntry(path string, visiting map[string]bool) tsConfigCacheEntry {

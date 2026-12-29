@@ -177,72 +177,66 @@ export function OntologyGraph({ atlas, tools }: Props) {
   useEffect(() => {
     let cancelled = false;
 
-    function loadGraph() {
-      if (cancelled) return;
-      setError(null);
-      const built = buildOntologyGraph(atlas);
+    setError(null);
+    const built = buildOntologyGraph(atlas);
 
-      for (const node of built.nodes) {
-        node.width = Math.max(node.width, 13 * typeLabel(node.id).length + 40);
-        const outgoing = built.edges.filter((edge) => edge.source === node.id).length;
-        const incoming = built.edges.filter((edge) => edge.target === node.id).length;
-        node.height = Math.max(node.height, Math.max(outgoing, incoming) * 18 + 20);
-      }
-
-      if (cancelled) return;
-      void cachedOntologyLayout(built)
-        .then((laidOut) => {
-          if (cancelled) return;
-
-          const nodes: Node[] = laidOut.nodes.map((n) => ({
-            id: n.id,
-            type: "ontologyType",
-            position: n.position,
-            data: n.data,
-            width: n.width,
-            height: n.height,
-            style: { width: n.width, height: n.height },
-            draggable: false,
-            selectable: true,
-          }));
-
-          const edges: AtlasEdge[] = laidOut.edges.map((e) => {
-            const kind: EdgeKind =
-              e.type === "implements"
-                ? "implements"
-                : e.kind === "neighbor"
-                  ? "neighbor"
-                  : "relation";
-
-            return {
-              id: e.id,
-              source: e.source,
-              target: e.target,
-              sourceHandle: e.sourceHandle,
-              targetHandle: e.targetHandle,
-              type: "ontologyRouted",
-              animated: false,
-              data: {
-                routedPoints: e.points,
-                sourceOffset: e.sourceOffset,
-                targetOffset: e.targetOffset,
-                kind,
-                fieldName: e.data?.fieldName,
-                accent: typeAccentColor(e.source),
-              },
-            };
-          });
-
-          startTransition(() => {
-            setLayout({ atlas, nodes, edges });
-          });
-        })
-        .catch(() => {
-          if (!cancelled) setError("Could not arrange the diagram.");
-        });
+    for (const node of built.nodes) {
+      node.width = Math.max(node.width, 13 * typeLabel(node.id).length + 40);
+      const outgoing = built.edges.filter((edge) => edge.source === node.id).length;
+      const incoming = built.edges.filter((edge) => edge.target === node.id).length;
+      node.height = Math.max(node.height, Math.max(outgoing, incoming) * 18 + 20);
     }
 
-    loadGraph();
+    void cachedOntologyLayout(built)
+      .then((laidOut) => {
+        if (cancelled) return;
+
+        const nodes: Node[] = laidOut.nodes.map((n) => ({
+          id: n.id,
+          type: "ontologyType",
+          position: n.position,
+          data: n.data,
+          width: n.width,
+          height: n.height,
+          style: { width: n.width, height: n.height },
+          draggable: false,
+          selectable: true,
+        }));
+
+        const edges: AtlasEdge[] = laidOut.edges.map((e) => {
+          const kind: EdgeKind =
+            e.type === "implements"
+              ? "implements"
+              : e.kind === "neighbor"
+                ? "neighbor"
+                : "relation";
+
+          return {
+            id: e.id,
+            source: e.source,
+            target: e.target,
+            sourceHandle: e.sourceHandle,
+            targetHandle: e.targetHandle,
+            type: "ontologyRouted",
+            animated: false,
+            data: {
+              routedPoints: e.points,
+              sourceOffset: e.sourceOffset,
+              targetOffset: e.targetOffset,
+              kind,
+              fieldName: e.data?.fieldName,
+              accent: typeAccentColor(e.source),
+            },
+          };
+        });
+
+        startTransition(() => {
+          setLayout({ atlas, nodes, edges });
+        });
+      })
+      .catch(() => {
+        if (!cancelled) setError("Could not arrange the diagram.");
+      });
 
     return () => {
       cancelled = true;

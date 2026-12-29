@@ -92,6 +92,6 @@ func buildPreparedNodeReadModel(prepared *PreparedDocument, projection *NodeProj
 	for _, node := range result.Nodes {
 		result.NotePaths = append(result.NotePaths, node.NotePath)
 	}
-	result.NotePaths = uniqueSortedNodeCatalogStrings(result.NotePaths)
+	result.NotePaths = normalizeStringSet(result.NotePaths)
 	return result, nil
 }

@@ -1,7 +1,8 @@
-import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { useState } from "react";
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 
+import { withFakeDialog } from "../test/fakeDialog";
 import { FinderPalette, type FinderPaletteItem, highlightParts } from "./FinderPalette";
 
 const row = (title: string, path = `notes/${title.toLowerCase()}.md`): FinderPaletteItem => ({
@@ -49,38 +50,7 @@ function Harness({
 }
 
 describe("FinderPalette", () => {
-  const proto = HTMLDialogElement.prototype;
-
-  const original = {
-    showModal: Object.getOwnPropertyDescriptor(proto, "showModal"),
-    close: Object.getOwnPropertyDescriptor(proto, "close"),
-  };
-
-  beforeEach(() => {
-    // jsdom has no modal dialogs; these prove our handlers, not native focus trapping.
-    Object.defineProperty(proto, "showModal", {
-      configurable: true,
-      value(this: HTMLDialogElement) {
-        this.open = true;
-      },
-    });
-    Object.defineProperty(proto, "close", {
-      configurable: true,
-      value(this: HTMLDialogElement) {
-        this.open = false;
-      },
-    });
-  });
-
-  afterEach(() => {
-    // Unmount while the dialog stand-ins are still installed.
-    cleanup();
-
-    for (const [name, descriptor] of Object.entries(original)) {
-      if (descriptor) Object.defineProperty(proto, name, descriptor);
-      else Reflect.deleteProperty(proto, name);
-    }
-  });
+  withFakeDialog();
 
   it("moves with the arrows, opens with Enter or beside with ⌘Enter, and returns focus", async () => {
     const onOpen = vi.fn();

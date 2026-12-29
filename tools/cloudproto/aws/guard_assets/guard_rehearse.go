@@ -63,9 +63,6 @@ func (g *Guard) RehearseWithTimeout(ctx context.Context, timeout time.Duration) 
 		return nil, err
 	}
 	expiresAt := info.DeadlineUTC
-	if expiresAt == "" {
-		expiresAt = FormatUTC(g.clock().UTC().Add(g.ttl))
-	}
 	rehHex, err := randomHex(8)
 	if err != nil {
 		return nil, err

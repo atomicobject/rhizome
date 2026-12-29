@@ -37,7 +37,7 @@ func TestRenameAndMoveNotes_LiteralCodeRefDestination(t *testing.T) {
 			targetPath := tc.target + ".md"
 
 			if tc.move {
-				result, err := actions.MoveNotes(moveStubVault{path: vaultDir}, &mocks.MockUriManager{}, actions.MoveParams{
+				result, err := actions.MoveNotes(namespaceVault{path: vaultDir}, &mocks.MockUriManager{}, actions.MoveParams{
 					NoteMetadata: namespaceTestMetadata(t), PostApplyRefresher: namespaceTestRefresher(t, vaultDir),
 					Moves:           []actions.MoveRequest{{Source: "Old", Target: tc.target}},
 					UpdateBacklinks: true,

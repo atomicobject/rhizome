@@ -164,10 +164,6 @@ func (transport *executeTransport) routeFrame(line []byte) error {
 	return errors.New("Node.js emitted an invalid execution frame")
 }
 
-func (transport *executeTransport) hostEvidence(includeInFlightUncertain bool) (*outcomeEvidence, string) {
-	return transport.evidence.snapshot(includeInFlightUncertain)
-}
-
 func (transport *executeTransport) timing(started time.Time) ExecuteTiming {
 	if transport.readyAt.IsZero() {
 		return ExecuteTiming{}

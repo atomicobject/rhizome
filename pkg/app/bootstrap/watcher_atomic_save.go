@@ -172,6 +172,17 @@ func (w *unifiedSemanticWatcher) scanAtomicParentDirs(ctx context.Context, dirs 
 		return selector, true
 	}
 
+	markHashChange := func(c atomicChildCandidate, wantHash string) error {
+		changed, err := fileHashDiffers(c.abs, wantHash)
+		if errors.Is(err, os.ErrNotExist) {
+			return nil
+		}
+		if err == nil && changed {
+			dirty[c.rel] = watchDirtyModified
+		}
+		return err
+	}
+
 	now := w.opts.Now()
 	for _, c := range candidates {
 		if err := ctx.Err(); err != nil {
@@ -183,30 +194,16 @@ func (w *unifiedSemanticWatcher) scanAtomicParentDirs(ctx context.Context, dirs 
 				continue
 			}
 			if shouldVerifySameStatHash(len(candidates), now, c.info.ModTime()) {
-				changed, err := fileHashDiffers(c.abs, row.ContentHash)
-				if err != nil {
-					if errors.Is(err, os.ErrNotExist) {
-						continue
-					}
+				if err := markHashChange(c, row.ContentHash); err != nil {
 					return err
-				}
-				if changed {
-					dirty[c.rel] = watchDirtyModified
 				}
 			}
 			continue
 		}
 		if row, ok := fileStats[c.codeRel]; ok {
 			if len(candidates) <= 64 || c.info.ModTime().Unix() >= row.Mtime-2 || absTimeDiff(now, c.info.ModTime()) <= 5*time.Second {
-				changed, err := fileHashDiffers(c.abs, row.Hash)
-				if err != nil {
-					if errors.Is(err, os.ErrNotExist) {
-						continue
-					}
+				if err := markHashChange(c, row.Hash); err != nil {
 					return err
-				}
-				if changed {
-					dirty[c.rel] = watchDirtyModified
 				}
 			}
 			continue
@@ -217,15 +214,8 @@ func (w *unifiedSemanticWatcher) scanAtomicParentDirs(ctx context.Context, dirs 
 				continue
 			}
 			if shouldVerifySameStatHash(len(candidates), now, c.info.ModTime()) {
-				changed, err := fileHashDiffers(c.abs, row.ContentHash)
-				if err != nil {
-					if errors.Is(err, os.ErrNotExist) {
-						continue
-					}
+				if err := markHashChange(c, row.ContentHash); err != nil {
 					return err
-				}
-				if changed {
-					dirty[c.rel] = watchDirtyModified
 				}
 			}
 			continue

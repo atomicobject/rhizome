@@ -92,21 +92,9 @@ describe("ConfiguredViewBoard with a type profile", () => {
 
     // A value the view collapses by default is still only an empty strip.
     expect(screen.getByLabelText("Parked column")).toHaveClass("is-empty");
-    const strip = screen.getByLabelText("Exploring column");
-    expect(strip).toHaveClass("is-empty");
+    expect(screen.getByLabelText("Exploring column")).toHaveClass("is-empty");
 
-    const alpha = screen.getByRole("link", { name: "Alpha" }).closest("article");
-
-    const dataTransfer = {
-      effectAllowed: "none",
-      dropEffect: "none",
-      setData: vi.fn(),
-      getData: vi.fn(),
-    };
-
-    fireEvent.dragStart(alpha!, { dataTransfer });
-    fireEvent.dragEnter(strip, { dataTransfer });
-    fireEvent.drop(strip, { dataTransfer });
+    drag("Alpha", "Exploring column");
 
     await waitFor(() => expect(onStageOps).toHaveBeenCalledTimes(1));
     expect(onStageOps).toHaveBeenCalledWith([

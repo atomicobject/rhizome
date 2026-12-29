@@ -27,10 +27,7 @@ func effectiveVaultRoot(cfg Config) string {
 	if base := strings.TrimSpace(cfg.VaultDef.BasePath()); base != "" {
 		return base
 	}
-	if root := strings.TrimSpace(cfg.VaultPath); root != "" {
-		return root
-	}
-	return ""
+	return strings.TrimSpace(cfg.VaultPath)
 }
 
 func normalizeDocPatterns(patterns []string) []string {

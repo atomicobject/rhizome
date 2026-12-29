@@ -185,7 +185,6 @@ func TestConformance_E2EBrowserToVM_CompromisedRouterSeesZeroPlaintextAndCannotM
 		t.Fatalf("NewRouter: %v", err)
 	}
 
-	// Track whether the test is simulating a compromised router attack on handshake or permit.
 	var revokeBeforeNextDelivery atomic.Bool
 	// PolicyService/DeliveryGate remembers the respKeyAAD bound to each issued permit
 	// so DeliveryGate can unwrap gate_wrapped_key ONLY when live authorization succeeds.
@@ -306,7 +305,6 @@ func TestConformance_E2EBrowserToVM_CompromisedRouterSeesZeroPlaintextAndCannotM
 		var body struct {
 			OuterPermit controlplane.AccessPermit    `json:"outer_permit"`
 			Relay       readerclient.E2ERelayRequest `json:"relay"`
-			Sealed      bool                         `json:"sealed"`
 		}
 		if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
 			http.Error(w, err.Error(), http.StatusBadRequest)
@@ -336,59 +334,45 @@ func TestConformance_E2EBrowserToVM_CompromisedRouterSeesZeroPlaintextAndCannotM
 			_ = policy.RevokeViewer(particleID, body.OuterPermit.Viewer)
 		}
 
-		if body.Sealed {
-			// Capture the FULL raw wire response {ciphertext, gate_wrapped_key} observed by
-			// an untrusted/hostile relay BEFORE DeliveryGate runs.
-			capturedRawResp := relayResp
-			gateWrappedRaw, decErr := readerwire.DecodeBase64Strict(relayResp.WrappedKey, 1024)
-			if decErr != nil {
-				http.Error(w, decErr.Error(), http.StatusInternalServerError)
-				return
-			}
-			permitAADMu.Lock()
-			keyAAD := permitKeyAADs[body.OuterPermit.PermitID]
-			permitAADMu.Unlock()
-
-			releasedWK, gateErr := gate.ReleaseDecryptionKey(
-				body.OuterPermit.Viewer,
-				particleID,
-				replyEnv.AssignmentID,
-				replyEnv.Generation,
-				body.OuterPermit,
-				gateWrappedRaw,
-				func(wrapped []byte) ([]byte, error) {
-					return readerwire.OpenForDeliveryGate(gatePriv, keyAAD, wrapped)
-				},
-			)
-			if gateErr != nil {
-				// Withhold wrapped_key in normal reply, AND return hostile_relay_captured
-				// (the full raw {ciphertext, gate_wrapped_key} seen by the relay before
-				// DeliveryGate) so the Node browser proves it CANNOT decrypt even if a
-				// hostile relay bypasses DeliveryGate and forwards the entire wire frame!
-				relayResp.WrappedKey = ""
-				w.Header().Set("Content-Type", "application/json")
-				_ = json.NewEncoder(w).Encode(map[string]any{
-					"revoked":                true,
-					"error":                  gateErr.Error(),
-					"reply":                  relayResp,
-					"hostile_relay_captured": capturedRawResp,
-				})
-				return
-			}
-			relayResp.WrappedKey = base64.StdEncoding.EncodeToString(releasedWK)
-		} else {
-			if gateErr := gate.Deliver(
-				body.OuterPermit.Viewer,
-				particleID,
-				replyEnv.AssignmentID,
-				replyEnv.Generation,
-				body.OuterPermit,
-				func() error { return nil },
-			); gateErr != nil {
-				http.Error(w, gateErr.Error(), http.StatusForbidden)
-				return
-			}
+		// Capture the FULL raw wire response {ciphertext, gate_wrapped_key} observed by
+		// an untrusted/hostile relay BEFORE DeliveryGate runs.
+		capturedRawResp := relayResp
+		gateWrappedRaw, decErr := readerwire.DecodeBase64Strict(relayResp.WrappedKey, 1024)
+		if decErr != nil {
+			http.Error(w, decErr.Error(), http.StatusInternalServerError)
+			return
 		}
+		permitAADMu.Lock()
+		keyAAD := permitKeyAADs[body.OuterPermit.PermitID]
+		permitAADMu.Unlock()
+
+		releasedWK, gateErr := gate.ReleaseDecryptionKey(
+			body.OuterPermit.Viewer,
+			particleID,
+			replyEnv.AssignmentID,
+			replyEnv.Generation,
+			body.OuterPermit,
+			gateWrappedRaw,
+			func(wrapped []byte) ([]byte, error) {
+				return readerwire.OpenForDeliveryGate(gatePriv, keyAAD, wrapped)
+			},
+		)
+		if gateErr != nil {
+			// Withhold wrapped_key in normal reply, AND return hostile_relay_captured
+			// (the full raw {ciphertext, gate_wrapped_key} seen by the relay before
+			// DeliveryGate) so the Node browser proves it CANNOT decrypt even if a
+			// hostile relay bypasses DeliveryGate and forwards the entire wire frame!
+			relayResp.WrappedKey = ""
+			w.Header().Set("Content-Type", "application/json")
+			_ = json.NewEncoder(w).Encode(map[string]any{
+				"revoked":                true,
+				"error":                  gateErr.Error(),
+				"reply":                  relayResp,
+				"hostile_relay_captured": capturedRawResp,
+			})
+			return
+		}
+		relayResp.WrappedKey = base64.StdEncoding.EncodeToString(releasedWK)
 
 		w.Header().Set("Content-Type", "application/json")
 		_ = json.NewEncoder(w).Encode(map[string]any{
@@ -510,7 +494,7 @@ const p1 = await postJSON("/permit", {
 });
 if (!p1.ok) throw new Error("permit 1 failed: " + p1.text);
 const enc1 = await encryptRequest(session, { seq: 1, permit: p1.json.inner_permit, value: searchQuery, sealResponse: true });
-const relay1 = await postJSON("/relay", { outer_permit: p1.json.outer_permit, relay: enc1, sealed: true });
+const relay1 = await postJSON("/relay", { outer_permit: p1.json.outer_permit, relay: enc1 });
 if (!relay1.ok || relay1.json.revoked || !relay1.json.reply.wrapped_key) throw new Error("relay 1 failed: " + relay1.text);
 const searchReply = await decryptResponse(session, {
   seq: 1,
@@ -542,7 +526,7 @@ const enc2 = await encryptRequest(session, {
   value: handle,
   sealResponse: true,
 });
-const relay2 = await postJSON("/relay", { outer_permit: p2.json.outer_permit, relay: enc2, sealed: true });
+const relay2 = await postJSON("/relay", { outer_permit: p2.json.outer_permit, relay: enc2 });
 if (!relay2.ok || relay2.json.revoked || !relay2.json.reply.wrapped_key) {
   throw new Error("sealed read relay failed: " + relay2.text);
 }
@@ -575,7 +559,7 @@ const enc3 = await encryptRequest(session, {
   value: handle,
   sealResponse: true,
 });
-const relay3 = await postJSON("/relay", { outer_permit: p3Forged.json.outer_permit, relay: enc3, sealed: true });
+const relay3 = await postJSON("/relay", { outer_permit: p3Forged.json.outer_permit, relay: enc3 });
 if (relay3.ok || relay3.status !== 403 || !relay3.text.includes("guest rejected authorization")) {
   throw new Error("expected PooledGuest authorization rejection for forged router E2EPermit, got status=" + relay3.status + " body=" + relay3.text);
 }
@@ -599,7 +583,7 @@ const enc4 = await encryptRequest(session, {
   value: handle,
   sealResponse: true,
 });
-const relay4 = await postJSON("/relay", { outer_permit: p4.json.outer_permit, relay: enc4, sealed: true });
+const relay4 = await postJSON("/relay", { outer_permit: p4.json.outer_permit, relay: enc4 });
 if (!relay4.ok || !relay4.json.revoked || relay4.json.reply.wrapped_key) {
   throw new Error("expected DeliveryGate revocation withholding wrapped_key: " + relay4.text);
 }

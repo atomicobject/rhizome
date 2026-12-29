@@ -22,7 +22,6 @@ import (
 
 func OntologyQuerySchemaTool(config Config) func(context.Context, mcp.CallToolRequest) (*mcp.CallToolResult, error) {
 	return func(ctx context.Context, request mcp.CallToolRequest) (*mcp.CallToolResult, error) {
-		_ = ctx
 		options, err := ontologyquery.DecodeSchemaDiscoveryOptions(request.GetArguments())
 		if err != nil {
 			return mcp.NewToolResultError(fmt.Sprintf("ontology_query_schema: %v", err)), nil

@@ -19,12 +19,6 @@ function Icon({ children }: { children: ReactNode }) {
   );
 }
 
-export const BackIcon = () => (
-  <Icon>
-    <path d="M10 4 6 8l4 4" />
-  </Icon>
-);
-
 export const TerminalIcon = () => (
   <Icon>
     <rect x="2" y="3" width="12" height="10" rx="1.5" />

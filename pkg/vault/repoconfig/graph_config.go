@@ -34,17 +34,13 @@ type AgentPreferences struct {
 	Hooks string `json:"hooks,omitempty" yaml:"hooks,omitempty"`
 }
 
-func (a AgentPreferences) empty() bool {
+func (a AgentPreferences) Empty() bool {
 	return strings.TrimSpace(a.Cursor) == "" &&
 		strings.TrimSpace(a.Claude) == "" &&
 		strings.TrimSpace(a.Codex) == "" &&
 		strings.TrimSpace(a.AgentSkills) == "" &&
 		strings.TrimSpace(a.AgentsMd) == "" &&
 		strings.TrimSpace(a.Hooks) == ""
-}
-
-func (a AgentPreferences) Empty() bool {
-	return a.empty()
 }
 
 // AuthorityFactorRule multiplies authority scores for notes that match criteria.

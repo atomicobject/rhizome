@@ -1,22 +1,26 @@
 import { expect, test, type FrameLocator, type Page } from "@playwright/test";
 
-import { area, consoleErrors, content, leaf, list, record, row } from "./kb";
+import { openLeaf } from "./area-fixtures";
+import {
+  area,
+  consoleErrors,
+  content,
+  graphqlQueries,
+  leaf,
+  list,
+  record,
+  row,
+  traceFrame,
+} from "./kb";
 
 // SPEC-0133 R7 / Batch 4: knowledge browsing reaches product-model records through their
 // evidence, and each YAML row keeps its own identity in the list, the record, and Trace.
-
-// The Knowledge experience's one frame, on screen (SPEC-0136 R2).
-const traceFrame = (page: Page) => page.frameLocator("iframe.experience-frame[data-shown]");
 
 const FEATURES = "artifacts/_assets/_model/features.yaml";
 
 async function heading(f: FrameLocator, name: string) {
   await expect(f.getByRole("heading", { name, exact: true, level: 1 })).toBeVisible();
 }
-
-/** The page a leaf's record has of its own. */
-const openLeaf = (page: Page) =>
-  leaf(page).getByRole("link", { name: "Open", exact: true }).click();
 
 /** Browse Assertions to the claim, read its recorded passage, and open the feature resting on it. */
 async function featureFromClaim(page: Page) {
@@ -217,13 +221,7 @@ test("a keyed model record opens through direct node(ref:) instead of scanning i
   page,
 }) => {
   const errors = consoleErrors(page);
-  const queries: string[] = [];
-  page.on("request", (request) => {
-    if (request.method() !== "POST" || !request.url().includes("/api/v1/graphql")) return;
-    const body: { query?: string } | null = request.postDataJSON();
-
-    if (body?.query) queries.push(body.query);
-  });
+  const queries = graphqlQueries(page);
 
   const f = await featureFromClaim(page);
   await expect(recordHead(f, "Book an appointment")).toContainText("FEAT-book");

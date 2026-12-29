@@ -10,85 +10,79 @@ fn fixture() -> (tempfile::TempDir, PathBuf, PathBuf, PathBuf) {
     (directory, root, app, source)
 }
 
+pub(super) fn prepare(
+    root: &Path,
+    app: &Path,
+    version: &str,
+    source: &Path,
+    home: Option<&Path>,
+) -> Result<Prepared, String> {
+    prepare_image(
+        root.to_path_buf(),
+        app.to_path_buf(),
+        "com.atomicobject.rhizome".into(),
+        version.into(),
+        source,
+        home,
+    )
+}
+
 #[test]
 fn materialized_image_survives_source_removal_and_rejects_tampering() {
     let (_directory, root, app, source) = fixture();
-    let prepared = prepare_image(
-        root.clone(),
-        app.clone(),
-        "com.atomicobject.rhizome".into(),
-        "1.0.0".into(),
-        &source,
-        None,
-    )
-    .unwrap();
+    let prepared = prepare(&root, &app, "1.0.0", &source, None).unwrap();
     fs::remove_file(&source).unwrap();
     assert_eq!(fs::read(&prepared.image).unwrap(), b"version one");
     fs::write(&source, "version one").unwrap();
     fs::write(&prepared.image, "tampered").unwrap();
-    assert!(prepare_image(
-        root,
-        app,
-        "com.atomicobject.rhizome".into(),
-        "1.0.0".into(),
-        &source,
-        None,
-    )
-    .unwrap_err()
-    .contains("changed"));
+    assert!(prepare(&root, &app, "1.0.0", &source, None)
+        .unwrap_err()
+        .contains("changed"));
 }
 
 #[test]
 fn startup_cannot_roll_back_registration_or_reenable_a_tombstone() {
     let (_directory, root, app, source) = fixture();
-    let first = prepare_image(
-        root.clone(),
-        app.clone(),
-        "com.atomicobject.rhizome".into(),
-        "1.0.0".into(),
-        &source,
-        None,
-    )
-    .unwrap();
+    let first = prepare(&root, &app, "1.0.0", &source, None).unwrap();
     fs::write(&source, "version two").unwrap();
-    let second = prepare_image(
-        root.clone(),
-        app.clone(),
-        "com.atomicobject.rhizome".into(),
-        "1.1.0".into(),
-        &source,
-        None,
-    )
-    .unwrap();
+    let second = prepare(&root, &app, "1.1.0", &source, None).unwrap();
     assert!(second.generation.load(Ordering::Acquire) > first.generation.load(Ordering::Acquire));
     fs::write(&source, "version one").unwrap();
-    prepare_image(
-        root.clone(),
-        app.clone(),
-        "com.atomicobject.rhizome".into(),
-        "1.0.0".into(),
-        &source,
-        None,
-    )
-    .unwrap();
+    prepare(&root, &app, "1.0.0", &source, None).unwrap();
     let mut record = read_registration(&root).unwrap().unwrap();
     assert_eq!(record.version, "1.1.0");
     record.enabled = false;
     record.generation += 1;
     write_registration(&root, &record).unwrap();
     fs::write(&source, "version three").unwrap();
-    prepare_image(
-        root.clone(),
-        app,
-        "com.atomicobject.rhizome".into(),
-        "1.2.0".into(),
-        &source,
-        None,
-    )
-    .unwrap();
+    prepare(&root, &app, "1.2.0", &source, None).unwrap();
     let after = read_registration(&root).unwrap().unwrap();
     assert!(!after.enabled);
     assert_eq!(after.generation, record.generation);
+}
+
+#[test]
+fn update_and_integration_require_the_registered_app_and_generation() {
+    let (_directory, root, app, source) = fixture();
+    let prepared = prepare(&root, &app, "1.0.0", &source, None).unwrap();
+    let mut record = read_registration(&root).unwrap().unwrap();
+    assert_eq!(
+        checked_generation(Some(&prepared), "updating it").unwrap(),
+        record.generation
+    );
+    record.app_path = root.join("other");
+    write_registration(&root, &record).unwrap();
+    assert_eq!(
+        checked_generation(Some(&prepared), "updating it").unwrap_err(),
+        "The installed app changed. Reopen Rhizome before updating it."
+    );
+    record.app_path = app;
+    record.generation += 1;
+    write_registration(&root, &record).unwrap();
+    assert_eq!(
+        checked_generation(Some(&prepared), "changing its integration").unwrap_err(),
+        "The installed app changed. Reopen Rhizome before changing its integration."
+    );
 }
 
 #[cfg(unix)]
@@ -98,27 +92,11 @@ fn aliased_configuration_keeps_cli_entry_ownership_after_update() {
     let alias = directory.path().join("linked-config");
     std::os::unix::fs::symlink(directory.path(), &alias).unwrap();
     let aliased_root = alias.join(root.file_name().unwrap());
-    let first = prepare_image(
-        aliased_root.clone(),
-        app.clone(),
-        "com.atomicobject.rhizome".into(),
-        "1.0.0".into(),
-        &source,
-        None,
-    )
-    .unwrap();
+    let first = prepare(&aliased_root, &app, "1.0.0", &source, None).unwrap();
     let entry = directory.path().join("terminal-rzm");
     std::os::unix::fs::symlink(&first.image, &entry).unwrap();
     fs::write(&source, "version two").unwrap();
-    let second = prepare_image(
-        aliased_root,
-        app,
-        "com.atomicobject.rhizome".into(),
-        "1.1.0".into(),
-        &source,
-        None,
-    )
-    .unwrap();
+    let second = prepare(&aliased_root, &app, "1.1.0", &source, None).unwrap();
     entry::refresh(&second.root, &second.image, &entry).unwrap();
     assert_eq!(second.root, root.canonicalize().unwrap());
     assert_eq!(fs::read_link(&entry).unwrap(), second.image);
@@ -128,26 +106,10 @@ fn aliased_configuration_keeps_cli_entry_ownership_after_update() {
 #[test]
 fn moving_registered_app_retargets_its_owned_desktop_launcher() {
     let (directory, root, app, source) = fixture();
-    let first = prepare_image(
-        root.clone(),
-        app.clone(),
-        "com.atomicobject.rhizome".into(),
-        "1.0.0".into(),
-        &source,
-        Some(directory.path()),
-    )
-    .unwrap();
+    let first = prepare(&root, &app, "1.0.0", &source, Some(directory.path())).unwrap();
     let selected = directory.path().join("Moved Rhizome.AppImage");
     fs::rename(&app, &selected).unwrap();
-    let moved = prepare_image(
-        root.clone(),
-        selected.clone(),
-        "com.atomicobject.rhizome".into(),
-        "1.0.0".into(),
-        &source,
-        Some(directory.path()),
-    )
-    .unwrap();
+    let moved = prepare(&root, &selected, "1.0.0", &source, Some(directory.path())).unwrap();
     assert!(moved.integration_error.lock().unwrap().is_none());
     let location = desktop_entry::location(directory.path(), &moved.identifier).unwrap();
     let launcher = fs::read_to_string(location.entry).unwrap();
@@ -172,15 +134,7 @@ fn moving_registered_app_retargets_its_owned_desktop_launcher() {
         launcher
     );
     fs::write(&app, "old app process").unwrap();
-    prepare_image(
-        root.clone(),
-        app,
-        "com.atomicobject.rhizome".into(),
-        "1.0.0".into(),
-        &source,
-        Some(directory.path()),
-    )
-    .unwrap();
+    prepare(&root, &app, "1.0.0", &source, Some(directory.path())).unwrap();
     assert_eq!(
         read_registration(&root).unwrap().unwrap().app_path,
         selected
@@ -200,29 +154,13 @@ fn moving_registered_app_retargets_its_owned_desktop_launcher() {
 #[test]
 fn failed_relocation_preserves_launcher_ownership_for_retry() {
     let (directory, root, app, source) = fixture();
-    let first = prepare_image(
-        root.clone(),
-        app.clone(),
-        "com.atomicobject.rhizome".into(),
-        "1.0.0".into(),
-        &source,
-        Some(directory.path()),
-    )
-    .unwrap();
+    let first = prepare(&root, &app, "1.0.0", &source, Some(directory.path())).unwrap();
     let location = desktop_entry::location(directory.path(), &first.identifier).unwrap();
     let owned_launcher = fs::read(&location.entry).unwrap();
     let selected = directory.path().join("Moved Rhizome.AppImage");
     fs::rename(&app, &selected).unwrap();
     fs::write(&location.entry, b"[Desktop Entry]\nName=User entry\n").unwrap();
-    let failed = prepare_image(
-        root.clone(),
-        selected.clone(),
-        "com.atomicobject.rhizome".into(),
-        "1.0.0".into(),
-        &source,
-        Some(directory.path()),
-    )
-    .unwrap();
+    let failed = prepare(&root, &selected, "1.0.0", &source, Some(directory.path())).unwrap();
     assert!(failed.integration_error.lock().unwrap().is_some());
     let unchanged = read_registration(&root).unwrap().unwrap();
     assert_eq!(unchanged.app_path, app);
@@ -235,15 +173,7 @@ fn failed_relocation_preserves_launcher_ownership_for_retry() {
         b"[Desktop Entry]\nName=User entry\n"
     );
     fs::write(&location.entry, owned_launcher).unwrap();
-    let retried = prepare_image(
-        root.clone(),
-        selected.clone(),
-        "com.atomicobject.rhizome".into(),
-        "1.0.0".into(),
-        &source,
-        Some(directory.path()),
-    )
-    .unwrap();
+    let retried = prepare(&root, &selected, "1.0.0", &source, Some(directory.path())).unwrap();
     assert!(retried.integration_error.lock().unwrap().is_none());
     assert_eq!(
         read_registration(&root).unwrap().unwrap().app_path,
@@ -255,15 +185,7 @@ fn failed_relocation_preserves_launcher_ownership_for_retry() {
 #[test]
 fn moving_a_disabled_app_does_not_recreate_its_desktop_launcher() {
     let (directory, root, app, source) = fixture();
-    let first = prepare_image(
-        root.clone(),
-        app.clone(),
-        "com.atomicobject.rhizome".into(),
-        "1.0.0".into(),
-        &source,
-        Some(directory.path()),
-    )
-    .unwrap();
+    let first = prepare(&root, &app, "1.0.0", &source, Some(directory.path())).unwrap();
     desktop_entry::remove(directory.path(), &first.identifier, &app).unwrap();
     let mut disabled = read_registration(&root).unwrap().unwrap();
     disabled.enabled = false;
@@ -271,15 +193,7 @@ fn moving_a_disabled_app_does_not_recreate_its_desktop_launcher() {
     write_registration(&root, &disabled).unwrap();
     let selected = directory.path().join("Moved Rhizome.AppImage");
     fs::rename(&app, &selected).unwrap();
-    prepare_image(
-        root.clone(),
-        selected,
-        "com.atomicobject.rhizome".into(),
-        "1.0.0".into(),
-        &source,
-        Some(directory.path()),
-    )
-    .unwrap();
+    prepare(&root, &selected, "1.0.0", &source, Some(directory.path())).unwrap();
     let after = read_registration(&root).unwrap().unwrap();
     assert!(!after.enabled);
     assert_eq!(after.app_path, disabled.app_path);
@@ -349,6 +263,23 @@ fn library_keeps_a_chosen_app_copy_and_follows_an_explicit_app_companion() {
         repository.bundled_executables,
         BTreeSet::from([app_worktree.into()])
     );
+}
+
+#[test]
+fn only_lowercase_sha256_directories_identify_app_images() {
+    let binary = if cfg!(windows) { "rzm.exe" } else { "rzm" };
+    let images = Path::new("images");
+    let current = images.join("a".repeat(64)).join(binary);
+    for hash in [
+        String::new(),
+        "a".repeat(63),
+        "a".repeat(65),
+        "A".repeat(64),
+        "g".repeat(64),
+    ] {
+        let saved = images.join(hash).join(binary);
+        assert!(!same_image_store_choice(&saved, &current), "{saved:?}");
+    }
 }
 
 #[test]

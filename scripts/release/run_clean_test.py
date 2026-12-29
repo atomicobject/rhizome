@@ -67,7 +67,6 @@ class CleanReleaseEnvironmentTest(unittest.TestCase):
                             self.assertEqual(0o600, Path(env[SIGNING_FILE]).stat().st_mode & 0o777)
                         return type("Result", (), {"returncode": 0})()
                     with patch("run_clean.subprocess.run", side_effect=inspect) as runner:
-                        runner.return_value.returncode = 0
                         run(mode, command, self.source)
                     env = runner.call_args.kwargs["env"]
                     if expected:

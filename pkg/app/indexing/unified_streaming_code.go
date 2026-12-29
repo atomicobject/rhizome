@@ -228,7 +228,7 @@ func (c *unifiedStreamingCoordinator) runCode() {
 		if !flushEarly(final) {
 			return false
 		}
-		if c.planDeferredCode == nil && c.planPreparedCode == nil {
+		if c.planDeferredCode == nil {
 			return true
 		}
 
@@ -245,11 +245,7 @@ func (c *unifiedStreamingCoordinator) runCode() {
 		var plan embedindex.SyncPlan
 		if err := runPhase(c.ctx, "plan_code_embeddings", func(phaseCtx context.Context) error {
 			var err error
-			if c.planDeferredCode != nil {
-				plan, err = c.planDeferredCode(phaseCtx, mergedPrepared)
-			} else {
-				plan, err = c.planPreparedCode(phaseCtx, mergedPrepared)
-			}
+			plan, err = c.planDeferredCode(phaseCtx, mergedPrepared)
 			return err
 		}); err != nil && c.ctx.Err() == nil {
 			c.fail(err)

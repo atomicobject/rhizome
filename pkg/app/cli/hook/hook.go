@@ -112,15 +112,6 @@ type Handler struct {
 // Key names the handler in status and diagnostics.
 func (h Handler) Key() string { return h.Starter + "/" + h.ID }
 
-func has(list []string, value string) bool {
-	for _, v := range list {
-		if v == value {
-			return true
-		}
-	}
-	return false
-}
-
 // EntryCommand is the shell command an installed entry runs. Init and the
 // dispatcher's own marker check share it.
 func EntryCommand(harness, point string) string {

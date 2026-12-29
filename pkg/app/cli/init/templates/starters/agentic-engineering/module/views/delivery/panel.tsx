@@ -22,6 +22,7 @@ import {
 import { CircleDotDashed, Diamond, FileText, GitBranch, GitPullRequest } from "lucide-react";
 import { driftGrid, liveEntry } from "./lib/model.mjs";
 import { age, openPullRequests, sharedSpecs, toDecide } from "./lib/panel.mjs";
+import { SPEC_TYPES } from "./lib/spec-views.ts";
 import { useDelivery, type Context, type Effort } from "./data.tsx";
 import { flightRows } from "./inflight.tsx";
 import {
@@ -33,6 +34,7 @@ import {
   day,
   noteRef,
   plural,
+  useOpenRecord,
 } from "./parts.tsx";
 import "./panel.css";
 
@@ -305,6 +307,7 @@ function Settle({ ctx, page }: { ctx: Context; page: string }) {
 export default function DeliveryPanel() {
   const { context } = useViewLocation();
   const nav = usePageNavigation();
+  const openRecord = useOpenRecord();
   const path = context.kind === "node" ? (context.ref.notePath ?? null) : null;
   const page =
     context.kind === "group"
@@ -360,21 +363,8 @@ export default function DeliveryPanel() {
       );
     const spec =
       h.kind === "story" ? ctx?.specsById.get(ctx.storiesById.get(h.id)?.specId ?? "") : null;
-    if (spec) {
-      const view = {
-        ProcessSpec: "process",
-        ProductSpec: "product",
-        TechnicalSpec: "technical",
-        ExperienceSpec: "experience",
-        OperationsSpec: "operations",
-      }[spec.kind];
-      if (view)
-        return nav.openView(
-          `agentic-engineering.spec.${view}`,
-          { kind: "node", type: spec.kind, ref: noteRef(spec.path) },
-          { story: h.id },
-        );
-    }
+    if (spec && SPEC_TYPES.includes(spec.kind))
+      return openRecord({ path: spec.path, kind: spec.kind, params: { story: h.id } }).onOpen();
     nav.openNode(noteRef(h.path));
   };
   const waiting = ctx ? toDecide(ctx).length : 0;

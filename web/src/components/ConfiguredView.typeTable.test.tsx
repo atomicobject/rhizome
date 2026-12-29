@@ -61,7 +61,6 @@ describe("type collection table columns", () => {
 
     expect(screen.queryByRole("columnheader", { name: "Updated" })).toBeNull();
     openViewOptions();
-    openViewOptions();
     const menu = screen.getByRole("group", { name: "Visible columns" });
     fireEvent.click(within(menu).getByLabelText(/^ID/));
     expect(screen.getByRole("columnheader", { name: "ID" })).toBeVisible();

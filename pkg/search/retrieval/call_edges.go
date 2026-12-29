@@ -96,14 +96,9 @@ func (r *CallEdgesRetriever) Retrieve(ctx context.Context, spec search.QuerySpec
 			callerIDs = append(callerIDs, a.AnchorID)
 		}
 	}
-	filePaths = dedupeStrings(filePaths)
-	callerIDs = dedupeStrings(callerIDs)
 
 	if resolvedFQN == "" && len(filePaths) > 0 {
 		for _, path := range filePaths {
-			if path == "" {
-				continue
-			}
 			fqns, err := r.Store.SymbolsByFile(ctx, path)
 			if err != nil {
 				continue
@@ -157,6 +152,26 @@ func (r *CallEdgesRetriever) Retrieve(ctx context.Context, spec search.QuerySpec
 		})
 	}
 
+	addRoundRobin := func(seeds []string, bySeed map[string][]codeanchor.IntelAnchor, direction string) {
+		for round := 0; ; round++ {
+			hadRows := false
+			for _, seed := range seeds {
+				anchors := bySeed[seed]
+				if round >= len(anchors) {
+					continue
+				}
+				hadRows = true
+				addAnchor(anchors[round], seed, direction)
+				if len(out) >= limit {
+					return
+				}
+			}
+			if !hadRows {
+				return
+			}
+		}
+	}
+
 	if r.Mode == CallEdgesCallees || r.Mode == CallEdgesBoth {
 		if len(callerIDs) == 0 && len(fqnSeeds) == 0 && len(textSymbols) > 0 {
 			for _, sym := range textSymbols {
@@ -195,49 +210,17 @@ func (r *CallEdgesRetriever) Retrieve(ctx context.Context, spec search.QuerySpec
 			if err != nil {
 				return nil, err
 			}
-			for round := 0; ; round++ {
-				added := false
-				for _, callerID := range callerIDs {
-					anchors := callees[callerID]
-					if round >= len(anchors) {
-						continue
-					}
-					addAnchor(anchors[round], callerID, "callee")
-					added = true
-					if len(out) >= limit {
-						return out, nil
-					}
-				}
-				if !added {
-					break
-				}
-			}
+			addRoundRobin(callerIDs, callees, "callee")
 		} else if len(filePaths) > 0 {
 			callees, err := r.Store.CallAnchorsByPaths(ctx, filePaths, perSeed, 3)
 			if err != nil {
 				return nil, err
 			}
-			for round := 0; ; round++ {
-				added := false
-				for _, seed := range filePaths {
-					anchors := callees[seed]
-					if round >= len(anchors) {
-						continue
-					}
-					addAnchor(anchors[round], seed, "callee")
-					added = true
-					if len(out) >= limit {
-						return out, nil
-					}
-				}
-				if !added {
-					break
-				}
-			}
+			addRoundRobin(filePaths, callees, "callee")
 		}
 	}
 
-	if r.Mode == CallEdgesCallers || r.Mode == CallEdgesBoth {
+	if len(out) < limit && (r.Mode == CallEdgesCallers || r.Mode == CallEdgesBoth) {
 		if len(fqnSeeds) == 0 && len(textSymbols) > 0 {
 			for _, sym := range textSymbols {
 				anchors, err := r.Store.IntelAnchorsBySymbol(ctx, sym, perSeed)
@@ -266,23 +249,7 @@ func (r *CallEdgesRetriever) Retrieve(ctx context.Context, spec search.QuerySpec
 			if err != nil {
 				return nil, err
 			}
-			for round := 0; ; round++ {
-				added := false
-				for _, calleeID := range calleeIDs {
-					anchors := callers[calleeID]
-					if round >= len(anchors) {
-						continue
-					}
-					addAnchor(anchors[round], calleeID, "caller")
-					added = true
-					if len(out) >= limit {
-						return out, nil
-					}
-				}
-				if !added {
-					break
-				}
-			}
+			addRoundRobin(calleeIDs, callers, "caller")
 		}
 	}
 

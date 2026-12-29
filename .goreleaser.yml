@@ -143,9 +143,6 @@ brews:
       name: homebrew-tap
       branch: main
       token: "{{ .Env.BREW_GITHUB_TOKEN }}"
-    # commit_author:
-    #   name: your-name
-    #   email: your-email@atomicobject.com
 
 checksum:
   name_template: "checksums.txt"

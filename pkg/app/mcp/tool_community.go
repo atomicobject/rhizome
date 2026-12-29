@@ -2,7 +2,6 @@ package mcp
 
 import (
 	"context"
-	"encoding/json"
 	"fmt"
 
 	actions "github.com/atomicobject/rhizome/pkg/app/operations"
@@ -79,10 +78,6 @@ func CommunityListTool(config Config) func(context.Context, mcp.CallToolRequest)
 			Orphans:     analysis.Orphans,
 			Components:  componentSummariesFromWeak(analysis.WeakComponents, analysis.Nodes, analysis.Stats.NodeCount),
 		}
-		encoded, err := json.Marshal(resp)
-		if err != nil {
-			return mcp.NewToolResultError(fmt.Sprintf("error marshaling community list: %s", err)), nil
-		}
-		return mcp.NewToolResultText(string(encoded)), nil
+		return respondJSON(resp, "error marshaling community list")
 	}
 }

@@ -55,9 +55,6 @@ func printIndentedText(w io.Writer, text string, indent string, maxWidth int) {
 		if i > 0 {
 			fmt.Fprintln(w)
 		}
-		para = strings.ReplaceAll(para, "\n", " ")
-		para = strings.Join(strings.Fields(para), " ")
-
 		words := strings.Fields(para)
 		if len(words) == 0 {
 			continue

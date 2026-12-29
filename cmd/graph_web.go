@@ -6,6 +6,7 @@ import ontoschema "github.com/atomicobject/rhizome/pkg/ontology/schema"
 // Used for testing and debugging graph performance from the command line.
 
 import (
+	"cmp"
 	"context"
 	"encoding/json"
 	"fmt"
@@ -65,15 +66,14 @@ Examples:
 			if err != nil {
 				return err
 			}
-			resolvedConfig1, configErr1 := repoconfig.Load(vaultPath)
-			codeCfg, err := resolvedConfig1.Code, configErr1
+			cfg, err := repoconfig.Load(vaultPath)
 			if err != nil {
-				codeCfg = codeanchor.DefaultConfig(vaultPath)
+				cfg.Code = codeanchor.DefaultConfig(vaultPath)
 			}
-			codeCfg.IndexPath = repoconfig.UnifiedIndexPath(vaultPath, codeCfg.IndexPath)
+			cfg.Code.IndexPath = repoconfig.UnifiedIndexPath(vaultPath, cfg.Code.IndexPath)
 
 			tStore := time.Now()
-			store, cleanup, err := requireIntelStore(vaultPath, codeCfg, indexstore.ReadOnly)
+			store, cleanup, err := requireIntelStore(vaultPath, cfg.Code, indexstore.ReadOnly)
 			if err != nil {
 				return err
 			}
@@ -273,24 +273,15 @@ func (gb *graphBuilder) presentNodeReadGraph(graph noderead.GraphResult, limit, 
 			continue
 		}
 		projected := graphpresentation.ProjectNode(node)
-		projected.Path = firstGraphCLIString(node.Path, node.NotePath)
-		projected.Label = firstGraphCLIString(node.Label, paths.NoteTitle(projected.Path))
+		projected.Path = cmp.Or(node.Path, node.NotePath)
+		projected.Label = cmp.Or(node.Label, paths.NoteTitle(projected.Path))
 		projected.Lang = nodeLang(projected.Kind)
-		projected.Module = moduleKey(firstGraphCLIString(node.NotePath, projected.Path), depth)
+		projected.Module = moduleKey(cmp.Or(node.NotePath, projected.Path), depth)
 		nodes[node.ID] = projected
 	}
 	edges := graphpresentation.ProjectEdges(nodes, graph.Edges)
 	nodesOut, edgesOut, truncated := graphpresentation.Collapse(nodes, edges, limit, func(path string) string { return moduleKey(path, 2) })
 	return graphpresentation.GraphResponse{Nodes: nodesOut, Edges: edgesOut, Truncated: truncated, CenterID: centerID, Diagnostics: graph.Diagnostics}
-}
-
-func firstGraphCLIString(values ...string) string {
-	for _, value := range values {
-		if value != "" {
-			return value
-		}
-	}
-	return ""
 }
 
 func nodeID(kind, path string) string {

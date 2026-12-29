@@ -202,7 +202,6 @@ type symAgg struct {
 	calls       int
 	callerPkgs  map[string]struct{}
 	callerFiles map[string]struct{}
-	callsByPkg  map[string]int
 	callsByFile map[string]int
 }
 

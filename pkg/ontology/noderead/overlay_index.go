@@ -29,7 +29,7 @@ func BuildReadOverlayIndex(ctx context.Context, schema *ontoschema.Schema, overl
 		if err := ctx.Err(); err != nil {
 			return nil, err
 		}
-		if err := index.addOverlayPath(ctx, schema, overlay, path); err != nil {
+		if err := index.addOverlayPath(schema, overlay, path); err != nil {
 			return nil, err
 		}
 	}
@@ -116,7 +116,7 @@ func BuildReadOverlayIndexReplacingPaths(ctx context.Context, schema *ontoschema
 		if err := ctx.Err(); err != nil {
 			return nil, err
 		}
-		if err := index.addOverlayPath(ctx, schema, overlay, path); err != nil {
+		if err := index.addOverlayPath(schema, overlay, path); err != nil {
 			return nil, err
 		}
 	}
@@ -164,8 +164,7 @@ func (index *ReadOverlayIndex) collectOverlayPaths(overlay *ReadOverlay) {
 	}
 }
 
-func (index *ReadOverlayIndex) addOverlayPath(ctx context.Context, schema *ontoschema.Schema, overlay *ReadOverlay, path string) error {
-	_ = ctx
+func (index *ReadOverlayIndex) addOverlayPath(schema *ontoschema.Schema, overlay *ReadOverlay, path string) error {
 	if !overlay.IsMarkdownSource() {
 		return nil
 	}

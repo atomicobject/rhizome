@@ -7,13 +7,10 @@ import (
 	"encoding/base64"
 	"encoding/json"
 	"errors"
-	"fmt"
-	"strconv"
 	"sync"
 	"time"
 
 	"github.com/atomicobject/rhizome/tools/cloudproto/internal/readerwire"
-	"github.com/atomicobject/rhizome/tools/cloudproto/internal/snapshot"
 )
 
 func (g *PooledGuest) handleE2ERequest(
@@ -144,7 +141,7 @@ func (g *PooledGuest) handleE2ERequest(
 		defer readerwire.ZeroBytes(g2bIV[:])
 		return writeEncryptedE2EReply(
 			writer, binding, bundleDigest, req.E2ESessionID, g2bKey, g2bIV,
-			deliveryGatePub, req.Seq, wantDigest, permitParams.RequestNonce, inner.SealResponse,
+			deliveryGatePub, req.Seq, wantDigest, permitParams.RequestNonce,
 			pooledInnerErrorReply{OK: false, Code: readerwire.CodeGrantExpired},
 		)
 	}
@@ -156,7 +153,7 @@ func (g *PooledGuest) handleE2ERequest(
 		defer readerwire.ZeroBytes(g2bIV[:])
 		return writeEncryptedE2EReply(
 			writer, binding, bundleDigest, req.E2ESessionID, g2bKey, g2bIV,
-			deliveryGatePub, req.Seq, wantDigest, permitParams.RequestNonce, inner.SealResponse,
+			deliveryGatePub, req.Seq, wantDigest, permitParams.RequestNonce,
 			pooledInnerErrorReply{OK: false, Code: readerwire.CodeBusy},
 		)
 	}
@@ -172,7 +169,6 @@ func (g *PooledGuest) handleE2ERequest(
 	seq := req.Seq
 	e2eSessID := req.E2ESessionID
 	reqNoncePermit := permitParams.RequestNonce
-	sealResp := inner.SealResponse
 
 	wg.Add(1)
 	go func() {
@@ -186,97 +182,14 @@ func (g *PooledGuest) handleE2ERequest(
 			onBeforeExec(reqCtx, seq, op, val)
 		}
 
-		var replyPayload any
-		start := time.Now()
-		if err := reqCtx.Err(); err != nil {
-			if sessionCtx.Err() != nil {
-				return
-			}
-			replyPayload = pooledInnerErrorReply{
-				OK:      false,
-				Code:    readerwire.CodeGrantExpired,
-				QueryMS: float64(time.Since(start).Microseconds()) / 1000.0,
-			}
-		} else {
-			switch op {
-			case readerwire.ActionSearch:
-				ids, err := reader.Search(reqCtx, val)
-				queryMS := float64(time.Since(start).Microseconds()) / 1000.0
-				if err != nil {
-					if sessionCtx.Err() != nil {
-						return
-					}
-					if reqCtx.Err() != nil {
-						replyPayload = pooledInnerErrorReply{
-							OK:      false,
-							Code:    readerwire.CodeGrantExpired,
-							QueryMS: queryMS,
-						}
-					} else {
-						code := readerwire.CodeSnapshotError
-						if errors.Is(err, snapshot.ErrInvalidQuery) {
-							code = readerwire.CodeInvalidQuery
-						}
-						replyPayload = pooledInnerErrorReply{
-							OK:      false,
-							Code:    code,
-							QueryMS: queryMS,
-						}
-					}
-				} else {
-					if ids == nil {
-						ids = []string{}
-					}
-					replyPayload = pooledInnerSearchReply{
-						OK:       true,
-						Revision: binding.Revision,
-						IDs:      ids,
-						QueryMS:  queryMS,
-					}
-				}
-			case readerwire.ActionRead, readerwire.ActionBrowse:
-				var body []byte
-				var err error
-				if op == readerwire.ActionBrowse {
-					offset, _ := strconv.Atoi(val)
-					var page readerwire.BrowsePage
-					page, err = reader.Browse(reqCtx, offset)
-					if err == nil {
-						body, err = json.Marshal(page)
-					}
-				} else {
-					body, err = reader.Note(val)
-				}
-				queryMS := float64(time.Since(start).Microseconds()) / 1000.0
-				if err != nil {
-					code := readerwire.CodeSnapshotError
-					if errors.Is(err, snapshot.ErrNoteNotFound) {
-						code = readerwire.CodeStaleHandle
-					}
-					replyPayload = pooledInnerErrorReply{
-						OK:      false,
-						Code:    code,
-						QueryMS: queryMS,
-					}
-				} else {
-					replyPayload = pooledInnerReadReply{
-						OK:       true,
-						Revision: binding.Revision,
-						Body:     base64.StdEncoding.EncodeToString(body),
-						QueryMS:  queryMS,
-					}
-				}
-			default:
-				replyPayload = pooledInnerErrorReply{
-					OK:   false,
-					Code: readerwire.CodeInvalidRequest,
-				}
-			}
+		replyPayload, sendReply := executeRequest(sessionCtx, reqCtx, nil, reader, binding.Revision, op, val, time.Now())
+		if !sendReply {
+			return
 		}
 
 		if err := writeEncryptedE2EReply(
 			writer, binding, bundleDigest, e2eSessID, g2bKey, g2bIV,
-			deliveryGatePub, seq, wantDigest, reqNoncePermit, sealResp, replyPayload,
+			deliveryGatePub, seq, wantDigest, reqNoncePermit, replyPayload,
 		); err != nil {
 			sessionCancel()
 		}
@@ -296,7 +209,6 @@ func writeEncryptedE2EReply(
 	seq uint64,
 	reqDigest [32]byte,
 	reqNonce [readerwire.E2ERequestNonceSize]byte,
-	sealResponse bool,
 	payload any,
 ) error {
 	replyPlain, err := json.Marshal(payload)
@@ -321,10 +233,7 @@ func writeEncryptedE2EReply(
 		sealed     []byte
 		wrappedKey []byte
 	)
-	if sealResponse || deliveryGatePub != nil {
-		if deliveryGatePub == nil {
-			return fmt.Errorf("%w: delivery gate public key required for sealed response", readerwire.ErrAuthFailed)
-		}
+	if deliveryGatePub != nil {
 		keyAAD := readerwire.E2EResponseKeyAAD(
 			binding.Vault,
 			binding.Revision,

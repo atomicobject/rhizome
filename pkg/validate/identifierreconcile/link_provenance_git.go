@@ -3,7 +3,6 @@ package identifierreconcile
 import (
 	"context"
 	"fmt"
-	ontoschema "github.com/atomicobject/rhizome/pkg/ontology/schema"
 	"sort"
 	"strconv"
 	"strings"
@@ -22,13 +21,7 @@ type AmbiguousLinkProvenanceResult struct {
 
 // AmbiguousLinkGitResolver reuses the pinned local-only Git runner and bounded
 // history limits from keeper provenance.
-type AmbiguousLinkGitResolver struct {
-	runner            gitCommandRunner
-	schema            *ontoschema.Schema
-	maxCommitsPerPath int
-	maxBlobBytes      int
-	maxBatchBytes     int
-}
+type AmbiguousLinkGitResolver GitProvenanceResolver
 
 // Resolve resolves only uniquely ancestral bare-ID candidates. It never
 // fetches and never uses filesystem timestamps.
@@ -50,18 +43,7 @@ func (r AmbiguousLinkGitResolver) Resolve(ctx context.Context, vaultRoot string,
 	if len(normalized) == 0 {
 		return result, nil
 	}
-	if r.runner == nil {
-		r.runner = execGitCommandRunner{}
-	}
-	if r.maxCommitsPerPath <= 0 {
-		r.maxCommitsPerPath = defaultMaxHistoryCommits
-	}
-	if r.maxBlobBytes <= 0 {
-		r.maxBlobBytes = defaultMaxHistoryBlob
-	}
-	if r.maxBatchBytes <= 0 {
-		r.maxBatchBytes = defaultMaxHistoryBatch
-	}
+	r = AmbiguousLinkGitResolver(GitProvenanceResolver(r).withDefaults())
 
 	claimsByID := make(map[string]Claim)
 	for _, item := range normalized {
@@ -74,10 +56,7 @@ func (r AmbiguousLinkGitResolver) Resolve(ctx context.Context, vaultRoot string,
 		claims = append(claims, claim)
 	}
 	sort.Slice(claims, func(i, j int) bool { return claims[i].ID() < claims[j].ID() })
-	candidateResult, err := (GitProvenanceResolver{
-		runner: r.runner, schema: r.schema, maxCommitsPerPath: r.maxCommitsPerPath,
-		maxBlobBytes: r.maxBlobBytes, maxBatchBytes: r.maxBatchBytes,
-	}).Resolve(ctx, vaultRoot, claims)
+	candidateResult, err := GitProvenanceResolver(r).Resolve(ctx, vaultRoot, claims)
 	if err != nil {
 		return result, err
 	}
@@ -98,7 +77,7 @@ func (r AmbiguousLinkGitResolver) Resolve(ctx context.Context, vaultRoot string,
 	repoRoot := strings.TrimSpace(revLines[0])
 	byRepoPath := make(map[string][]normalizedAmbiguousLinkRequest)
 	for _, item := range normalized {
-		repoPath, pathErr := repositoryRelativePath(repoRoot, vaultRoot, item.request.NotePath)
+		repoPath, pathErr := pathRelativeToRoot(repoRoot, vaultRoot, item.request.NotePath)
 		if pathErr != nil || strings.ContainsAny(repoPath, "\r\n") {
 			result.Unresolved[item.key] = "link source path is outside repository"
 			continue
@@ -238,22 +217,16 @@ func (r AmbiguousLinkGitResolver) loadLinkHistory(ctx context.Context, repoRoot,
 		}
 		return nil, err.Error(), nil
 	}
-	requests := make([]gitBlobRequest, len(events))
-	var stdin strings.Builder
-	for index, event := range events {
-		requests[index] = gitBlobRequest{repoPath: repoPath, eventIndex: index, spec: event.oid + ":" + event.path}
-		stdin.WriteString(requests[index].spec + "\n")
-	}
-	batchInput := []byte(stdin.String())
+	batchInput := gitBlobBatchInput(events)
 	checkOut, _, checkErr := run(repoRoot, batchInput, "cat-file", "--batch-check=%(objectname) %(objecttype) %(objectsize)")
-	if checkErr != nil || validateGitBlobBatchSizes(checkOut, len(requests), r.maxBlobBytes, r.maxBatchBytes) != nil {
+	if checkErr != nil || validateGitBlobBatchSizes(checkOut, len(events), r.maxBlobBytes, r.maxBatchBytes) != nil {
 		return nil, "git link blob inventory incomplete", nil
 	}
 	blobOut, _, blobErr := run(repoRoot, batchInput, "cat-file", "--batch")
 	if blobErr != nil {
 		return nil, "git link blob batch unavailable", nil
 	}
-	blobs, parseErr := parseGitBlobBatch(blobOut, requests, r.maxBlobBytes)
+	blobs, parseErr := parseGitBlobBatch(blobOut, len(events), r.maxBlobBytes)
 	if parseErr != nil {
 		return nil, parseErr.Error(), nil
 	}

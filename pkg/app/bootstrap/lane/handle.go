@@ -26,11 +26,6 @@ type SummaryReporter interface {
 	SetSummary(summary json.RawMessage)
 }
 
-type subscriber struct {
-	ch     chan Event
-	closed bool
-}
-
 type jobHandle struct {
 	id                             string
 	kind                           Kind
@@ -56,7 +51,7 @@ type jobHandle struct {
 	// preemptedBy is the explicit job that displaced this one.
 	preemptedBy Handle
 	events      []Event
-	subs        []*subscriber
+	subs        []chan Event
 	summary     json.RawMessage
 	summaryFn   func(context.Context) json.RawMessage
 	err         error
@@ -157,12 +152,11 @@ func (h *jobHandle) Subscribe() (<-chan Event, func()) {
 		close(ch)
 		return ch, func() {}
 	}
-	sub := &subscriber{ch: ch}
-	h.subs = append(h.subs, sub)
-	return ch, func() { h.unsubscribe(sub) }
+	h.subs = append(h.subs, ch)
+	return ch, func() { h.unsubscribe(ch) }
 }
 
-func (h *jobHandle) unsubscribe(target *subscriber) {
+func (h *jobHandle) unsubscribe(target chan Event) {
 	h.mu.Lock()
 	defer h.mu.Unlock()
 	for i, sub := range h.subs {
@@ -170,10 +164,7 @@ func (h *jobHandle) unsubscribe(target *subscriber) {
 			continue
 		}
 		h.subs = append(h.subs[:i], h.subs[i+1:]...)
-		if !sub.closed {
-			sub.closed = true
-			close(sub.ch)
-		}
+		close(sub)
 		return
 	}
 }
@@ -212,18 +203,15 @@ func (h *jobHandle) appendHistoryLocked(event Event) {
 // newest — always including Done — still fits.
 func (h *jobHandle) fanOutLocked(event Event) {
 	for _, sub := range h.subs {
-		if sub.closed {
-			continue
-		}
 		select {
-		case sub.ch <- event:
+		case sub <- event:
 		default:
 			select {
-			case <-sub.ch:
+			case <-sub:
 			default:
 			}
 			select {
-			case sub.ch <- event:
+			case sub <- event:
 			default:
 			}
 		}
@@ -253,9 +241,7 @@ func (h *jobHandle) finishWithClock(err error, now func() time.Time) {
 			outcome = OutcomeCancelled
 		}
 	}
-	if h.finishTotal != nil {
-		h.finishTotal(err)
-	}
+	h.finishTotal(err)
 	var summary json.RawMessage
 	if h.summaryFn != nil {
 		summary = h.summaryFn(h.diagnosticCtx)
@@ -282,10 +268,7 @@ func (h *jobHandle) finishWithClock(err error, now func() time.Time) {
 	h.finishing = false
 	h.finished = true
 	for _, sub := range h.subs {
-		if !sub.closed {
-			sub.closed = true
-			close(sub.ch)
-		}
+		close(sub)
 	}
 	h.subs = nil
 	h.mu.Unlock()

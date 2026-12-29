@@ -201,7 +201,7 @@ func TestManagedAndKeyModesAreExclusive(t *testing.T) {
 
 func TestDirectRequestHeadersUnchanged(t *testing.T) {
 	var header http.Header
-	transport := roundTrip(func(r *http.Request) (*http.Response, error) {
+	transport := roundTripper(func(r *http.Request) (*http.Response, error) {
 		header = r.Header.Clone()
 		return &http.Response{StatusCode: 200, Header: http.Header{}, Body: io.NopCloser(strings.NewReader(mixedResponse))}, nil
 	})
@@ -211,10 +211,6 @@ func TestDirectRequestHeadersUnchanged(t *testing.T) {
 	require.NoError(t, err)
 	require.Equal(t, http.Header{"Authorization": {"Bearer synthetic-key"}, "Accept": {"application/json"}, "Content-Type": {"application/json"}}, header)
 }
-
-type roundTrip func(*http.Request) (*http.Response, error)
-
-func (f roundTrip) RoundTrip(r *http.Request) (*http.Response, error) { return f(r) }
 
 // A provider 5xx passed through by the gateway is an unknown outcome there,
 // so a managed batch reports it as uncertain rather than safe to resubmit,

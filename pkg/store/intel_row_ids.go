@@ -1,6 +1,7 @@
 package store
 
 import (
+	"cmp"
 	"context"
 	"database/sql"
 	"errors"
@@ -60,18 +61,10 @@ func withdrawIntelAnchorEmbeddingsByRowIDsTx(ctx context.Context, tx *sql.Tx, ch
 	slices.Sort(rowIDs)
 	rowIDs = slices.Compact(rowIDs)
 	for batch := range slices.Chunk(rowIDs, 400) {
-		holders := make([]string, len(batch))
+		inClause := sqlPlaceholderList(len(batch))
 		args := make([]any, len(batch))
 		for i, id := range batch {
-			holders[i] = "?"
 			args[i] = id
-		}
-		inClause := ""
-		for i, h := range holders {
-			if i > 0 {
-				inClause += ","
-			}
-			inClause += h
 		}
 		if err := deleteIntelVecRowsQueryTx(ctx, tx, fmt.Sprintf(`
 			SELECT e.dimensions, e.chunk_row_id
@@ -103,13 +96,7 @@ func syncMovedAnchorChunkSpansTx(ctx context.Context, tx *sql.Tx, movedByID map[
 		moved = append(moved, m)
 	}
 	slices.SortFunc(moved, func(a, b movedAnchorSpan) int {
-		if a.rowID < b.rowID {
-			return -1
-		}
-		if a.rowID > b.rowID {
-			return 1
-		}
-		return 0
+		return cmp.Compare(a.rowID, b.rowID)
 	})
 	var shiftStmt, exactStmt *sql.Stmt
 	defer func() {
@@ -161,40 +148,6 @@ func syncMovedAnchorChunkSpansTx(ctx context.Context, tx *sql.Tx, movedByID map[
 	return nil
 }
 
-func (s *Store) selectIntelAnchorIDsByPathTx(ctx context.Context, tx *sql.Tx, path string) ([]string, error) {
-	rows, err := tx.QueryContext(ctx, `SELECT anchor_id FROM intel_code_anchors WHERE path = ?`, path)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	var ids []string
-	for rows.Next() {
-		var id string
-		if err := rows.Scan(&id); err != nil {
-			return nil, err
-		}
-		ids = append(ids, id)
-	}
-	return ids, rows.Err()
-}
-
-func (s *Store) selectIntelAnchorRowIDsByPathTx(ctx context.Context, tx *sql.Tx, path string) ([]int64, error) {
-	rows, err := tx.QueryContext(ctx, `SELECT id FROM intel_code_anchors WHERE path = ?`, path)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	var ids []int64
-	for rows.Next() {
-		var id int64
-		if err := rows.Scan(&id); err != nil {
-			return nil, err
-		}
-		ids = append(ids, id)
-	}
-	return ids, rows.Err()
-}
-
 func lookupIntelAnchorRowIDTx(ctx context.Context, tx *sql.Tx, anchorID string) (int64, error) {
 	var rowID int64
 	err := tx.QueryRowContext(ctx, `SELECT id FROM intel_code_anchors WHERE anchor_id = ?`, anchorID).Scan(&rowID)
@@ -207,30 +160,19 @@ func selectIntelAnchorRowIDsByAnchorIDsTx(ctx context.Context, tx *sql.Tx, ancho
 		return map[string]int64{}, nil
 	}
 	out := make(map[string]int64, len(anchorIDs))
-	const batchSize = 400
-	for batch := range slices.Chunk(anchorIDs, batchSize) {
-		holders, args := placeholders(batch)
-		rows, err := tx.QueryContext(ctx, fmt.Sprintf(
-			`SELECT anchor_id, id FROM intel_code_anchors WHERE anchor_id IN (%s)`,
-			holders,
-		), args...)
-		if err != nil {
-			return nil, err
+	err := queryInBatches(ctx, tx, anchorIDs, 400, func(holders string, batch []any) (string, []any) {
+		return `SELECT anchor_id, id FROM intel_code_anchors WHERE anchor_id IN (` + holders + `)`, batch
+	}, func(rows *sql.Rows) error {
+		var anchorID string
+		var rowID int64
+		if err := rows.Scan(&anchorID, &rowID); err != nil {
+			return err
 		}
-		for rows.Next() {
-			var anchorID string
-			var rowID int64
-			if err := rows.Scan(&anchorID, &rowID); err != nil {
-				_ = rows.Close()
-				return nil, err
-			}
-			out[anchorID] = rowID
-		}
-		if err := rows.Err(); err != nil {
-			_ = rows.Close()
-			return nil, err
-		}
-		_ = rows.Close()
+		out[anchorID] = rowID
+		return nil
+	})
+	if err != nil {
+		return nil, err
 	}
 	return out, nil
 }

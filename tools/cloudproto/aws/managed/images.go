@@ -301,36 +301,19 @@ func imagePushedTime(d ecrtypes.ImageDetail) time.Time {
 	return *d.ImagePushedAt
 }
 
-func (m *Managed) resolveReaderImage(ctx context.Context, repoURI string) (string, error) {
+func (m *Managed) resolveCachedImage(ctx context.Context, repoURI string, cached *string, label string) (string, error) {
 	m.mu.Lock()
-	ref := m.readerImageRef
+	ref := *cached
 	m.mu.Unlock()
 	if ref != "" {
 		return ref, nil
 	}
-	ref, err := m.resolveECRImage(ctx, repoURI, "reader-", "reader")
+	ref, err := m.resolveECRImage(ctx, repoURI, label+"-", label)
 	if err != nil {
 		return "", err
 	}
 	m.mu.Lock()
-	m.readerImageRef = ref
-	m.mu.Unlock()
-	return ref, nil
-}
-
-func (m *Managed) resolvePauseImage(ctx context.Context, repoURI string) (string, error) {
-	m.mu.Lock()
-	ref := m.pauseImageRef
-	m.mu.Unlock()
-	if ref != "" {
-		return ref, nil
-	}
-	ref, err := m.resolveECRImage(ctx, repoURI, "pause-", "pause")
-	if err != nil {
-		return "", err
-	}
-	m.mu.Lock()
-	m.pauseImageRef = ref
+	*cached = ref
 	m.mu.Unlock()
 	return ref, nil
 }

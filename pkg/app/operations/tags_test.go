@@ -6,7 +6,6 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
-	"reflect"
 	"sync/atomic"
 	"testing"
 
@@ -25,12 +24,11 @@ import (
 func TestTags(t *testing.T) {
 	t.Parallel()
 	tests := []struct {
-		name          string
-		notes         map[string]string // notePath -> content
-		expected      []TagSummary
-		expectedError bool
-		filterNotes   []string
-		projected     []notemeta.NoteSourceSnapshot
+		name        string
+		notes       map[string]string // notePath -> content
+		expected    []TagSummary
+		filterNotes []string
+		projected   []notemeta.NoteSourceSnapshot
 	}{
 		{
 			name: "hierarchical tags example from user",
@@ -142,37 +140,8 @@ func TestTags(t *testing.T) {
 				reader = newFactReader(nil, tt.notes)
 			}
 			result, err := Tags(vaultManager, reader, opts...)
-
-			// Check error expectation
-			if tt.expectedError && err == nil {
-				t.Errorf("expected error but got none")
-				return
-			}
-			if !tt.expectedError && err != nil {
-				t.Errorf("unexpected error: %v", err)
-				return
-			}
-
-			// Compare results
-			if !reflect.DeepEqual(result, tt.expected) {
-				t.Errorf("Tags() result mismatch\nExpected: %+v\nActual:   %+v", tt.expected, result)
-
-				// Print detailed comparison for debugging
-				t.Logf("Expected %d tags, got %d", len(tt.expected), len(result))
-				for i, expected := range tt.expected {
-					if i < len(result) {
-						actual := result[i]
-						if expected != actual {
-							t.Logf("  Tag %d: expected %+v, got %+v", i, expected, actual)
-						}
-					} else {
-						t.Logf("  Tag %d: expected %+v, got <missing>", i, expected)
-					}
-				}
-				for i := len(tt.expected); i < len(result); i++ {
-					t.Logf("  Tag %d: expected <missing>, got %+v", i, result[i])
-				}
-			}
+			require.NoError(t, err)
+			require.Equal(t, tt.expected, result)
 
 			// Verify mock expectations
 			vaultManager.AssertExpectations(t)

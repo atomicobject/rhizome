@@ -115,7 +115,6 @@ func (s *Searcher) resultsFromScoredChunks(ctx context.Context, scored []semdb.S
 			result.Type = "note"
 			result.NodeID = sc.OwnerID
 			result.ParentNodeID = node.ParentNodeID
-			result.NoteID = sc.Path
 			result.Title = sc.Heading
 			result.Kind = "ontology_node"
 			var ref ontology.NodeRef
@@ -139,9 +138,6 @@ func (s *Searcher) resultsFromScoredChunks(ctx context.Context, scored []semdb.S
 }
 
 func interleaveScoredChunksByOwner(scored []semdb.ScoredChunk, limit int) []semdb.ScoredChunk {
-	if limit <= 0 || len(scored) <= limit {
-		return scored
-	}
 	type bucket struct {
 		key   string
 		items []semdb.ScoredChunk

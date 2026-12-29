@@ -286,11 +286,7 @@ func TestDiscardNeverRemovesTheHostCheckout(t *testing.T) {
 }
 
 func TestLandingsRunNoRepositoryHooks(t *testing.T) {
-	saved := openPullRequest
-	t.Cleanup(func() { openPullRequest = saved })
-	openPullRequest = func(context.Context, string, string, string, string, string) (string, error) {
-		return "https://example.test/pull/1", nil
-	}
+	stubPullRequest(t, nil, nil)
 	for _, task := range []string{inPlaceTask, "name: Tend notes\nevery: 1h\nland: pr\nprompt: Tend the notes.\n"} {
 		f := newLandFixture(t, task)
 		marker := filepath.Join(t.TempDir(), "hook-ran")

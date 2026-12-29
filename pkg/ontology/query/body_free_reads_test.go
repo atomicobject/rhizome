@@ -21,7 +21,7 @@ func TestBodyFreeSelectionsOpenNoNoteBody(t *testing.T) {
 		{"capabilities", `{ project(first: 50) { name workspace { capabilities { canEdit } } } }`, true},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			reader := &countingNoteReader{inner: &obsidian.Note{}}
+			reader := &countingNoteReader{NoteReader: &obsidian.Note{}}
 			deps := env.deps(nil)
 			deps.NoteReader = reader
 			prepared, errs := Prepare(env.execSchema, tc.query)

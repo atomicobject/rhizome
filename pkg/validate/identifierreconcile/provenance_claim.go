@@ -152,11 +152,9 @@ func identifierValueFromDocument(document historicalDocument, claim Claim, schem
 		return exactAliasMembership(aliases, claim.Value)
 	}
 	fieldNames := []string{claim.Node.IdentifierField}
-	if schema != nil {
-		if noteType := schema.Types[claim.Node.TypeName]; noteType != nil {
-			if field := noteType.ByName[claim.Node.IdentifierField]; field != nil {
-				fieldNames = append([]string{field.Source}, field.SourceAliases...)
-			}
+	if noteType := schema.Types[claim.Node.TypeName]; noteType != nil {
+		if field := noteType.ByName[claim.Node.IdentifierField]; field != nil {
+			fieldNames = append([]string{field.Source}, field.SourceAliases...)
 		}
 	}
 	values := make(map[string]struct{})

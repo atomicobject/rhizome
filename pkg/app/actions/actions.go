@@ -300,13 +300,8 @@ func (t *tail) Write(p []byte) (int, error) {
 func (t *tail) String() string { return string(t.buf) }
 
 func (t *tail) lastLine() string {
-	lines := strings.Split(strings.TrimRight(string(t.buf), "\r\n\t "), "\n")
-	for i := len(lines) - 1; i >= 0; i-- {
-		if line := strings.TrimSpace(lines[i]); line != "" {
-			return line
-		}
-	}
-	return ""
+	text := strings.TrimSpace(t.String())
+	return strings.TrimSpace(text[strings.LastIndexByte(text, '\n')+1:])
 }
 
 // environment pins nested CLI calls to this repository runtime's selected image.

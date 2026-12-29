@@ -45,7 +45,6 @@ const (
 	voyageHTTPTimeout        = 120 * time.Second
 	voyageRecoveryBudget     = 2 * voyageHTTPTimeout
 	voyageStatusBaseBackoff  = 1 * time.Second
-	voyageStatusMaxBackoff   = 10 * time.Second
 
 	// Token limits per request vary by model. Keep a little headroom because
 	// local packing estimates tokens as chars/4 instead of using Voyage's tokenizer.
@@ -450,9 +449,6 @@ func (p *voyageProvider) doEmbeddingRequestWithRetry(ctx context.Context, body [
 		}
 
 		delay := voyageStatusBaseBackoff * time.Duration(1<<uint(httpAttempts-1))
-		if delay > voyageStatusMaxBackoff {
-			delay = voyageStatusMaxBackoff
-		}
 		delay = p.jitter(delay)
 		if retryAfter > delay {
 			delay = retryAfter

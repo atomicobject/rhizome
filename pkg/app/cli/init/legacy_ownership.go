@@ -52,9 +52,6 @@ func (g *generatedFiles) foldLegacyStarterFiles(projectRoot string, fingerprints
 		if !ok {
 			continue
 		}
-		if family == "queryRecipes" {
-			family = "query-recipes"
-		}
 		file, known := targets[family+":"+name]
 		if !known {
 			continue

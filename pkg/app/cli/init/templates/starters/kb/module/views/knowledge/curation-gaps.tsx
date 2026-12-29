@@ -9,7 +9,6 @@ import {
   checkLabel,
   checkSentence,
   plural,
-  sentence,
   surfaceLabel,
   words,
 } from "./lib/labels.ts";

@@ -113,9 +113,7 @@ func truncateCodeAnchorStrings(items []string, limit int, truncated *bool) []str
 	if limit <= 0 || len(items) <= limit {
 		return items
 	}
-	if truncated != nil {
-		*truncated = true
-	}
+	*truncated = true
 	return items[:limit]
 }
 

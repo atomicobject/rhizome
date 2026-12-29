@@ -1,6 +1,7 @@
 package mailbox
 
 import (
+	"cmp"
 	"context"
 	"crypto/ed25519"
 	"crypto/rand"
@@ -18,9 +19,7 @@ func (s *Session) Request(
 	subject, operation, value string,
 	authorize hosted.Authorize,
 ) (hosted.Reply, error) {
-	if ctx == nil {
-		ctx = context.Background()
-	}
+	ctx = cmp.Or(ctx, context.Background())
 	if exchange == nil || authorize == nil {
 		return hosted.Reply{}, fmt.Errorf("%w: exchange and authorize are required", ErrInvalidInput)
 	}
@@ -66,13 +65,9 @@ func (s *Session) Request(
 	s.hasChallenge = false
 
 	var reqNonce [16]byte
-	if _, err := rand.Read(reqNonce[:]); err != nil {
-		return hosted.Reply{}, fmt.Errorf("mailbox: generate request nonce: %w", err)
-	}
+	rand.Read(reqNonce[:])
 	var aeadNonce [12]byte
-	if _, err := rand.Read(aeadNonce[:]); err != nil {
-		return hosted.Reply{}, fmt.Errorf("mailbox: generate aead nonce: %w", err)
-	}
+	rand.Read(aeadNonce[:])
 	reqDigest := readerwire.RequestDigest(operation, value)
 	grantTranscript := readerwire.GrantTranscript(readerwire.GrantParams{
 		SessionBinding:   s.binding,
@@ -185,12 +180,8 @@ func (s *Session) Request(
 	if !okRev || rev != s.binding.Revision {
 		return hosted.Reply{}, fmt.Errorf("%w: reply revision does not match session revision", ErrStaleReply)
 	}
-	queryMS, hasQueryMS, err := decodeOptionalNonNegFloat64(inner, "query_ms")
-	if err != nil {
+	if _, _, err := decodeOptionalNonNegFloat64(inner, "query_ms"); err != nil {
 		return hosted.Reply{}, err
-	}
-	if hasQueryMS {
-		s.lastQueryMS = queryMS
 	}
 
 	if operation == readerwire.ActionSearch {
@@ -212,13 +203,9 @@ func (s *Session) refreshChallengeLocked(ctx context.Context, exchange ExchangeF
 	ctrlSeq := s.ctrlSeq
 
 	var clientNonce [16]byte
-	if _, err := rand.Read(clientNonce[:]); err != nil {
-		return [32]byte{}, fmt.Errorf("mailbox: generate client nonce: %w", err)
-	}
+	rand.Read(clientNonce[:])
 	var aeadNonce [12]byte
-	if _, err := rand.Read(aeadNonce[:]); err != nil {
-		return [32]byte{}, fmt.Errorf("mailbox: generate aead nonce: %w", err)
-	}
+	rand.Read(aeadNonce[:])
 	reqPlain, err := marshalCompactJSON(nonceReqPlain{
 		ClientNonce: base64.StdEncoding.EncodeToString(clientNonce[:]),
 	})

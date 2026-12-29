@@ -13,11 +13,7 @@ func TrustRequirement(args []string, cwd, exe string) (string, bool, error) {
 		return "", false, err
 	}
 	if plan.Authority == "local-override" && plan.OverrideMissing && plan.Override != nil && !isUpdateControlPlaneInvocation(args) {
-		return "", false, &OverrideMissingError{
-			Checkout: plan.Override.Checkout,
-			Override: *plan.Override,
-			Target:   plan.OverrideTarget,
-		}
+		return "", false, plan.missingOverrideError()
 	}
 	actsOnPin := plan.Authority != "local-override" || isUpdateControlPlaneInvocation(args) || FirstCommandArg(args) == "init"
 	root := Resolve(plan, Caller{Executable: exe, ActsOnPin: actsOnPin}).TrustRoot

@@ -78,7 +78,7 @@ func includeIgnoredInputs(projectRoot string, inputs []string) ([]string, error)
 		if isEmptyIncludeIgnoredInput(input) {
 			continue
 		}
-		rel, err := includeIgnoredInput(projectRoot, input)
+		rel, err := validateProjectSubpath(projectRoot, input)
 		if err != nil {
 			return nil, err
 		}
@@ -90,14 +90,6 @@ func includeIgnoredInputs(projectRoot string, inputs []string) ([]string, error)
 func isEmptyIncludeIgnoredInput(input string) bool {
 	input = strings.TrimSpace(input)
 	return input == "" || input == "[]"
-}
-
-func includeIgnoredInput(projectRoot, input string) (string, error) {
-	rel, err := validateProjectSubpath(projectRoot, input)
-	if err != nil {
-		return "", err
-	}
-	return rel, nil
 }
 
 // promptIgnoredSubtreeCandidates collects selected ignored subtrees without

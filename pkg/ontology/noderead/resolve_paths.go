@@ -410,7 +410,7 @@ func (s *Scope) indexedNotePathsLocked(ctx context.Context, notePaths []string) 
 		return indexed, nil
 	}
 	if s.hasOverlay() {
-		records, err := s.recordsForPaths(ctx, notePaths, HydrateSummary)
+		records, err := s.recordsForPathsWithFields(ctx, notePaths, HydrateSummary, nil)
 		for _, record := range records {
 			indexed[record.Path] = true
 		}

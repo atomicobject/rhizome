@@ -2,7 +2,7 @@ package validate
 
 import (
 	"encoding/json"
-
+	"slices"
 	"strings"
 )
 
@@ -78,22 +78,24 @@ func actionMatchesRepairIssue(action FixAction, issue Issue) bool {
 	}
 	actionPaths = nonEmptyUnique(actionPaths)
 	issuePaths := nonEmptyUnique([]string{issue.Path, issue.Source})
-	if len(actionPaths) > 0 && len(issuePaths) > 0 && !stringSetsIntersect(actionPaths, issuePaths) {
+	if len(actionPaths) > 0 && len(issuePaths) > 0 &&
+		!slices.ContainsFunc(actionPaths, func(path string) bool { return slices.Contains(issuePaths, path) }) {
 		return false
 	}
 	targets = nonEmptyUnique(targets)
-	if issue.Target != "" && len(targets) > 0 && !containsString(targets, issue.Target) {
+	if issue.Target != "" && len(targets) > 0 && !slices.Contains(targets, issue.Target) {
 		return false
 	}
 	properties = nonEmptyUnique(properties)
 	fieldNamedByActionID := issue.Field != "" && strings.HasSuffix(action.ID, ":"+issue.Field)
 	if issue.Field != "" && len(properties) > 0 &&
-		!containsStringFold(properties, issue.Field) && !fieldNamedByActionID {
+		!slices.ContainsFunc(properties, func(property string) bool { return strings.EqualFold(property, issue.Field) }) &&
+		!fieldNamedByActionID {
 		return false
 	}
 	blockIDs = nonEmptyUnique(blockIDs)
 	if issueBlockID := structuredIssueString(issue, "blockId"); issueBlockID != "" &&
-		len(blockIDs) > 0 && !containsString(blockIDs, issueBlockID) {
+		len(blockIDs) > 0 && !slices.Contains(blockIDs, issueBlockID) {
 		return false
 	}
 	return len(actionPaths) > 0 || len(targets) > 0 || len(properties) > 0 || len(blockIDs) > 0
@@ -122,33 +124,6 @@ func nonEmptyUnique(values []string) []string {
 		}
 	}
 	return sortedUnique(result)
-}
-
-func stringSetsIntersect(left, right []string) bool {
-	for _, value := range left {
-		if containsString(right, value) {
-			return true
-		}
-	}
-	return false
-}
-
-func containsString(values []string, target string) bool {
-	for _, value := range values {
-		if value == target {
-			return true
-		}
-	}
-	return false
-}
-
-func containsStringFold(values []string, target string) bool {
-	for _, value := range values {
-		if strings.EqualFold(value, target) {
-			return true
-		}
-	}
-	return false
 }
 
 func fallbackActionIssueKey(action FixAction) string {

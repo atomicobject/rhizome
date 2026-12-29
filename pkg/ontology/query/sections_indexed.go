@@ -108,11 +108,7 @@ func (e *executor) loadCatalogFieldValuesByNodeIDs(ctx context.Context, nodeIDs 
 	if len(missingNodes) == 0 || len(unionFields) == 0 {
 		return nil
 	}
-	queryFields := make([]string, 0, len(unionFields))
-	for name := range unionFields {
-		queryFields = append(queryFields, name)
-	}
-	sort.Strings(queryFields)
+	queryFields := sortedStringKeys(unionFields)
 
 	rows, err := e.deps.Store.OntologyNodeFieldValuesByNodeIDs(ctx, missingNodes, queryFields)
 	if err != nil {
@@ -198,22 +194,12 @@ func matchCatalogSectionRows(noteRows []catalogNodeEntry, parentStart, parentEnd
 
 type sectionIndexSelectionPlan struct {
 	valueFields     []string
-	outboundSubtree []sectionSubtreeFieldPlan
-	linkFields      []sectionLinkFieldPlan
-	nestedSections  []sectionNestedFieldPlan
+	outboundSubtree []sectionFieldPlan
+	linkFields      []sectionFieldPlan
+	nestedSections  []sectionFieldPlan
 }
 
-type sectionSubtreeFieldPlan struct {
-	schemaField *ontoschema.Field
-	gqlField    *ast.Field
-}
-
-type sectionLinkFieldPlan struct {
-	schemaField *ontoschema.Field
-	gqlField    *ast.Field
-}
-
-type sectionNestedFieldPlan struct {
+type sectionFieldPlan struct {
 	schemaField *ontoschema.Field
 	gqlField    *ast.Field
 }
@@ -238,13 +224,13 @@ func (e *executor) collectSectionIndexPlan(sectionType *ontoschema.NoteType, set
 					valueSet[strings.ToLower(strings.TrimSpace(sf.Name))] = struct{}{}
 				case ontoschema.FieldKindLink:
 					valueSet[strings.ToLower(strings.TrimSpace(sf.Name))] = struct{}{}
-					plan.linkFields = append(plan.linkFields, sectionLinkFieldPlan{schemaField: sf, gqlField: current})
+					plan.linkFields = append(plan.linkFields, sectionFieldPlan{schemaField: sf, gqlField: current})
 				case ontoschema.FieldKindNeighbor:
 					if sf.Scope == ontoschema.NeighborScopeSubtree && sf.Direction == ontoschema.NeighborDirectionOutbound {
-						plan.outboundSubtree = append(plan.outboundSubtree, sectionSubtreeFieldPlan{schemaField: sf, gqlField: current})
+						plan.outboundSubtree = append(plan.outboundSubtree, sectionFieldPlan{schemaField: sf, gqlField: current})
 					}
 				case ontoschema.FieldKindSection:
-					plan.nestedSections = append(plan.nestedSections, sectionNestedFieldPlan{schemaField: sf, gqlField: current})
+					plan.nestedSections = append(plan.nestedSections, sectionFieldPlan{schemaField: sf, gqlField: current})
 				}
 			case *ast.InlineFragment:
 				cond := strings.TrimSpace(current.TypeCondition)
@@ -272,11 +258,7 @@ func (e *executor) collectSectionIndexPlan(sectionType *ontoschema.NoteType, set
 	}
 	visit(set, map[string]bool{})
 	if len(valueSet) > 0 {
-		plan.valueFields = make([]string, 0, len(valueSet))
-		for name := range valueSet {
-			plan.valueFields = append(plan.valueFields, name)
-		}
-		sort.Strings(plan.valueFields)
+		plan.valueFields = sortedStringKeys(valueSet)
 	}
 	return plan
 }
@@ -453,9 +435,9 @@ func (e *executor) prefetchSectionSubtreeOutboundEdges(ctx context.Context, sect
 	}
 	switch e.selectionNoteAssessmentNeed(targetSet, possibleTargets) {
 	case noteAssessmentFull:
-		_, _ = e.loaders.assessmentsByPaths(ctx, targetPaths)
+		_, _ = e.loaders.scope.AssessmentsByPaths(ctx, targetPaths)
 	case noteAssessmentIssuesOnly:
-		_, _ = e.loaders.issueAssessmentsByPaths(ctx, targetPaths)
+		_, _ = e.loaders.scope.IssueAssessmentsByPaths(ctx, targetPaths)
 	}
 	return nil
 }

@@ -128,10 +128,6 @@ func NewLaunchTokenStore(path string) *LaunchTokenStore {
 	return &LaunchTokenStore{path: path}
 }
 
-func (s *LaunchTokenStore) Path() string {
-	return s.path
-}
-
 func (s *LaunchTokenStore) Load() (int, map[string]LaunchTokenRecord, error) {
 	if s.path == "" {
 		return 0, make(map[string]LaunchTokenRecord), nil

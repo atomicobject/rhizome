@@ -1,7 +1,6 @@
 package query
 
 import (
-	"strings"
 	"sync"
 	"sync/atomic"
 	"testing"
@@ -91,7 +90,6 @@ func TestMixedFormatRecordsRoundTripThroughSharedReads(t *testing.T) {
 	require.NotEmpty(t, errs)
 	_, errs = Prepare(env.execSchema, `{service{workspace{source}}}`)
 	require.Empty(t, errs)
-	require.NotContains(t, strings.Join(reader.Paths, " "), "unselected")
 }
 
 func TestRecordReferencesResolveExactMarkdownTargets(t *testing.T) {

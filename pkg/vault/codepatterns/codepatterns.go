@@ -1,10 +1,6 @@
 package codepatterns
 
-import (
-	"strings"
-
-	"github.com/atomicobject/rhizome/pkg/codefile"
-)
+import "github.com/atomicobject/rhizome/pkg/codefile"
 
 var defaultExtensions = buildDefaultExtensions()
 
@@ -116,13 +112,6 @@ func DefaultIgnoreGlobs() []string {
 func makeDefaultGlobs(exts []string) []string {
 	out := make([]string, 0, len(exts))
 	for _, ext := range exts {
-		ext = strings.TrimSpace(ext)
-		if ext == "" {
-			continue
-		}
-		if !strings.HasPrefix(ext, ".") {
-			ext = "." + ext
-		}
 		out = append(out, "**/*"+ext)
 	}
 	return out

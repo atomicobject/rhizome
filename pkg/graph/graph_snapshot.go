@@ -62,7 +62,7 @@ func BuildGraphSnapshot(vaultDef obsidian.VaultDefinition, note obsidian.NoteRea
 		Edges: make([]GraphSnapshotEdge, 0),
 	}
 	for _, entry := range entries {
-		path := normalizeGraphSnapshotPath(entry.Path)
+		path := NormalizeSnapshotPath(entry.Path)
 		if path == "" {
 			continue
 		}
@@ -81,30 +81,46 @@ func BuildGraphSnapshot(vaultDef obsidian.VaultDefinition, note obsidian.NoteRea
 			Size:        int64(len([]byte(entry.Content))),
 		}
 
-		for _, detail := range markdownsyntax.ScanAllLinks(entry.Content, options.WikilinkOptions, markdownsyntax.MdLinkOptions(options.WikilinkOptions)) {
-			if (detail.LinkType == "wikilink" && !vaultDef.SupportsWikilinks()) ||
-				(detail.LinkType == "mdlink" && !vaultDef.SupportsMarkdownLinks()) {
-				continue
-			}
-			resolved, ok := resolveGraphSnapshotLink(cache, path, detail)
-			if !ok {
-				continue
-			}
-			target := normalizeGraphSnapshotPath(resolved.Path)
-			if target == "" || target == path {
-				continue
-			}
-			snapshot.Edges = append(snapshot.Edges, GraphSnapshotEdge{
-				Source:   path,
-				Target:   target,
-				LinkType: detail.LinkType,
-				Subtype:  markdownsyntax.BacklinkType(detail.Subtype),
-				Fragment: resolved.Fragment,
-			})
-		}
+		links := markdownsyntax.ScanAllLinks(entry.Content, options.WikilinkOptions, markdownsyntax.MdLinkOptions(options.WikilinkOptions))
+		snapshot.appendLinks(vaultDef, cache, path, links, nil)
 	}
 	snapshot.Normalize()
 	return snapshot, nil
+}
+
+func (s *GraphSnapshot) appendLinks(
+	vaultDef obsidian.VaultDefinition,
+	cache *obsidian.NotePathCache,
+	source string,
+	links []markdownsyntax.LinkDetail,
+	targets map[string]struct{},
+) {
+	for _, detail := range links {
+		if (detail.LinkType == "wikilink" && !vaultDef.SupportsWikilinks()) ||
+			(detail.LinkType == "mdlink" && !vaultDef.SupportsMarkdownLinks()) {
+			continue
+		}
+		resolved, ok := resolveGraphSnapshotLink(cache, source, detail)
+		if !ok {
+			continue
+		}
+		target := NormalizeSnapshotPath(resolved.Path)
+		if target == "" || target == source {
+			continue
+		}
+		if targets != nil {
+			if _, wanted := targets[target]; !wanted {
+				continue
+			}
+		}
+		s.Edges = append(s.Edges, GraphSnapshotEdge{
+			Source:   source,
+			Target:   target,
+			LinkType: detail.LinkType,
+			Subtype:  markdownsyntax.BacklinkType(detail.Subtype),
+			Fragment: resolved.Fragment,
+		})
+	}
 }
 
 func discoverGraphDocEntries(vaultDef obsidian.VaultDefinition, options GraphAnalysisOptions) []obsidian.NoteEntry {
@@ -163,10 +179,10 @@ func discoverGraphDocEntries(vaultDef obsidian.VaultDefinition, options GraphAna
 func mergeGraphDocEntries(entries, docEntries []obsidian.NoteEntry) []obsidian.NoteEntry {
 	existing := make(map[string]struct{}, len(entries))
 	for _, entry := range entries {
-		existing[normalizeGraphSnapshotPath(entry.Path)] = struct{}{}
+		existing[NormalizeSnapshotPath(entry.Path)] = struct{}{}
 	}
 	for _, entry := range docEntries {
-		path := normalizeGraphSnapshotPath(entry.Path)
+		path := NormalizeSnapshotPath(entry.Path)
 		if _, ok := existing[path]; ok {
 			continue
 		}
@@ -209,7 +225,8 @@ func resolveGraphSnapshotLink(cache *obsidian.NotePathCache, source string, deta
 	}
 }
 
-func normalizeGraphSnapshotPath(path string) string {
+// NormalizeSnapshotPath returns the graph key for a note path, or an empty string for blank input.
+func NormalizeSnapshotPath(path string) string {
 	if strings.TrimSpace(path) == "" {
 		return ""
 	}
@@ -223,9 +240,9 @@ func (s *GraphSnapshot) Normalize() {
 	}
 	nodes := make(map[string]GraphSnapshotNode, len(s.Nodes))
 	for key, node := range s.Nodes {
-		path := normalizeGraphSnapshotPath(node.Path)
+		path := NormalizeSnapshotPath(node.Path)
 		if path == "" {
-			path = normalizeGraphSnapshotPath(key)
+			path = NormalizeSnapshotPath(key)
 		}
 		if path == "" {
 			continue
@@ -240,8 +257,8 @@ func (s *GraphSnapshot) Normalize() {
 	edges := make([]GraphSnapshotEdge, 0, len(s.Edges))
 	seen := make(map[string]struct{}, len(s.Edges))
 	for _, edge := range s.Edges {
-		edge.Source = normalizeGraphSnapshotPath(edge.Source)
-		edge.Target = normalizeGraphSnapshotPath(edge.Target)
+		edge.Source = NormalizeSnapshotPath(edge.Source)
+		edge.Target = NormalizeSnapshotPath(edge.Target)
 		if edge.Source == "" || edge.Target == "" || edge.Source == edge.Target {
 			continue
 		}
@@ -363,7 +380,7 @@ func CollectBacklinksFromGraph(snapshot *GraphSnapshot, targets []string, suppre
 	result := make(map[string][]obsidian.Backlink, len(targets))
 	targetSet := make(map[string]struct{}, len(targets))
 	for _, target := range targets {
-		path := normalizeGraphSnapshotPath(target)
+		path := NormalizeSnapshotPath(target)
 		targetSet[path] = struct{}{}
 		result[path] = []obsidian.Backlink{}
 	}

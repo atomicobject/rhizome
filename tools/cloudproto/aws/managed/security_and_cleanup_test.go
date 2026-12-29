@@ -14,6 +14,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"reflect"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -161,21 +162,12 @@ func TestReaderTaskDefinitionInvariantsRejectInsecureVariants(t *testing.T) {
 	}
 }
 
-func TestPlaintextFallbackTmpfsHealthAndHostCapEnforcement(t *testing.T) {
-	ctx := context.Background()
-	tmp := t.TempDir()
-	a := newFakeAWS()
-	runner := newFakeRunner(a)
-	artifacts := makeArtifactsDir(t, tmp)
-	bundleDir, pubKey := makeSignedGenpolicyBundle(t, tmp, bundleOpts{})
-
+func newCreatedManaged(t *testing.T, ctx context.Context, a *fakeAWS, artifacts string, opts ...Option) *Managed {
+	t.Helper()
+	defaults := []Option{WithRunner(newFakeRunner(a)), WithClients(a.clients())}
 	m, err := New(
 		testAWSConfig(), testRunID, testAccountID, testBucket, testNetwork(), artifacts,
-		WithGenpolicyBundleDir(bundleDir),
-		WithGenpolicyPubKey(pubKey),
-		WithRunner(runner),
-		WithClock(time.Now, noSleep),
-		WithClients(a.clients()),
+		append(defaults, opts...)...,
 	)
 	if err != nil {
 		t.Fatal(err)
@@ -183,6 +175,24 @@ func TestPlaintextFallbackTmpfsHealthAndHostCapEnforcement(t *testing.T) {
 	if err := m.Create(ctx); err != nil {
 		t.Fatal(err)
 	}
+	return m
+}
+
+func newCreatedManagedWithBundle(t *testing.T, ctx context.Context, a *fakeAWS) *Managed {
+	t.Helper()
+	tmp := t.TempDir()
+	bundleDir, pubKey := makeSignedGenpolicyBundle(t, tmp, bundleOpts{})
+	return newCreatedManaged(t, ctx, a, makeArtifactsDir(t, tmp),
+		WithGenpolicyBundleDir(bundleDir),
+		WithGenpolicyPubKey(pubKey),
+		WithClock(time.Now, noSleep),
+	)
+}
+
+func TestPlaintextFallbackTmpfsHealthAndHostCapEnforcement(t *testing.T) {
+	ctx := context.Background()
+	a := newFakeAWS()
+	m := newCreatedManagedWithBundle(t, ctx, a)
 
 	if _, err := m.Start(ctx, "vault-unprepared"); !errors.Is(err, ErrLaunch) || !strings.Contains(err.Error(), "must be prepared") {
 		t.Fatalf("expected unprepared ErrLaunch, got %v", err)
@@ -256,26 +266,8 @@ func TestPlaintextFallbackTmpfsHealthAndHostCapEnforcement(t *testing.T) {
 
 func TestFloorReservationRollbackOnNonConfidentialLaunch(t *testing.T) {
 	ctx := context.Background()
-	tmp := t.TempDir()
 	a := newFakeAWS()
-	runner := newFakeRunner(a)
-	artifacts := makeArtifactsDir(t, tmp)
-	bundleDir, pubKey := makeSignedGenpolicyBundle(t, tmp, bundleOpts{})
-
-	m, err := New(
-		testAWSConfig(), testRunID, testAccountID, testBucket, testNetwork(), artifacts,
-		WithGenpolicyBundleDir(bundleDir),
-		WithGenpolicyPubKey(pubKey),
-		WithRunner(runner),
-		WithClock(time.Now, noSleep),
-		WithClients(a.clients()),
-	)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if err := m.Create(ctx); err != nil {
-		t.Fatal(err)
-	}
+	m := newCreatedManagedWithBundle(t, ctx, a)
 	a.runTaskIsolationOverride = ecstypes.IsolationModeShared
 	if err := m.Floor(ctx, 1); !errors.Is(err, ErrLaunch) {
 		t.Fatalf("expected ErrLaunch on non-confidential reservation launch, got %v", err)
@@ -293,23 +285,13 @@ func TestClosePreservesManagedStackUntilTasksAndPhysicalHostsAreGone(t *testing.
 	for _, failure := range []string{"stop_tasks", "drain_hosts"} {
 		t.Run(failure, func(t *testing.T) {
 			a := newFakeAWS()
-			runner := newFakeRunner(a)
 			bundleDir, pubKey := makeSignedGenpolicyBundle(t, t.TempDir(), bundleOpts{})
-			m, err := New(
-				testAWSConfig(), testRunID, testAccountID, testBucket, testNetwork(), artifacts,
+			m := newCreatedManaged(t, ctx, a, artifacts,
 				WithGenpolicyBundleDir(bundleDir),
 				WithGenpolicyPubKey(pubKey),
-				WithRunner(runner),
 				WithTimeouts(10*time.Second, 0, time.Second),
 				WithClock(time.Now, noSleep),
-				WithClients(a.clients()),
 			)
-			if err != nil {
-				t.Fatal(err)
-			}
-			if err := m.Create(ctx); err != nil {
-				t.Fatal(err)
-			}
 			if failure == "drain_hosts" {
 				a.addManagedHost("i-hidden", false)
 				clear(a.containerInstances)
@@ -326,7 +308,7 @@ func TestClosePreservesManagedStackUntilTasksAndPhysicalHostsAreGone(t *testing.
 				a.stopTaskError = apiErr("ServerException", "simulated stop failure")
 			}
 
-			err = m.Close(ctx)
+			err := m.Close(ctx)
 			if !errors.Is(err, ErrCleanup) || !strings.Contains(err.Error(), failure) {
 				t.Fatalf("expected ErrCleanup containing %q, got %v", failure, err)
 			}
@@ -348,23 +330,8 @@ func TestClosePreservesManagedStackUntilTasksAndPhysicalHostsAreGone(t *testing.
 
 func TestCloseKeepsReservationENIsIfStackDeleteFails(t *testing.T) {
 	ctx := context.Background()
-	tmp := t.TempDir()
 	a := newFakeAWS()
-	bundleDir, pubKey := makeSignedGenpolicyBundle(t, tmp, bundleOpts{})
-	m, err := New(
-		testAWSConfig(), testRunID, testAccountID, testBucket, testNetwork(), makeArtifactsDir(t, tmp),
-		WithGenpolicyBundleDir(bundleDir),
-		WithGenpolicyPubKey(pubKey),
-		WithRunner(newFakeRunner(a)),
-		WithClock(time.Now, noSleep),
-		WithClients(a.clients()),
-	)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if err := m.Create(ctx); err != nil {
-		t.Fatal(err)
-	}
+	m := newCreatedManagedWithBundle(t, ctx, a)
 	if _, err := m.Prepare(ctx, "vault-z", testIssuerHex); err != nil {
 		t.Fatal(err)
 	}
@@ -379,30 +346,15 @@ func TestCloseKeepsReservationENIsIfStackDeleteFails(t *testing.T) {
 
 func TestCloseFailsLoudlyOnTaskDefinitionOrECRDeleteErrors(t *testing.T) {
 	ctx := context.Background()
-	tmp := t.TempDir()
 	a := newFakeAWS()
-	bundleDir, pubKey := makeSignedGenpolicyBundle(t, tmp, bundleOpts{})
-	m, err := New(
-		testAWSConfig(), testRunID, testAccountID, testBucket, testNetwork(), makeArtifactsDir(t, tmp),
-		WithGenpolicyBundleDir(bundleDir),
-		WithGenpolicyPubKey(pubKey),
-		WithRunner(newFakeRunner(a)),
-		WithClock(time.Now, noSleep),
-		WithClients(a.clients()),
-	)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if err := m.Create(ctx); err != nil {
-		t.Fatal(err)
-	}
+	m := newCreatedManagedWithBundle(t, ctx, a)
 	if _, err := m.Prepare(ctx, "vault-e", testIssuerHex); err != nil {
 		t.Fatal(err)
 	}
 	a.deleteTaskDefFailures = []ecstypes.Failure{{Arn: aws.String("td"), Reason: aws.String("IN_USE")}}
 	a.ecrBatchDeleteFailures = []ecrtypes.ImageFailure{{ImageId: &ecrtypes.ImageIdentifier{ImageDigest: aws.String("sha256:x")}, FailureCode: ecrtypes.ImageFailureCodeImageReferencedByManifestList}}
 
-	err = m.Close(ctx)
+	err := m.Close(ctx)
 	if !errors.Is(err, ErrCleanup) || !strings.Contains(err.Error(), "task_definitions") || !strings.Contains(err.Error(), "ecr_empty") {
 		t.Fatalf("expected ErrCleanup reporting task_definitions and ecr_empty, got %v", err)
 	}
@@ -411,17 +363,7 @@ func TestCloseFailsLoudlyOnTaskDefinitionOrECRDeleteErrors(t *testing.T) {
 func TestManagedCleanupRefusesUnownedStack(t *testing.T) {
 	ctx := context.Background()
 	a := newFakeAWS()
-	m, err := New(
-		testAWSConfig(), testRunID, testAccountID, testBucket, testNetwork(), makeArtifactsDir(t, t.TempDir()),
-		WithRunner(newFakeRunner(a)),
-		WithClients(a.clients()),
-	)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if err := m.Create(ctx); err != nil {
-		t.Fatal(err)
-	}
+	m := newCreatedManaged(t, ctx, a, makeArtifactsDir(t, t.TempDir()))
 	a.stacks[m.StackName()].Tags = nil
 	if err := m.Close(ctx); !errors.Is(err, ErrCleanup) || !strings.Contains(err.Error(), "ownership") {
 		t.Fatalf("expected ownership ErrCleanup, got %v", err)
@@ -433,23 +375,8 @@ func TestManagedCleanupRefusesUnownedStack(t *testing.T) {
 
 func TestManagedPermissionsBoundariesForStackAndVaultRoles(t *testing.T) {
 	ctx := context.Background()
-	tmp := t.TempDir()
 	a := newFakeAWS()
-	bundleDir, pubKey := makeSignedGenpolicyBundle(t, tmp, bundleOpts{})
-	m, err := New(
-		testAWSConfig(), testRunID, testAccountID, testBucket, testNetwork(), makeArtifactsDir(t, tmp),
-		WithGenpolicyBundleDir(bundleDir),
-		WithGenpolicyPubKey(pubKey),
-		WithRunner(newFakeRunner(a)),
-		WithClock(time.Now, noSleep),
-		WithClients(a.clients()),
-	)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if err := m.Create(ctx); err != nil {
-		t.Fatal(err)
-	}
+	m := newCreatedManagedWithBundle(t, ctx, a)
 
 	infraRole := testRunID + "-ecs-infra-role"
 	savedPB := a.roles[infraRole].PermissionsBoundary
@@ -570,23 +497,8 @@ func TestManagedPermissionsBoundariesForStackAndVaultRoles(t *testing.T) {
 
 func TestTaskDefinitionCleanupUsesFullFamilyPaginatesReconcilesAndEnforcesOwnership(t *testing.T) {
 	ctx := context.Background()
-	tmp := t.TempDir()
 	a := newFakeAWS()
-	bundleDir, pubKey := makeSignedGenpolicyBundle(t, tmp, bundleOpts{})
-	m, err := New(
-		testAWSConfig(), testRunID, testAccountID, testBucket, testNetwork(), makeArtifactsDir(t, tmp),
-		WithGenpolicyBundleDir(bundleDir),
-		WithGenpolicyPubKey(pubKey),
-		WithRunner(newFakeRunner(a)),
-		WithClock(time.Now, noSleep),
-		WithClients(a.clients()),
-	)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if err := m.Create(ctx); err != nil {
-		t.Fatal(err)
-	}
+	m := newCreatedManagedWithBundle(t, ctx, a)
 
 	addTD := func(family string, rev int32, status ecstypes.TaskDefinitionStatus, tags []ecstypes.Tag) string {
 		arn := fmt.Sprintf("arn:aws:ecs:%s:%s:task-definition/%s:%d", testRegion, testAccountID, family, rev)
@@ -693,21 +605,12 @@ func TestTaskDefinitionCleanupDeleteInProgressAndPartialFailures(t *testing.T) {
 	t.Run("transient DELETE_IN_PROGRESS clears and retains evidence", func(t *testing.T) {
 		a := newFakeAWS()
 		now := time.Unix(1000, 0)
-		m, err := New(
-			testAWSConfig(), testRunID, testAccountID, testBucket, testNetwork(), makeArtifactsDir(t, filepath.Join(tmp, "c1")),
+		m := newCreatedManaged(t, ctx, a, makeArtifactsDir(t, filepath.Join(tmp, "c1")),
 			WithGenpolicyBundleDir(bundleDir),
 			WithGenpolicyPubKey(pubKey),
-			WithRunner(newFakeRunner(a)),
 			WithClock(func() time.Time { return now }, func(_ context.Context, d time.Duration) error { now = now.Add(d); return nil }),
 			WithTimeouts(30*time.Second, 30*time.Second, 5*time.Second),
-			WithClients(a.clients()),
 		)
-		if err != nil {
-			t.Fatal(err)
-		}
-		if err := m.Create(ctx); err != nil {
-			t.Fatal(err)
-		}
 		if _, err := m.Prepare(ctx, "vault-transient", testIssuerHex); err != nil {
 			t.Fatal(err)
 		}
@@ -729,21 +632,12 @@ func TestTaskDefinitionCleanupDeleteInProgressAndPartialFailures(t *testing.T) {
 	t.Run("stuck DELETE_IN_PROGRESS omitted from family list fails loudly", func(t *testing.T) {
 		a := newFakeAWS()
 		now := time.Unix(1000, 0)
-		m, err := New(
-			testAWSConfig(), testRunID, testAccountID, testBucket, testNetwork(), makeArtifactsDir(t, filepath.Join(tmp, "c2")),
+		m := newCreatedManaged(t, ctx, a, makeArtifactsDir(t, filepath.Join(tmp, "c2")),
 			WithGenpolicyBundleDir(bundleDir),
 			WithGenpolicyPubKey(pubKey),
-			WithRunner(newFakeRunner(a)),
 			WithClock(func() time.Time { return now }, func(_ context.Context, d time.Duration) error { now = now.Add(d); return nil }),
 			WithTimeouts(10*time.Second, 10*time.Second, 5*time.Second),
-			WithClients(a.clients()),
 		)
-		if err != nil {
-			t.Fatal(err)
-		}
-		if err := m.Create(ctx); err != nil {
-			t.Fatal(err)
-		}
 		stuckARN := fmt.Sprintf("arn:aws:ecs:%s:%s:task-definition/%s-stuck:1", testRegion, testAccountID, testRunID)
 		a.taskDefs[stuckARN] = &fakeTaskDefRecord{
 			td:     ecstypes.TaskDefinition{Family: aws.String(testRunID + "-stuck"), Revision: 1, TaskDefinitionArn: aws.String(stuckARN), Status: ecstypes.TaskDefinitionStatusDeleteInProgress},
@@ -753,7 +647,7 @@ func TestTaskDefinitionCleanupDeleteInProgressAndPartialFailures(t *testing.T) {
 		a.taskDefDeleteInProgressPolls[stuckARN] = 99
 		a.omitDIPOnlyFamiliesFromFamilyList = true
 
-		err = m.Close(ctx)
+		err := m.Close(ctx)
 		if !errors.Is(err, ErrCleanup) || !strings.Contains(err.Error(), "DELETE_IN_PROGRESS") {
 			t.Fatalf("expected DELETE_IN_PROGRESS ErrCleanup, got %v", err)
 		}
@@ -765,21 +659,12 @@ func TestTaskDefinitionCleanupDeleteInProgressAndPartialFailures(t *testing.T) {
 
 	t.Run("partial delete failure in batch 1 still deletes batch 2", func(t *testing.T) {
 		a := newFakeAWS()
-		m, err := New(
-			testAWSConfig(), testRunID, testAccountID, testBucket, testNetwork(), makeArtifactsDir(t, filepath.Join(tmp, "c3")),
+		m := newCreatedManaged(t, ctx, a, makeArtifactsDir(t, filepath.Join(tmp, "c3")),
 			WithGenpolicyBundleDir(bundleDir),
 			WithGenpolicyPubKey(pubKey),
-			WithRunner(newFakeRunner(a)),
 			WithClock(time.Now, noSleep),
 			WithTimeouts(5*time.Second, 5*time.Second, time.Second),
-			WithClients(a.clients()),
 		)
-		if err != nil {
-			t.Fatal(err)
-		}
-		if err := m.Create(ctx); err != nil {
-			t.Fatal(err)
-		}
 		failingARN := fmt.Sprintf("arn:aws:ecs:%s:%s:task-definition/%s-batch:1", testRegion, testAccountID, testRunID)
 		for rev := int32(1); rev <= 12; rev++ {
 			arn := fmt.Sprintf("arn:aws:ecs:%s:%s:task-definition/%s-batch:%d", testRegion, testAccountID, testRunID, rev)
@@ -794,7 +679,7 @@ func TestTaskDefinitionCleanupDeleteInProgressAndPartialFailures(t *testing.T) {
 			Reason: aws.String("CLIENT"),
 			Detail: aws.String("IN_USE"),
 		}
-		err = m.Close(ctx)
+		err := m.Close(ctx)
 		if !errors.Is(err, ErrCleanup) || !strings.Contains(err.Error(), "IN_USE") {
 			t.Fatalf("expected IN_USE ErrCleanup, got %v", err)
 		}
@@ -862,7 +747,7 @@ func TestGenpolicyEnvFallbackAmd64PlatformAndKeyCurveValidation(t *testing.T) {
 	}
 	sawAmd64Run := false
 	for _, spec := range runner.invocations {
-		if containsArg(spec.Argv, "--task-definition") && containsArg(spec.Argv, "linux/amd64") {
+		if slices.Contains(spec.Argv, "--task-definition") && slices.Contains(spec.Argv, "linux/amd64") {
 			sawAmd64Run = true
 		}
 	}

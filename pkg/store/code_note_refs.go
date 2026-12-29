@@ -32,31 +32,22 @@ func (s *Store) IndexedCodeNoteRefsForFiles(ctx context.Context, codePaths []str
 	if len(normalized) == 0 {
 		return out, nil
 	}
-	for batch := range slices.Chunk(normalized, 400) {
-		holders, args := placeholders(batch)
-		rows, err := s.db.QueryContext(ctx, `
-			SELECT src_path, dst_path, COALESCE(lang, ''), COALESCE(snippet, ''), COALESCE(meta_json, ''), updated_at
-			FROM doc_links
-			WHERE src_type = 'code' AND dst_kind = 'note' AND src_path IN (`+holders+`)
-			ORDER BY src_path, dst_path
-		`, args...)
-		if err != nil {
-			return nil, err
+	err := queryPathBatches(ctx, s.db, normalized, `
+		SELECT src_path, dst_path, COALESCE(lang, ''), COALESCE(snippet, ''), COALESCE(meta_json, ''), updated_at
+		FROM doc_links
+		WHERE src_type = 'code' AND dst_kind = 'note' AND src_path IN (%s)
+		ORDER BY src_path, dst_path
+	`, func(rows *sql.Rows) error {
+		var srcPath, dstPath, lang, snippet, metaJSON string
+		var updatedAt int64
+		if err := rows.Scan(&srcPath, &dstPath, &lang, &snippet, &metaJSON, &updatedAt); err != nil {
+			return err
 		}
-		for rows.Next() {
-			var srcPath, dstPath, lang, snippet, metaJSON string
-			var updatedAt int64
-			if err := rows.Scan(&srcPath, &dstPath, &lang, &snippet, &metaJSON, &updatedAt); err != nil {
-				_ = rows.Close()
-				return nil, err
-			}
-			out[srcPath] = append(out[srcPath], expandCodeNoteRefsRow(srcPath, dstPath, lang, snippet, metaJSON, updatedAt)...)
-		}
-		if err := rows.Err(); err != nil {
-			_ = rows.Close()
-			return nil, err
-		}
-		_ = rows.Close()
+		out[srcPath] = append(out[srcPath], expandCodeNoteRefsRow(srcPath, dstPath, lang, snippet, metaJSON, updatedAt)...)
+		return nil
+	})
+	if err != nil {
+		return nil, err
 	}
 	for codePath := range out {
 		refs := out[codePath]
@@ -80,31 +71,22 @@ func (s *Store) IndexedCodeNoteRefsForNotes(ctx context.Context, notePaths []str
 	if len(normalized) == 0 {
 		return out, nil
 	}
-	for batch := range slices.Chunk(normalized, 400) {
-		holders, args := placeholders(batch)
-		rows, err := s.db.QueryContext(ctx, `
-			SELECT src_path, dst_path, COALESCE(lang, ''), COALESCE(snippet, ''), COALESCE(meta_json, ''), updated_at
-			FROM doc_links
-			WHERE src_type = 'code' AND dst_kind = 'note' AND dst_path IN (`+holders+`)
-			ORDER BY dst_path, src_path
-		`, args...)
-		if err != nil {
-			return nil, err
+	err := queryPathBatches(ctx, s.db, normalized, `
+		SELECT src_path, dst_path, COALESCE(lang, ''), COALESCE(snippet, ''), COALESCE(meta_json, ''), updated_at
+		FROM doc_links
+		WHERE src_type = 'code' AND dst_kind = 'note' AND dst_path IN (%s)
+		ORDER BY dst_path, src_path
+	`, func(rows *sql.Rows) error {
+		var srcPath, dstPath, lang, snippet, metaJSON string
+		var updatedAt int64
+		if err := rows.Scan(&srcPath, &dstPath, &lang, &snippet, &metaJSON, &updatedAt); err != nil {
+			return err
 		}
-		for rows.Next() {
-			var srcPath, dstPath, lang, snippet, metaJSON string
-			var updatedAt int64
-			if err := rows.Scan(&srcPath, &dstPath, &lang, &snippet, &metaJSON, &updatedAt); err != nil {
-				_ = rows.Close()
-				return nil, err
-			}
-			out[dstPath] = append(out[dstPath], expandCodeNoteRefsRow(srcPath, dstPath, lang, snippet, metaJSON, updatedAt)...)
-		}
-		if err := rows.Err(); err != nil {
-			_ = rows.Close()
-			return nil, err
-		}
-		_ = rows.Close()
+		out[dstPath] = append(out[dstPath], expandCodeNoteRefsRow(srcPath, dstPath, lang, snippet, metaJSON, updatedAt)...)
+		return nil
+	})
+	if err != nil {
+		return nil, err
 	}
 	for notePath := range out {
 		refs := out[notePath]
@@ -168,29 +150,20 @@ func (s *Store) CodeLinkInputSources(ctx context.Context, keys []string) ([]stri
 		return nil, nil
 	}
 	result := make(map[string]struct{})
-	for batch := range slices.Chunk(normalized, 400) {
-		holders, args := placeholders(batch)
-		rows, err := s.db.QueryContext(ctx, `
-			SELECT DISTINCT src_path
-			FROM code_link_inputs
-			WHERE lookup_key IN (`+holders+`)
-		`, args...)
-		if err != nil {
-			return nil, err
+	err := queryPathBatches(ctx, s.db, normalized, `
+		SELECT DISTINCT src_path
+		FROM code_link_inputs
+		WHERE lookup_key IN (%s)
+	`, func(rows *sql.Rows) error {
+		var srcPath string
+		if err := rows.Scan(&srcPath); err != nil {
+			return err
 		}
-		for rows.Next() {
-			var srcPath string
-			if err := rows.Scan(&srcPath); err != nil {
-				_ = rows.Close()
-				return nil, err
-			}
-			result[srcPath] = struct{}{}
-		}
-		if err := rows.Err(); err != nil {
-			_ = rows.Close()
-			return nil, err
-		}
-		_ = rows.Close()
+		result[srcPath] = struct{}{}
+		return nil
+	})
+	if err != nil {
+		return nil, err
 	}
 	out := make([]string, 0, len(result))
 	for p := range result {

@@ -9,6 +9,7 @@ import (
 	"github.com/atomicobject/rhizome/pkg/notemeta"
 	"github.com/atomicobject/rhizome/pkg/paths"
 	"github.com/atomicobject/rhizome/pkg/sourceownership"
+	"github.com/atomicobject/rhizome/pkg/validate"
 	"github.com/atomicobject/rhizome/pkg/vault/obsidian"
 )
 
@@ -80,7 +81,7 @@ func planNoteMoves(root string, indexer notemeta.Indexer, moves []MoveRequest, o
 				return nil, fmt.Errorf("duplicate source: %s and %s", other.source.rel, plan.source.rel)
 			case sameMoveEndpoint(plan.target, other.target):
 				return nil, fmt.Errorf("duplicate target %s for sources %s and %s", plan.target.rel, other.source.rel, plan.source.rel)
-			case moveTargetsHaveAncestry(plan.target, other.target):
+			case validate.NamespaceEndpointsHaveAncestry(plan.target.abs, other.target.abs):
 				return nil, fmt.Errorf("move target is another target's directory: %s and %s", other.target.rel, plan.target.rel)
 			case sameMoveEndpoint(plan.source, other.target), sameMoveEndpoint(plan.target, other.source):
 				return nil, fmt.Errorf("move sources and targets overlap: %s and %s", other.source.rel, plan.source.rel)
@@ -92,17 +93,6 @@ func planNoteMoves(root string, indexer notemeta.Indexer, moves []MoveRequest, o
 
 func sameMoveEndpoint(a, b noteMoveEndpoint) bool {
 	return paths.CaseEqual(a.abs, b.abs) || (a.info != nil && b.info != nil && os.SameFile(a.info, b.info))
-}
-
-func moveTargetsHaveAncestry(a, b noteMoveEndpoint) bool {
-	aParts, bParts := strings.Split(filepath.ToSlash(a.abs), "/"), strings.Split(filepath.ToSlash(b.abs), "/")
-	if len(aParts) < len(bParts) {
-		return paths.CaseEqual(filepath.ToSlash(a.abs), strings.Join(bParts[:len(aParts)], "/"))
-	}
-	if len(bParts) < len(aParts) {
-		return paths.CaseEqual(filepath.ToSlash(b.abs), strings.Join(aParts[:len(bParts)], "/"))
-	}
-	return false
 }
 
 func inspectMoveEndpoint(vaultPaths paths.VaultPaths, input string, source bool) (noteMoveEndpoint, error) {

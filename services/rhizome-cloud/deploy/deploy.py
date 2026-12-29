@@ -176,19 +176,15 @@ def validate_manifest_rel_path(rel, root_dir):
     return target
 
 
-def verify_bundle_digest_pin(outputs, bundle_digest, pinned_pcr0="", require_pins=True):
+def verify_bundle_digest_pin(outputs, bundle_digest, pinned_pcr0=""):
     """Fail closed unless Policy, Router, and Publisher configs all pin the release bundle_digest and consistent PCR0 (S15)."""
     if not DIGEST_RE.fullmatch(bundle_digest or ""):
         raise ValueError(f"invalid bundle_digest: {bundle_digest!r}")
     pcr0s = {}
-    checked_any = False
     for key in ("PolicyConfigParam", "RouterConfigParam", "PublisherConfigParam"):
         param_name = outputs.get(key, "")
         if not param_name:
-            if require_pins:
-                raise ValueError(f"missing required stack output {key} for runtime pin verification")
-            continue
-        checked_any = True
+            raise ValueError(f"missing required stack output {key} for runtime pin verification")
         out = aws("ssm", "get-parameter", "--name", param_name)
         raw_val = out.get("Parameter", {}).get("Value", "").strip()
         if not raw_val or raw_val == "{}":
@@ -208,8 +204,6 @@ def verify_bundle_digest_pin(outputs, bundle_digest, pinned_pcr0="", require_pin
                 raise ValueError(f"{key} missing valid exact 96-hex measured EIF pcr0")
             pcr0s[key] = pcr0.lower()
 
-    if require_pins and not checked_any:
-        raise ValueError("no runtime config parameters available to verify bundle_digest and PCR0 pins")
     if len(pcr0s) == 2 and len(set(pcr0s.values())) != 1:
         raise ValueError(f"RouterConfigParam and PublisherConfigParam disagree on pcr0: {pcr0s}")
     if pinned_pcr0:
@@ -301,7 +295,6 @@ def check_unchanged(stack_name, repo_root, source_commit, verifier_pubkey="", gi
                 unchanged = True
             except Exception as exc:
                 print(f"Live HTTPS smoke check failed during unchanged check: {exc}")
-                unchanged = False
     if github_output:
         with open(github_output, "a", encoding="utf-8") as fh:
             fh.write(f"unchanged={'true' if unchanged else 'false'}\n")
@@ -340,6 +333,17 @@ def invalidate_and_wait(dist_id, paths, deadline=None, sleep=time.sleep, clock=t
     raise TimeoutError(f"CloudFront invalidation {inv_id} did not complete before deadline")
 
 
+def _put_release_meta(release_meta, s3_uri, cache_control=None):
+    with tempfile.NamedTemporaryFile("w", suffix=".json", delete=False, encoding="utf-8") as tmp:
+        json.dump(release_meta, tmp, indent=2, sort_keys=True)
+        tmp.write("\n")
+        tmp_path = Path(tmp.name)
+    try:
+        s3_put_file(tmp_path, s3_uri, cache_control=cache_control)
+    finally:
+        tmp_path.unlink(missing_ok=True)
+
+
 def publish_verified_directory(dist_path, verified_paths, bucket, release_meta):
     """Upload hashed assets FIRST, then manifest + index.html, then release-meta.json LAST (S31/S32)."""
     non_entry = [p for p in verified_paths if p != "index.html"]
@@ -352,14 +356,7 @@ def publish_verified_directory(dist_path, verified_paths, bucket, release_meta):
     s3_put_file(dist_path / "index.html", f"s3://{bucket}/index.html", cache_control="no-cache")
 
     # Publish release-meta.json LAST so a partial upload never claims the new release is live.
-    with tempfile.NamedTemporaryFile("w", suffix=".json", delete=False, encoding="utf-8") as tmp:
-        json.dump(release_meta, tmp, indent=2, sort_keys=True)
-        tmp.write("\n")
-        tmp_path = Path(tmp.name)
-    try:
-        s3_put_file(tmp_path, f"s3://{bucket}/release-meta.json", cache_control="no-cache")
-    finally:
-        tmp_path.unlink(missing_ok=True)
+    _put_release_meta(release_meta, f"s3://{bucket}/release-meta.json", cache_control="no-cache")
 
 
 def sync_assets_and_invalidate(
@@ -393,14 +390,7 @@ def sync_assets_and_invalidate(
         for rel in verified_paths:
             s3_put_file(dist_path / rel, f"s3://{objects_bucket}/releases/{image_tag}/web/{rel}")
         s3_put_file(dist_path / "bundle-manifest.json", f"s3://{objects_bucket}/releases/{image_tag}/web/bundle-manifest.json")
-        with tempfile.NamedTemporaryFile("w", suffix=".json", delete=False, encoding="utf-8") as tmp:
-            json.dump(release_meta, tmp, indent=2, sort_keys=True)
-            tmp.write("\n")
-            tmp_path = Path(tmp.name)
-        try:
-            s3_put_file(tmp_path, f"s3://{objects_bucket}/releases/{image_tag}/release-manifest.json")
-        finally:
-            tmp_path.unlink(missing_ok=True)
+        _put_release_meta(release_meta, f"s3://{objects_bucket}/releases/{image_tag}/release-manifest.json")
 
     publish_verified_directory(dist_path, verified_paths, bucket, release_meta)
     invalidate_and_wait(
@@ -413,7 +403,7 @@ def sync_assets_and_invalidate(
     return bundle_digest
 
 
-def stage_and_verify_rollback_archive(outputs, image_tag, stage_dir, pinned_pcr0="", require_pins=True):
+def stage_and_verify_rollback_archive(outputs, image_tag, stage_dir, pinned_pcr0=""):
     """Download, path-validate (S41), SHA-256 verify, and pin-check (S15) rollback archive BEFORE mutating stack/publisher."""
     objects_bucket = outputs["ObjectsBucketName"]
     stage = Path(stage_dir)
@@ -445,7 +435,7 @@ def stage_and_verify_rollback_archive(outputs, image_tag, stage_dir, pinned_pcr0
     _, bundle_digest, verified_paths = load_and_verify_bundle_manifest(web_dir)
     if bundle_digest != release_meta.get("bundle_digest"):
         raise ValueError("archived bundle_digest does not match release-manifest.json")
-    verify_bundle_digest_pin(outputs, bundle_digest, pinned_pcr0=pinned_pcr0, require_pins=require_pins)
+    verify_bundle_digest_pin(outputs, bundle_digest, pinned_pcr0=pinned_pcr0)
     return web_dir, verified_paths, release_meta, bundle_digest
 
 
@@ -489,7 +479,6 @@ def rollout_publisher_in_place(outputs, image_tag, deadline, sleep=time.sleep, c
 
 def smoke_test_https(origin, expected_bundle_digest="", deadline=None, sleep=time.sleep, clock=time.monotonic):
     """Verify CloudFront HTTPS index.html and /bundle-manifest.json, retrying transient edge cache lag until deadline (S40)."""
-    last_err = None
     while True:
         try:
             req = urllib.request.Request(origin + "/", method="GET")
@@ -514,10 +503,9 @@ def smoke_test_https(origin, expected_bundle_digest="", deadline=None, sleep=tim
                     )
             print(f"Smoke test passed: {origin}/ returned 200 OK (bundle_digest={got_digest})")
             return
-        except Exception as exc:
-            last_err = exc
+        except Exception:
             if deadline is None or clock() >= deadline:
-                raise last_err
+                raise
             sleep(5)
 
 
@@ -551,11 +539,9 @@ def deploy_stack(
         # S15 & S41: Validate forward bundle OR rollback archive + live runtime pins BEFORE mutating stack or publisher!
         if assets_dir:
             _, expected_digest, _ = load_and_verify_bundle_manifest(Path(assets_dir))
-            verify_bundle_digest_pin(pre_outputs, expected_digest, pinned_pcr0=pinned_pcr0, require_pins=True)
+            verify_bundle_digest_pin(pre_outputs, expected_digest, pinned_pcr0=pinned_pcr0)
         elif restore_assets:
-            rollback_stage = stage_and_verify_rollback_archive(
-                pre_outputs, image_tag, rollback_tmp, pinned_pcr0=pinned_pcr0, require_pins=True
-            )
+            rollback_stage = stage_and_verify_rollback_archive(pre_outputs, image_tag, rollback_tmp, pinned_pcr0=pinned_pcr0)
             expected_digest = rollback_stage[3]
 
         overrides = []

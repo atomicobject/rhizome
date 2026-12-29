@@ -94,8 +94,6 @@ func TestOntologyShapeHTTPPartsAndRecentNotes(t *testing.T) {
 	require.Contains(t, w.Body.String(), `"rebuilding":true`)
 }
 
-// Synthetic persisted inputs mirror a 2,500-note, 15-type vault with seven
-// links per note. This times the real HTTP endpoint, including JSON encoding.
 // newShapeLatencyServer serves the shape of a generated vault of `notes` notes
 // across 15 types, each note linking to the next seven by wikilink and to the
 // first of them by a typed relation.

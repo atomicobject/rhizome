@@ -19,11 +19,7 @@ func (commandOptions *noteInvocationOptions) makeNoteFindCmd() *cobra.Command {
 			note := obsidian.Note{}
 			uri := obsidian.Uri{}
 			fuzzyFinder := obsidian.FuzzyFinder{}
-			err := actions.SearchNotes(&vault, &note, &uri, &fuzzyFinder)
-			if err != nil {
-				return err
-			}
-			return nil
+			return actions.SearchNotes(&vault, &note, &uri, &fuzzyFinder)
 		},
 	}
 }

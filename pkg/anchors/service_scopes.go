@@ -263,7 +263,9 @@ func (s *Service) planAnchorScopeUpdate(ctx context.Context, anchor Anchor, call
 		if anchor.BaseSym == nil {
 			return AnchorScopeUpdate{}, false, nil
 		}
-		target := normalizeTypeSymbol(*anchor.BaseSym)
+		baseClass := *anchor.BaseSym
+		baseClass.Member = false
+		target := NormalizeSymbolRef(baseClass)
 		desc, err := s.collectDescendants(ctx, target)
 		if err != nil {
 			return AnchorScopeUpdate{}, false, err
@@ -274,7 +276,7 @@ func (s *Service) planAnchorScopeUpdate(ctx context.Context, anchor Anchor, call
 		if anchor.BaseSym == nil {
 			return AnchorScopeUpdate{}, false, nil
 		}
-		target := normalizeSymbol(*anchor.BaseSym)
+		target := NormalizeSymbolRef(*anchor.BaseSym)
 		var callFiles []string
 		if callFilesByKey != nil {
 			callFiles = callFilesByKey[symbolRefKey(*anchor.BaseSym)]

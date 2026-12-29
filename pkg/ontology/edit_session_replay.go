@@ -231,10 +231,7 @@ func fieldReplaySuccessor(state *documentState, before NodeRef) (NodeRef, bool) 
 	if err != nil {
 		return NodeRef{}, false
 	}
-	resolver, err := newProjectionResolver(snapshot, state.schema)
-	if err != nil {
-		return NodeRef{}, false
-	}
+	resolver := newProjectionResolver(snapshot, state.schema)
 	preview, ok := replayRefAtStart(replayRefsByStart(resolver)[before.StartByte], before.Kind, before.TypeName)
 	if !ok || (strings.TrimSpace(preview.Structural) == "" && strings.TrimSpace(preview.NodeID) == "") {
 		return NodeRef{}, false

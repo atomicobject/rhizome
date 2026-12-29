@@ -302,11 +302,9 @@ describe("NotesShell restored edit sessions", () => {
     const notePanel = within(await screen.findByRole("tabpanel", { name: /Alpha/ }));
     await notePanel.findByText("Disk body.");
     const tabs = within(screen.getByRole("tablist", { name: "Open notes" }));
-    const noteTab = tabs.getByRole("tab", { name: "Alpha" });
-    expect(noteTab).not.toHaveClass("notes-tab--preview");
+    expect(tabs.getByRole("tab", { name: "Alpha" })).toBeInTheDocument();
 
     fireEvent.click(screen.getByRole("button", { name: "Edit" }));
-    expect(noteTab).not.toHaveClass("notes-tab--preview");
     expect(http.count("POST", "/api/v1/edit-sessions")).toBe(0);
 
     const statusMenu = () => notePanel.getByRole("combobox", { name: "specStatus" });
@@ -554,8 +552,7 @@ describe("NotesShell restored edit sessions", () => {
     });
     restore.resolve(session("rebased"));
     const tabs = within(screen.getByRole("tablist", { name: "Open notes" }));
-    const dirtyTab = await tabs.findByRole("tab", { name: "Alpha, unsaved changes" });
-    expect(dirtyTab).not.toHaveClass("notes-tab--preview");
+    expect(await tabs.findByRole("tab", { name: "Alpha, unsaved changes" })).toBeInTheDocument();
     await waitFor(() => expect(screen.getByRole("button", { name: "Save" })).toBeEnabled());
     const readsBeforeSave = nodeRefs.length;
     fireEvent.click(screen.getByRole("button", { name: "Save" }));
@@ -566,9 +563,7 @@ describe("NotesShell restored edit sessions", () => {
     expect(nodeRefs.length).toBeGreaterThan(readsBeforeSave);
     expect(nodeRefs.at(-1)).toBe(path);
     expect(window.location.search).toBe(`?note=${encodeURIComponent(path)}`);
-    expect(await tabs.findByRole("tab", { name: "Saved Alpha" })).not.toHaveClass(
-      "notes-tab--preview",
-    );
+    expect(await tabs.findByRole("tab", { name: "Saved Alpha" })).toBeInTheDocument();
     expect(screen.queryByRole("tab", { name: /unsaved changes/ })).not.toBeInTheDocument();
   });
 

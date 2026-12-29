@@ -199,9 +199,6 @@ func (w *batchedIntelEmbeddingWriter) flushAll(ctx context.Context, pending map[
 }
 
 func (w *batchedIntelEmbeddingWriter) flushNext(ctx context.Context, pending map[string]embeddings.Embedding, limit int) error {
-	if len(pending) == 0 {
-		return nil
-	}
 	if ctx.Err() != nil {
 		ctx = context.WithoutCancel(ctx)
 	}
@@ -215,9 +212,6 @@ func (w *batchedIntelEmbeddingWriter) flushNext(ctx context.Context, pending map
 		if len(batch) >= limit {
 			break
 		}
-	}
-	if len(batch) == 0 {
-		return nil
 	}
 	if prefix := intelWritebackMetricPrefix(w.label); prefix != "" {
 		indexingperf.AddCount(ctx, indexingperf.WritebackMetric.Select(prefix, "flush.count"), 1)
@@ -241,9 +235,6 @@ func (w *batchedIntelEmbeddingWriter) flushNext(ctx context.Context, pending map
 }
 
 func (w *batchedIntelEmbeddingWriter) fail(err error) {
-	if err == nil {
-		return
-	}
 	w.mu.Lock()
 	if w.err == nil {
 		w.err = err

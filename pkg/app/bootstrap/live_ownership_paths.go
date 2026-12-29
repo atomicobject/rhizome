@@ -97,34 +97,10 @@ func (w *unifiedSemanticWatcher) hiddenPathExplicitlyIncluded(rel string, isDir 
 		return false
 	}
 	includesPtr := w.noteIncludes.Load()
-	if includesPtr == nil || len(*includesPtr) == 0 {
+	if includesPtr == nil {
 		return false
 	}
-	rel = strings.Trim(filepath.ToSlash(strings.TrimSpace(rel)), "/")
-	if rel == "" {
-		return false
-	}
-	parts := strings.Split(rel, "/")
-	if !isDir && strings.HasPrefix(parts[len(parts)-1], ".") {
-		return false
-	}
-	hiddenDir := ""
-	for i, part := range parts {
-		if strings.HasPrefix(part, ".") {
-			hiddenDir = strings.Join(parts[:i+1], "/")
-		}
-	}
-	if hiddenDir == "" {
-		return false
-	}
-	prefix := strings.ToLower(hiddenDir) + "/"
-	for _, raw := range *includesPtr {
-		pat := strings.TrimPrefix(filepath.ToSlash(strings.TrimSpace(raw)), "./")
-		if strings.HasPrefix(strings.ToLower(pat), prefix) {
-			return true
-		}
-	}
-	return false
+	return watchhub.HiddenPathExplicitlyIncluded(*includesPtr, rel, isDir)
 }
 
 func (w *unifiedSemanticWatcher) setWatcherPathPolicy(vaultDef obsidian.VaultDefinition, cfg *repoconfig.Resolved) {
@@ -204,17 +180,13 @@ func (w *unifiedSemanticWatcher) collectValidationOnlyPaths(
 		return nil
 	}
 	indexed := make(map[string]struct{}, len(result.Notes.ChangedPaths)+len(result.Notes.DeletedPaths)+len(result.Code.IndexedPaths)+len(result.CodeRetirements))
-	for _, p := range result.Notes.ChangedPaths {
-		indexed[p] = struct{}{}
-	}
-	for _, p := range result.Notes.DeletedPaths {
-		indexed[p] = struct{}{}
-	}
-	for _, p := range result.Code.IndexedPaths {
-		indexed[p] = struct{}{}
-	}
-	for _, p := range result.CodeRetirements {
-		indexed[p] = struct{}{}
+	for _, group := range [][]string{
+		result.Notes.ChangedPaths, result.Notes.DeletedPaths,
+		result.Code.IndexedPaths, result.CodeRetirements,
+	} {
+		for _, p := range group {
+			indexed[p] = struct{}{}
+		}
 	}
 	seen := make(map[string]struct{}, len(processed)+len(validationOnly))
 	var out []string

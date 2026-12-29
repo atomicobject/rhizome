@@ -222,9 +222,6 @@ func (r identifierErrorNoteReader) GetNotesList(obsidian.VaultDefinition) ([]str
 	return nil, r.err
 }
 
-var _ PostApplyRefresher = identifierFailingRefresher{}
-var _ obsidian.NoteReader = identifierErrorNoteReader{}
-
 func requireIdentifierCleanupRecoveryStatuses(t *testing.T, execution *FixExecution) {
 	t.Helper()
 	statuses := make([]string, 0, len(execution.Transactions))

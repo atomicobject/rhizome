@@ -57,7 +57,6 @@ This helps identify notes that may need review, updating, or archival.`,
 				return staleNotes[i].DaysSinceModification > staleNotes[j].DaysSinceModification
 			})
 
-			// Determine limit
 			limit := commandOptions.staleLimit
 			if commandOptions.staleAll {
 				limit = 0 // 0 means no limit
@@ -73,7 +72,6 @@ This helps identify notes that may need review, updating, or archival.`,
 				shown++
 			}
 
-			// Show total count
 			fmt.Fprintf(cmd.OutOrStdout(), "\nTotal: %d stale note(s)", len(staleNotes))
 			if limit > 0 && shown < len(staleNotes) {
 				fmt.Fprintf(cmd.OutOrStdout(), "  (showing %d of %d)", shown, len(staleNotes))

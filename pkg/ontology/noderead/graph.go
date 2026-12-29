@@ -127,7 +127,7 @@ func (s *Scope) Graph(ctx context.Context, req GraphRequest) (GraphResult, error
 		for _, row := range uniqueGraphNodeRows(visibleOntologyNodes) {
 			sourceID := graphEmbedsSourceID(row, visibleOntologyNodes, ontologyNodesByID)
 			targetID := graphEndpointID(graphEndpointKindForOntologyNodeKind(row.NodeKind), row.NodeID)
-			if endpointScoped && !graphEndpointInScope(sourceEndpointIDs, sourceID, targetID, endpointScoped) {
+			if endpointScoped && !graphEndpointInScope(sourceEndpointIDs, sourceID, targetID) {
 				continue
 			}
 			edge := GraphReadEdge{
@@ -177,7 +177,7 @@ func (s *Scope) Graph(ctx context.Context, req GraphRequest) (GraphResult, error
 				targetRow, hasTargetRow = targetNode, true
 			}
 		}
-		if endpointScoped && !graphEndpointInScope(sourceEndpointIDs, sourceID, targetID, endpointScoped) {
+		if endpointScoped && !graphEndpointInScope(sourceEndpointIDs, sourceID, targetID) {
 			diagnostics.skip(sourceID+"|"+targetID, "ontology_edge", "edge outside endpoint source scope")
 			continue
 		}

@@ -162,9 +162,10 @@ func serveWithConcurrency(parallel int, ctx context.Context, input io.Reader, ou
 }
 
 func readFrames(input io.Reader, frames *requestQueue, state *serverState, write func(rpcReply) error) {
-	var readErr error
-	defer func() { frames.close(readErr) }()
-	abortRead := func(err error) { readErr = err; frames.close(err); state.cancelAll() }
+	abortRead := func(err error) {
+		frames.close(err)
+		state.cancelAll()
+	}
 	reader := bufio.NewReaderSize(input, maxFrameBytes+1)
 	for {
 		line, err := reader.ReadSlice('\n')
@@ -294,9 +295,6 @@ func (s *serverState) run(parent context.Context, rawID, raw json.RawMessage, re
 	}
 	if params.TimeoutMS < 1 || params.TimeoutMS > int(maxTimeout/time.Millisecond) {
 		return CallOutcome{}, protocolError{"invalid_timeout", "timeoutMs is outside its allowed range"}
-	}
-	if receivedAt.IsZero() {
-		receivedAt = time.Now()
 	}
 	deadline := receivedAt.Add(time.Duration(params.TimeoutMS) * time.Millisecond)
 	if !deadline.After(time.Now()) {

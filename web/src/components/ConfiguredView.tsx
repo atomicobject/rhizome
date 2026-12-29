@@ -236,7 +236,7 @@ export function ConfiguredView({
   const stagedCount = stagedChangeCount(execution?.rows ?? [], editSession);
   const pageInfo = execution?.pageInfo;
 
-  const { loadMore, loadingMore } = growingWindow(true, state, pageInfo, loading, (page) =>
+  const { loadMore, loadingMore } = growingWindow(state, pageInfo, loading, (page) =>
     updateState({ page }),
   );
 

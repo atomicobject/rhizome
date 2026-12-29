@@ -68,38 +68,13 @@ func newClient(alias string, signer crypto.Signer, invoker Invoker, authorityTab
 	}, nil
 }
 
-func (c *client) clock() time.Time {
-	if c.now != nil {
-		return c.now()
-	}
-	return time.Now()
-}
-
-func (c *client) waitTimeout() time.Duration {
-	if c.wait > 0 {
-		return c.wait
-	}
-	return clientWaitTimeout
-}
-
-func (c *client) pollBounds() (time.Duration, time.Duration) {
-	minD, maxD := c.pollMin, c.pollMax
-	if minD <= 0 {
-		minD = pollInitialBackoff
-	}
-	if maxD < minD {
-		maxD = max(minD, pollMaxBackoff)
-	}
-	return minD, maxD
-}
-
 func (c *client) approveChallenge(pollCtx, commitCtx context.Context, g grant, digest [32]byte, authorize func(context.Context) error) error {
 	pk := challengeKey(g.Nonce)
 	wantDigest := hex.EncodeToString(digest[:])
-	backoff, maxBackoff := c.pollBounds()
+	backoff, maxBackoff := c.pollMin, c.pollMax
 
 	for {
-		if pollCtx.Err() != nil || !g.valid(c.clock(), c.alias) {
+		if pollCtx.Err() != nil || !g.valid(c.now(), c.alias) {
 			return denied
 		}
 		out, err := c.db.GetItem(pollCtx, &dynamodb.GetItemInput{
@@ -126,17 +101,14 @@ func (c *client) approveChallenge(pollCtx, commitCtx context.Context, g grant, d
 			!validHex32(gotChallenge) {
 			return denied
 		}
-		if !g.valid(c.clock(), c.alias) || authorize(pollCtx) != nil || pollCtx.Err() != nil {
+		if !g.valid(c.now(), c.alias) || authorize(pollCtx) != nil || pollCtx.Err() != nil {
 			return denied
 		}
-		now := c.clock()
+		now := c.now()
 		if !g.valid(now, c.alias) {
 			return denied
 		}
 		until := approvalUntilMs(now, g.Expires)
-		if until <= now.UnixMilli() {
-			return denied
-		}
 		_, err = c.db.UpdateItem(commitCtx, &dynamodb.UpdateItemInput{
 			TableName:        &c.authority,
 			Key:              attributes{"pk": str(pk)},
@@ -162,18 +134,16 @@ func (c *client) Ask(ctx context.Context, t modelcall.Turn, sign modelcall.SignG
 	if sign == nil || authorize == nil || ctx.Err() != nil {
 		return "", denied
 	}
-	now := c.clock()
+	now := c.now()
 	g := grant{c.alias, now.Unix(), now.Unix() + lifetime, make([]byte, 32), t}
 	if !g.valid(now, c.alias) || authorize(ctx) != nil {
 		return "", denied
 	}
-	if _, err := rand.Read(g.Nonce); err != nil {
-		return "", denied
-	}
+	rand.Read(g.Nonce)
 	digest := g.digest(payload(t))
 	guest, err := sign(ctx, digest)
 	if err != nil || !ed25519.Verify(t.GuestKey, append([]byte(guestDomain), digest[:]...), guest) ||
-		authorize(ctx) != nil || !g.valid(c.clock(), c.alias) {
+		authorize(ctx) != nil || !g.valid(c.now(), c.alias) {
 		return "", denied
 	}
 	sig, err := c.signer.Sign(rand.Reader, append([]byte(issuerDomain), digest[:]...), crypto.Hash(0))
@@ -186,8 +156,8 @@ func (c *client) Ask(ctx context.Context, t modelcall.Turn, sign modelcall.SignG
 		return "", denied
 	}
 
-	remaining := c.waitTimeout()
-	if untilExpiry := time.Unix(g.Expires, 0).Sub(c.clock()); untilExpiry < remaining {
+	remaining := c.wait
+	if untilExpiry := time.Unix(g.Expires, 0).Sub(c.now()); untilExpiry < remaining {
 		remaining = untilExpiry
 	}
 	if remaining <= 0 {

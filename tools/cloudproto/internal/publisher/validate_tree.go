@@ -9,6 +9,7 @@ import (
 	"unicode/utf8"
 
 	"github.com/atomicobject/rhizome/tools/cloudproto/internal/hosted"
+	"github.com/atomicobject/rhizome/tools/cloudproto/internal/readerwire"
 	"golang.org/x/text/cases"
 	"golang.org/x/text/unicode/norm"
 )
@@ -84,16 +85,8 @@ func isValidSHA256Hex(value string) bool { return isLowerHex(value, 64) }
 func isValidNoteIDHex(value string) bool { return isLowerHex(value, 32) }
 
 func validateVaultLabel(value string) error {
-	if len(value) == 0 || len(value) > 64 || value == "." || value == ".." {
+	if readerwire.ValidateLabel(value) != nil {
 		return fmt.Errorf("%w: invalid vault: %q", ErrInvalidInput, value)
-	}
-	for i := 0; i < len(value); i++ {
-		c := value[i]
-		isAlpha := (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z')
-		isDigit := c >= '0' && c <= '9'
-		if !isAlpha && !isDigit && c != '-' && c != '_' && c != '.' {
-			return fmt.Errorf("%w: invalid vault: %q", ErrInvalidInput, value)
-		}
 	}
 	return nil
 }
@@ -180,9 +173,6 @@ func validateTreePath(pathBytes []byte, limits TreeLimits) (string, []string, er
 }
 
 func validateTreeEntries(raw []byte, limits TreeLimits) ([]TreeEntry, error) {
-	if len(raw) == 0 {
-		return nil, nil
-	}
 	records := bytes.Split(raw, []byte{0})
 	if len(records) > 0 && len(records[len(records)-1]) == 0 {
 		records = records[:len(records)-1]

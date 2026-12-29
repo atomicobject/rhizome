@@ -35,7 +35,7 @@ func NewEnrolledRecipientRegistry() *EnrolledRecipientRegistry {
 
 // Enroll pins the SHA-256 hex fingerprint of the authorized enclave recipient
 // public key for (particleID, assignmentID). Once enrolled for an assignment,
-// the pin cannot be silently overwritten without explicit revocation.
+// the pin cannot be overwritten.
 func (r *EnrolledRecipientRegistry) Enroll(
 	particleID ParticleID,
 	assignmentID AssignmentID,
@@ -64,13 +64,6 @@ func (r *EnrolledRecipientRegistry) Lookup(particleID ParticleID, assignmentID A
 	defer r.mu.RUnlock()
 	h, ok := r.entries[enrollmentKey{particle: particleID, assignment: assignmentID}]
 	return h, ok
-}
-
-// Revoke removes an enrolled recipient pin for (particleID, assignmentID).
-func (r *EnrolledRecipientRegistry) Revoke(particleID ParticleID, assignmentID AssignmentID) {
-	r.mu.Lock()
-	defer r.mu.Unlock()
-	delete(r.entries, enrollmentKey{particle: particleID, assignment: assignmentID})
 }
 
 // DeploymentReader is the narrow read-only view of active deployments exposed
@@ -195,8 +188,6 @@ type KeyIssuerConfig struct {
 // mutate viewer sharing rules or active deployments.
 type KeyIssuer struct {
 	roleARN            string
-	issuerPub          ed25519.PublicKey
-	issuerPriv         ed25519.PrivateKey
 	releaseApproverPub ed25519.PublicKey
 	deployments        DeploymentReader
 	enrolled           *EnrolledRecipientRegistry
@@ -231,16 +222,14 @@ func NewKeyIssuer(cfg KeyIssuerConfig) (*KeyIssuer, error) {
 	}
 
 	var pub ed25519.PublicKey
-	var priv ed25519.PrivateKey
 	if len(cfg.IssuerSignerKey) > 0 {
 		if len(cfg.IssuerSignerKey) != ed25519.PrivateKeySize {
 			return nil, fmt.Errorf("%w: invalid issuer signer key", ErrInvalidArgument)
 		}
-		priv = slices.Clone(cfg.IssuerSignerKey)
-		pub = slices.Clone(priv.Public().(ed25519.PublicKey))
+		pub = cfg.IssuerSignerKey.Public().(ed25519.PublicKey)
 	} else {
 		var err error
-		pub, priv, err = ed25519.GenerateKey(rand.Reader)
+		pub, _, err = ed25519.GenerateKey(rand.Reader)
 		if err != nil {
 			return nil, fmt.Errorf("generate issuer key: %w", err)
 		}
@@ -254,8 +243,6 @@ func NewKeyIssuer(cfg KeyIssuerConfig) (*KeyIssuer, error) {
 
 	return &KeyIssuer{
 		roleARN:            cfg.IssuerRoleARN,
-		issuerPub:          pub,
-		issuerPriv:         priv,
 		releaseApproverPub: slices.Clone(cfg.ReleaseApproverPub),
 		deployments:        cfg.Deployments,
 		enrolled:           cfg.Enrolled,
@@ -264,14 +251,6 @@ func NewKeyIssuer(cfg KeyIssuerConfig) (*KeyIssuer, error) {
 		assignments:        make(map[ParticleID]*issuerAssignment),
 		seenAssignments:    make(map[AssignmentID]struct{}),
 	}, nil
-}
-
-// RoleARN returns the IAM role identity bound to this KeyIssuer.
-func (k *KeyIssuer) RoleARN() string { return k.roleARN }
-
-// PublicKey returns a copy of KeyIssuer's distinct Ed25519 identity key.
-func (k *KeyIssuer) PublicKey() ed25519.PublicKey {
-	return slices.Clone(k.issuerPub)
 }
 
 // RegisterAssignment activates a fresh unspent assignment with expected PCR0

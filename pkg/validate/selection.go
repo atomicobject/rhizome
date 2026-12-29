@@ -64,11 +64,7 @@ func ResolveSelection(raw []string, config SuiteConfig) (Selection, error) {
 		return Selection{}, fmt.Errorf("exactly one validation selector is allowed; got %d", len(selectors))
 	}
 	if len(selectors) == 0 {
-		if err := ValidateSuiteConfig(config); err != nil {
-			return Selection{}, err
-		}
-		checks, err := ComposeSuite(SuiteDefault, config.Default)
-		return Selection{Selector: string(SuiteDefault), Checks: checks}, err
+		selectors = []string{string(SuiteDefault)}
 	}
 
 	rawSelector := selectors[0]

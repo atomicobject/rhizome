@@ -195,8 +195,6 @@ describe("NotesIssuesHome", () => {
     expect(screen.getByRole("status")).toHaveTextContent("No issues");
     expect(screen.getByRole("heading", { name: "Problems" })).toBeVisible();
     expect(screen.queryByLabelText("Problem filters")).toBeNull();
-    expect(screen.queryByText(/needs attention/i)).toBeNull();
-    expect(screen.queryByText(/vault is clean/i)).toBeNull();
   });
 
   it("keeps never checked, running, failed, and incomplete states distinct", () => {
@@ -641,7 +639,6 @@ describe("NotesIssuesHome", () => {
     const scope = { kind: "type", key: "Meeting" } as const;
     const envelope = snapshotEnvelope();
     envelope.snapshot!.actions![0].safety = "safe";
-    http.on("POST", "/api/v1/validation/summaries", emptyValidationSummariesReply);
     renderWithQueryClient(
       <NotesIssuesHome
         validationEnvelope={envelope}

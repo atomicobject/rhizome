@@ -3,6 +3,7 @@ package graph
 import (
 	"path/filepath"
 
+	"github.com/atomicobject/rhizome/pkg/graph/algorithms"
 	"github.com/atomicobject/rhizome/pkg/markdownsyntax"
 	"time"
 
@@ -228,35 +229,18 @@ func ComputeGraphAnalysisFromSnapshot(snapshot *GraphSnapshot, options GraphAnal
 	}
 	timings.BuildGraph = time.Since(buildStart)
 
-	nodes := make(map[string]NodeStats, len(adjacency))
-	for node := range adjacency {
-		nodes[node] = NodeStats{}
-	}
-
-	edgeCount := 0
-	for src, targets := range adjacency {
-		stats := nodes[src]
-		stats.Outbound = len(targets)
-		nodes[src] = stats
-		edgeCount += len(targets)
-
-		for dst := range targets {
-			stats := nodes[dst]
-			stats.Inbound++
-			nodes[dst] = stats
-		}
-	}
+	nodes, edgeCount := countDegrees(adjacency)
 
 	sccs := stronglyConnectedComponents(adjacency)
 	sccID := assignIDs(sccs, "scc")
 	weak := weakComponents(adjacency)
 	weakID := assignIDs(weak, "comp")
 	lpStart := time.Now()
-	comms := labelPropagation(adjacency)
+	comms := algorithms.LabelPropagation(adjacency)
 	timings.LabelProp = time.Since(lpStart)
 
 	hitsStart := time.Now()
-	hits := computeHITS(adjacency)
+	hits := algorithms.ComputeHITS(adjacency)
 	timings.HITS = time.Since(hitsStart)
 
 	graphNodes := make(map[string]GraphNode, len(nodes))
@@ -334,9 +318,6 @@ const (
 	// neighborStalenessOffset is subtracted from neighbor timestamps when inferring recency,
 	// so a hub's inferred time is at least this many days older than its freshest neighbor.
 	neighborStalenessOffset = 7 * 24 * time.Hour
-
-	// neighborSampleLimit caps the number of neighbors considered for recency inference.
-	neighborSampleLimit = 5
 
 	// minSaneYear rejects dates before this year as implausible.
 	minSaneYear = 1900

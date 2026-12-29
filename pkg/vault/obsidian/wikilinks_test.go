@@ -438,53 +438,46 @@ func TestFollowWikilinks(t *testing.T) {
 	mockNote.On("GetContents", mock.Anything, "folder/note4.md").Return("Content with link to [[note1]] and [[non-existent]]", nil)
 
 	tests := []struct {
-		name        string
-		startFile   string
-		maxDepth    int
-		expected    []string
-		expectedErr bool
+		name      string
+		startFile string
+		maxDepth  int
+		expected  []string
 	}{
 		{
-			name:        "follow one level",
-			startFile:   "note1.md",
-			maxDepth:    1,
-			expected:    []string{"note1.md", "note2.md"},
-			expectedErr: false,
+			name:      "follow one level",
+			startFile: "note1.md",
+			maxDepth:  1,
+			expected:  []string{"note1.md", "note2.md"},
 		},
 		{
-			name:        "follow two levels",
-			startFile:   "note1.md",
-			maxDepth:    2,
-			expected:    []string{"note1.md", "note2.md", "folder/note3.md"},
-			expectedErr: false,
+			name:      "follow two levels",
+			startFile: "note1.md",
+			maxDepth:  2,
+			expected:  []string{"note1.md", "note2.md", "folder/note3.md"},
 		},
 		{
-			name:        "follow all levels",
-			startFile:   "note1.md",
-			maxDepth:    3,
-			expected:    []string{"note1.md", "note2.md", "folder/note3.md", "folder/note4.md"},
-			expectedErr: false,
+			name:      "follow all levels",
+			startFile: "note1.md",
+			maxDepth:  3,
+			expected:  []string{"note1.md", "note2.md", "folder/note3.md", "folder/note4.md"},
 		},
 		{
-			name:        "start from middle",
-			startFile:   "note2.md",
-			maxDepth:    2,
-			expected:    []string{"note2.md", "folder/note3.md", "folder/note4.md"},
-			expectedErr: false,
+			name:      "start from middle",
+			startFile: "note2.md",
+			maxDepth:  2,
+			expected:  []string{"note2.md", "folder/note3.md", "folder/note4.md"},
 		},
 		{
-			name:        "depth 0 returns only starting file",
-			startFile:   "note1.md",
-			maxDepth:    0,
-			expected:    []string{"note1.md"},
-			expectedErr: false,
+			name:      "depth 0 returns only starting file",
+			startFile: "note1.md",
+			maxDepth:  0,
+			expected:  []string{"note1.md"},
 		},
 		{
-			name:        "handle circular references",
-			startFile:   "folder/note4.md",
-			maxDepth:    3,
-			expected:    []string{"folder/note4.md", "note1.md", "note2.md", "folder/note3.md"},
-			expectedErr: false,
+			name:      "handle circular references",
+			startFile: "folder/note4.md",
+			maxDepth:  3,
+			expected:  []string{"folder/note4.md", "note1.md", "note2.md", "folder/note3.md"},
 		},
 	}
 
@@ -501,12 +494,8 @@ func TestFollowWikilinks(t *testing.T) {
 			}
 			result, err := FollowWikilinks(vaultDef, mockNote, tt.startFile, visited, cache, options)
 
-			if tt.expectedErr {
-				assert.Error(t, err)
-			} else {
-				assert.NoError(t, err)
-				assert.ElementsMatch(t, tt.expected, result)
-			}
+			assert.NoError(t, err)
+			assert.ElementsMatch(t, tt.expected, result)
 		})
 	}
 

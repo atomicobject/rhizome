@@ -4,7 +4,7 @@ import (
 	identifierrewrite "github.com/atomicobject/rhizome/pkg/validate/identifierreconcile/rewrite"
 )
 
-func appendLinkDiscovery(component *CollisionRepairIntent, rewrites []identifierrewrite.IdentifierRewrite, discovery *identifierLinkDiscoverySnapshot) error {
+func appendLinkDiscovery(component *CollisionRepairIntent, rewrites []identifierrewrite.IdentifierRewrite, discovery *identifierLinkDiscoverySnapshot) {
 	for _, plan := range discovery.Plans {
 		for _, edit := range plan.Edits {
 			if _, ok := linkEditRewrite(edit, rewrites); !ok {
@@ -35,7 +35,6 @@ func appendLinkDiscovery(component *CollisionRepairIntent, rewrites []identifier
 			})
 		}
 	}
-	return nil
 }
 
 func reviewCandidateMatchesRewrites(candidate identifierrewrite.IdentifierReviewCandidate, rewrites []identifierrewrite.IdentifierRewrite) bool {

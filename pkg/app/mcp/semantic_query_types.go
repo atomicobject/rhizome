@@ -155,71 +155,50 @@ func marshalSemanticQueryResponse(resp semanticQueryResponse, budgetChars int) (
 	// text, secondary evidence, and diagnostics. This is a presentation boundary
 	// only; ranking and answer role selection have already happened.
 	resp = trimSemanticAnswerPreviews(resp, 180)
-	if enc, err = json.Marshal(resp); err != nil {
-		return nil, err
-	}
-	if len(enc) <= budgetChars {
-		return enc, nil
+	if enc, err = json.Marshal(resp); err != nil || len(enc) <= budgetChars {
+		return enc, err
 	}
 
 	overflow := len(enc) - budgetChars
 	allowed := len(resp.Text) - overflow - 256
 	resp.Text = contextpack.TrimToBudget(resp.Text, allowed)
-	if enc, err = json.Marshal(resp); err != nil {
-		return nil, err
-	}
-	if len(enc) <= budgetChars {
-		return enc, nil
+	if enc, err = json.Marshal(resp); err != nil || len(enc) <= budgetChars {
+		return enc, err
 	}
 
 	resp.Supporting = nil
 	resp = trimSemanticAnswerPreviews(resp, 0)
-	if enc, err = json.Marshal(resp); err != nil {
-		return nil, err
-	}
-	if len(enc) <= budgetChars {
-		return enc, nil
+	if enc, err = json.Marshal(resp); err != nil || len(enc) <= budgetChars {
+		return enc, err
 	}
 
 	overflow = len(enc) - budgetChars
 	allowed = len(resp.Text) - overflow - 256
 	resp.Text = contextpack.TrimToBudget(resp.Text, allowed)
-	if enc, err = json.Marshal(resp); err != nil {
-		return nil, err
-	}
-	if len(enc) <= budgetChars {
-		return enc, nil
+	if enc, err = json.Marshal(resp); err != nil || len(enc) <= budgetChars {
+		return enc, err
 	}
 
 	resp.Text = ""
 	resp.Matches = skeletalMatches(resp.Matches)
 	resp.TypeCounts = nil
 	resp.PackMeta = nil
-	if enc, err = json.Marshal(resp); err != nil {
-		return nil, err
-	}
-	if len(enc) <= budgetChars {
-		return enc, nil
+	if enc, err = json.Marshal(resp); err != nil || len(enc) <= budgetChars {
+		return enc, err
 	}
 
 	resp.NextQueries = nil
 	resp.TargetCandidates = nil
 	resp.Warnings = nil
-	if enc, err = json.Marshal(resp); err != nil {
-		return nil, err
-	}
-	if len(enc) <= budgetChars {
-		return enc, nil
+	if enc, err = json.Marshal(resp); err != nil || len(enc) <= budgetChars {
+		return enc, err
 	}
 
 	resp.MustRead = nil
 	resp.Coverage = answer.CoverageReport{}
 	resp.Confidence = answer.ConfidenceReport{}
-	if enc, err = json.Marshal(resp); err != nil {
-		return nil, err
-	}
-	if len(enc) <= budgetChars {
-		return enc, nil
+	if enc, err = json.Marshal(resp); err != nil || len(enc) <= budgetChars {
+		return enc, err
 	}
 
 	structuredMinimal := semanticQueryResponse{
@@ -227,34 +206,19 @@ func marshalSemanticQueryResponse(resp semanticQueryResponse, budgetChars int) (
 		Count:   resp.Count,
 		Matches: skeletalMatches(resp.Matches),
 	}
-	if enc, err = json.Marshal(structuredMinimal); err != nil {
-		return nil, err
-	}
-	if len(enc) <= budgetChars {
-		return enc, nil
+	if enc, err = json.Marshal(structuredMinimal); err != nil || len(enc) <= budgetChars {
+		return enc, err
 	}
 
 	structuredMinimal.Matches = compactActionableMatches(resp.Matches)
-	if enc, err = json.Marshal(structuredMinimal); err != nil {
-		return nil, err
-	}
-	if len(enc) <= budgetChars {
-		return enc, nil
+	if enc, err = json.Marshal(structuredMinimal); err != nil || len(enc) <= budgetChars {
+		return enc, err
 	}
 
-	minimal := semanticQueryResponse{
+	return json.Marshal(semanticQueryResponse{
 		Query: strings.TrimSpace(resp.Query),
 		Count: resp.Count,
-		Text:  contextpack.TrimToBudget(resp.Text, max(0, budgetChars-128)),
-	}
-	if enc, err = json.Marshal(minimal); err != nil {
-		return nil, err
-	}
-	if len(enc) <= budgetChars {
-		return enc, nil
-	}
-	minimal.Text = ""
-	return json.Marshal(minimal)
+	})
 }
 
 func compactActionableMatches(matches []SemanticMatchPayload) []SemanticMatchPayload {
@@ -328,7 +292,6 @@ type semanticQueryGroup struct {
 	match     SemanticMatchPayload
 	score     float64
 	hits      []search.RankedResult
-	spread    int
 	diversity int
 }
 
@@ -365,7 +328,6 @@ type semanticSelection struct {
 type semanticSelectionContext struct {
 	selectedSummaries []string
 	selectedGroups    map[string]int
-	selectedCode      int
 }
 
 type semanticGroup struct {

@@ -310,12 +310,6 @@ func (s *stubStore) ReplaceDocLinksForPath(ctx context.Context, srcPath string, 
 func (s *stubStore) DocLinksForAnchor(ctx context.Context, anchorID string, limit int) ([]DocLink, error) {
 	return nil, nil
 }
-func (s *stubStore) DocLinksForNote(ctx context.Context, notePath string, limit int) ([]DocLink, error) {
-	return nil, nil
-}
-func (s *stubStore) DocLinksFromCodePath(ctx context.Context, srcPath string, limit int) ([]DocLink, error) {
-	return nil, nil
-}
 func (s *stubStore) DeleteDocLinksByPath(ctx context.Context, srcPath string) error { return nil }
 
 func TestService_NotesForFile_MatchesBaseClassAndAnnotationAndCalls(t *testing.T) {

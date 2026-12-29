@@ -26,7 +26,7 @@ import {
 } from "./ExperienceFrameLayer";
 import { activePanel } from "./activePanel";
 import { sameNoteTabContext, type NoteTabContext } from "./noteTabContext";
-import { notifyLocationChange, useLocationSnapshot } from "./locationStore";
+import { navigate, useLocationSnapshot } from "./locationStore";
 import { NoteTab } from "./NoteTab";
 import { NoteHeaderSlot } from "./noteHeaderSlot";
 import { pageKey } from "./noteTabList";
@@ -77,14 +77,6 @@ import { useValidationScopeSummaries, validationScopeKey } from "./useValidation
 import { validationHealth } from "./validation/validationPresentation";
 import { inChatComposer } from "./agent/chatAgent";
 import { HOME_CHOICE, homeHref, parseHomeRoute } from "./workspaceHomeRoute";
-
-function navigate(url: string, replace = false) {
-  const current = `${window.location.pathname}${window.location.search}${window.location.hash}`;
-
-  if (url === current) return;
-  window.history[replace ? "replaceState" : "pushState"]({}, "", url);
-  notifyLocationChange();
-}
 
 const COLLECTION_SELECTIONS = {
   issues: { kind: "issues" },
@@ -350,7 +342,7 @@ export function NotesShell({ active = true }: { active?: boolean }) {
   // Open panes and staged reads refresh themselves when the session changes.
   // Callbacks depend on the controller's stable actions, not the whole controller,
   // so retained tabs keep equal props while unrelated session state changes.
-  const { startEditing, stageOps: stageSessionOps, replaceOps: replaceSessionOps } = editSession;
+  const { startEditing, stageOps: stageSessionOps, replaceOps } = editSession;
 
   const stageOps = useCallback(
     async (ops: OntologyEditOp[]) => {
@@ -358,13 +350,6 @@ export function NotesShell({ active = true }: { active?: boolean }) {
       await stageSessionOps(ops);
     },
     [stageSessionOps, startEditing],
-  );
-
-  const replaceOps = useCallback(
-    async (ops: OntologyEditOp[]) => {
-      await replaceSessionOps(ops);
-    },
-    [replaceSessionOps],
   );
 
   const registerTabContext = useCallback((tabId: string, context: NoteTabContext | null) => {

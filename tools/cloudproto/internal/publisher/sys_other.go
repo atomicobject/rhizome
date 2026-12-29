@@ -10,14 +10,6 @@ import (
 	"runtime"
 )
 
-type statMeta struct {
-	mode    uint32
-	size    int64
-	mtimeNS int64
-	ctimeNS int64
-	ino     uint64
-}
-
 func exeName(base string) string {
 	if runtime.GOOS == "windows" {
 		return base + ".exe"
@@ -49,9 +41,6 @@ func lockOSFile(_ context.Context, path string, _ bool) (*os.File, error) {
 }
 
 func unlockOSFile(f *os.File) error {
-	if f == nil {
-		return nil
-	}
 	return f.Close()
 }
 

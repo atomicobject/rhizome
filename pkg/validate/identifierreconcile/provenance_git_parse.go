@@ -14,7 +14,6 @@ import (
 func gitRenameDetectionSkipped(stderr []byte) bool {
 	message := strings.ToLower(string(stderr))
 	return strings.Contains(message, "rename detection was skipped") ||
-		strings.Contains(message, "inexact rename detection was skipped") ||
 		(strings.Contains(message, "renamelimit") && strings.Contains(message, "rename"))
 }
 
@@ -25,12 +24,6 @@ type gitHistoryEvent struct {
 	path    string
 	status  byte
 	blob    []byte
-}
-
-type gitBlobRequest struct {
-	repoPath   string
-	eventIndex int
-	spec       string
 }
 
 func parseGitHistory(output []byte, currentPath string, maxRecords int) ([]gitHistoryEvent, error) {
@@ -47,7 +40,7 @@ func parseGitHistory(output []byte, currentPath string, maxRecords int) ([]gitHi
 			return nil, fmt.Errorf("git history record malformed")
 		}
 		oid := strings.TrimSpace(string(fields[0]))
-		if !validFullOID(oid) {
+		if !isFullGitOID(oid) {
 			return nil, fmt.Errorf("git history OID malformed")
 		}
 		author, err := strconv.ParseInt(strings.TrimSpace(string(fields[1])), 10, 64)
@@ -59,7 +52,7 @@ func parseGitHistory(output []byte, currentPath string, maxRecords int) ([]gitHi
 			return nil, fmt.Errorf("git introduction history ambiguous at merge")
 		}
 		for _, parent := range parents {
-			if !validFullOID(parent) {
+			if !isFullGitOID(parent) {
 				return nil, fmt.Errorf("git history parent OID malformed")
 			}
 		}
@@ -101,10 +94,21 @@ func parseGitHistory(output []byte, currentPath string, maxRecords int) ([]gitHi
 	return events, nil
 }
 
-func parseGitBlobBatch(output []byte, requests []gitBlobRequest, maxBlobBytes int) ([][]byte, error) {
+func gitBlobBatchInput(events []gitHistoryEvent) []byte {
+	var stdin bytes.Buffer
+	for _, event := range events {
+		stdin.WriteString(event.oid)
+		stdin.WriteByte(':')
+		stdin.WriteString(event.path)
+		stdin.WriteByte('\n')
+	}
+	return stdin.Bytes()
+}
+
+func parseGitBlobBatch(output []byte, requestCount, maxBlobBytes int) ([][]byte, error) {
 	reader := bufio.NewReader(bytes.NewReader(output))
-	blobs := make([][]byte, 0, len(requests))
-	for range requests {
+	blobs := make([][]byte, 0, requestCount)
+	for range requestCount {
 		header, err := reader.ReadString('\n')
 		if err != nil {
 			return nil, fmt.Errorf("git blob batch header incomplete")
@@ -158,52 +162,28 @@ func validateGitBlobBatchSizes(output []byte, requestCount, maxBlobBytes, maxBat
 	return nil
 }
 
-func repositoryRelativePath(repoRoot, vaultRoot, vaultPath string) (string, error) {
-	vaultPaths, err := paths.NewVaultPaths(vaultRoot)
+func pathRelativeToRoot(targetRoot, sourceRoot, sourcePath string) (string, error) {
+	sourcePaths, err := paths.NewVaultPaths(sourceRoot)
 	if err != nil {
 		return "", err
 	}
-	rel, err := vaultPaths.RelStrict(vaultPath)
+	rel, err := sourcePaths.RelStrict(sourcePath)
 	if err != nil {
 		return "", err
 	}
-	abs, err := vaultPaths.Abs(rel)
+	abs, err := sourcePaths.Abs(rel)
 	if err != nil {
 		return "", err
 	}
-	repoPaths, err := paths.NewVaultPaths(repoRoot)
+	targetPaths, err := paths.NewVaultPaths(targetRoot)
 	if err != nil {
 		return "", err
 	}
-	repoRel, err := repoPaths.RelStrict(abs.String())
+	targetRel, err := targetPaths.RelStrict(abs.String())
 	if err != nil {
-		return "", fmt.Errorf("path outside repository: %w", err)
+		return "", fmt.Errorf("path outside target root: %w", err)
 	}
-	return repoRel.String(), nil
-}
-
-func vaultRelativeRepoPath(repoRoot, vaultRoot, repoPath string) (string, error) {
-	repoPaths, err := paths.NewVaultPaths(repoRoot)
-	if err != nil {
-		return "", err
-	}
-	rel, err := repoPaths.RelStrict(repoPath)
-	if err != nil {
-		return "", err
-	}
-	abs, err := repoPaths.Abs(rel)
-	if err != nil {
-		return "", err
-	}
-	vaultPaths, err := paths.NewVaultPaths(vaultRoot)
-	if err != nil {
-		return "", err
-	}
-	vaultRel, err := vaultPaths.RelStrict(abs.String())
-	if err != nil {
-		return "", fmt.Errorf("historical path outside vault: %w", err)
-	}
-	return vaultRel.String(), nil
+	return targetRel.String(), nil
 }
 
 func parseTrackedRegularFiles(output []byte) map[string]bool {
@@ -235,18 +215,6 @@ func nonEmptyNULTokens(value []byte) [][]byte {
 		}
 	}
 	return out
-}
-
-func validFullOID(value string) bool {
-	if len(value) != 40 && len(value) != 64 {
-		return false
-	}
-	for _, char := range value {
-		if !((char >= '0' && char <= '9') || (char >= 'a' && char <= 'f') || (char >= 'A' && char <= 'F')) {
-			return false
-		}
-	}
-	return true
 }
 
 func markClaimsIncomplete(target map[string]ProvenanceEvidence, claims []Claim, reason string) {

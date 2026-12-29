@@ -23,7 +23,7 @@ func (v *Vault) DefaultName() (string, error) {
 		}
 	}
 
-	cliConfig, err := readCliConfig(v.Env, false)
+	cliConfig, err := LoadCliConfig(v.Env, false)
 	if err != nil {
 		return "", err
 	}

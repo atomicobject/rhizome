@@ -285,7 +285,9 @@ func (e *executor) resolveNeighborhoodBatch(ctx context.Context, pending []*pend
 		}
 		if reqErr != nil {
 			if ctx.Err() == nil && len(sources) > 1 {
-				e.resolveNeighborhoodItemsIndividually(ctx, g.items)
+				for _, item := range g.items {
+					e.resolveNeighborhoodBatch(ctx, []*pendingNeighborhood{item})
+				}
 				continue
 			}
 			for _, item := range g.items {
@@ -355,63 +357,6 @@ func (e *executor) resolveNeighborhoodBatch(ctx context.Context, pending []*pend
 				e.populateNeighborhoodTarget(ctx, item.target, item.field.SelectionSet, item.path, srcRes, hydratedByRefKey)
 			})
 		}
-	}
-}
-
-func (e *executor) resolveNeighborhoodItemsIndividually(ctx context.Context, items []*pendingNeighborhood) {
-	for _, item := range items {
-		e.withExecOrigin(item.order, func() {
-			var hydrateOpts noderead.HydrateOptions
-			if item.wantsNodes {
-				hydrateOpts = noderead.HydrateOptions{Profile: noderead.HydrateSummary}
-			}
-			req := noderead.NeighborhoodRequest{
-				Sources:           []ontology.NodeRef{item.source},
-				CanonicalSources:  item.canonicalSource,
-				Direction:         item.direction,
-				RelationNames:     optionalSingle(item.relation),
-				IncludeStructural: true,
-				IncludeAmbient:    true,
-				TargetTypes:       optionalSingle(item.targetType),
-				FirstPerSource:    item.first,
-				FirstTotal:        item.first,
-				Hydrate:           hydrateOpts,
-			}
-			result := noderead.NeighborhoodResult{}
-			if e.loaders != nil && e.loaders.scope != nil {
-				var err error
-				result, err = e.loaders.scope.Neighborhood(ctx, req)
-				if err != nil {
-					e.addError(item.path, err.Error())
-					e.populateNeighborhoodTarget(ctx, item.target, item.field.SelectionSet, item.path, noderead.NeighborhoodSourceResult{}, nil)
-					return
-				}
-			}
-			srcRes := noderead.NeighborhoodSourceResult{Edges: result.Edges}
-			if len(result.Sources) > 0 {
-				srcRes = result.Sources[0]
-			}
-			if srcRes.Truncated {
-				e.addTruncation(item.path, len(srcRes.Edges), item.first)
-			}
-			var hydratedByRefKey map[string]noderead.NodeRecord
-			if item.wantsNodes && len(result.Nodes) > 0 {
-				hydratedByRefKey = make(map[string]noderead.NodeRecord, len(result.Nodes)*2)
-				noteViews := make([]noderead.NodeView, 0, len(result.Nodes))
-				for _, rec := range result.Nodes {
-					norm := noderead.NormalizeRef(rec.Ref)
-					hydratedByRefKey[noderead.RefIdentityKey(norm)] = rec
-					if norm.Kind == "" || norm.Kind == ontology.NodeKindNote {
-						noteViews = append(noteViews, rec)
-						hydratedByRefKey[noderead.RefIdentityKey(ontology.NodeRef{NotePath: rec.Path, Kind: ontology.NodeKindNote})] = rec
-					}
-				}
-				if len(noteViews) > 0 {
-					e.loaders.rememberNodeViews(noteViews)
-				}
-			}
-			e.populateNeighborhoodTarget(ctx, item.target, item.field.SelectionSet, item.path, srcRes, hydratedByRefKey)
-		})
 	}
 }
 

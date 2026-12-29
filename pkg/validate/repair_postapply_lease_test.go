@@ -127,7 +127,6 @@ func TestApplyFixPlanRefreshesExactCommittedDeltaUnderOneLease(t *testing.T) {
 	assert.Equal(t, []string{"remove.md"}, probe.deleted)
 	require.NotNil(t, probe.lease)
 	require.Error(t, probe.lease.Validate(root), "engine must invalidate the borrowed lease before returning")
-	require.Error(t, probe.lease.Validate(root), "a released lease must not authorize its vault")
 	assert.NoFileExists(t, filepath.Join(root, ".rhizome", "index.lock"))
 
 	changed, err := os.ReadFile(filepath.Join(root, "changed.md"))

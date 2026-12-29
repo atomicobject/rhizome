@@ -7,7 +7,7 @@ import type { FindItem } from "../api/types";
 import { useDesktopCommands } from "./desktopHost";
 import { FinderPalette, type FinderPaletteItem, IS_MAC } from "./FinderPalette";
 import { notifyLocationChange, useLocationSnapshot } from "./locationStore";
-import { buildNotesLocation, NOTES_ROOT_PATH } from "./notesRoute";
+import { buildNotesLocation, isNotesPath } from "./notesRoute";
 import { TypeLabelsProvider, useTypeLabel } from "./typeLabels";
 import { typeAccentColor, useTypeAccentKey } from "../lib/typeAccent";
 import type { OpenMode } from "./useNoteTabs";
@@ -73,10 +73,7 @@ function useRecordLocationOpens() {
   useEffect(() => {
     const params = new URLSearchParams(snapshot.search);
 
-    const inNotes =
-      snapshot.pathname === NOTES_ROOT_PATH || snapshot.pathname.startsWith(`${NOTES_ROOT_PATH}/`);
-
-    const path = inNotes
+    const path = isNotesPath(snapshot.pathname)
       ? params.get("note")
       : snapshot.pathname === "/explorer"
         ? params.get("file")

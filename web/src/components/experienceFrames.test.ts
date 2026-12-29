@@ -46,7 +46,7 @@ function harness(generation = "g1") {
     generation,
   }));
 
-  const fetchGeneration = vi.fn(async () => "g9");
+  const fetchGeneration = vi.fn(async () => ({ generation: "g9" }));
   const frames = new ExperienceFrames({ fetchInvocation, fetchGeneration });
   const windows = new Map<number, { window: Window; sent: Sent[] }>();
 
@@ -681,17 +681,17 @@ describe("ExperienceFrames", () => {
     from("exp_kb", { type: FRAME_READY_MESSAGE });
     const first = frame("exp_kb")!.view.id;
 
-    fetchGeneration.mockResolvedValue("epoch.2.schema.views1.config");
+    fetchGeneration.mockResolvedValue({ generation: "epoch.2.schema.views1.config" });
     frames.vaultEvent({ event: STREAM_RECONNECTED_EVENT });
     await vi.advanceTimersByTimeAsync(0);
     expect(frame("exp_kb")!.view.id).toBe(first);
-    fetchGeneration.mockResolvedValue("epoch.2.schema.views2.config");
+    fetchGeneration.mockResolvedValue({ generation: "epoch.2.schema.views2.config" });
     frames.vaultEvent({ event: STREAM_RECONNECTED_EVENT });
     await vi.advanceTimersByTimeAsync(0);
     expect(frame("exp_kb")!.view.id).not.toBe(first);
     frames.hide("home");
     await vi.advanceTimersByTimeAsync(SUSPEND_GRACE_MS);
-    fetchGeneration.mockResolvedValue("epoch.2.schema.views3.config");
+    fetchGeneration.mockResolvedValue({ generation: "epoch.2.schema.views3.config" });
     frames.vaultEvent({ event: STREAM_RECONNECTED_EVENT });
     await vi.advanceTimersByTimeAsync(0);
     expect(frame("exp_kb")).toBeNull();

@@ -11,7 +11,6 @@ import (
 	"time"
 
 	"github.com/atomicobject/rhizome/pkg/app/provideraccess"
-	"github.com/atomicobject/rhizome/pkg/diagnostics"
 	"github.com/atomicobject/rhizome/pkg/embeddings"
 	embsqlite "github.com/atomicobject/rhizome/pkg/embeddings/sqlite"
 	"github.com/atomicobject/rhizome/pkg/embedindex"
@@ -47,9 +46,7 @@ func (rt *LiveRuntime) initCodeEmbeddings(intelStore *semdb.Store) {
 	if codeProvider == nil {
 		codeProvider, codeProviderCfg, err = provideraccess.Default().NewEmbeddings(vaultconfig.FromContext(rt.ctx), codeEmbCfg, "")
 		if err != nil {
-			if diagnostics.FromContext(rt.ctx) != nil {
-				rt.recordDiagnostic(slog.LevelInfo, "code_provider.unavailable", err)
-			}
+			rt.recordDiagnostic(slog.LevelInfo, "code_provider.unavailable", err)
 			return
 		}
 		if closer, ok := codeProvider.(io.Closer); ok {
@@ -58,9 +55,7 @@ func (rt *LiveRuntime) initCodeEmbeddings(intelStore *semdb.Store) {
 	}
 
 	if _, err := os.Stat(codeEmbCfg.IndexPath); err != nil {
-		if diagnostics.FromContext(rt.ctx) != nil {
-			rt.recordDiagnostic(slog.LevelInfo, "code_embeddings.index_unavailable", err)
-		}
+		rt.recordDiagnostic(slog.LevelInfo, "code_embeddings.index_unavailable", err)
 		return
 	}
 
@@ -71,9 +66,7 @@ func (rt *LiveRuntime) initCodeEmbeddings(intelStore *semdb.Store) {
 	meta.FingerprintVersion = 2
 	if rt.queryProvidersOnly {
 		if err := embsqlite.ValidateExisting(rt.ctx, embsqlite.Borrowed(intelStore.DB()), embsqlite.Code, meta); err != nil {
-			if diagnostics.FromContext(rt.ctx) != nil {
-				rt.recordDiagnostic(slog.LevelInfo, "code_embeddings.metadata_unavailable", err)
-			}
+			rt.recordDiagnostic(slog.LevelInfo, "code_embeddings.metadata_unavailable", err)
 			return
 		}
 		rt.publishCodeProvider(codeProvider)
@@ -83,9 +76,7 @@ func (rt *LiveRuntime) initCodeEmbeddings(intelStore *semdb.Store) {
 	if err != nil {
 		var metaErr embeddings.MetadataError
 		if errors.As(err, &metaErr) {
-			if diagnostics.FromContext(rt.ctx) != nil {
-				rt.recordDiagnostic(slog.LevelWarn, "code_embeddings.metadata_init_failed", metaErr)
-			}
+			rt.recordDiagnostic(slog.LevelWarn, "code_embeddings.metadata_init_failed", metaErr)
 		} else {
 			rt.recordDiagnostic(slog.LevelWarn, "code_embeddings.open_failed", err)
 		}
@@ -224,9 +215,7 @@ func (rt *LiveRuntime) createSyncers(intelStore *semdb.Store) {
 			Packer:        opts,
 		})
 		if err != nil {
-			if diagnostics.FromContext(rt.ctx) != nil {
-				rt.recordDiagnostic(slog.LevelWarn, "note_semantic.lane_unavailable", err)
-			}
+			rt.recordDiagnostic(slog.LevelWarn, "note_semantic.lane_unavailable", err)
 		} else {
 			noteSyncer.NoteEmbedPacker = &lane.Packer
 			noteSyncer.EmbeddingNode = lane.Node
@@ -247,9 +236,7 @@ func (rt *LiveRuntime) createSyncers(intelStore *semdb.Store) {
 			Packer:        opts,
 		})
 		if err != nil {
-			if diagnostics.FromContext(rt.ctx) != nil {
-				rt.recordDiagnostic(slog.LevelWarn, "code_semantic.lane_unavailable", err)
-			}
+			rt.recordDiagnostic(slog.LevelWarn, "code_semantic.lane_unavailable", err)
 		} else {
 			codeSyncer.CodeEmbedPacker = &lane.Packer
 			codeSyncer.EmbeddingNode = lane.Node

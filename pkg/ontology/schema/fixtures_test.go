@@ -17,9 +17,7 @@ func writeOntologySchema(t *testing.T, root, body string) {
 func loadSDL(t *testing.T, sdl string) (*Schema, error) {
 	t.Helper()
 	root := t.TempDir()
-	dir := OntologyDir(root)
-	require.NoError(t, os.MkdirAll(dir, 0o755))
-	require.NoError(t, os.WriteFile(filepath.Join(dir, "schema.graphql"), []byte(sdl), 0o644))
+	writeOntologySchema(t, root, sdl)
 	return LoadSchema(root)
 }
 

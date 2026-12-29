@@ -86,6 +86,20 @@ func (t *Timings) Add(ev TimingEvent) {
 	}
 }
 
+func (t *Timings) addStage(name string, started time.Time, status string, err error) {
+	if t == nil {
+		return
+	}
+	t.Add(TimingEvent{
+		Name:     name,
+		Kind:     "stage",
+		Started:  started,
+		Duration: time.Since(started),
+		Status:   status,
+		Err:      TimingError(err),
+	})
+}
+
 func (t *Timings) Snapshot() []TimingEvent {
 	if t == nil {
 		return nil
@@ -156,9 +170,7 @@ func withMetricsTimings(ctx context.Context) context.Context {
 
 // RecordTiming appends a stage to the request's shared display and collector.
 func RecordTiming(ctx context.Context, event TimingEvent) {
-	if timings := TimingsFromContext(ctx); timings != nil {
-		timings.Add(event)
-	}
+	TimingsFromContext(ctx).Add(event)
 }
 
 func TimingStatus(err error) string {

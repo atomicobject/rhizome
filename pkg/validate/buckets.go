@@ -83,14 +83,10 @@ func migrationBucketKey(issue Issue) string {
 }
 
 func migrationBucketSafety(code string) FixSafety {
-	switch code {
-	case "identifier_strategy_migration_required":
+	if code == "identifier_strategy_migration_required" {
 		return FixSafetyConfirm
-	case "missing_required_field", "wrong_target_type", "link_target_missing", "query_compile_error":
-		return FixSafetyAgent
-	default:
-		return FixSafetyAgent
 	}
+	return FixSafetyAgent
 }
 
 func migrationBucketSummary(bucket MigrationBucket) string {

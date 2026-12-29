@@ -59,7 +59,7 @@ type Props = {
   editSession: {
     session: OntologyEditSessionResponse | null;
     readLifecycle?: EditReadLifecycle;
-    replaceOps: (ops: OntologyEditOp[]) => Promise<void>;
+    replaceOps: (ops: OntologyEditOp[]) => Promise<OntologyEditSessionResponse | null | void>;
     vaultKey?: string | null;
     busy?: boolean;
     unacknowledged?: boolean;
@@ -76,7 +76,6 @@ type Props = {
   onOpenNode?: ViewServices["onOpenNode"];
   onOpenView?: ViewServices["onOpenView"];
   onOpenSearch?: ViewServices["onOpenSearch"];
-  /** Reports whether a type or interface collection view (not Overview) is showing. */
 };
 
 const OVERVIEW: ViewChoice = { id: "builtin:overview", name: "Overview", renderer: "overview" };
@@ -136,15 +135,14 @@ export const HomeTab = memo(function HomeTab({
 
   const builtin = targetKind === "workspace" ? HOME : group ? TYPES : OVERVIEW;
 
-  const fallback: ViewTarget | null = useMemo(
-    () =>
-      builtin && {
-        kind: targetKind,
-        name: targetName,
-        choices: [builtin],
-        defaultChoiceId: builtin.id,
-        panel: { kind: "none" },
-      },
+  const fallback = useMemo<ViewTarget>(
+    () => ({
+      kind: targetKind,
+      name: targetName,
+      choices: [builtin],
+      defaultChoiceId: builtin.id,
+      panel: { kind: "none" },
+    }),
     [builtin, targetKind, targetName],
   );
 
@@ -357,38 +355,35 @@ export const HomeTab = memo(function HomeTab({
               subtitleRef={header.subtitleRef}
               tabToolsRef={header.tabToolsRef}
               viewSelector={
-                shownTarget && (
-                  <ViewSelector
-                    target={shownTarget}
-                    selectedId={choice.id}
-                    onSelect={selectionState.select}
-                    status={selectionState}
-                    trailing={
-                      // The fallback choice shows while the selection loads; read
-                      // preferences only for the view that will actually show.
-                      !selectionState.loading && (
-                        <ViewPreferenceReset
-                          choice={choice}
-                          definition={definition}
-                          context={context}
-                          vaultKey={services.vaultKey}
-                        />
-                      )
-                    }
-                  />
-                )
+                <ViewSelector
+                  target={shownTarget}
+                  selectedId={choice.id}
+                  onSelect={selectionState.select}
+                  status={selectionState}
+                  trailing={
+                    // The fallback choice shows while the selection loads; read
+                    // preferences only for the view that will actually show.
+                    !selectionState.loading && (
+                      <ViewPreferenceReset
+                        choice={choice}
+                        definition={definition}
+                        context={context}
+                        vaultKey={services.vaultKey}
+                      />
+                    )
+                  }
+                />
               }
             />
           )}
         </div>
         <div className="home-workspace__body" ref={body} aria-busy={loadingViews || undefined}>
-          {loadingViews
-            ? view || (
-                <p role="status" className="delayed-status">
-                  Loading views…
-                </p>
-              )
-            : view}
+          {view ||
+            (loadingViews && (
+              <p role="status" className="delayed-status">
+                Loading views…
+              </p>
+            ))}
           {Boolean(catalogQuery.data?.issues?.length) && (
             <details className="configured-view__status configured-view__status--error">
               <summary>View configuration issues</summary>

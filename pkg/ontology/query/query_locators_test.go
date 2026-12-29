@@ -225,7 +225,7 @@ summary:: C
 }`)
 	require.Empty(t, errs)
 
-	reader := &countingNoteReader{inner: &obsidian.Note{}}
+	reader := &countingNoteReader{NoteReader: &obsidian.Note{}}
 	deps := env.deps(nil)
 	deps.NoteReader = reader
 

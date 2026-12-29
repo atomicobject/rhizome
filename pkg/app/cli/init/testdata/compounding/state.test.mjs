@@ -9,7 +9,7 @@ import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { test } from "node:test";
-import { scratchRepo } from "./fakes.mjs";
+import { proposal, scratchRepo } from "./fakes.mjs";
 
 const scripts = new URL("../../templates/starters/compounding/module/scripts/", import.meta.url);
 const { run } = await import(new URL("shards.mjs", scripts));
@@ -44,22 +44,6 @@ function checkouts(...names) {
   }
   return { main, wt, state: join(main, ".rhizome/compounding") };
 }
-
-const proposal = (cluster, over = {}) => ({
-  cluster,
-  tier: "A",
-  families: 2,
-  kind: "rule",
-  statement: `Busy timeout ${cluster}: a value of 0 means the 30-second default.`,
-  why: "Callers expecting no wait block for 30 seconds.",
-  appliesTo: ["pkg/store/**/*.go"],
-  commands: [],
-  response: "remember",
-  responseReason: "A lasting rule.",
-  verification: [{ path: "pkg/store/db.go", checked: "The default is applied when the value is 0." }],
-  evidence: [{ episode: "claude:s1:4", harness: "claude", session: "s1", ts: "2026-10-01T10:00:00Z", lens: "discovery", origin: "agent", toolCalls: 7 }],
-  ...over,
-});
 
 // Proposals verified at main's HEAD, in a store already migrated.
 function propose({ main, state }, list) {

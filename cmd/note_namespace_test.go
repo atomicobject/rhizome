@@ -241,8 +241,6 @@ func runNamespaceCodeMove(t *testing.T, vault agentTestVault, input map[string]a
 	command.SetIn(reader)
 	command.SetOut(writer)
 	t.Cleanup(func() {
-		command.SetIn(nil)
-		command.SetOut(nil)
 		_ = reader.Close()
 		_ = requests.Close()
 		_ = responses.Close()

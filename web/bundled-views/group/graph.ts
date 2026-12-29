@@ -159,8 +159,6 @@ export type TraceColumn = {
   member: string;
   /** Links between this member and the spine, counted in members. */
   distance: number;
-  /** The spine links to it, it links to the spine, or it is reached through other columns. */
-  relation: "linked-from-rows" | "links-to-rows" | "through";
 };
 
 export type TraceColumns = {
@@ -246,11 +244,6 @@ export function traceColumns(model: GroupModel, graph: LinkGraph, spine: string)
     members: reached.map((name) => ({
       member: name,
       distance: distance.get(name) ?? 0,
-      relation: out(graph, spine).has(name)
-        ? "linked-from-rows"
-        : into(graph, spine).has(name)
-          ? "links-to-rows"
-          : "through",
     })),
     outside: (spineMember?.links ?? []).filter((link) => link.target === null),
     unreached: model.members.flatMap((member) => (distance.has(member.name) ? [] : [member.name])),

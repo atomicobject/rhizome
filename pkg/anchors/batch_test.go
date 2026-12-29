@@ -211,7 +211,6 @@ func TestNoteIndexBatchPreservesMixedCaseAuthoredPathAcrossAnchorMetadataAndInte
 	t.Parallel()
 
 	for _, authoredPath := range []string{"Decision.MD", "decision.md"} {
-		authoredPath := authoredPath
 		t.Run(authoredPath, func(t *testing.T) {
 			ctx := context.Background()
 			root := t.TempDir()

@@ -150,9 +150,7 @@ broken: [unterminated
 	}
 
 	storeA, cleanupA, initialA := publishVault(t, rootA, false)
-	for _, ticket := range initialA.DerivedWork {
-		require.NoError(t, storeA.AckDerivedWork(ctx, []anchors.DerivedWork{ticket}))
-	}
+	require.NoError(t, storeA.AckDerivedWork(ctx, initialA.DerivedWork))
 	rowsA := dumpPersistedNoteAndOntologyRows(t, ctx, storeA.DB())
 	stateA, err := storeA.GetNoteMetadataState(ctx)
 	require.NoError(t, err)

@@ -130,11 +130,8 @@ func PatchCliConfigValues(env config.Env, section string, changes map[string]*st
 	}
 	return rewriteCliConfig(env, func(root *yaml.Node, _ []byte) error {
 		var values *yaml.Node
-		for i := 0; i < len(root.Content); i += 2 {
-			if root.Content[i].Value == section {
-				values = root.Content[i+1]
-				break
-			}
+		if index := yamlMappingKeyIndex(root, section); index >= 0 {
+			values = root.Content[index+1]
 		}
 		if values == nil {
 			values = &yaml.Node{Kind: yaml.MappingNode, Tag: "!!map"}
@@ -164,24 +161,10 @@ func PatchCliConfigValues(env config.Env, section string, changes map[string]*st
 		sort.Strings(keys)
 		for _, key := range keys {
 			value := changes[key]
-			index := -1
-			for i := 0; i < len(values.Content); i += 2 {
-				if values.Content[i].Value == key {
-					index = i
-					break
-				}
-			}
 			if value == nil {
-				if index >= 0 {
-					values.Content = append(values.Content[:index], values.Content[index+2:]...)
-				}
+				yamlDeleteMappingKey(values, key)
 			} else {
-				node := &yaml.Node{Kind: yaml.ScalarNode, Tag: "!!str", Value: *value}
-				if index >= 0 {
-					values.Content[index+1] = node
-				} else {
-					values.Content = append(values.Content, &yaml.Node{Kind: yaml.ScalarNode, Tag: "!!str", Value: key}, node)
-				}
+				yamlSetMappingValue(values, key, &yaml.Node{Kind: yaml.ScalarNode, Tag: "!!str", Value: *value})
 			}
 		}
 		return nil

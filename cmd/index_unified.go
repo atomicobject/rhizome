@@ -18,12 +18,6 @@ import (
 
 // runUnifiedIndex performs code ingest, code embeddings, and note embeddings in one pass with a single progress bar.
 func (commandOptions *indexInvocationOptions) runUnifiedIndex(cmd *cobra.Command, lease *indexlock.Lease, noteMetadata notemeta.Indexer, vaultPath string, vaultDef obsidian.VaultDefinition, bar *progressBar, resolved *repoconfig.Resolved) error {
-	if bar == nil {
-		bar = newCLIProgressBar(cmd.ErrOrStderr())
-		defer bar.Close()
-		defer bar.WrapDiagnostics(cmd.Context())()
-	}
-
 	return indexing.RunUnifiedCore(cmd.Context(), lease, indexing.UnifiedOptions{
 		SkillOverlays: initactions.ValidateBundledSkillOverlays,
 		Config:        resolved,
@@ -34,6 +28,5 @@ func (commandOptions *indexInvocationOptions) runUnifiedIndex(cmd *cobra.Command
 		Verbose:       commandOptions.indexTimings,
 		Vacuum:        commandOptions.indexVacuum,
 		TxLockMode:    sqliteutil.TxLockImmediate,
-		APIKey:        "",
 	})
 }

@@ -7,15 +7,14 @@ import (
 	"io"
 	"net/http"
 	"net/url"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
 )
 
 type apiResponse struct {
-	Status int
 	Header http.Header
-	Body   []byte
 }
 
 func (c *Client) apiJSON(
@@ -42,7 +41,7 @@ func (c *Client) apiJSON(
 
 	c.recordAPICall(kind, endpointLabel)
 
-	reqCtx, cancel := withBoundedTimeout(ctx, c.timeout)
+	reqCtx, cancel := context.WithTimeout(ctx, c.timeout)
 	defer cancel()
 
 	var bodyReader io.Reader
@@ -87,7 +86,6 @@ func (c *Client) apiJSON(
 			HasRetryAfter: hasRetry,
 			ResetEpoch:    resetEpoch,
 			HasResetEpoch: hasReset,
-			Message:       fmt.Sprintf("github api rate limit exceeded (%d)", resp.StatusCode),
 		}
 	}
 
@@ -100,7 +98,7 @@ func (c *Client) apiJSON(
 	if resp.StatusCode == http.StatusNotFound {
 		return apiResponse{}, nil, fmt.Errorf("%w: github resource not found (404)", ErrBinding)
 	}
-	if !statusExpected(resp.StatusCode, expectedStatuses) {
+	if !slices.Contains(expectedStatuses, resp.StatusCode) {
 		return apiResponse{}, nil, fmt.Errorf("%w: unexpected github api status (%d)", ErrUnavailable, resp.StatusCode)
 	}
 
@@ -108,11 +106,7 @@ func (c *Client) apiJSON(
 	if err != nil {
 		return apiResponse{}, nil, fmt.Errorf("%w: malformed github json response: %v", ErrUnavailable, err)
 	}
-	return apiResponse{
-		Status: resp.StatusCode,
-		Header: resp.Header.Clone(),
-		Body:   rawBody,
-	}, payload, nil
+	return apiResponse{Header: resp.Header.Clone()}, payload, nil
 }
 
 func (c *Client) checkTransportURL(u *url.URL) error {
@@ -223,20 +217,8 @@ func isRateLimited(status int, h http.Header) bool {
 	return false
 }
 
-func statusExpected(status int, expected []int) bool {
-	for _, code := range expected {
-		if status == code {
-			return true
-		}
-	}
-	return false
-}
-
 func parseOptionalInt(raw string) (int, bool) {
 	s := strings.TrimSpace(raw)
-	if s == "" {
-		return 0, false
-	}
 	v, err := strconv.Atoi(s)
 	if err != nil {
 		return 0, false
@@ -246,9 +228,6 @@ func parseOptionalInt(raw string) (int, bool) {
 
 func parseOptionalInt64(raw string) (int64, bool) {
 	s := strings.TrimSpace(raw)
-	if s == "" {
-		return 0, false
-	}
 	v, err := strconv.ParseInt(s, 10, 64)
 	if err != nil {
 		return 0, false
@@ -258,21 +237,11 @@ func parseOptionalInt64(raw string) (int64, bool) {
 
 func parseOptionalDurationSeconds(raw string) (time.Duration, bool) {
 	s := strings.TrimSpace(raw)
-	if s == "" {
-		return 0, false
-	}
 	v, err := strconv.ParseFloat(s, 64)
 	if err != nil || v < 0 {
 		return 0, false
 	}
 	return time.Duration(v * float64(time.Second)), true
-}
-
-func withBoundedTimeout(ctx context.Context, d time.Duration) (context.Context, context.CancelFunc) {
-	if d <= 0 {
-		return ctx, func() {}
-	}
-	return context.WithTimeout(ctx, d)
 }
 
 func escapeBranchPath(branch string) string {

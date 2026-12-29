@@ -47,9 +47,7 @@ export function GraphView({
   displaySlot,
   legendNodes,
   legendExtraCounts,
-  folderCaption,
   sizeCaption,
-  edgeCaption,
   layoutExtent,
 }: {
   /** Nodes to draw; a summarized view may give each its own `fill`. */
@@ -81,12 +79,8 @@ export function GraphView({
   /** The nodes the legend counts when the drawn nodes summarize them (Explorer's folder view). */
   legendNodes?: GraphNode[];
   legendExtraCounts?: ReadonlyMap<string, number>;
-  /** What the folder view's counts cover, under its key. */
-  folderCaption?: string;
-  /** What a folder's size means, keyed beside its colors. */
+  /** Label for the size toggle in the Display menu. */
   sizeCaption?: string;
-  /** What a drawn line means, keyed beside the folders it joins. */
-  edgeCaption?: string;
   layoutExtent?: number;
 }) {
   const [localShowProblems, setLocalShowProblems] = useState(false);
@@ -435,8 +429,6 @@ export function GraphView({
             nodes={nodes}
             entries={typeEntries}
             shown={new Set(nodes.map((node) => node.fillKey || graphTypeName(node)))}
-            caption={folderCaption}
-            edgeCaption={edgeCaption}
             edges={edges}
           />
         ) : (

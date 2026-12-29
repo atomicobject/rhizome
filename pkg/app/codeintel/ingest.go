@@ -48,27 +48,6 @@ type preparedMarkdownWork struct {
 	work       *codeanchor.NoteIndexWork
 }
 
-// markdownCandidateRun supplies already-selected Markdown candidates to the
-// shared Markdown processing core. Ownership selection remains outside this
-// bounded read/build/write path.
-type markdownCandidateRun func(
-	context.Context,
-	func(FileCandidate) bool,
-	func(FileCandidate),
-	func(FilePayload) (preparedMarkdownWork, error),
-	func(FilePayload, preparedMarkdownWork) error,
-) error
-
-// codeCandidateRun supplies already-selected code candidates to the shared
-// code processing core. Classification remains an orchestration concern.
-type codeCandidateRun func(
-	context.Context,
-	*IndexResult,
-	func(FileCandidate) bool,
-	func(FileCandidate),
-	func(FilePayload) error,
-) error
-
 // CodeCandidateReadError identifies a failed read of an ownership-selected source.
 type CodeCandidateReadError struct {
 	Path string
@@ -123,7 +102,6 @@ type IndexResult struct {
 }
 
 type codeIndexResultFragment struct {
-	indexed           bool
 	unsupportedLang   codeanchor.Lang
 	indexedPath       string
 	changedCallerPath string
@@ -176,9 +154,6 @@ func validateCodeCandidates(basePath string, candidates []FileCandidate) error {
 }
 
 func (r *codeIndexResultReducer) Apply(ctx context.Context, fragment codeIndexResultFragment) {
-	if r == nil {
-		return
-	}
 	started := time.Now()
 	if fragment.indexedPath != "" {
 		partStarted := time.Now()
@@ -202,9 +177,6 @@ func (r *codeIndexResultReducer) Apply(ctx context.Context, fragment codeIndexRe
 }
 
 func (r *codeIndexResultReducer) Finalize(ctx context.Context) codeIndexReducedResult {
-	if r == nil {
-		return codeIndexReducedResult{}
-	}
 	started := time.Now()
 	out := codeIndexReducedResult{
 		indexedPaths: make([]string, 0, len(r.indexedPaths)),
@@ -251,7 +223,10 @@ func ResolveRoot(vaultPath, root string) (string, error) {
 	return abs.String(), nil
 }
 
-func ingestMarkdownCandidateRun(ctx context.Context, service *codeanchor.Service, writeQueue WriteQueue, noteMetadata notemeta.Indexer, run markdownCandidateRun) (NoteIngestResult, error) {
+func ingestMarkdownCandidateRun(
+	ctx context.Context, service *codeanchor.Service, writeQueue WriteQueue, noteMetadata notemeta.Indexer,
+	candidates []FileCandidate, sealedSources map[paths.NotePath]noteformat.AuthoredSource, progress *ProgressCallbacks,
+) (NoteIngestResult, error) {
 	ctx = codeanchor.WithBatchIndexing(ctx)
 	ctx, cancel := context.WithCancel(ctx)
 	defer cancel()
@@ -270,7 +245,7 @@ func ingestMarkdownCandidateRun(ctx context.Context, service *codeanchor.Service
 	if writeQueue == nil {
 		return NoteIngestResult{}, fmt.Errorf("note index writer is required")
 	}
-	err = run(ctx, func(candidate FileCandidate) bool {
+	err = processMarkdownCandidatesWithSourcesOrdered(ctx, candidates, sealedSources, progress, func(candidate FileCandidate) bool {
 		if candidate.ForceRead {
 			return true
 		}
@@ -431,25 +406,6 @@ func IndexCandidates(ctx context.Context, service *codeanchor.Service, writeQueu
 	if err := validateCodeCandidates(basePath, candidates); err != nil {
 		return IndexResult{}, err
 	}
-	return indexCandidateRun(ctx, service, writeQueue, basePath, func(ctx context.Context, res *IndexResult, shouldRead func(FileCandidate) bool, onSkip func(FileCandidate), process func(FilePayload) error) error {
-		for _, candidate := range candidates {
-			if candidate.RelPath != "" {
-				res.SeenPaths = append(res.SeenPaths, candidate.RelPath)
-			} else {
-				res.SeenPaths = append(res.SeenPaths, filepath.ToSlash(candidate.AbsPath))
-			}
-		}
-		return ProcessCandidates(ctx, candidates, CandidateProcessOptions{
-			WorkerCount: ClampIndexWorkers(runtime.GOMAXPROCS(0)),
-			Progress:    progress,
-			OnReadError: func(_ context.Context, candidate FileCandidate, err error) error {
-				return &CodeCandidateReadError{Path: candidate.RelPath, Err: err}
-			},
-		}, shouldRead, onSkip, process)
-	})
-}
-
-func indexCandidateRun(ctx context.Context, service *codeanchor.Service, writeQueue WriteQueue, basePath string, run codeCandidateRun) (IndexResult, error) {
 	if writeQueue == nil {
 		return IndexResult{}, fmt.Errorf("code index writer is required")
 	}
@@ -530,7 +486,20 @@ func indexCandidateRun(ctx context.Context, service *codeanchor.Service, writeQu
 			})
 		}()
 	}
-	err := run(ctx, &res, nil, nil, func(payload FilePayload) error {
+	for _, candidate := range candidates {
+		if candidate.RelPath != "" {
+			res.SeenPaths = append(res.SeenPaths, candidate.RelPath)
+		} else {
+			res.SeenPaths = append(res.SeenPaths, filepath.ToSlash(candidate.AbsPath))
+		}
+	}
+	err := ProcessCandidates(ctx, candidates, CandidateProcessOptions{
+		WorkerCount: ClampIndexWorkers(runtime.GOMAXPROCS(0)),
+		Progress:    progress,
+		OnReadError: func(_ context.Context, candidate FileCandidate, err error) error {
+			return &CodeCandidateReadError{Path: candidate.RelPath, Err: err}
+		},
+	}, nil, nil, func(payload FilePayload) error {
 		lastPath.Store(payload.Candidate.AbsPath)
 		workerStarted := time.Now()
 		defer func() {
@@ -572,15 +541,12 @@ func indexCandidateRun(ctx context.Context, service *codeanchor.Service, writeQu
 		if relPath == "" {
 			relPath = filepath.ToSlash(payload.Candidate.AbsPath)
 		}
-		if relPath != "" {
-			fragment.indexed = true
-			fragment.indexedPath = relPath
-			if work.ReplaceIndex && work.HasRefSignals {
-				fragment.changedCallerPath = relPath
-			}
-			if work.DefDeltas.HasChanges() {
-				fragment.defDeltas = work.DefDeltas
-			}
+		fragment.indexedPath = relPath
+		if work.ReplaceIndex && work.HasRefSignals {
+			fragment.changedCallerPath = relPath
+		}
+		if work.DefDeltas.HasChanges() {
+			fragment.defDeltas = work.DefDeltas
 		}
 		resultSubmitStarted := time.Now()
 		select {

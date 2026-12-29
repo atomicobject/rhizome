@@ -29,20 +29,17 @@ func openMetadataStore(vaultDef obsidian.VaultDefinition) (*semdb.Store, func(),
 	if basePath == "" {
 		return nil, nil, nil
 	}
-	resolvedConfig1, configErr1 := repoconfig.Load(basePath)
-	cfg, err := resolvedConfig1.Code, configErr1
+	cfg, err := repoconfig.Load(basePath)
 	if err != nil {
 		return nil, nil, err
 	}
-	if strings.TrimSpace(repoconfig.UnifiedIndexPath(basePath, cfg.IndexPath)) == "" {
+	if strings.TrimSpace(repoconfig.UnifiedIndexPath(basePath, cfg.Code.IndexPath)) == "" {
 		return nil, nil, nil
 	}
-	return indexstore.Open(basePath, indexstore.Options{Access: indexstore.ReadWrite, Config: &cfg, Create: true})
+	return indexstore.Open(basePath, indexstore.Options{Access: indexstore.ReadWrite, Config: &cfg.Code, Create: true})
 }
 
-func metadataStoreReady(ctx context.Context, vaultDef obsidian.VaultDefinition, noteMgr obsidian.NoteReader, store *semdb.Store) bool {
-	_ = vaultDef
-	_ = noteMgr
+func metadataStoreReady(ctx context.Context, store *semdb.Store) bool {
 	if store == nil {
 		return false
 	}

@@ -385,19 +385,5 @@ func (s *EditSession) LoadNode(ctx context.Context, ref NodeRef) (*NodeProjectio
 		_, _, projection, projectErr := state.projectProviderRoot(snapshot.Content)
 		return projection, projectErr
 	}
-	projection, err := ProjectNodeFromSnapshot(snapshot, s.schema, ref)
-	if err != nil {
-		return nil, err
-	}
-	if s.allowSelectorRecovery && projection.Type == nil && strings.TrimSpace(ref.TypeName) != "" {
-		recovered, recoveryErr := ProjectNodeFromSnapshotWithSelectorRecovery(snapshot, s.schema, ref)
-		if recoveryErr != nil {
-			return nil, recoveryErr
-		}
-		if recovered.Type == nil {
-			return nil, fmt.Errorf("missing selector-matched note projection for %s", ref.String())
-		}
-		projection = recovered
-	}
-	return projection, nil
+	return resolveEditProjection(snapshot, s.schema, ref, s.allowSelectorRecovery)
 }

@@ -6,12 +6,8 @@ package integration
 import (
 	"context"
 	"database/sql"
-	"path/filepath"
-	"strings"
 	"testing"
 
-	"github.com/atomicobject/rhizome/pkg/anchors"
-	"github.com/atomicobject/rhizome/pkg/vault/coderefs"
 	"github.com/atomicobject/rhizome/tests/integration/internal/fixture"
 	_ "github.com/mattn/go-sqlite3"
 	"github.com/stretchr/testify/require"
@@ -22,10 +18,6 @@ func TestCSharp_FileContext(t *testing.T) {
 	ctx := context.Background()
 	ws := fixture.NewWorkspace(t)
 	ws.IndexCodeAnchors(t, ctx)
-
-	if ws.CodeAnchor == nil || !ws.CodeAnchor.HasIndexer(codeanchor.LangCs) {
-		t.Skip("C# indexer unavailable in this build")
-	}
 
 	servicePath := ws.CodePath("csharp/TaskService.cs")
 	syncPath := ws.CodePath("csharp/SyncClient.cs")
@@ -43,7 +35,7 @@ func TestCSharp_FileContext(t *testing.T) {
 	codeRefsByFile := ws.BuildCodeRefs(t, []string{servicePath, syncPath, workerPath, modernWorkerPath})
 
 	serviceRel := fixture.RelPath(t, ws.CodeRoot, servicePath)
-	require.True(t, hasRef(codeRefsByFile[serviceRel], "notes/task-flow.md"))
+	require.True(t, fixture.HasCodeRef(codeRefsByFile[serviceRel], "notes/task-flow.md"))
 
 	t.Run("symbol_anchor_matches_definition", func(t *testing.T) {
 		fc := ws.FileContext(t, servicePath, codeRefsByFile)
@@ -84,15 +76,6 @@ func TestCSharp_FileContext(t *testing.T) {
 		require.Positive(t, countIntelEdgeToFQN(t, ctx, db, "csharp/StaticConsumer.cs", "type_ref", "Polyglot.Todo.Models.CourtView.CaseCommentOverflow"))
 		require.Positive(t, countIntelEdgeToFQN(t, ctx, db, "csharp/StaticConsumer.cs", "member_ref", "Polyglot.Todo.Models.CourtView.CaseCommentOverflow.Text"))
 	})
-}
-
-func hasRef(refs []coderefs.CodeRef, target string) bool {
-	for _, r := range refs {
-		if strings.Contains(filepath.ToSlash(r.Target), target) {
-			return true
-		}
-	}
-	return false
 }
 
 func countIntelEdgeToFQN(t *testing.T, ctx context.Context, db *sql.DB, srcPath, kind, dstFQN string) int {

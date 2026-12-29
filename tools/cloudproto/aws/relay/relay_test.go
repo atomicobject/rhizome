@@ -26,7 +26,6 @@ import (
 	"testing"
 	"time"
 
-	"github.com/aws/aws-sdk-go-v2/aws"
 	"github.com/aws/aws-sdk-go-v2/credentials"
 )
 
@@ -54,9 +53,6 @@ import (
 )
 
 func main() {
-	if len(os.Args) > 1 && os.Args[1] == "--crash" {
-		os.Exit(2)
-	}
 	fmt.Fprintln(os.Stderr, "GUEST_STDERR_CANARY_DO_NOT_LOG")
 	env := append([]string(nil), os.Environ()...)
 	sort.Strings(env)
@@ -129,22 +125,16 @@ type mockS3Server struct {
 	objects           map[string][]byte
 	vault             string
 	bucket            string
-	enforceRelayIAM   bool
-	accessDenied404   bool
 	forbiddenAttempts atomic.Int64
-	getCount          atomic.Int64
-	putCount          atomic.Int64
 	server            *httptest.Server
 }
 
 func newMockS3Server(t *testing.T, bucket, vault string) *mockS3Server {
 	t.Helper()
 	m := &mockS3Server{
-		objects:         make(map[string][]byte),
-		vault:           vault,
-		bucket:          bucket,
-		enforceRelayIAM: true,
-		accessDenied404: true,
+		objects: make(map[string][]byte),
+		vault:   vault,
+		bucket:  bucket,
 	}
 	ln, err := net.Listen("tcp4", "127.0.0.1:0")
 	if err != nil {
@@ -203,24 +193,17 @@ func (m *mockS3Server) serveHTTP(w http.ResponseWriter, r *http.Request) {
 
 	switch r.Method {
 	case http.MethodGet:
-		m.getCount.Add(1)
-		if m.enforceRelayIAM {
-			allowed := strings.HasPrefix(key, "objects/"+m.vault+"/") || strings.HasPrefix(key, "mail/"+m.vault+"/in/")
-			if !allowed {
-				m.forbiddenAttempts.Add(1)
-				writeS3XMLError(w, http.StatusForbidden, "AccessDenied")
-				return
-			}
+		allowed := strings.HasPrefix(key, "objects/"+m.vault+"/") || strings.HasPrefix(key, "mail/"+m.vault+"/in/")
+		if !allowed {
+			m.forbiddenAttempts.Add(1)
+			writeS3XMLError(w, http.StatusForbidden, "AccessDenied")
+			return
 		}
 		m.mu.Lock()
 		data, ok := m.objects[key]
 		m.mu.Unlock()
 		if !ok {
-			if m.accessDenied404 {
-				writeS3XMLError(w, http.StatusForbidden, "AccessDenied")
-			} else {
-				writeS3XMLError(w, http.StatusNotFound, "NoSuchKey")
-			}
+			writeS3XMLError(w, http.StatusForbidden, "AccessDenied")
 			return
 		}
 		w.Header().Set("Content-Length", strconv.Itoa(len(data)))
@@ -228,8 +211,7 @@ func (m *mockS3Server) serveHTTP(w http.ResponseWriter, r *http.Request) {
 		_, _ = w.Write(data)
 
 	case http.MethodPut:
-		m.putCount.Add(1)
-		if m.enforceRelayIAM && !strings.HasPrefix(key, "mail/"+m.vault+"/out/") {
+		if !strings.HasPrefix(key, "mail/"+m.vault+"/out/") {
 			m.forbiddenAttempts.Add(1)
 			writeS3XMLError(w, http.StatusForbidden, "AccessDenied")
 			return
@@ -1139,5 +1121,3 @@ func (w countWriter) Write(p []byte) (int, error) {
 	*w.n += int64(len(p))
 	return len(p), nil
 }
-
-var _ aws.CredentialsProvider

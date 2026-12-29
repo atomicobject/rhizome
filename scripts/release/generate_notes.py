@@ -5,14 +5,13 @@ from __future__ import annotations
 
 import argparse
 from pathlib import Path
-import re
 import shutil
 import subprocess
 import sys
 from typing import Sequence
 
 from collect_evidence import collect_release_evidence
-from evidence import GhGitHubClient
+from evidence import GhGitHubClient, client_for_remote
 from notes import generate_release_notes
 from release_git import ReleaseGit
 
@@ -44,8 +43,7 @@ def github_client(root: Path) -> GhGitHubClient | None:
     if shutil.which("gh") is None:
         return None
     remote = run_git(root, "remote", "get-url", "origin")
-    match = re.search(r"(?:github\.com[:/])([^/]+/[^/]+?)(?:\.git)?$", remote)
-    return GhGitHubClient(match.group(1)) if match else None
+    return client_for_remote(remote)
 
 
 def write_file(path: str, content: str) -> None:

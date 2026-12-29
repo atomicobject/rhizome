@@ -4,7 +4,6 @@ import (
 	"context"
 	"fmt"
 	codeanchor "github.com/atomicobject/rhizome/pkg/anchors"
-	"strings"
 )
 
 func (s *Store) ensureAnalyticsTables(ctx context.Context) error {
@@ -34,14 +33,8 @@ func (s *Store) DocStatsForFQNs(ctx context.Context, lang string, fqns []string)
 		return nil, err
 	}
 
-	placeholders := strings.Repeat("?,", len(fqns))
-	placeholders = strings.TrimSuffix(placeholders, ",")
-
-	args := make([]any, 0, 1+len(fqns))
-	args = append(args, lang)
-	for _, f := range fqns {
-		args = append(args, f)
-	}
+	holders, fqnArgs := placeholders(fqns)
+	args := append([]any{lang}, fqnArgs...)
 
 	query := fmt.Sprintf(`
 		WITH mentions AS (
@@ -64,8 +57,7 @@ func (s *Store) DocStatsForFQNs(ctx context.Context, lang string, fqns []string)
 			COALESCE(a.kind, '') AS kind,
 			COALESCE(a.path, '') AS path,
 			COALESCE(m.mentions, 0) AS mentions,
-			COALESCE(dl.links, 0) AS links,
-			CASE WHEN a.anchor_id IS NULL THEN 0 ELSE 1 END AS resolved
+			COALESCE(dl.links, 0) AS links
 		FROM intel_code_anchors a
 		LEFT JOIN mentions m
 			ON m.anchor_id = a.anchor_id
@@ -73,7 +65,7 @@ func (s *Store) DocStatsForFQNs(ctx context.Context, lang string, fqns []string)
 			ON dl.anchor_id = a.anchor_id
 		WHERE a.lang = ?
 		  AND a.fqn IN (%s)
-	`, placeholders)
+	`, holders)
 
 	rows, err := s.db.QueryContext(ctx, query, args...)
 	if err != nil {
@@ -85,8 +77,7 @@ func (s *Store) DocStatsForFQNs(ctx context.Context, lang string, fqns []string)
 	for rows.Next() {
 		var fqn, kind, path string
 		var mentions, links int
-		var resolvedInt int
-		if err := rows.Scan(&fqn, &kind, &path, &mentions, &links, &resolvedInt); err != nil {
+		if err := rows.Scan(&fqn, &kind, &path, &mentions, &links); err != nil {
 			return nil, err
 		}
 		out[fqn] = codeanchor.DocStats{
@@ -94,7 +85,7 @@ func (s *Store) DocStatsForFQNs(ctx context.Context, lang string, fqns []string)
 			Path:     path,
 			Mentions: mentions,
 			Links:    links,
-			Resolved: resolvedInt != 0,
+			Resolved: true,
 		}
 	}
 	if err := rows.Err(); err != nil {
@@ -109,21 +100,15 @@ func (s *Store) SymbolMetaForFQNs(ctx context.Context, lang string, fqns []strin
 		return map[string]codeanchor.SymbolMeta{}, nil
 	}
 
-	placeholders := strings.Repeat("?,", len(fqns))
-	placeholders = strings.TrimSuffix(placeholders, ",")
-
-	args := make([]any, 0, 1+len(fqns))
-	args = append(args, lang)
-	for _, f := range fqns {
-		args = append(args, f)
-	}
+	holders, fqnArgs := placeholders(fqns)
+	args := append([]any{lang}, fqnArgs...)
 
 	query := fmt.Sprintf(`
 		SELECT fqn, kind, file, COALESCE(pkg, ''), name
 		FROM symbols
 		WHERE lang = ?
 		  AND fqn IN (%s)
-	`, placeholders)
+	`, holders)
 
 	rows, err := s.db.QueryContext(ctx, query, args...)
 	if err != nil {

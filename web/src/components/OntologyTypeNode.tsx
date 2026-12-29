@@ -53,15 +53,6 @@ export function OntologyTypeNode({ data, id }: Props) {
   const href = buildOntologyPath({ kind: "type", name: data.name });
   const schemaEdges = data.fields.filter((f) => f.isSchemaEdge);
 
-  const roleLabel =
-    data.role === "interface"
-      ? "Interface"
-      : data.role === "section"
-        ? "Section"
-        : data.role === "embedded"
-          ? "Embedded"
-          : null;
-
   const handleTypeLinkClick = (event: React.MouseEvent<HTMLAnchorElement>) => {
     if (event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
     event.preventDefault();
@@ -126,7 +117,7 @@ export function OntologyTypeNode({ data, id }: Props) {
             ? "Interface"
             : `${(data.count ?? 0).toLocaleString("en-US")} ${
                 data.role === "embedded" || data.role === "section"
-                  ? (roleLabel ?? "").toLowerCase()
+                  ? data.role
                   : data.count === 1
                     ? "record"
                     : "records"

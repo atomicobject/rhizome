@@ -5,7 +5,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"math"
-	"path/filepath"
+	"strconv"
 	"strings"
 
 	"github.com/atomicobject/rhizome/pkg/embeddings"
@@ -60,19 +60,7 @@ func (r *IntelLexicalRetriever) Retrieve(ctx context.Context, spec search.QueryS
 		return nil, fmt.Errorf("intel fts search: %w", err)
 	}
 
-	vaultPaths, _ := paths.NewVaultPaths(r.VaultPath)
-	normalizePath := func(raw string) string {
-		raw = strings.TrimSpace(raw)
-		if raw == "" {
-			return ""
-		}
-		if vaultPaths.Root() != "" {
-			if rel, err := vaultPaths.RelStrict(raw); err == nil && rel.String() != "" {
-				return rel.String()
-			}
-		}
-		return filepath.ToSlash(raw)
-	}
+	normalizePath := rationalePathNormalizer(r.VaultPath)
 
 	out := make([]search.Candidate, 0, len(rows))
 	for i := range rows {
@@ -138,13 +126,8 @@ func (r *IntelLexicalRetriever) Retrieve(ctx context.Context, spec search.QueryS
 					RawScore: score,
 					Source:   "pkg/store",
 					Details: map[string]string{
-						"snippet": row.Snippet,
-						"pathOnly": func() string {
-							if pathOnly {
-								return "true"
-							}
-							return "false"
-						}(),
+						"snippet":  row.Snippet,
+						"pathOnly": strconv.FormatBool(pathOnly),
 					},
 				}},
 				Type: "anchor",
@@ -163,19 +146,7 @@ func (r *IntelLexicalRetriever) Retrieve(ctx context.Context, spec search.QueryS
 					"snippet": row.Snippet,
 				},
 			}}
-			if len(queryTokens) > 0 {
-				title := paths.NoteTitle(row.Path)
-				if titleScore := tokenMatchScore(queryTokens, title); titleScore > 0 {
-					evidence = append(evidence, search.Evidence{
-						Type:     "note_title_match",
-						RawScore: titleScore,
-						Source:   "intel_lexical",
-						Details: map[string]string{
-							"noteTitle": title,
-						},
-					})
-				}
-			}
+			evidence = appendNoteTitleMatch(evidence, queryTokens, paths.NoteTitle(row.Path))
 			out = append(out, search.Candidate{SourceRef: search.SourceRef{Path: row.Path,
 				Title:      row.Title,
 				Kind:       row.Kind,
@@ -198,15 +169,7 @@ func (r *IntelLexicalRetriever) Retrieve(ctx context.Context, spec search.QueryS
 					"regionKind": strings.TrimPrefix(row.Type, "note_region_"),
 				},
 			}}
-			if len(queryTokens) > 0 {
-				title := paths.NoteTitle(row.Path)
-				if titleScore := tokenMatchScore(queryTokens, title); titleScore > 0 {
-					evidence = append(evidence, search.Evidence{
-						Type: "note_title_match", RawScore: titleScore, Source: "intel_lexical",
-						Details: map[string]string{"noteTitle": title},
-					})
-				}
-			}
+			evidence = appendNoteTitleMatch(evidence, queryTokens, paths.NoteTitle(row.Path))
 			out = append(out, search.Candidate{SourceRef: search.SourceRef{Path: row.Path, Title: row.Title,
 				Kind: row.Kind, ChunkIndex: -1}, Handle: h, Owner: h, Evidence: evidence,
 				Type: "note",
@@ -220,6 +183,18 @@ func (r *IntelLexicalRetriever) Retrieve(ctx context.Context, spec search.QueryS
 	return out, nil
 }
 
+func appendNoteTitleMatch(evidence []search.Evidence, queryTokens []string, title string) []search.Evidence {
+	if score := tokenMatchScore(queryTokens, title); score > 0 {
+		evidence = append(evidence, search.Evidence{
+			Type:     "note_title_match",
+			RawScore: score,
+			Source:   "intel_lexical",
+			Details:  map[string]string{"noteTitle": title},
+		})
+	}
+	return evidence
+}
+
 // recordLexicalCandidate gives an embedded record's FTS hit the identity its
 // semantic chunks use: the first body chunk's handle and the record's own
 // owner. Path-only hits are dropped so a host's filename does not match every
@@ -230,9 +205,7 @@ func recordLexicalCandidate(row semdb.IntelSearchRow, score float64, queryTokens
 		return search.Candidate{}, false
 	}
 	evidence := []search.Evidence{{Type: "intel_doc_match", RawScore: score, Source: "pkg/store", Details: map[string]string{"snippet": row.Snippet}}}
-	if titleScore := tokenMatchScore(queryTokens, row.Title); titleScore > 0 {
-		evidence = append(evidence, search.Evidence{Type: "note_title_match", RawScore: titleScore, Source: "intel_lexical", Details: map[string]string{"noteTitle": row.Title}})
-	}
+	evidence = appendNoteTitleMatch(evidence, queryTokens, row.Title)
 	return search.Candidate{
 		SourceRef: search.SourceRef{Path: row.Path, Title: row.Title, Kind: "ontology_node", Granularity: embeddings.GranularityOntologyNodeBody,
 			NoteID: row.Path, NodeID: row.ID, ParentNodeID: row.ParentNodeID, NodeRef: &ref},
@@ -249,21 +222,13 @@ func persistedDocSectionRef(row semdb.IntelSearchRow) ontology.NodeRef {
 		ref.Kind = ontology.NodeKindSection
 		ref.Fragment = strings.TrimPrefix(row.SourceNodeID, row.Path+"#")
 	}
-	if row.StartByte >= int64(minIntValue()) && row.StartByte <= int64(maxIntValue()) {
+	if row.StartByte >= int64(math.MinInt) && row.StartByte <= int64(math.MaxInt) {
 		ref.StartByte = int(row.StartByte)
 	}
-	if row.EndByte >= int64(minIntValue()) && row.EndByte <= int64(maxIntValue()) {
+	if row.EndByte >= int64(math.MinInt) && row.EndByte <= int64(math.MaxInt) {
 		ref.EndByte = int(row.EndByte)
 	}
 	return ref
-}
-
-func maxIntValue() int {
-	return int(^uint(0) >> 1)
-}
-
-func minIntValue() int {
-	return -maxIntValue() - 1
 }
 
 func bm25ToSimilarity(bm25 float64) float64 {
@@ -273,12 +238,5 @@ func bm25ToSimilarity(bm25 float64) float64 {
 		return 0
 	}
 	const scale = 2.0
-	s := 1 / (1 + math.Exp(bm25/scale))
-	if s < 0 {
-		return 0
-	}
-	if s > 1 {
-		return 1
-	}
-	return s
+	return 1 / (1 + math.Exp(bm25/scale))
 }

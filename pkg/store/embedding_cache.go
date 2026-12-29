@@ -92,8 +92,7 @@ func moveLegacyEmbeddingCache(ctx context.Context, tx *sql.Tx) error {
 // ontology rebuilds delete chunk and state rows but never cache rows, so text
 // that was embedded once is not sent to the provider again.
 func createEmbeddingCacheSchema(ctx context.Context, db execer) error {
-	for _, stmt := range []string{
-		`CREATE TABLE IF NOT EXISTS intel_embedding_cache (
+	_, err := db.ExecContext(ctx, `CREATE TABLE IF NOT EXISTS intel_embedding_cache (
 			provider TEXT NOT NULL,
 			model TEXT NOT NULL,
 			dimensions INTEGER NOT NULL CHECK (dimensions > 0),
@@ -101,13 +100,8 @@ func createEmbeddingCacheSchema(ctx context.Context, db execer) error {
 			vector BLOB NOT NULL,
 			format TEXT NOT NULL DEFAULT '',
 			PRIMARY KEY (provider, model, dimensions, text_hash)
-		) STRICT`,
-	} {
-		if _, err := db.ExecContext(ctx, stmt); err != nil {
-			return err
-		}
-	}
-	return nil
+		) STRICT`)
+	return err
 }
 
 // EmbeddingCacheDimensions returns the vector size last cached for a provider and
@@ -154,29 +148,21 @@ func (s *Store) EmbeddingCacheVectors(ctx context.Context, provider, model strin
 	if dims <= 0 {
 		return out, nil
 	}
-	for batch := range slices.Chunk(hashes, 400) {
-		holders, args := placeholders(batch)
-		args = append([]any{provider, model, dims}, args...)
-		rows, err := s.db.QueryContext(ctx, `
+	err := queryInBatches(ctx, s.db, hashes, sqliteValuesBatchMaxParams, func(holders string, batch []any) (string, []any) {
+		return `
 			SELECT text_hash, vector FROM intel_embedding_cache
-			WHERE provider = ? AND model = ? AND dimensions = ? AND text_hash IN (`+holders+`)`, args...)
-		if err != nil {
-			return nil, err
+			WHERE provider = ? AND model = ? AND dimensions = ? AND text_hash IN (` + holders + `)`, append([]any{provider, model, dims}, batch...)
+	}, func(rows *sql.Rows) error {
+		var hash string
+		var blob []byte
+		if err := rows.Scan(&hash, &blob); err != nil {
+			return err
 		}
-		for rows.Next() {
-			var hash string
-			var blob []byte
-			if err := rows.Scan(&hash, &blob); err != nil {
-				rows.Close()
-				return nil, err
-			}
-			out[hash] = bytesToEmbed(blob)
-		}
-		err = rows.Err()
-		rows.Close()
-		if err != nil {
-			return nil, err
-		}
+		out[hash] = bytesToEmbed(blob)
+		return nil
+	})
+	if err != nil {
+		return nil, err
 	}
 	return out, nil
 }

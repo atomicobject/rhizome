@@ -4,7 +4,8 @@ import (
 	"encoding/json"
 	"fmt"
 	"io"
-	"sort"
+	"maps"
+	"slices"
 	"strings"
 	"text/tabwriter"
 
@@ -61,12 +62,6 @@ func renderRecipeValidateHuman(out io.Writer, recipes []queryrecipe.Recipe, issu
 		byRecipe[issue.Recipe] = append(byRecipe[issue.Recipe], issue)
 	}
 
-	keys := make([]string, 0, len(byRecipe))
-	for key := range byRecipe {
-		keys = append(keys, key)
-	}
-	sort.Strings(keys)
-
 	if len(loadIssues) > 0 {
 		fmt.Fprintln(out, "Load issues (recipe could not be parsed):")
 		for _, issue := range loadIssues {
@@ -74,7 +69,7 @@ func renderRecipeValidateHuman(out io.Writer, recipes []queryrecipe.Recipe, issu
 		}
 		fmt.Fprintln(out)
 	}
-	for _, key := range keys {
+	for _, key := range slices.Sorted(maps.Keys(byRecipe)) {
 		fmt.Fprintf(out, "[%s]\n", key)
 		for _, issue := range byRecipe[key] {
 			writeIssueLine(out, issue)
@@ -184,12 +179,7 @@ func renderRecipeShowHuman(out io.Writer, recipe queryrecipe.Recipe) error {
 				label = "(unnamed)"
 			}
 			fmt.Fprintf(out, "  - %s\n", label)
-			keys := make([]string, 0, len(example.Inputs))
-			for key := range example.Inputs {
-				keys = append(keys, key)
-			}
-			sort.Strings(keys)
-			for _, key := range keys {
+			for _, key := range slices.Sorted(maps.Keys(example.Inputs)) {
 				fmt.Fprintf(out, "      %s = %s\n", key, example.Inputs[key])
 			}
 		}
@@ -211,24 +201,14 @@ func renderRecipeRunSummary(stderr io.Writer, run queryrecipe.RunResult) {
 	fmt.Fprintf(stderr, "Recipe: %s (%s)\n", run.Recipe.Name, run.Recipe.ID)
 	fmt.Fprintf(stderr, "Mode: %s\n", string(run.Recipe.InputSpec.Mode))
 	if len(run.Inputs) > 0 {
-		keys := make([]string, 0, len(run.Inputs))
-		for key := range run.Inputs {
-			keys = append(keys, key)
-		}
-		sort.Strings(keys)
 		fmt.Fprintln(stderr, "Inputs:")
-		for _, key := range keys {
+		for _, key := range slices.Sorted(maps.Keys(run.Inputs)) {
 			fmt.Fprintf(stderr, "  %s = %s\n", key, run.Inputs[key])
 		}
 	}
 	if len(run.Result.Data) > 0 {
-		topKeys := make([]string, 0, len(run.Result.Data))
-		for key := range run.Result.Data {
-			topKeys = append(topKeys, key)
-		}
-		sort.Strings(topKeys)
 		fmt.Fprintln(stderr, "Result top-level keys:")
-		for _, key := range topKeys {
+		for _, key := range slices.Sorted(maps.Keys(run.Result.Data)) {
 			fmt.Fprintf(stderr, "  %s -> %s\n", key, summarizeValue(run.Result.Data[key]))
 		}
 	} else {

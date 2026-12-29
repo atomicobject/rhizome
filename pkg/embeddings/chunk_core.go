@@ -66,12 +66,6 @@ func trimRunes(s string, start, end int) string {
 		return s
 	}
 	r := []rune(s)
-	if start < 0 {
-		start = 0
-	}
-	if end < 0 {
-		end = 0
-	}
 	if start > len(r) {
 		start = len(r)
 	}

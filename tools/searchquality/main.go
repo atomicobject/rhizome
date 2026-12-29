@@ -10,6 +10,7 @@ import (
 
 	"path/filepath"
 
+	"slices"
 	"sort"
 	"strings"
 	"time"
@@ -186,15 +187,7 @@ func caseSelected(c qualityeval.Case, selection qualityeval.Selection) bool {
 		return false
 	}
 	contains := func(values []string, target string) bool {
-		if len(values) == 0 {
-			return true
-		}
-		for _, value := range values {
-			if value == target {
-				return true
-			}
-		}
-		return false
+		return len(values) == 0 || slices.Contains(values, target)
 	}
 	return contains(selection.Corpora, c.Corpus) && contains(selection.Families, c.Family)
 }

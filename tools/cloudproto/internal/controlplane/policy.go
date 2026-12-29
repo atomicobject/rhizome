@@ -159,14 +159,6 @@ func (p *PolicyService) PublicKey() ed25519.PublicKey {
 	return slices.Clone(p.policyPub)
 }
 
-// SetExternalAuthorizer updates the external authorizer callback used in
-// dual-check admission.
-func (p *PolicyService) SetExternalAuthorizer(fn AuthorizerFunc) {
-	p.mu.Lock()
-	defer p.mu.Unlock()
-	p.externalAuth = fn
-}
-
 // GrantViewer authorizes viewer on particle independently of code deployments.
 func (p *PolicyService) GrantViewer(particle ParticleID, viewer ViewerID) error {
 	if strings.TrimSpace(string(viewer)) == "" {
@@ -193,13 +185,6 @@ func (p *PolicyService) RevokeViewer(particle ParticleID, viewer ViewerID) error
 	}
 	delete(viewers, viewer)
 	return nil
-}
-
-// IsViewerAuthorized reports whether viewer is currently authorized on particle.
-func (p *PolicyService) IsViewerAuthorized(particle ParticleID, viewer ViewerID) bool {
-	p.mu.Lock()
-	defer p.mu.Unlock()
-	return p.authorized[particle][viewer]
 }
 
 // EffectiveViewers returns the sorted list of viewers currently authorized on
@@ -238,19 +223,6 @@ func (p *PolicyService) AdvanceAssignment(particle ParticleID, newAssignmentID A
 	}
 	p.activeAssignments[particle] = next
 	return *next, nil
-}
-
-// RetireAssignment marks particle's current assignment inactive under the
-// authoritative policy mutex.
-func (p *PolicyService) RetireAssignment(particle ParticleID) error {
-	p.mu.Lock()
-	defer p.mu.Unlock()
-	cur, ok := p.activeAssignments[particle]
-	if !ok {
-		return ErrParticleNotFound
-	}
-	cur.Active = false
-	return nil
 }
 
 // ActiveAssignment returns the current assignment state for particle.
@@ -349,8 +321,6 @@ func (p *PolicyService) IssuePermit(ctx context.Context, req PermitRequest) (Acc
 
 func randomHex(nBytes int) (string, error) {
 	buf := make([]byte, nBytes)
-	if _, err := rand.Read(buf); err != nil {
-		return "", err
-	}
+	rand.Read(buf)
 	return hex.EncodeToString(buf), nil
 }

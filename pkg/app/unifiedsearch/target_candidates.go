@@ -25,12 +25,10 @@ func targetCandidateResults(ctx context.Context, store *semdb.Store, filters sea
 			fqns = append(fqns, fqn)
 		}
 	}
-	anchorsByFQN := map[string][]codeanchor.IntelAnchor{}
+	var anchorsByFQN map[string][]codeanchor.IntelAnchor
 	if store != nil && len(fqns) > 0 {
 		if found, err := store.IntelAnchorsByFQNsLimited(ctx, fqns, 1); err == nil {
-			for fqn, anchors := range found {
-				anchorsByFQN[fqn] = anchors
-			}
+			anchorsByFQN = found
 		}
 	}
 	out := make([]search.RankedResult, 0, len(candidates))

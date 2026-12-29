@@ -42,7 +42,7 @@ func (s *Scope) Walk(ctx context.Context, seedPath string, opts WalkOptions) (*W
 			IncludeStructural: true,
 			IncludeAmbient:    opts.IncludeAmbient,
 		}},
-		Limits: ontologyWalkLimits(opts.MaxDepth),
+		Limits: TraverseLimits{MaxDepth: opts.MaxDepth},
 	})
 	if err != nil {
 		return nil, err
@@ -76,10 +76,6 @@ func (s *Scope) Walk(ctx context.Context, seedPath string, opts WalkOptions) (*W
 		})
 	}
 	return &WalkResult{SeedType: seedType.TypeName, Nodes: nodes, Edges: edgeRows}, nil
-}
-
-func ontologyWalkLimits(maxDepth int) TraverseLimits {
-	return TraverseLimits{MaxDepth: maxDepth}
 }
 
 func ontologyWalkEdges(edges []NeighborhoodEdge) []WalkEdge {

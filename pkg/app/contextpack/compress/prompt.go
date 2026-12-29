@@ -88,6 +88,7 @@ Always preserve source identifiers so the agent can fetch raw material later.
 // It includes the shared best practices and adds intent-driven prioritization.
 const compressionPromptTemplate = `You are producing a token-dense summary for a coding agent. Every token must earn its place—the agent has limited context window.
 
+{{if .Intent -}}
 ## Agent's Intent
 {{.Intent}}
 
@@ -98,6 +99,7 @@ Use this intent as your primary lens for relevance:
 
 Also use cues from the content itself to infer what matters. File names, headings, code structure, and relationships between items all suggest what's important. Let the content inform your judgment about what an agent working on this task would need.
 
+{{end -}}
 ## Budget
 **Hard limit**: {{.Budget}} characters maximum.
 Target just under the limit. Preserve details unless you must compress to fit.
@@ -112,38 +114,16 @@ Prefer denser representation over omission. Always apply light densification.
 {{end}}
 
 ## Output
+{{if .Intent -}}
 Produce the most useful, dense summary you can for an agent with this intent. Preserve what matters, compress what's verbose, omit what's noise.
-Preserve source keys/paths for every summarized or condensed item. If you consolidate, include a compact Sources line.
-
-Output only the compressed content. It is inserted verbatim into the agent's context, so an introduction or closing remark spends budget without adding information.`
-
-// genericPromptTemplate is used when no intent is provided.
-// It uses the same shared best practices but without intent-driven prioritization.
-const genericPromptTemplate = `You are producing a token-dense summary for a coding agent. Every token must earn its place—the agent has limited context window.
-
-## Budget
-**Hard limit**: {{.Budget}} characters maximum.
-Target just under the limit. Preserve details unless you must compress to fit.
-Prefer denser representation over omission. Always apply light densification.
-
-` + sharedBestPractices + `
-
-## Content to compress ({{.Count}} items, {{.TotalChars}} chars)
-{{range .Pieces}}
-### {{.Key}}
-{{.Text}}
-{{end}}
-
-## Output
+{{else -}}
 Produce the most useful, dense summary you can. Use your judgment about what an agent working with this content would need. Preserve what's irreplaceable, compress what's verbose, omit what's noise.
+{{end -}}
 Preserve source keys/paths for every summarized or condensed item. If you consolidate, include a compact Sources line.
 
 Output only the compressed content. It is inserted verbatim into the agent's context, so an introduction or closing remark spends budget without adding information.`
 
-var (
-	intentPrompt  = template.Must(template.New("intent").Parse(compressionPromptTemplate))
-	genericPrompt = template.Must(template.New("generic").Parse(genericPromptTemplate))
-)
+var compressionPrompt = template.Must(template.New("compression").Parse(compressionPromptTemplate))
 
 // promptData holds the data for rendering a compression prompt.
 type promptData struct {
@@ -168,9 +148,6 @@ func buildPrompt(pieces []contextpack.Piece, budget int, intent string) (string,
 	pieceList := make([]pieceData, 0, len(pieces))
 	for _, p := range pieces {
 		text := strings.TrimSpace(p.Text)
-		if text == "" {
-			continue
-		}
 		totalChars += len(text)
 		pieceList = append(pieceList, pieceData{
 			Key:  p.Key,
@@ -187,15 +164,7 @@ func buildPrompt(pieces []contextpack.Piece, budget int, intent string) (string,
 	}
 
 	var buf bytes.Buffer
-	var err error
-
-	if data.Intent != "" {
-		err = intentPrompt.Execute(&buf, data)
-	} else {
-		err = genericPrompt.Execute(&buf, data)
-	}
-
-	if err != nil {
+	if err := compressionPrompt.Execute(&buf, data); err != nil {
 		return "", err
 	}
 

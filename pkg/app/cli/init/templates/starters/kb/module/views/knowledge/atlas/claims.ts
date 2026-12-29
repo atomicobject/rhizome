@@ -50,7 +50,7 @@ const GLYPH: Record<string, Glyph> = {
 
 export const glyphOf = (kind: string | null): Glyph => GLYPH[kind ?? ""] ?? "other";
 
-import { isOpen } from "../lib/kinds.ts";
+import { cmp, isOpen } from "../lib/kinds.ts";
 
 export { isOpen };
 
@@ -199,8 +199,6 @@ export function activity(dots: ClaimDotVM[], when: DateOf) {
     perMonth: new Map([...by].map(([k, x]) => [k, series(x)])),
   };
 }
-
-const cmp = (a: string, b: string) => (a < b ? -1 : a > b ? 1 : 0);
 
 const CONF = (c: string | null) =>
   c === "validated" ? 0 : c === "hypothesis" ? 1 : c === "guess" ? 2 : 3;

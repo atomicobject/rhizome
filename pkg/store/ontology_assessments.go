@@ -3,8 +3,6 @@ package store
 import (
 	"context"
 	"database/sql"
-	"fmt"
-	"strings"
 )
 
 func (s *Store) GetOntologyTypeByPath(ctx context.Context, notePath string) (OntologyNoteTypeRow, bool, error) {
@@ -47,34 +45,19 @@ func (s *Store) OntologyAssessmentsByPaths(ctx context.Context, paths []string) 
 		return map[string]OntologyNoteAssessmentRow{}, nil
 	}
 	out := make(map[string]OntologyNoteAssessmentRow, len(paths))
-	for start := 0; start < len(paths); start += sqliteValuesBatchMaxParams {
-		end := start + sqliteValuesBatchMaxParams
-		if end > len(paths) {
-			end = len(paths)
+	if err := queryPathBatches(ctx, s.db, paths, `
+		SELECT note_path, declared_type, resolved_type, assessment_json, has_issues, type_ambiguous, schema_hash, updated_at
+		FROM ontology_note_assessments
+		WHERE note_path IN (%s)
+	`, func(rows *sql.Rows) error {
+		var row OntologyNoteAssessmentRow
+		if err := rows.Scan(&row.NotePath, &row.DeclaredType, &row.ResolvedType, &row.AssessmentJSON, &row.HasIssues, &row.TypeAmbiguous, &row.SchemaHash, &row.UpdatedAt); err != nil {
+			return err
 		}
-		batch := paths[start:end]
-		placeholders := strings.TrimSuffix(strings.Repeat("?,", len(batch)), ",")
-		rows, err := s.db.QueryContext(ctx, fmt.Sprintf(`
-			SELECT note_path, declared_type, resolved_type, assessment_json, has_issues, type_ambiguous, schema_hash, updated_at
-			FROM ontology_note_assessments
-			WHERE note_path IN (%s)
-		`, placeholders), sliceAny(batch)...)
-		if err != nil {
-			return nil, err
-		}
-		for rows.Next() {
-			var row OntologyNoteAssessmentRow
-			if err := rows.Scan(&row.NotePath, &row.DeclaredType, &row.ResolvedType, &row.AssessmentJSON, &row.HasIssues, &row.TypeAmbiguous, &row.SchemaHash, &row.UpdatedAt); err != nil {
-				rows.Close()
-				return nil, err
-			}
-			out[row.NotePath] = row
-		}
-		if err := rows.Err(); err != nil {
-			rows.Close()
-			return nil, err
-		}
-		rows.Close()
+		out[row.NotePath] = row
+		return nil
+	}); err != nil {
+		return nil, err
 	}
 	return out, nil
 }
@@ -108,34 +91,19 @@ func (s *Store) OntologyTypesByPaths(ctx context.Context, paths []string) (map[s
 		return map[string]OntologyNoteTypeRow{}, nil
 	}
 	out := make(map[string]OntologyNoteTypeRow, len(paths))
-	for start := 0; start < len(paths); start += sqliteValuesBatchMaxParams {
-		end := start + sqliteValuesBatchMaxParams
-		if end > len(paths) {
-			end = len(paths)
+	if err := queryPathBatches(ctx, s.db, paths, `
+		SELECT note_path, type_name, schema_hash, updated_at
+		FROM ontology_note_types
+		WHERE note_path IN (%s)
+	`, func(rows *sql.Rows) error {
+		var row OntologyNoteTypeRow
+		if err := rows.Scan(&row.NotePath, &row.TypeName, &row.SchemaHash, &row.UpdatedAt); err != nil {
+			return err
 		}
-		batch := paths[start:end]
-		placeholders := strings.TrimSuffix(strings.Repeat("?,", len(batch)), ",")
-		rows, err := s.db.QueryContext(ctx, fmt.Sprintf(`
-			SELECT note_path, type_name, schema_hash, updated_at
-			FROM ontology_note_types
-			WHERE note_path IN (%s)
-		`, placeholders), sliceAny(batch)...)
-		if err != nil {
-			return nil, err
-		}
-		for rows.Next() {
-			var row OntologyNoteTypeRow
-			if err := rows.Scan(&row.NotePath, &row.TypeName, &row.SchemaHash, &row.UpdatedAt); err != nil {
-				rows.Close()
-				return nil, err
-			}
-			out[row.NotePath] = row
-		}
-		if err := rows.Err(); err != nil {
-			rows.Close()
-			return nil, err
-		}
-		rows.Close()
+		out[row.NotePath] = row
+		return nil
+	}); err != nil {
+		return nil, err
 	}
 	return out, nil
 }

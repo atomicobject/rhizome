@@ -5,6 +5,7 @@ import (
 	"path/filepath"
 	"time"
 
+	"github.com/atomicobject/rhizome/pkg/app/graphpresentation"
 	vaultgraph "github.com/atomicobject/rhizome/pkg/graph"
 	"github.com/atomicobject/rhizome/pkg/graph/algorithms"
 	"github.com/atomicobject/rhizome/pkg/markdownsyntax"
@@ -95,7 +96,6 @@ func VaultHealth(vault repoconfig.VaultManager, note obsidian.NoteReader, params
 		},
 	}
 
-	// Check which metrics to include
 	includeSet := make(map[string]bool)
 	if len(params.Include) == 0 {
 		// Include all by default
@@ -110,7 +110,6 @@ func VaultHealth(vault repoconfig.VaultManager, note obsidian.NoteReader, params
 	}
 	includeSurprises := includeSet["surprises"]
 
-	// Collect broken links
 	if includeSet["brokenLinks"] {
 		brokenLinksOpts := vaulthealth.BrokenLinksOptions{
 			WikilinkOptions: params.WikilinkOptions,
@@ -124,7 +123,6 @@ func VaultHealth(vault repoconfig.VaultManager, note obsidian.NoteReader, params
 		report.Stats.BrokenLinkCount = len(brokenLinks)
 	}
 
-	// Collect stale notes
 	if includeSet["staleNotes"] {
 		staleNotes, err := vaulthealth.FindStaleNotes(vaultDef, note, params.StaleDays)
 		if err != nil {
@@ -134,7 +132,6 @@ func VaultHealth(vault repoconfig.VaultManager, note obsidian.NoteReader, params
 		report.Stats.StaleNoteCount = len(staleNotes)
 	}
 
-	// Collect dead ends
 	if includeSet["deadEnds"] {
 		graphParams := GraphAnalysisParams{
 			Options:               params.GraphOptions,
@@ -151,7 +148,6 @@ func VaultHealth(vault repoconfig.VaultManager, note obsidian.NoteReader, params
 		report.Stats.DeadEndCount = len(deadEnds)
 	}
 
-	// Collect merge suggestions
 	if includeSet["suggestedMerges"] {
 		suggestions := vaulthealth.FindMergeSuggestions(allNotes)
 		report.SuggestedMerges = suggestions
@@ -160,7 +156,7 @@ func VaultHealth(vault repoconfig.VaultManager, note obsidian.NoteReader, params
 
 	// Collect surprising connections (requires intel store with graph_doc_edges + graph_doc_scores).
 	if includeSurprises && params.SessionStore != nil {
-		if conns, err := loadSurprisingConnections(context.Background(), params.SessionStore, 10, 2.0); err == nil {
+		if conns, err := LoadSurprisingConnections(context.Background(), params.SessionStore, 10, 2.0); err == nil {
 			report.SurprisingConnections = conns
 			report.Stats.SurprisingConnectionCount = len(conns)
 		}
@@ -195,9 +191,8 @@ func VaultHealth(vault repoconfig.VaultManager, note obsidian.NoteReader, params
 	return report, nil
 }
 
-// loadSurprisingConnections queries the intel store for graph edges and scores,
-// runs the surprise scoring algorithm, and returns health-report entries.
-func loadSurprisingConnections(ctx context.Context, store *semdb.Store, topN int, minScore float64) ([]vaulthealth.SurprisingConnectionEntry, error) {
+// LoadSurprisingConnections ranks indexed graph edges by surprise score for graph and health reports.
+func LoadSurprisingConnections(ctx context.Context, store *semdb.Store, topN int, minScore float64) ([]vaulthealth.SurprisingConnectionEntry, error) {
 	facts, err := noderead.NewService(obsidian.VaultDefinition{}, &obsidian.Note{}, store, nil).
 		NewScope(noderead.ScopeOptions{}).
 		GraphFacts(ctx, noderead.GraphFactsRequest{
@@ -233,8 +228,8 @@ func loadSurprisingConnections(ctx context.Context, store *semdb.Store, topN int
 		edges = append(edges, algorithms.GraphDocEdgeForSurprise{
 			SrcPath:         src,
 			DstPath:         dst,
-			Kind:            healthGraphFactEdgeKind(e),
-			Confidence:      healthGraphFactConfidenceLabel(e),
+			Kind:            graphpresentation.FactEdgeKind(e),
+			Confidence:      graphpresentation.FactConfidenceLabel(e),
 			ConfidenceScore: e.Confidence,
 		})
 	}
@@ -265,18 +260,4 @@ func loadSurprisingConnections(ctx context.Context, store *semdb.Store, topN int
 		})
 	}
 	return out, nil
-}
-
-func healthGraphFactEdgeKind(edge noderead.GraphFactEdge) string {
-	if edge.RelationName != "" && edge.Kind == "ontology" {
-		return edge.RelationName
-	}
-	return edge.Kind
-}
-
-func healthGraphFactConfidenceLabel(edge noderead.GraphFactEdge) string {
-	if edge.Confidence > 0 && edge.Confidence < 1 {
-		return semdb.EdgeConfidenceInferred
-	}
-	return semdb.EdgeConfidenceExtracted
 }

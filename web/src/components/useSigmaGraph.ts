@@ -1,41 +1,26 @@
-import type { ExplorerNodeAttrs as SigmaNodeAttrs } from "./explorerGraph";
 import { graphClusters } from "./graphClusters";
 import {
   mountSigmaRenderer,
   readThemeColors,
   rendererColorSettings,
+  type GraphHoverInfo,
+  type SigmaGraph,
+  type SigmaRenderer,
   type ThemeColors,
 } from "./sigmaRenderer";
-import type Graph from "graphology";
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
-import type Sigma from "sigma";
 import type { GraphEdge, GraphNode } from "../api/types";
-import { type ReducerState, type SigmaEdgeAttrs } from "../lib/graphStyle";
+import type { ReducerState } from "../lib/graphStyle";
 import { resolveCssColor, subscribeColorScheme } from "../lib/themeColors";
-import {
-  CAMERA,
-  communityColor,
-  type GraphScope,
-  type GraphViewNode,
-  type HoverInfo,
-} from "./graphViewShared";
+import { typeAccentColor } from "../lib/typeAccent";
+import { CAMERA, type GraphScope, type GraphViewNode } from "./graphViewShared";
 import { type LayoutPositions } from "./graphLayout";
 import { buildSigmaGraph, layoutSigmaGraph } from "./sigmaGraphData";
 import { fitFixedGraph, zoomGraph } from "./sigmaCamera";
 
-type SigmaRenderer = Sigma<SigmaNodeAttrs, SigmaEdgeAttrs>;
-
-type SigmaGraph = Graph<SigmaNodeAttrs, SigmaEdgeAttrs>;
-
 const EMPTY_HIGHLIGHT_TYPES: ReadonlySet<string> = new Set();
 
 const EMPTY_PROBLEM_COUNTS: ReadonlyMap<string, number> = new Map();
-
-type GraphHoverInfo = HoverInfo & {
-  nodeId?: string;
-  resolvedType?: string;
-  problemCount?: number;
-};
 
 /** The graph's display toggles, which Overview remembers per view instance (SPEC-0114). */
 export type GraphDisplay = {
@@ -179,7 +164,8 @@ export function useSigmaGraph({
     const colors = new Map<string, string>();
     nodes.forEach((node) => {
       if (node.community && !colors.has(node.community)) {
-        colors.set(node.community, communityColor(node.community));
+        // Clusters share the type palette so the graph introduces no new hues.
+        colors.set(node.community, typeAccentColor(node.community));
       }
     });
 

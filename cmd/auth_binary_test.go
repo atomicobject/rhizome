@@ -12,6 +12,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/atomicobject/rhizome/pkg/app/repoexec"
 	"github.com/atomicobject/rhizome/pkg/vault/repoconfig"
 	"github.com/stretchr/testify/require"
 )
@@ -35,7 +36,7 @@ func TestAuthBinaryIgnoresRepositoryPinAndDotEnv(t *testing.T) {
 	repo := t.TempDir()
 	require.NoError(t, repoconfig.SaveLocalConfig(repo, repoconfig.LocalConfig{Rhizome: repoconfig.LocalRhizomeConfig{Version: "v1.2.3"}}))
 	sentinel := filepath.Join(t.TempDir(), "pinned-binary-ran")
-	pinned := filepath.Join(repo, ".rhizome", "bin", repoPlatformDir(), repoExecutableName())
+	pinned := filepath.Join(repo, ".rhizome", "bin", repoexec.PlatformDir(), repoexec.ExecutableName())
 	require.NoError(t, os.MkdirAll(filepath.Dir(pinned), 0o755))
 	require.NoError(t, os.WriteFile(pinned, []byte("#!/bin/sh\ntouch \""+sentinel+"\"\necho 'rzm version v1.2.3'\n"), 0o755))
 	writeVersionMarkerFile(t, pinned, "v1.2.3")

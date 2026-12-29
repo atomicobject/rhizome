@@ -94,13 +94,7 @@ func TestQueuedWriterFlushAndWaitReturnsWriterErrorWhenWriterStopsBeforeAck(t *t
 			})
 			return wantErr
 		},
-	}, config{
-		DefaultPolicy: flushPolicy{Rows: 1, Bytes: 1 << 20, Idle: time.Hour},
-		CodeIndex:     flushPolicy{Rows: 1 << 20, Bytes: 1 << 20, Idle: time.Hour},
-		ItemEmbed:     flushPolicy{Rows: 1 << 20, Bytes: 1 << 20, Idle: time.Hour},
-		IntelEmbed:    flushPolicy{Rows: 1 << 20, Bytes: 1 << 20, Idle: time.Hour},
-		PollInterval:  time.Hour,
-	})
+	}, testConfig(1, 1<<20))
 
 	require.NoError(t, q.SubmitNoteIndexWork(context.Background(), codeanchor.NoteIndexWork{Path: "a.md"}))
 	select {
@@ -133,13 +127,7 @@ func TestQueuedWriterFlushAndWaitReturnsWriterErrorWhenWriterStopsBeforeAck(t *t
 func TestQueuedWriterAcksPendingControlsOnContextExit(t *testing.T) {
 	t.Parallel()
 
-	q := newWithConfig(context.Background(), Handlers{}, config{
-		DefaultPolicy: flushPolicy{Rows: 100, Bytes: 1 << 20, Idle: time.Hour},
-		CodeIndex:     flushPolicy{Rows: 100, Bytes: 1 << 20, Idle: time.Hour},
-		ItemEmbed:     flushPolicy{Rows: 100, Bytes: 1 << 20, Idle: time.Hour},
-		IntelEmbed:    flushPolicy{Rows: 100, Bytes: 1 << 20, Idle: time.Hour},
-		PollInterval:  time.Hour,
-	})
+	q := newWithConfig(context.Background(), Handlers{}, testConfig(100, 100))
 	t.Cleanup(func() { _ = q.StopAndWait() })
 
 	ack := make(chan controlResult[struct{}], 1)
@@ -173,13 +161,7 @@ func TestQueuedWriterOwnershipTransitionsDrainPriorPayloadsAndReturnResult(t *te
 			order = append(order, "transition:"+transitions[0].Path)
 			return want, nil
 		},
-	}, config{
-		DefaultPolicy: flushPolicy{Rows: 100, Bytes: 1 << 20, Idle: time.Hour},
-		CodeIndex:     flushPolicy{Rows: 100, Bytes: 1 << 20, Idle: time.Hour},
-		ItemEmbed:     flushPolicy{Rows: 100, Bytes: 1 << 20, Idle: time.Hour},
-		IntelEmbed:    flushPolicy{Rows: 100, Bytes: 1 << 20, Idle: time.Hour},
-		PollInterval:  time.Hour,
-	})
+	}, testConfig(100, 100))
 	t.Cleanup(func() { _ = q.Close() })
 
 	require.NoError(t, q.SubmitNoteIndexWork(context.Background(), codeanchor.NoteIndexWork{Path: "before.md"}))
@@ -276,13 +258,7 @@ func TestQueuedWriterPostTransitionPayloadWaitsForTransitionHandler(t *testing.T
 			payloadApplied <- struct{}{}
 			return nil
 		},
-	}, config{
-		DefaultPolicy: flushPolicy{Rows: 1, Bytes: 1 << 20, Idle: time.Hour},
-		CodeIndex:     flushPolicy{Rows: 100, Bytes: 1 << 20, Idle: time.Hour},
-		ItemEmbed:     flushPolicy{Rows: 100, Bytes: 1 << 20, Idle: time.Hour},
-		IntelEmbed:    flushPolicy{Rows: 100, Bytes: 1 << 20, Idle: time.Hour},
-		PollInterval:  time.Hour,
-	})
+	}, testConfig(1, 100))
 	t.Cleanup(func() { _ = q.StopAndWait() })
 
 	transitionDone := make(chan error, 1)
@@ -333,13 +309,7 @@ func TestQueuedWriterTransitionCallerCancellationAfterEnqueueStillCommits(t *tes
 			transitionApplied <- struct{}{}
 			return semdb.OwnershipTransitionResult{}, nil
 		},
-	}, config{
-		DefaultPolicy: flushPolicy{Rows: 1, Bytes: 1 << 20, Idle: time.Hour},
-		CodeIndex:     flushPolicy{Rows: 100, Bytes: 1 << 20, Idle: time.Hour},
-		ItemEmbed:     flushPolicy{Rows: 100, Bytes: 1 << 20, Idle: time.Hour},
-		IntelEmbed:    flushPolicy{Rows: 100, Bytes: 1 << 20, Idle: time.Hour},
-		PollInterval:  time.Hour,
-	})
+	}, testConfig(1, 100))
 	t.Cleanup(func() { _ = q.StopAndWait() })
 
 	require.NoError(t, q.SubmitNoteIndexWork(context.Background(), codeanchor.NoteIndexWork{Path: "before.md"}))
@@ -366,4 +336,15 @@ func TestQueuedWriterTransitionCallerCancellationAfterEnqueueStillCommits(t *tes
 		t.Fatal("enqueued transition did not commit after caller cancellation")
 	}
 	require.NoError(t, q.Close())
+}
+
+func testConfig(defaultRows, otherRows int) config {
+	other := flushPolicy{Rows: otherRows, Bytes: 1 << 20, Idle: time.Hour}
+	return config{
+		DefaultPolicy: flushPolicy{Rows: defaultRows, Bytes: 1 << 20, Idle: time.Hour},
+		CodeIndex:     other,
+		ItemEmbed:     other,
+		IntelEmbed:    other,
+		PollInterval:  time.Hour,
+	}
 }

@@ -38,7 +38,7 @@ func mustJSON(v any) string {
 	return string(data)
 }
 
-func decodeIssues(raw string) []ValidationIssue {
+func ValidationIssuesFromJSON(raw string) []ValidationIssue {
 	if strings.TrimSpace(raw) == "" {
 		return nil
 	}
@@ -47,10 +47,6 @@ func decodeIssues(raw string) []ValidationIssue {
 		return []ValidationIssue{{Code: "schema_state_decode_error", Message: err.Error()}}
 	}
 	return issues
-}
-
-func ValidationIssuesFromJSON(raw string) []ValidationIssue {
-	return decodeIssues(raw)
 }
 
 func equalValidationIssues(left, right []ValidationIssue) bool {

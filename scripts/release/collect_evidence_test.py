@@ -5,11 +5,13 @@ import subprocess
 import tempfile
 import unittest
 from pathlib import Path
+from types import SimpleNamespace
 from unittest.mock import patch
 
 import effort_evidence
 
 from collect_evidence import collect_release_evidence, rank_efforts
+from evidence import PullRequestRecord
 from release_types import EffortEvidence
 
 
@@ -96,6 +98,27 @@ class CollectReleaseEvidenceTest(unittest.TestCase):
         self.assertEqual(unit.efforts[0].effort_id, "EFF-0001")
         self.assertEqual(unit.efforts[0].actual_delivered, "Delivered the feature.")
         self.assertIn("src/feature.txt", unit.changed_paths)
+
+    def test_unmatched_and_ambiguous_commits_remain_direct(self):
+        def commit(subject):
+            git(self.repo, "commit", "--allow-empty", "-m", subject)
+            return git(self.repo, "rev-parse", "HEAD")
+
+        def pr(number, sha):
+            return PullRequestRecord(number=number, base_ref="main", merge_sha=sha, merged_at="2026-07-17T00:00:00Z")
+
+        first, second, third = commit("feature"), commit("direct"), commit("ambiguous")
+        matches = {first: (pr(10, first),), third: (pr(11, third), pr(12, third))}
+        client = SimpleNamespace(
+            associated_prs=lambda shas: {sha: matches.get(sha, ()) for sha in shas},
+            pr_commits=lambda number: (),
+        )
+        primary, direct, ambiguous = collect_release_evidence(self.repo, self.base, github_client=client).delivery_units
+        self.assertEqual(primary.pull_request.commit_shas, (first,))
+        self.assertEqual(direct.mainline_commit.sha, second)
+        self.assertEqual(ambiguous.mainline_commit.sha, third)
+        self.assertIsNone(ambiguous.pull_request)
+        self.assertIsNone(direct.pull_request)
 
     def test_active_effort_is_excluded_with_an_inspectable_reason(self):
         write(self.repo, "src/feature.txt", "partial\n")
@@ -404,7 +427,6 @@ class CollectReleaseEvidenceTest(unittest.TestCase):
 
     def test_governing_spec_uses_discovery_policy_from_each_snapshot(self):
         folder = "docs/efforts/workspace"
-        entry = f"{folder}/2026-effort.html"
         target = "docs/specs/Feature.MD"
         config = ".rhizome/config.yml"
         policies = (
@@ -418,107 +440,82 @@ class CollectReleaseEvidenceTest(unittest.TestCase):
             ({".obsidianignore": "docs/specs/\n"}, False),
         )
         for policy, accepted in policies:
-            for excluded_parent in (False, True):
-                with self.subTest(policy=policy, excluded_parent=excluded_parent):
-                    self.setUp()
-                    # Include empty policy files to exercise default/fallback semantics.
-                    for name in (config, ".rhizome/ignore", ".obsidianignore", ".gitignore", "docs/.gitignore"):
-                        write(self.repo, name, policy.get(name, 'notes:\n  includes: ["**/*.md", "**/*.html"]\n' if name == config else ""))
-                    metadata = {
-                        "type": "EffortWorkspace", "id": "EFF-2026-09-13-10-00",
-                        "status": "active" if excluded_parent else "complete", "name": "Workspace",
-                        "summary": "Deliver feature", "created-at": "2026-09-13T10:00:00Z",
-                        "governing-specs": [target], "implementation-plan": f"{folder}/plan.html",
-                        "work-log": f"{folder}/work-log.md",
-                    }
-                    def write_entry():
-                        write(self.repo, entry, '<head><script id="rhizome-metadata" type="application/json">'
-                              + json.dumps(metadata) + '</script></head>')
-                    write_entry()
-                    write(self.repo, target, "---\ntype: TechnicalSpec\n---\n")
-                    write(self.repo, f"{folder}/plan.html", "Plan")
-                    write(self.repo, f"{folder}/work-log.md", "## Actual Delivered\n\nNone yet.\n" if excluded_parent
-                          else "## Actual Delivered\n\nDelivered feature.\n")
-                    write(self.repo, "src/feature.txt", json.dumps(policy) + str(excluded_parent))
-                    git(self.repo, "add", "--force", ".")
-                    git(self.repo, "commit", "--allow-empty", "-m", "snapshot policy")
-                    before = self.base
-                    if excluded_parent:
-                        before = git(self.repo, "rev-parse", "HEAD")
-                        for name in (config, ".rhizome/ignore", ".obsidianignore", ".gitignore", "docs/.gitignore"):
-                            write(self.repo, name, 'notes:\n  includes: ["**/*.md", "**/*.html"]\n' if name == config else "")
-                        metadata["status"] = "complete"
-                        write_entry()
-                        write(self.repo, f"{folder}/work-log.md", "## Actual Delivered\n\nDelivered feature.\n")
-                        write(self.repo, "src/feature.txt", "closed")
-                        git(self.repo, "add", "--force", ".")
-                        git(self.repo, "commit", "-m", "close with visible spec")
-                    # Live config intentionally contradicts the committed policy.
-                    write(self.repo, config, 'notes:\n  includes: ["other/**/*.md"]\n' if accepted else "")
-                    result = collect_release_evidence(self.repo, before)
-                    unit = result.delivery_units[-1]
-                    self.assertEqual(bool(unit.efforts), accepted)
-                    if not accepted:
-                        self.assertTrue(any(item.code == "invalid_effort" and "not a discovered note" in item.message
-                                            for item in result.diagnostics))
+            self._check_discovery_policy(
+                folder, policy, accepted=accepted,
+                links={"governing-specs": [target]}, extra_file=(target, "---\ntype: TechnicalSpec\n---\n"),
+            )
 
     def test_components_use_discovery_policy_from_each_snapshot(self):
         folder = "docs/efforts/workspace"
         entry = f"{folder}/2026-effort.html"
         config = ".rhizome/config.yml"
+        material = f"{folder}/materials/detail.md"
         policies = []
-        for target in (f"{folder}/plan.html", f"{folder}/work-log.md", f"{folder}/materials/detail.md"):
+        for target in (f"{folder}/plan.html", f"{folder}/work-log.md", material):
             for policy in (
-                {config: "notes:\n  includes: " + json.dumps([path for path in (entry, f"{folder}/plan.html", f"{folder}/work-log.md", f"{folder}/materials/detail.md") if path != target]) + "\n"},
+                {config: "notes:\n  includes: " + json.dumps([path for path in (entry, f"{folder}/plan.html", f"{folder}/work-log.md", material) if path != target]) + "\n"},
                 {config: f'notes:\n  includes: ["**/*.md", "**/*.html"]\n  excludes: ["{target}"]\n'},
                 {".rhizome/ignore": target + "\n"},
             ):
-                policies.append((target, policy))
-        for target, policy in policies:
-            accepted = False
-            for excluded_parent in (False, True):
-                with self.subTest(policy=policy, excluded_parent=excluded_parent):
-                    self.setUp()
-                    # Include empty policy files to exercise default/fallback semantics.
-                    for name in (config, ".rhizome/ignore", ".obsidianignore", ".gitignore", "docs/.gitignore"):
-                        write(self.repo, name, policy.get(name, 'notes:\n  includes: ["**/*.md", "**/*.html"]\n' if name == config else ""))
-                    metadata = {
-                        "type": "EffortWorkspace", "id": "EFF-2026-09-13-10-00",
-                        "status": "active" if excluded_parent else "complete", "name": "Workspace",
-                        "summary": "Deliver feature", "created-at": "2026-09-13T10:00:00Z",
-                        "governing-specs": [], "materials": [f"{folder}/materials/detail.md"], "implementation-plan": f"{folder}/plan.html",
-                        "work-log": f"{folder}/work-log.md",
-                    }
-                    def write_entry():
-                        write(self.repo, entry, '<head><script id="rhizome-metadata" type="application/json">'
-                              + json.dumps(metadata) + '</script></head>')
+                policies.append(policy)
+        for policy in policies:
+            self._check_discovery_policy(
+                folder, policy, accepted=False,
+                links={"governing-specs": [], "materials": [material]}, extra_file=(material, "Material"),
+            )
+
+    def _check_discovery_policy(self, folder, policy, *, accepted, links, extra_file):
+        entry = f"{folder}/2026-effort.html"
+        config = ".rhizome/config.yml"
+        defaults = {
+            config: 'notes:\n  includes: ["**/*.md", "**/*.html"]\n',
+            ".rhizome/ignore": "", ".obsidianignore": "", ".gitignore": "", "docs/.gitignore": "",
+        }
+        for excluded_parent in (False, True):
+            with self.subTest(policy=policy, excluded_parent=excluded_parent):
+                self.setUp()
+                # Include empty policy files to exercise default/fallback semantics.
+                for name, default in defaults.items():
+                    write(self.repo, name, policy.get(name, default))
+                metadata = {
+                    "type": "EffortWorkspace", "id": "EFF-2026-09-13-10-00",
+                    "status": "active" if excluded_parent else "complete", "name": "Workspace",
+                    "summary": "Deliver feature", "created-at": "2026-09-13T10:00:00Z",
+                    **links, "implementation-plan": f"{folder}/plan.html",
+                    "work-log": f"{folder}/work-log.md",
+                }
+
+                def write_entry():
+                    write(self.repo, entry, '<head><script id="rhizome-metadata" type="application/json">'
+                          + json.dumps(metadata) + '</script></head>')
+
+                write_entry()
+                write(self.repo, *extra_file)
+                write(self.repo, f"{folder}/plan.html", "Plan")
+                write(self.repo, f"{folder}/work-log.md", "## Actual Delivered\n\nNone yet.\n" if excluded_parent
+                      else "## Actual Delivered\n\nDelivered feature.\n")
+                write(self.repo, "src/feature.txt", json.dumps(policy) + str(excluded_parent))
+                git(self.repo, "add", "--force", ".")
+                git(self.repo, "commit", "--allow-empty", "-m", "snapshot policy")
+                before = self.base
+                if excluded_parent:
+                    before = git(self.repo, "rev-parse", "HEAD")
+                    for name, default in defaults.items():
+                        write(self.repo, name, default)
+                    metadata["status"] = "complete"
                     write_entry()
-                    write(self.repo, f"{folder}/materials/detail.md", "Material")
-                    write(self.repo, f"{folder}/plan.html", "Plan")
-                    write(self.repo, f"{folder}/work-log.md", "## Actual Delivered\n\nNone yet.\n" if excluded_parent
-                          else "## Actual Delivered\n\nDelivered feature.\n")
-                    write(self.repo, "src/feature.txt", json.dumps(policy) + str(excluded_parent))
+                    write(self.repo, f"{folder}/work-log.md", "## Actual Delivered\n\nDelivered feature.\n")
+                    write(self.repo, "src/feature.txt", "closed")
                     git(self.repo, "add", "--force", ".")
-                    git(self.repo, "commit", "--allow-empty", "-m", "snapshot policy")
-                    before = self.base
-                    if excluded_parent:
-                        before = git(self.repo, "rev-parse", "HEAD")
-                        for name in (config, ".rhizome/ignore", ".obsidianignore", ".gitignore", "docs/.gitignore"):
-                            write(self.repo, name, 'notes:\n  includes: ["**/*.md", "**/*.html"]\n' if name == config else "")
-                        metadata["status"] = "complete"
-                        write_entry()
-                        write(self.repo, f"{folder}/work-log.md", "## Actual Delivered\n\nDelivered feature.\n")
-                        write(self.repo, "src/feature.txt", "closed")
-                        git(self.repo, "add", "--force", ".")
-                        git(self.repo, "commit", "-m", "close with visible spec")
-                    # Live config intentionally contradicts the committed policy.
-                    write(self.repo, config, 'notes:\n  includes: ["other/**/*.md"]\n' if accepted else "")
-                    result = collect_release_evidence(self.repo, before)
-                    unit = result.delivery_units[-1]
-                    self.assertEqual(bool(unit.efforts), accepted)
-                    if not accepted:
-                        self.assertTrue(any(item.code == "invalid_effort" and "not a discovered note" in item.message
-                                            for item in result.diagnostics))
+                    git(self.repo, "commit", "-m", "close with visible spec")
+                # Live config intentionally contradicts the committed policy.
+                write(self.repo, config, 'notes:\n  includes: ["other/**/*.md"]\n' if accepted else "")
+                result = collect_release_evidence(self.repo, before)
+                unit = result.delivery_units[-1]
+                self.assertEqual(bool(unit.efforts), accepted)
+                if not accepted:
+                    self.assertTrue(any(item.code == "invalid_effort" and "not a discovered note" in item.message
+                                        for item in result.diagnostics))
 
     def test_uncommitted_plan_cannot_rescue_missing_snapshot_target(self):
         folder = "docs/efforts/workspace"
@@ -567,12 +564,7 @@ class CollectReleaseEvidenceTest(unittest.TestCase):
         folder = "docs/efforts/workspace"
         entry = f"{folder}/2026-effort.html"
         log = f"{folder}/work-log.md"
-        for materials, diagnostic in (
-            (42, "invalid_effort"),
-            (["src/feature.txt"], "invalid_effort"),
-            ([None], "invalid_effort"),
-            ([f"{folder}/materials/missing.md"], "invalid_effort"),
-        ):
+        for materials in (42, ["src/feature.txt"], [None], [f"{folder}/materials/missing.md"]):
             with self.subTest(materials=materials):
                 write(self.repo, entry, '<html><head><script id="rhizome-metadata" type="application/json">' + json.dumps({
                     "type": "EffortWorkspace", "id": "EFF-2026-09-13-10-00", "aliases": ["EFF-2026-09-13-10-00"], "status": "complete",
@@ -593,9 +585,8 @@ class CollectReleaseEvidenceTest(unittest.TestCase):
 
                 self.assertEqual(result.delivery_units[0].efforts, ())
                 diagnostics = [item for item in result.diagnostics if item.source == entry]
-                self.assertEqual([item.code for item in diagnostics], [diagnostic])
-                if diagnostic == "invalid_effort":
-                    self.assertIn("materials", diagnostics[0].message)
+                self.assertEqual([item.code for item in diagnostics], ["invalid_effort"])
+                self.assertIn("materials", diagnostics[0].message)
                 self.assertFalse(any(item.source == log for item in result.diagnostics))
 
     def test_invalid_metadata_retains_owner_when_only_work_log_changes(self):

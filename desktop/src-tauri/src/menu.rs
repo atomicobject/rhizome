@@ -35,95 +35,74 @@ enum TabTarget {
 }
 
 #[cfg(target_os = "macos")]
-const SECTION_SHORTCUTS: [(&str, &str, &str, page::Section); 6] = [
-    ("section-notes", "Notes", "Alt+Cmd+1", page::Section::Notes),
-    (
-        "section-ontology",
-        "Ontology",
-        "Alt+Cmd+2",
-        page::Section::Ontology,
-    ),
-    (
-        "section-explorer",
-        "Explorer",
-        "Alt+Cmd+3",
-        page::Section::Explorer,
-    ),
-    ("section-agent", "Agent", "Alt+Cmd+4", page::Section::Agent),
-    ("section-tasks", "Tasks", "Alt+Cmd+5", page::Section::Tasks),
-    (
-        "section-graphql",
-        "GraphQL",
-        "Alt+Cmd+6",
-        page::Section::Graphql,
-    ),
+const SECTION_KEYS: [&str; 6] = [
+    "Alt+Cmd+1",
+    "Alt+Cmd+2",
+    "Alt+Cmd+3",
+    "Alt+Cmd+4",
+    "Alt+Cmd+5",
+    "Alt+Cmd+6",
 ];
 
 // Ctrl+Alt is AltGr on many Windows layouts, so Windows uses Ctrl+Shift;
 // its WebView2 key handling matches the digit key, not the shifted symbol.
 #[cfg(not(any(target_os = "macos", target_os = "linux")))]
-const SECTION_SHORTCUTS: [(&str, &str, &str, page::Section); 6] = [
-    (
-        "section-notes",
-        "Notes",
-        "Ctrl+Shift+1",
-        page::Section::Notes,
-    ),
-    (
-        "section-ontology",
-        "Ontology",
-        "Ctrl+Shift+2",
-        page::Section::Ontology,
-    ),
-    (
-        "section-explorer",
-        "Explorer",
-        "Ctrl+Shift+3",
-        page::Section::Explorer,
-    ),
-    (
-        "section-agent",
-        "Agent",
-        "Ctrl+Shift+4",
-        page::Section::Agent,
-    ),
-    (
-        "section-tasks",
-        "Tasks",
-        "Ctrl+Shift+5",
-        page::Section::Tasks,
-    ),
-    (
-        "section-graphql",
-        "GraphQL",
-        "Ctrl+Shift+6",
-        page::Section::Graphql,
-    ),
+const SECTION_KEYS: [&str; 6] = [
+    "Ctrl+Shift+1",
+    "Ctrl+Shift+2",
+    "Ctrl+Shift+3",
+    "Ctrl+Shift+4",
+    "Ctrl+Shift+5",
+    "Ctrl+Shift+6",
 ];
 
 // GTK matches the shifted keyval (`!`), so Ctrl+Shift+1 never reaches a
 // `1` accelerator; Linux uses Ctrl+Alt.
 #[cfg(target_os = "linux")]
+const SECTION_KEYS: [&str; 6] = [
+    "Ctrl+Alt+1",
+    "Ctrl+Alt+2",
+    "Ctrl+Alt+3",
+    "Ctrl+Alt+4",
+    "Ctrl+Alt+5",
+    "Ctrl+Alt+6",
+];
+
 const SECTION_SHORTCUTS: [(&str, &str, &str, page::Section); 6] = [
-    ("section-notes", "Notes", "Ctrl+Alt+1", page::Section::Notes),
+    (
+        "section-notes",
+        "Notes",
+        SECTION_KEYS[0],
+        page::Section::Notes,
+    ),
     (
         "section-ontology",
         "Ontology",
-        "Ctrl+Alt+2",
+        SECTION_KEYS[1],
         page::Section::Ontology,
     ),
     (
         "section-explorer",
         "Explorer",
-        "Ctrl+Alt+3",
+        SECTION_KEYS[2],
         page::Section::Explorer,
     ),
-    ("section-agent", "Agent", "Ctrl+Alt+4", page::Section::Agent),
-    ("section-tasks", "Tasks", "Ctrl+Alt+5", page::Section::Tasks),
+    (
+        "section-agent",
+        "Agent",
+        SECTION_KEYS[3],
+        page::Section::Agent,
+    ),
+    (
+        "section-tasks",
+        "Tasks",
+        SECTION_KEYS[4],
+        page::Section::Tasks,
+    ),
     (
         "section-graphql",
         "GraphQL",
-        "Ctrl+Alt+6",
+        SECTION_KEYS[5],
         page::Section::Graphql,
     ),
 ];

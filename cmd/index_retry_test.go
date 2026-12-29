@@ -17,10 +17,7 @@ func TestRunIndexWithRebuildGuidance_RequiresExplicitRebuildOnSQLiteFailure(t *t
 
 	err := runIndexWithRebuildGuidance(&out, false, func() error {
 		runs++
-		if runs == 1 {
-			return errors.New("SQL logic error: no such column: foo")
-		}
-		return nil
+		return errors.New("SQL logic error: no such column: foo")
 	})
 
 	require.ErrorContains(t, err, "rerun with --rebuild")
@@ -37,10 +34,7 @@ func TestRunIndexWithRebuildGuidance_RequiresExplicitRebuildOnRebuildableUniqueC
 
 	err := runIndexWithRebuildGuidance(&out, false, func() error {
 		runs++
-		if runs == 1 {
-			return errors.New("semantic index: persist ontology node embeddings: UNIQUE constraint failed: intel_chunks.owner_type, intel_chunks.owner_id, intel_chunks.ord, intel_chunks.granularity")
-		}
-		return nil
+		return errors.New("semantic index: persist ontology node embeddings: UNIQUE constraint failed: intel_chunks.owner_type, intel_chunks.owner_id, intel_chunks.ord, intel_chunks.granularity")
 	})
 
 	require.ErrorContains(t, err, "rerun with --rebuild")

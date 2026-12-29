@@ -185,7 +185,7 @@ new
 	require.True(t, terminal.OK)
 	require.NoError(t, indexLane.Status().LastError)
 
-	var changedPaths []any
+	var changedPaths []string
 	require.Eventually(t, func() bool {
 		for {
 			select {
@@ -193,13 +193,7 @@ new
 				require.NotEqual(t, appruntime.GlobalEventIndexInvalidated, event.Kind, "node embedding failure must not invalidate the index")
 				if event.Kind == "node.changed" {
 					data, _ := event.Data.(map[string]any)
-					changedPaths, _ = data["paths"].([]any)
-					if paths, ok := data["paths"].([]string); ok {
-						changedPaths = make([]any, 0, len(paths))
-						for _, path := range paths {
-							changedPaths = append(changedPaths, path)
-						}
-					}
+					changedPaths, _ = data["paths"].([]string)
 					return true
 				}
 			default:
@@ -207,7 +201,7 @@ new
 			}
 		}
 	}, 5*time.Second, 10*time.Millisecond)
-	require.Equal(t, []any{"notes/project.md"}, changedPaths)
+	require.Equal(t, []string{"notes/project.md"}, changedPaths)
 	_, last := w.health.snapshot()
 	require.NotNil(t, last)
 	require.Equal(t, "completed", last.Status)

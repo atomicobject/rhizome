@@ -375,7 +375,7 @@ func writeAgentSSE(w http.ResponseWriter, event agentchat.Event) {
 // Only the scope and IDs come from the client. Rebuild the evidence from
 // the same vault's private run history or shared definition.
 func (s *Server) hydrateTaskRef(ctx context.Context, sessionID string, request agentchat.TaskRunRef) (*agentchat.TaskRunRef, int, error) {
-	if !tasks.ValidID(request.TaskID) || (request.Scope == "run" && !taskRunIDPattern.MatchString(request.RunID)) {
+	if !tasks.ValidID(request.TaskID) || (request.Scope == "run" && !tasks.ValidRunID(request.RunID)) {
 		return nil, http.StatusBadRequest, errors.New("invalid task or run id")
 	}
 	session, err := s.agentService.GetSession(ctx, sessionID)

@@ -62,9 +62,6 @@ func (p *Pool) settleClaimCostLocked(c *Claim, now time.Time) {
 	memPerSlot := float64(p.cfg.GuestSpec.MemMiB + p.cfg.GuestSpec.OverheadMiB)
 	vcpusPerSlot := float64(p.cfg.GuestSpec.VCPUs)
 	team := c.team
-	if team == "" {
-		team = p.teamForVault(c.vault)
-	}
 	rec := p.teamCosts[team]
 	rec.MemMiBSeconds += memPerSlot * elapsed
 	rec.VCPUSeconds += vcpusPerSlot * elapsed
@@ -97,9 +94,6 @@ func (p *Pool) CostReport(now time.Time) CostReport {
 			elapsed = 0
 		}
 		team := c.team
-		if team == "" {
-			team = p.teamForVault(c.vault)
-		}
 		rec := byTeam[team]
 		rec.MemMiBSeconds += memPerSlot * elapsed
 		rec.VCPUSeconds += vcpusPerSlot * elapsed

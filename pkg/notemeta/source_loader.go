@@ -49,7 +49,7 @@ func (i Indexer) loadAuthoredSourceIdentities(ctx context.Context, vaultDef obsi
 	if noteMgr == nil {
 		return nil, fmt.Errorf("note reader is required")
 	}
-	formats, err := i.runtime()
+	formats, err := i.FormatRuntime()
 	if err != nil {
 		return nil, err
 	}
@@ -193,17 +193,13 @@ func resolveSourceProvider(formats noteformat.Runtime, rawPath string) (paths.No
 // authoredSource canonicalizes the path, selects the claiming provider, and
 // snapshots bytes plus filesystem facts. It never projects.
 func (i Indexer) authoredSource(path, content string, mtime int64) (noteformat.AuthoredSource, error) {
-	formats, err := i.runtime()
+	formats, err := i.FormatRuntime()
 	if err != nil {
 		return noteformat.AuthoredSource{}, err
 	}
-	notePath, err := paths.CleanNotePath(path)
+	notePath, provider, err := resolveSourceProvider(formats, path)
 	if err != nil {
-		return noteformat.AuthoredSource{}, fmt.Errorf("canonical note path %q: %w", path, err)
-	}
-	provider, ok := formats.ProviderForPath(paths.RelPath(notePath))
-	if !ok {
-		return noteformat.AuthoredSource{}, fmt.Errorf("no note format provider claims %q", notePath)
+		return noteformat.AuthoredSource{}, err
 	}
 	source, err := noteformat.NewAuthoredSource(notePath, provider.Descriptor(), []byte(content), mtime)
 	if err != nil {
@@ -225,7 +221,6 @@ func identityPaths(identities []authoredSourceIdentity) []string {
 			out = append(out, path)
 		}
 	}
-	sort.Strings(out)
 	return dedupeStrings(out)
 }
 
@@ -261,9 +256,6 @@ func loadBoundedWithState[T any, S any](ctx context.Context, count int, newState
 		return nil, nil
 	}
 	workerCount := runtime.GOMAXPROCS(0)
-	if workerCount < 1 {
-		workerCount = 1
-	}
 	if workerCount > count {
 		workerCount = count
 	}

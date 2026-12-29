@@ -5,7 +5,6 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"github.com/atomicobject/rhizome/internal/testkit"
 	"io"
 	"net"
 	"os"
@@ -263,9 +262,6 @@ func TestStartCommandOpenFlagCanBeDisabled(t *testing.T) {
 }
 
 func (commandOptions *vaultCommandOptions) testServeLikeCommand(t *testing.T, commandName string, expectOpen bool, extraArgs ...string) {
-	env := testkit.Env(t)
-	env.LookupEnv = os.LookupEnv
-
 	t.Helper()
 
 	vault := setupAgentTestVault(t, map[string]string{
@@ -273,7 +269,7 @@ func (commandOptions *vaultCommandOptions) testServeLikeCommand(t *testing.T, co
 	})
 
 	home := t.TempDir()
-	env = vault.env
+	env := vault.env
 	env.HomeDir = home
 
 	ctx, cancel := context.WithCancel(vaultconfig.WithEnv(context.Background(), env))

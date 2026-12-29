@@ -480,19 +480,17 @@ func TestStartItemsStayDueWhenTheStateLockIsBusy(t *testing.T) {
 	root := repo(t)
 	starts := helperHandler("start", "items:g")
 	starts.Events = []string{SubagentStart}
-	payload := func(point string) string {
-		return fmt.Sprintf(`{"session_id":"s1","agent_id":"sub-1","cwd":%q,"tool_name":"Read","tool_input":{"file_path":"pkg/a.go"}}`, root)
-	}
-	_, out := dispatchOnce(t, root, HarnessCodex, SubagentStart, payload(SubagentStart), starts)
+	payload := fmt.Sprintf(`{"session_id":"s1","agent_id":"sub-1","cwd":%q,"tool_name":"Read","tool_input":{"file_path":"pkg/a.go"}}`, root)
+	_, out := dispatchOnce(t, root, HarnessCodex, SubagentStart, payload, starts)
 	require.NotEmpty(t, out)
 	release := lockState(context.Background(), sessionStatePath(root, Identity{Worktree: root, Harness: HarnessCodex, Session: "s1"}))
 	require.NotNil(t, release)
-	_, out = dispatchOnce(t, root, HarnessCodex, PostCompact, payload(PostCompact), starts)
+	_, out = dispatchOnce(t, root, HarnessCodex, PostCompact, payload, starts)
 	require.Empty(t, out)
 	require.NoError(t, release())
-	res, _ := dispatchOnce(t, root, HarnessCodex, PostToolUse, payload(PostToolUse), starts)
+	res, _ := dispatchOnce(t, root, HarnessCodex, PostToolUse, payload, starts)
 	require.Equal(t, "text g", res.HookSpecificOutput.AdditionalContext)
-	_, out = dispatchOnce(t, root, HarnessCodex, PostToolUse, payload(PostToolUse), starts)
+	_, out = dispatchOnce(t, root, HarnessCodex, PostToolUse, payload, starts)
 	require.Empty(t, out)
 }
 

@@ -214,11 +214,7 @@ func (s *Store) replaceIntelCodeFileTx(ctx context.Context, tx *sql.Tx, stmts *i
 			return err
 		}
 		for batch := range slices.Chunk(removedRowIDs, 400) {
-			holders := strings.TrimRight(strings.Repeat("?,", len(batch)), ",")
-			args := make([]any, len(batch))
-			for i, id := range batch {
-				args[i] = id
-			}
+			holders, args := placeholders(batch)
 			if _, err := tx.ExecContext(ctx, fmt.Sprintf(`DELETE FROM intel_code_anchors WHERE id IN (%s)`, holders), args...); err != nil {
 				return err
 			}
@@ -294,7 +290,7 @@ func (s *Store) replaceIntelCodeFileTx(ctx context.Context, tx *sql.Tx, stmts *i
 				fileAnchorRowIDs = append(fileAnchorRowIDs, rowID)
 			}
 		}
-		if err := s.deleteIntelOutgoingEdgesByRowIDsTx(ctx, tx, "anchor", fileAnchorRowIDs); err != nil {
+		if err := deleteIntelEdgesByEndpointTx(ctx, tx, "src", "anchor", fileAnchorRowIDs); err != nil {
 			return err
 		}
 	}
@@ -387,7 +383,7 @@ func (s *Store) replaceIntelDocSectionsTx(ctx context.Context, tx *sql.Tx, stmts
 	if path == "" {
 		return nil
 	}
-	if err := s.deleteIntelDocSectionsByPathTx(ctx, tx, path); err != nil {
+	if err := s.deleteIntelDocSectionsByPathsTx(ctx, tx, []string{path}); err != nil {
 		return err
 	}
 	sectionIDs := make([]string, 0, len(r.Sections))

@@ -9,6 +9,15 @@ type execer interface {
 	ExecContext(context.Context, string, ...any) (sql.Result, error)
 }
 
+func execStatements(ctx context.Context, db execer, stmts []string) error {
+	for _, stmt := range stmts {
+		if _, err := db.ExecContext(ctx, stmt); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
 var schemaMigrations = []func(context.Context, execer) error{
 	intelBaselineStep00,
 	intelBaselineStep01,

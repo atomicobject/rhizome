@@ -273,7 +273,7 @@ func (s *Store) GetValidationStateSnapshot(ctx context.Context) (ValidationState
 	return ValidationStateSnapshot{State: state, Snapshot: snapshot, HasSnapshot: ok}, nil
 }
 
-func validationStateFromQuery(ctx context.Context, query validationReadQuerier) (ValidationState, error) {
+func validationStateFromQuery(ctx context.Context, query sqlQueryer) (ValidationState, error) {
 	row := query.QueryRowContext(ctx, `
 		SELECT status, result_json, error, generation, published_generation,
 			COALESCE(started_at, 0), COALESCE(finished_at, 0), duration_ms
@@ -293,7 +293,7 @@ func validationStateFromQuery(ctx context.Context, query validationReadQuerier) 
 	return state, nil
 }
 
-func getPublishedValidationSnapshot(ctx context.Context, query validationReadQuerier) (ValidationSnapshot, bool, error) {
+func getPublishedValidationSnapshot(ctx context.Context, query sqlQueryer) (ValidationSnapshot, bool, error) {
 	var snapshot ValidationSnapshot
 	var selectedChecksJSON string
 	err := query.QueryRowContext(ctx, `

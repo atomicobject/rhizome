@@ -37,7 +37,6 @@ type brokenLinkMatcherIndex struct {
 
 type brokenLinkNoteFeatures struct {
 	path             string
-	title            string
 	normalized       string
 	alpha            string
 	tokens           []string
@@ -94,7 +93,6 @@ func newBrokenLinkMatcherIndex(allNotes []string) brokenLinkMatcherIndex {
 		tokens := normalizedTokens(title)
 		notes = append(notes, brokenLinkNoteFeatures{
 			path:             notePath,
-			title:            title,
 			normalized:       vaulthealth.NormalizeName(title),
 			alpha:            alphanumOnly(vaulthealth.NormalizeName(title)),
 			tokens:           tokens,

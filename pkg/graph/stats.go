@@ -3,6 +3,7 @@ package graph
 import (
 	"sort"
 
+	"github.com/atomicobject/rhizome/pkg/graph/algorithms"
 	"github.com/atomicobject/rhizome/pkg/markdownsyntax"
 
 	"github.com/atomicobject/rhizome/pkg/vault/obsidian"
@@ -26,22 +27,7 @@ func ComputeGraphStatsFromSnapshot(snapshot *GraphSnapshot, linkOptions ...markd
 	}
 	adjacency, _, _ := graphSnapshotAdjacency(snapshot, options, false)
 
-	nodes := make(map[string]NodeStats, len(adjacency))
-	for node := range adjacency {
-		nodes[node] = NodeStats{}
-	}
-
-	for src, targets := range adjacency {
-		stats := nodes[src]
-		stats.Outbound = len(targets)
-		nodes[src] = stats
-
-		for dst := range targets {
-			stats := nodes[dst]
-			stats.Inbound++
-			nodes[dst] = stats
-		}
-	}
+	nodes, _ := countDegrees(adjacency)
 
 	components := stronglyConnectedComponents(adjacency)
 
@@ -52,13 +38,31 @@ func ComputeGraphStatsFromSnapshot(snapshot *GraphSnapshot, linkOptions ...markd
 	}
 }
 
+func countDegrees(adjacency map[string]map[string]struct{}) (map[string]NodeStats, int) {
+	nodes := make(map[string]NodeStats, len(adjacency))
+	edgeCount := 0
+	for src, targets := range adjacency {
+		stats := nodes[src]
+		stats.Outbound = len(targets)
+		nodes[src] = stats
+		edgeCount += len(targets)
+
+		for dst := range targets {
+			stats := nodes[dst]
+			stats.Inbound++
+			nodes[dst] = stats
+		}
+	}
+	return nodes, edgeCount
+}
+
 // Communities returns communities using label propagation over the adjacency map.
 func (g *GraphStats) Communities() []Community {
 	if g == nil {
 		return nil
 	}
 
-	labels := labelPropagation(g.Adjacency)
+	labels := algorithms.LabelPropagation(g.Adjacency)
 
 	grouped := make(map[string][]string)
 	for node, label := range labels {

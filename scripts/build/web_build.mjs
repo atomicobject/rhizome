@@ -52,9 +52,7 @@ function walkFiles(root, targetPath, filter, out) {
     const rel = toPosix(relative(root, full));
     const isDir = entry.isDirectory();
     if (filter && !filter(rel, isDir)) continue;
-    if (isDir) {
-      walkFiles(root, full, filter, out);
-    } else if (entry.isFile() || entry.isSymbolicLink()) {
+    if (isDir || entry.isFile() || entry.isSymbolicLink()) {
       walkFiles(root, full, filter, out);
     }
   }
@@ -86,7 +84,7 @@ export function hashFile(filePath) {
   return createHash("sha256").update(readFileSync(filePath)).digest("hex");
 }
 
-function readCache(cacheFile) {
+export function readCache(cacheFile) {
   try {
     return JSON.parse(readFileSync(cacheFile, "utf8"));
   } catch {
@@ -99,7 +97,7 @@ function writeCache(cacheFile, data) {
   writeFileSync(cacheFile, `${JSON.stringify(data)}\n`);
 }
 
-function localBin(pkgDir, name) {
+export function localBin(pkgDir, name) {
   const ext = process.platform === "win32" ? ".cmd" : "";
   return join(pkgDir, "node_modules", ".bin", `${name}${ext}`);
 }
@@ -108,7 +106,7 @@ function npmCommand() {
   return process.platform === "win32" ? "npm.cmd" : "npm";
 }
 
-function runCommand(command, args, { cwd, env = process.env } = {}) {
+export function runCommand(command, args, { cwd, env = process.env } = {}) {
   return new Promise((resolvePromise, reject) => {
     const child = spawn(command, args, {
       cwd,

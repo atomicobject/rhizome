@@ -14,8 +14,8 @@ import (
 )
 
 func applyBlockFragmentRewrite(runCtx RunContext, sourceNote, content, oldTarget, newTarget string) (string, int, bool, error) {
-	oldPath, oldFragment := splitFragment(oldTarget)
-	newPath, newFragment := splitFragment(newTarget)
+	oldPath, oldFragment, _ := strings.Cut(oldTarget, "#")
+	newPath, newFragment, _ := strings.Cut(newTarget, "#")
 	if oldPath == "" || oldPath != newPath || !strings.HasPrefix(oldFragment, "^") || !strings.HasPrefix(newFragment, "^") {
 		return content, 0, false, nil
 	}

@@ -1225,9 +1225,7 @@ const kindsOf = (kinds) => {
   for (const k of kinds) n.set(k.toLowerCase(), (n.get(k.toLowerCase()) ?? 0) + 1);
   return [...n]
     .sort((a, b) => b[1] - a[1])
-    .map(([k, c]) =>
-      c > 1 ? `${c} ${k === "check" ? "unlabelled" : k}` : `1 ${k === "check" ? "unlabelled" : k}`,
-    )
+    .map(([k, c]) => `${c} ${k === "check" ? "unlabelled" : k}`)
     .join(", ");
 };
 

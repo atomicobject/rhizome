@@ -1,5 +1,5 @@
 // The declared data for one citable element, shared by native and hosted views.
-import { isJsonObject, isString } from "../../api/parse";
+import { isJsonObject, isPlainObject, isString } from "../../api/parse";
 import type { ElementInspection, NodeRef } from "../../api/types";
 import { isNotePath } from "../chat/citation";
 
@@ -44,12 +44,7 @@ export function hasControlCharacters(value: string, lines = false): boolean {
 
 // ---- the declared descriptor ---------------------------------------------
 
-/* oxlint-disable anti-slop/no-runtime-typeof, anti-slop/no-unsafe-dictionary-type, anti-slop/require-safety-comment-for-type-assertion, anti-slop/no-unknown-parameters -- The descriptor is page-authored JSON, parsed at this trust boundary. */
-type Json = Record<string, unknown>;
-
-const isObject = (value: unknown): value is Json =>
-  typeof value === "object" && value !== null && !Array.isArray(value);
-
+/* oxlint-disable anti-slop/no-runtime-typeof, anti-slop/require-safety-comment-for-type-assertion, anti-slop/no-unknown-parameters -- The descriptor is page-authored JSON, parsed at this trust boundary. */
 const safeString = (value: unknown, max: number): value is string =>
   isString(value) && value.length > 0 && value.length <= max && !hasControlCharacters(value);
 
@@ -57,7 +52,7 @@ const NODE_REF_STRINGS = ["fragment", "nodeId", "typeName", "parentId", "structu
 
 /** A canonical node reference, or null; unknown fields are dropped. */
 export function parseNodeRef(value: unknown): NodeRef | null {
-  if (!isObject(value) || !safeString(value.notePath, 1024) || !safeString(value.kind, 64))
+  if (!isPlainObject(value) || !safeString(value.notePath, 1024) || !safeString(value.kind, 64))
     return null;
 
   if (!isNotePath(value.notePath)) return null;
@@ -91,7 +86,7 @@ function parseInspection(value: unknown, provenance: string): ElementInspection 
   const inspection: ElementInspection = { provenance };
   const omitted = new Set<string>();
 
-  if (!isObject(value)) return inspection;
+  if (!isPlainObject(value)) return inspection;
 
   if (value.subject === "diagnostic" || value.subject === "field" || value.subject === "record")
     inspection.subject = value.subject;
@@ -105,9 +100,9 @@ function parseInspection(value: unknown, provenance: string): ElementInspection 
 
   if (Array.isArray(value.related)) {
     const related = value.related.slice(0, 50).flatMap((entry) => {
-      const ref = isObject(entry) ? parseNodeRef(entry.ref) : null;
+      const ref = isPlainObject(entry) ? parseNodeRef(entry.ref) : null;
 
-      return ref && isObject(entry) && safeString(entry.role, 64)
+      return ref && isPlainObject(entry) && safeString(entry.role, 64)
         ? [{ role: entry.role, ref }]
         : [];
     });
@@ -126,7 +121,7 @@ function parseInspection(value: unknown, provenance: string): ElementInspection 
     const lookups = value.lookups
       .slice(0, 10)
       .flatMap((entry) =>
-        isObject(entry) &&
+        isPlainObject(entry) &&
         entry.tool === "ontology_query" &&
         isJsonObject(entry.arguments) &&
         jsonSize(entry.arguments) <= 4096
@@ -172,10 +167,10 @@ export function parseCiteDescriptor(
     return null;
   }
 
-  if (!isObject(value) || value.v !== 1 || !safeString(value.label, 500)) return null;
+  if (!isPlainObject(value) || value.v !== 1 || !safeString(value.label, 500)) return null;
 
   return value.inspection === undefined
     ? { label: value.label }
     : { label: value.label, inspection: parseInspection(value.inspection, provenance) };
 }
-/* oxlint-enable anti-slop/no-runtime-typeof, anti-slop/no-unsafe-dictionary-type, anti-slop/require-safety-comment-for-type-assertion, anti-slop/no-unknown-parameters */
+/* oxlint-enable anti-slop/no-runtime-typeof, anti-slop/require-safety-comment-for-type-assertion, anti-slop/no-unknown-parameters */

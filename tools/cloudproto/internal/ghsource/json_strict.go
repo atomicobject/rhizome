@@ -89,23 +89,7 @@ func strictInt64(v any) (int64, bool) {
 	if !ok {
 		return 0, false
 	}
-	raw := num.String()
-	if raw == "" {
-		return 0, false
-	}
-	start := 0
-	if raw[0] == '-' {
-		if len(raw) == 1 {
-			return 0, false
-		}
-		start = 1
-	}
-	for i := start; i < len(raw); i++ {
-		if raw[i] < '0' || raw[i] > '9' {
-			return 0, false
-		}
-	}
-	parsed, err := strconv.ParseInt(raw, 10, 64)
+	parsed, err := strconv.ParseInt(num.String(), 10, 64)
 	if err != nil {
 		return 0, false
 	}

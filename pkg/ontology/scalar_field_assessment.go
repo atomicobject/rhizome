@@ -21,7 +21,6 @@ func AssessScalarFieldValues(notePath, typeName string, field *ontoschema.Field,
 				Message:   fmt.Sprintf("required field %s is missing", field.Name),
 			})
 			fieldAssessment.Issues = append(fieldAssessment.Issues, issue)
-			return fieldAssessment
 		}
 		return fieldAssessment
 	}

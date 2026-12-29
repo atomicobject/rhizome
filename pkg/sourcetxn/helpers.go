@@ -4,6 +4,7 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"github.com/atomicobject/rhizome/pkg/paths"
+	"github.com/atomicobject/rhizome/pkg/sourcetxn/admission"
 	"golang.org/x/text/cases"
 	"golang.org/x/text/unicode/norm"
 	"sort"
@@ -46,7 +47,7 @@ func Hash(content []byte) string {
 }
 
 func validNamespaceHash(hash string) bool {
-	return strings.HasPrefix(hash, "sha256:") && validRepairJournalDigest(strings.TrimPrefix(hash, "sha256:"))
+	return strings.HasPrefix(hash, "sha256:") && namespaceadmission.ValidDigest(strings.TrimPrefix(hash, "sha256:"))
 }
 
 func namespaceCaseCandidateKey(name string) string {

@@ -209,20 +209,6 @@ func BoundedLineCopy(dst io.Writer, src io.Reader, maxLineBytes int) error {
 	}
 }
 
-func writeAllBytes(w io.Writer, data []byte) error {
-	for len(data) > 0 {
-		n, err := w.Write(data)
-		if err != nil {
-			return err
-		}
-		if n <= 0 {
-			return io.ErrShortWrite
-		}
-		data = data[n:]
-	}
-	return nil
-}
-
 // BoundedFrameCopy streams u32 big-endian length-prefixed frames from src to dst
 // in O(64 KiB) memory, rejecting zero-length, oversized, or truncated frames.
 func BoundedFrameCopy(dst io.Writer, src io.Reader, maxFrameBytes int) error {
@@ -252,7 +238,7 @@ func BoundedFrameCopy(dst io.Writer, src io.Reader, maxFrameBytes int) error {
 		if uint64(length) > uint64(maxFrameBytes) {
 			return ErrFrameTooLong
 		}
-		if err := writeAllBytes(bw, hdr[:]); err != nil {
+		if _, err := bw.Write(hdr[:]); err != nil {
 			return err
 		}
 		remaining := uint64(length)
@@ -263,7 +249,7 @@ func BoundedFrameCopy(dst io.Writer, src io.Reader, maxFrameBytes int) error {
 			}
 			rn, rerr := br.Read(buf[:chunkLen])
 			if rn > 0 {
-				if werr := writeAllBytes(bw, buf[:rn]); werr != nil {
+				if _, werr := bw.Write(buf[:rn]); werr != nil {
 					return werr
 				}
 				remaining -= uint64(rn)
@@ -420,13 +406,6 @@ func (s *GuestSession) Claimed() bool {
 
 func (s *GuestSession) Done() <-chan struct{} {
 	return s.done
-}
-
-func (s *GuestSession) PID() int {
-	if s.cmd == nil || s.cmd.Process == nil {
-		return 0
-	}
-	return s.cmd.Process.Pid
 }
 
 func (s *GuestSession) Close() error {

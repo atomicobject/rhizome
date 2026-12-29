@@ -5,7 +5,6 @@ import (
 	"context"
 	"fmt"
 	"strings"
-	"sync"
 
 	"github.com/atomicobject/rhizome/pkg/app/agentchat"
 	"github.com/atomicobject/rhizome/pkg/harness"
@@ -52,7 +51,6 @@ func (a HarnessAgent) RunPrompt(ctx context.Context, req AgentRequest) (AgentRes
 		return AgentResult{}, err
 	}
 	var (
-		mu        sync.Mutex
 		segment   strings.Builder
 		final     string
 		usage     harness.TokenUsage
@@ -62,7 +60,6 @@ func (a HarnessAgent) RunPrompt(ctx context.Context, req AgentRequest) (AgentRes
 	go func() {
 		defer close(done)
 		for event := range session.Events() {
-			mu.Lock()
 			if transcript != nil {
 				transcript.Add(event)
 			}
@@ -70,12 +67,10 @@ func (a HarnessAgent) RunPrompt(ctx context.Context, req AgentRequest) (AgentRes
 				if event.Phase != harness.PhaseCancelled {
 					_ = session.Respond(event.RequestID, harness.DecisionDeny)
 				}
-				mu.Unlock()
 				continue
 			}
 			// A CLI subagent's activity is not the task's own reply.
 			if event.ParentItemID != "" {
-				mu.Unlock()
 				continue
 			}
 			switch event.Kind {
@@ -98,14 +93,11 @@ func (a HarnessAgent) RunPrompt(ctx context.Context, req AgentRequest) (AgentRes
 					turnError = cmp.Or(event.Reason, event.Text, "turn "+event.Phase)
 				}
 			}
-			mu.Unlock()
 		}
 	}()
 	turnErr := session.SendTurn(ctx, req.Prompt)
 	_ = session.Stop()
 	<-done
-	mu.Lock()
-	defer mu.Unlock()
 	if turnErr == nil && ctx.Err() != nil {
 		turnErr = ctx.Err()
 	}

@@ -24,14 +24,6 @@ def _tar_gz_bytes(files: dict[str, bytes]) -> bytes:
     return buffer.getvalue()
 
 
-class _FakeResponse(io.BytesIO):
-    def __enter__(self):
-        return self
-
-    def __exit__(self, *_args):
-        self.close()
-
-
 class InstallGitleaksTest(unittest.TestCase):
     def test_installs_verified_binary(self):
         payload = _tar_gz_bytes({"gitleaks": b"#!/bin/sh\necho ok\n"})
@@ -42,7 +34,7 @@ class InstallGitleaksTest(unittest.TestCase):
                 installed = install_gitleaks.install(
                     "linux-amd64",
                     output,
-                    opener=lambda _req, timeout=60: _FakeResponse(payload),
+                    opener=lambda _req, timeout=60: io.BytesIO(payload),
                     sleep=lambda _s: None,
                 )
             self.assertEqual(output.resolve(), installed)
@@ -57,7 +49,7 @@ class InstallGitleaksTest(unittest.TestCase):
                 install_gitleaks.install(
                     "linux-amd64",
                     output,
-                    opener=lambda _req, timeout=60: _FakeResponse(payload),
+                    opener=lambda _req, timeout=60: io.BytesIO(payload),
                     sleep=lambda _s: None,
                 )
             self.assertFalse(output.exists())
@@ -72,7 +64,7 @@ class InstallGitleaksTest(unittest.TestCase):
                     install_gitleaks.install(
                         "linux-arm64",
                         output,
-                        opener=lambda _req, timeout=60: _FakeResponse(payload),
+                        opener=lambda _req, timeout=60: io.BytesIO(payload),
                         sleep=lambda _s: None,
                     )
 

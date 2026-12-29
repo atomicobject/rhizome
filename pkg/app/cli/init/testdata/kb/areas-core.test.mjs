@@ -155,7 +155,6 @@ test('layout seeds are deterministic, honor top-level pins, and survive addition
   assert.deepEqual({ x: before.get('areas/area-people.md').x, y: before.get('areas/area-people.md').y }, { x: 0.1, y: 0.9 });
   const pinnedChild = core.layoutSeeds(core.buildTree([areas[0], area('areas/area-billing.md', { parent: { path: 'areas/area-system.md' }, pinX: 0, pinY: 0 })]));
   assert.notDeepEqual({ x: pinnedChild.get('areas/area-billing.md').x, y: pinnedChild.get('areas/area-billing.md').y }, { x: 0, y: 0 });
-  assert.equal(core.hash32('area-system'), core.hash32('area-system'));
 });
 
 test('a parent cycle stays finite and makes the areas top-level', () => {

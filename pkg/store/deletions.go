@@ -215,7 +215,7 @@ func (s *Store) NoteIDByPath(ctx context.Context, path string) (int64, bool) {
 	return id, true
 }
 
-func placeholders(in []string) (string, []any) {
+func placeholders[T any](in []T) (string, []any) {
 	args := make([]any, len(in))
 	for i, v := range in {
 		args[i] = v

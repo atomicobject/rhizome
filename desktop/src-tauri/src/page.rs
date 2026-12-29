@@ -450,17 +450,11 @@ pub fn send_setting<R: Runtime>(window: &Window<R>, command: &Command) {
 /// Saves the app-wide sidebar state and hands it to every window's page; the
 /// pages' reports then update each toolbar.
 pub fn set_sidebar(app: &AppHandle, collapsed: bool) -> Result<(), String> {
-    let desktop = app.state::<Desktop>();
     // As with the theme (appearance::update): the lock covers only the file,
     // each save queues its send on the main thread, which runs tasks in order,
     // and the send reads what is saved by then. When two windows toggle
     // together, every page ends with the last saved choice.
-    {
-        let _saving = desktop.preferences.lock().unwrap();
-        let mut saved = Preferences::load(&desktop.directory);
-        saved.sidebar_collapsed = collapsed;
-        saved.save(&desktop.directory)?;
-    }
+    crate::commands::change_preferences(app, |saved| saved.sidebar_collapsed = collapsed)?;
     let handle = app.clone();
     app.run_on_main_thread(move || {
         let desktop = handle.state::<Desktop>();

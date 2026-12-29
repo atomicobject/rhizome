@@ -84,14 +84,23 @@ type GitProvenanceResolver struct {
 // including schema-declared source aliases. A schema is required for embedded
 // claims because their field ownership is structural rather than file-global.
 func ResolveGitProvenanceWithSchema(ctx context.Context, vaultRoot string, schema *ontoschema.Schema, claims []Claim) (GitProvenanceResult, error) {
-	resolver := GitProvenanceResolver{
-		runner:            execGitCommandRunner{},
-		schema:            schema,
-		maxCommitsPerPath: defaultMaxHistoryCommits,
-		maxBlobBytes:      defaultMaxHistoryBlob,
-		maxBatchBytes:     defaultMaxHistoryBatch,
+	return (GitProvenanceResolver{schema: schema}).Resolve(ctx, vaultRoot, claims)
+}
+
+func (r GitProvenanceResolver) withDefaults() GitProvenanceResolver {
+	if r.runner == nil {
+		r.runner = execGitCommandRunner{}
 	}
-	return resolver.Resolve(ctx, vaultRoot, claims)
+	if r.maxCommitsPerPath <= 0 {
+		r.maxCommitsPerPath = defaultMaxHistoryCommits
+	}
+	if r.maxBlobBytes <= 0 {
+		r.maxBlobBytes = defaultMaxHistoryBlob
+	}
+	if r.maxBatchBytes <= 0 {
+		r.maxBatchBytes = defaultMaxHistoryBatch
+	}
+	return r
 }
 
 // Resolve returns local Git introduction evidence for every supplied claim.
@@ -109,18 +118,7 @@ func (r GitProvenanceResolver) Resolve(ctx context.Context, vaultRoot string, cl
 	if len(claims) == 0 {
 		return result, nil
 	}
-	if r.runner == nil {
-		r.runner = execGitCommandRunner{}
-	}
-	if r.maxCommitsPerPath <= 0 {
-		r.maxCommitsPerPath = defaultMaxHistoryCommits
-	}
-	if r.maxBlobBytes <= 0 {
-		r.maxBlobBytes = defaultMaxHistoryBlob
-	}
-	if r.maxBatchBytes <= 0 {
-		r.maxBatchBytes = defaultMaxHistoryBatch
-	}
+	r = r.withDefaults()
 	run := func(dir string, stdin []byte, args ...string) ([]byte, []byte, error) {
 		result.Stats.Commands++
 		return r.runner.Run(ctx, dir, stdin, []string{"GIT_NO_LAZY_FETCH=1", "LC_ALL=C"}, args...)
@@ -161,7 +159,7 @@ func (r GitProvenanceResolver) Resolve(ctx context.Context, vaultRoot string, cl
 			result.Evidence[claim.ID()] = ProvenanceEvidence{Reason: "identifier provenance supports historical Markdown claims only"}
 			continue
 		}
-		repoPath, pathErr := repositoryRelativePath(repoRoot, vaultRoot, claim.Node.NotePath)
+		repoPath, pathErr := pathRelativeToRoot(repoRoot, vaultRoot, claim.Node.NotePath)
 		if pathErr != nil || strings.ContainsAny(repoPath, "\r\n") {
 			result.Evidence[claim.ID()] = ProvenanceEvidence{Reason: "identifier path is outside repository or unsupported"}
 			continue
@@ -238,26 +236,17 @@ func (r GitProvenanceResolver) Resolve(ctx context.Context, vaultRoot string, cl
 		if !ok {
 			continue
 		}
-		requests := make([]gitBlobRequest, 0, len(events))
-		var stdin strings.Builder
-		for eventIndex, event := range events {
-			request := gitBlobRequest{repoPath: repoPath, eventIndex: eventIndex, spec: event.oid + ":" + event.path}
-			requests = append(requests, request)
-			stdin.WriteString(request.spec)
-			stdin.WriteByte('\n')
-		}
-		batchInput := []byte(stdin.String())
+		delete(histories, repoPath)
+		batchInput := gitBlobBatchInput(events)
 		checkOut, _, checkErr := run(repoRoot, batchInput, "cat-file", "--batch-check=%(objectname) %(objecttype) %(objectsize)")
 		if checkErr != nil {
 			if ctxErr := ctx.Err(); ctxErr != nil {
 				return result, ctxErr
 			}
 			markClaimsIncomplete(result.Evidence, claimsByRepoPath[repoPath], "git blob size inventory unavailable")
-			delete(histories, repoPath)
 			continue
-		} else if checkErr := validateGitBlobBatchSizes(checkOut, len(requests), r.maxBlobBytes, r.maxBatchBytes); checkErr != nil {
+		} else if checkErr := validateGitBlobBatchSizes(checkOut, len(events), r.maxBlobBytes, r.maxBatchBytes); checkErr != nil {
 			markClaimsIncomplete(result.Evidence, claimsByRepoPath[repoPath], checkErr.Error())
-			delete(histories, repoPath)
 			continue
 		}
 		blobOut, _, blobErr := run(repoRoot, batchInput, "cat-file", "--batch")
@@ -266,17 +255,15 @@ func (r GitProvenanceResolver) Resolve(ctx context.Context, vaultRoot string, cl
 				return result, ctxErr
 			}
 			markClaimsIncomplete(result.Evidence, claimsByRepoPath[repoPath], "git blob batch unavailable")
-			delete(histories, repoPath)
-		} else if blobs, parseErr := parseGitBlobBatch(blobOut, requests, r.maxBlobBytes); parseErr != nil {
+		} else if blobs, parseErr := parseGitBlobBatch(blobOut, len(events), r.maxBlobBytes); parseErr != nil {
 			markClaimsIncomplete(result.Evidence, claimsByRepoPath[repoPath], parseErr.Error())
-			delete(histories, repoPath)
 		} else {
-			for index, request := range requests {
-				events[request.eventIndex].blob = blobs[index]
+			for index := range events {
+				events[index].blob = blobs[index]
 			}
 			documents := make([]historicalDocument, len(events))
 			for index, event := range events {
-				historicalPath, pathErr := vaultRelativeRepoPath(repoRoot, vaultRoot, event.path)
+				historicalPath, pathErr := pathRelativeToRoot(vaultRoot, repoRoot, event.path)
 				if pathErr != nil {
 					documents[index] = historicalDocument{absent: true}
 					continue
@@ -287,7 +274,6 @@ func (r GitProvenanceResolver) Resolve(ctx context.Context, vaultRoot string, cl
 			for _, claim := range claimsByRepoPath[repoPath] {
 				result.Evidence[claim.ID()] = evidenceForClaim(claim, events, documents, r.schema)
 			}
-			delete(histories, repoPath)
 		}
 	}
 	return result, nil

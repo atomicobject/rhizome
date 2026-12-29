@@ -1,7 +1,6 @@
 package sourcetxn
 
 import (
-	"encoding/hex"
 	"encoding/json"
 	"fmt"
 	"os"
@@ -180,7 +179,7 @@ func discoverRepairJournals(runCtx writerContext) ([]journal, error) {
 				if digest != expectedDigest || (cleanupName.Decision != "" && (manifest.Namespace == nil || manifest.Namespace.SettledDecision != cleanupName.Decision)) || (cleanupName.Decision == "" && manifest.Namespace != nil) {
 					manifest = Manifest{}
 				} else {
-					manifest = canonicalRepairJournalReportingManifest(runCtx, manifest)
+					manifest = canonicalRepairJournalReportingManifest(manifest)
 				}
 			} else {
 				manifest = Manifest{}
@@ -219,14 +218,6 @@ func discoverRepairJournals(runCtx writerContext) ([]journal, error) {
 	}
 	sort.Slice(journals, func(i, j int) bool { return recoveryJournalSortKey(journals[i]) < recoveryJournalSortKey(journals[j]) })
 	return journals, nil
-}
-
-func validRepairJournalDigest(digest string) bool {
-	if len(digest) != 64 || digest != strings.ToLower(digest) {
-		return false
-	}
-	_, err := hex.DecodeString(digest)
-	return err == nil
 }
 
 func recoveryJournalSortKey(journal journal) string {

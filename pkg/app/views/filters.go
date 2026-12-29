@@ -185,7 +185,7 @@ func rowLinksToCanonical(row TableRow, field string, cap FieldCapability, want s
 }
 
 func filterValueEquals(actual any, want string, cap FieldCapability, linkLike bool) bool {
-	if fieldUsesBoolMatching(cap) {
+	if normalizedValueKind(cap.ValueKind) == "bool" {
 		wantBool, ok := boolValue(want)
 		if !ok {
 			return false
@@ -292,9 +292,6 @@ func linkComparableValues(value any) []string {
 func markdownLinkFilterValuesEqualCompat(actual string, want string) bool {
 	actualNorm := normalizedLinkFilterValue(actual)
 	wantNorm := normalizedLinkFilterValue(want)
-	if actualNorm == wantNorm {
-		return true
-	}
 	return strings.TrimSuffix(actualNorm, ".md") == strings.TrimSuffix(wantNorm, ".md")
 }
 
@@ -374,7 +371,4 @@ func normalizedValueKind(kind string) string {
 	default:
 		return strings.ToLower(strings.TrimSpace(kind))
 	}
-}
-func fieldUsesBoolMatching(cap FieldCapability) bool {
-	return normalizedValueKind(cap.ValueKind) == "bool"
 }

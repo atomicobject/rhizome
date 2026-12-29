@@ -89,7 +89,7 @@ func PooledKMSKeyPolicy(cfg PooledKeyPolicyConfig) (PolicyDocument, error) {
 				"Null":                      {"kms:EncryptionContext:revision": "false"},
 				"StringLike":                {"kms:EncryptionContext:revision": "?*"},
 				"ForAllValues:StringEquals": {"kms:EncryptionContextKeys": cloneContextKeys()},
-				"StringEqualsIgnoreCase":    stringMapToAny(attestConds),
+				"StringEqualsIgnoreCase":    copyAnyMap(attestConds),
 			},
 		},
 	}
@@ -195,7 +195,7 @@ func PooledIssuerRolePolicy(
 	for op, kv := range encryptCond {
 		decryptCond[op] = copyAnyMap(kv)
 	}
-	decryptCond["StringEqualsIgnoreCase"] = stringMapToAny(attestConds)
+	decryptCond["StringEqualsIgnoreCase"] = copyAnyMap(attestConds)
 
 	return PolicyDocument{
 		Version: iamPolicyVersion,

@@ -65,14 +65,7 @@ func ontologyReadinessSnapshotForPathsTx(ctx context.Context, tx *sql.Tx, state 
 			COALESCE(p.status, 'stale'), COALESCE(p.diagnostic_code, ''), COALESCE(p.diagnostic_detail, ''), COALESCE(p.updated_at, 0)
 		FROM notes n LEFT JOIN note_projection_state p ON p.note_id = n.id
 		WHERE n.indexed_at > 0 AND n.path IN (%s)
-	`, func(rows *sql.Rows) error {
-		var row NoteMetadataRow
-		if err := scanNoteMetadataRow(rows, &row); err != nil {
-			return err
-		}
-		snapshot.Metadata = append(snapshot.Metadata, row)
-		return nil
-	}); err != nil {
+	`, snapshot.scanMetadata); err != nil {
 		return OntologyReadinessSnapshot{}, err
 	}
 	sort.Slice(snapshot.Metadata, func(i, j int) bool { return snapshot.Metadata[i].Path < snapshot.Metadata[j].Path })
@@ -80,14 +73,7 @@ func ontologyReadinessSnapshotForPathsTx(ctx context.Context, tx *sql.Tx, state 
 	if err := queryPathBatches(ctx, tx, paths, `
 		SELECT note_path, input_fingerprint, schema_hash, resolved_type, updated_at
 		FROM ontology_note_state WHERE note_path IN (%s)
-	`, func(rows *sql.Rows) error {
-		var row OntologyNoteStateRow
-		if err := rows.Scan(&row.NotePath, &row.InputFingerprint, &row.SchemaHash, &row.ResolvedType, &row.UpdatedAt); err != nil {
-			return err
-		}
-		snapshot.NoteStates[row.NotePath] = row
-		return nil
-	}); err != nil {
+	`, snapshot.scanNoteState); err != nil {
 		return OntologyReadinessSnapshot{}, err
 	}
 
@@ -95,15 +81,7 @@ func ontologyReadinessSnapshotForPathsTx(ctx context.Context, tx *sql.Tx, state 
 		SELECT note_path, COALESCE(declared_type, ''), COALESCE(resolved_type, ''), assessment_json,
 			has_issues, type_ambiguous, schema_hash, updated_at
 		FROM ontology_note_assessments WHERE note_path IN (%s)
-	`, func(rows *sql.Rows) error {
-		var row OntologyNoteAssessmentRow
-		if err := rows.Scan(&row.NotePath, &row.DeclaredType, &row.ResolvedType, &row.AssessmentJSON,
-			&row.HasIssues, &row.TypeAmbiguous, &row.SchemaHash, &row.UpdatedAt); err != nil {
-			return err
-		}
-		snapshot.Assessments[row.NotePath] = row
-		return nil
-	}); err != nil {
+	`, snapshot.scanAssessment); err != nil {
 		return OntologyReadinessSnapshot{}, err
 	}
 
@@ -112,14 +90,7 @@ func ontologyReadinessSnapshotForPathsTx(ctx context.Context, tx *sql.Tx, state 
 			parent_type_name, title, source_locator, fragment, block_id, display_label,
 			locator_status, start_byte, end_byte, structural_fingerprint, relocation_fingerprint, schema_hash, updated_at, record_identity_json
 		FROM ontology_nodes WHERE note_path IN (%s)
-	`, func(rows *sql.Rows) error {
-		var row readmodel.NodeRow
-		if err := scanOntologyNode(rows, &row); err != nil {
-			return err
-		}
-		snapshot.Nodes = append(snapshot.Nodes, row)
-		return nil
-	}); err != nil {
+	`, snapshot.scanNode); err != nil {
 		return OntologyReadinessSnapshot{}, err
 	}
 	sort.Slice(snapshot.Nodes, func(i, j int) bool {
@@ -290,46 +261,27 @@ func collectOntologyDeltaVerifiedPathsTx(ctx context.Context, tx *sql.Tx, delta 
 			add(d.SourceNotePath)
 		}
 	}
+	scanPath := func(rows *sql.Rows) error {
+		var path string
+		if err := rows.Scan(&path); err != nil {
+			return err
+		}
+		add(path)
+		return nil
+	}
 	// Deleting a target path also removes incoming ontology_edges whose
 	// src_path may lie outside DeletePaths; include every such src_path so
 	// scoped verification checks their post-delete output witnesses.
-	if len(delta.DeletePaths) > 0 {
-		if err := queryPathBatches(ctx, tx, delta.DeletePaths, `SELECT DISTINCT src_path FROM ontology_edges WHERE dst_path IN (%s)`, func(rows *sql.Rows) error {
-			var src string
-			if err := rows.Scan(&src); err != nil {
-				return err
-			}
-			add(src)
-			return nil
-		}); err != nil {
-			return nil, err
-		}
+	if err := queryPathBatches(ctx, tx, delta.DeletePaths, `SELECT DISTINCT src_path FROM ontology_edges WHERE dst_path IN (%s)`, scanPath); err != nil {
+		return nil, err
 	}
 	// Guard against ON CONFLICT(node_id) or field-value upserts reassigning a
 	// node_id that previously belonged to another note path outside the delta.
-	if nodeIDs = normalizeNonEmptyStrings(nodeIDs); len(nodeIDs) > 0 {
-		if err := queryPathBatches(ctx, tx, nodeIDs, `SELECT DISTINCT note_path FROM ontology_nodes WHERE node_id IN (%s)`, func(rows *sql.Rows) error {
-			var p string
-			if err := rows.Scan(&p); err != nil {
-				return err
-			}
-			add(p)
-			return nil
-		}); err != nil {
-			return nil, err
-		}
+	if err := queryPathBatches(ctx, tx, normalizeNonEmptyStrings(nodeIDs), `SELECT DISTINCT note_path FROM ontology_nodes WHERE node_id IN (%s)`, scanPath); err != nil {
+		return nil, err
 	}
-	if fieldNodeIDs = normalizeNonEmptyStrings(fieldNodeIDs); len(fieldNodeIDs) > 0 {
-		if err := queryPathBatches(ctx, tx, fieldNodeIDs, `SELECT DISTINCT note_path FROM ontology_node_field_values WHERE node_id IN (%s)`, func(rows *sql.Rows) error {
-			var p string
-			if err := rows.Scan(&p); err != nil {
-				return err
-			}
-			add(p)
-			return nil
-		}); err != nil {
-			return nil, err
-		}
+	if err := queryPathBatches(ctx, tx, normalizeNonEmptyStrings(fieldNodeIDs), `SELECT DISTINCT note_path FROM ontology_node_field_values WHERE node_id IN (%s)`, scanPath); err != nil {
+		return nil, err
 	}
 	out := make([]string, 0, len(seen))
 	for p := range seen {

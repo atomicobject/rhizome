@@ -227,7 +227,7 @@ func TestConcurrentProcessesRespectTotalQuotaAndLeaveReadableReports(t *testing.
 		case <-ticker.C:
 			// Publication uses the same guard. Event appends may continue, but
 			// their reserved capacities were admitted before acquiring it.
-			err := checker.withGuard(func() error {
+			err := checker.withGuardWait(0, func() error {
 				var total int64
 				err := filepath.WalkDir(checker.dir, func(path string, entry os.DirEntry, err error) error {
 					if err != nil {

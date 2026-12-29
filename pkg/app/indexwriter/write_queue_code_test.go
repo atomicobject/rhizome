@@ -233,13 +233,7 @@ func TestQueuedWriterAllowsCodeSubmitWhenOtherLaneIsBackedUp(t *testing.T) {
 			})
 			return nil
 		},
-	}, config{
-		DefaultPolicy: flushPolicy{Rows: 1, Bytes: 1 << 20, Idle: time.Hour},
-		CodeIndex:     flushPolicy{Rows: 1 << 20, Bytes: 1 << 20, Idle: time.Hour},
-		ItemEmbed:     flushPolicy{Rows: 1 << 20, Bytes: 1 << 20, Idle: time.Hour},
-		IntelEmbed:    flushPolicy{Rows: 1 << 20, Bytes: 1 << 20, Idle: time.Hour},
-		PollInterval:  time.Hour,
-	})
+	}, testConfig(1, 1<<20))
 	t.Cleanup(func() { _ = q.Close() })
 
 	require.NoError(t, q.SubmitNoteIndexWork(context.Background(), codeanchor.NoteIndexWork{Path: "first.md"}))

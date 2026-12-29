@@ -71,7 +71,9 @@ type Decision @node(paths: ["notes/*.md"]) {
 	require.NoError(t, store.ReplaceIntelChunks(ctx, ownerIDs, set.Chunks))
 
 	provider := &publicationOrderBlockingProvider{
-		inner:   embeddings.NewDeterministicProvider(embeddings.ProviderConfig{Provider: "test", Model: "deterministic", Dimensions: 8}),
+		publicationOrderCountingProvider: publicationOrderCountingProvider{
+			inner: embeddings.NewDeterministicProvider(embeddings.ProviderConfig{Provider: "test", Model: "deterministic", Dimensions: 8}),
+		},
 		entered: make(chan struct{}, 1),
 		release: make(chan struct{}),
 	}
@@ -79,7 +81,7 @@ type Decision @node(paths: ["notes/*.md"]) {
 	releaseProvider := func() { releaseOnce.Do(func() { close(provider.release) }) }
 
 	syncer := embedindex.OntologyNodeSyncer{
-		Store:        ontologyBodyQueuedStore{readStore: store, queue: q},
+		Store:        ontologyBodyQueuedStore{ontologyBodyReader: store, queue: q},
 		Provider:     provider,
 		ProviderInfo: embeddings.ProviderConfig{Provider: "test", Model: "deterministic", Dimensions: 8},
 		Schema:       schema,
@@ -146,7 +148,7 @@ type Decision @node(paths: ["notes/*.md"]) {
 		inner: embeddings.NewDeterministicProvider(embeddings.ProviderConfig{Provider: "test", Model: "deterministic", Dimensions: 8}),
 	}
 	finalSyncer := embedindex.OntologyNodeSyncer{
-		Store:        ontologyBodyQueuedStore{readStore: store, queue: q},
+		Store:        ontologyBodyQueuedStore{ontologyBodyReader: store, queue: q},
 		Provider:     finalProvider,
 		ProviderInfo: embeddings.ProviderConfig{Provider: "test", Model: "deterministic", Dimensions: 8},
 		Schema:       schema,
@@ -254,11 +256,9 @@ func ontologyPublicationChunkIDs(chunks []codeanchor.IntelChunk) []string {
 }
 
 type publicationOrderBlockingProvider struct {
-	inner   embeddings.Provider
+	publicationOrderCountingProvider
 	entered chan struct{}
 	release chan struct{}
-	mu      sync.Mutex
-	calls   int
 }
 
 func (p *publicationOrderBlockingProvider) EmbedTexts(ctx context.Context, texts []string) ([]embeddings.Embedding, error) {
@@ -275,14 +275,6 @@ func (p *publicationOrderBlockingProvider) EmbedTexts(ctx context.Context, texts
 	case <-p.release:
 		return p.inner.EmbedTexts(ctx, texts)
 	}
-}
-
-func (p *publicationOrderBlockingProvider) Dimensions() int { return p.inner.Dimensions() }
-
-func (p *publicationOrderBlockingProvider) CallCount() int {
-	p.mu.Lock()
-	defer p.mu.Unlock()
-	return p.calls
 }
 
 type publicationOrderCountingProvider struct {

@@ -7,7 +7,6 @@ import (
 	"context"
 	"os"
 	"path/filepath"
-	"strings"
 	"testing"
 
 	codeanchor "github.com/atomicobject/rhizome/pkg/anchors"
@@ -61,7 +60,6 @@ def broken(task):
 		},
 	}
 
-	root := filepath.ToSlash(ws.VaultRoot)
 	assertContainsPath := func(t *testing.T, intent search.Intent) {
 		t.Helper()
 		spec := search.QuerySpec{
@@ -69,22 +67,7 @@ def broken(task):
 			Intent: intent,
 			Limits: search.Limits{Total: 10},
 		}
-		plan, err := planner.Plan(ctx, spec)
-		require.NoError(t, err)
-
-		svc := &plan
-		resp, err := svc.Search(ctx, spec)
-		require.NoError(t, err)
-		require.NotEmpty(t, resp.Results)
-
-		paths := map[string]struct{}{}
-		for _, r := range resp.Results {
-			path := filepath.ToSlash(r.Path)
-			if root != "" && strings.HasPrefix(path, root+"/") {
-				path = strings.TrimPrefix(path, root+"/")
-			}
-			paths[path] = struct{}{}
-		}
+		paths := searchPaths(t, ctx, &planner, spec)
 		require.Contains(t, paths, rel)
 	}
 
