@@ -187,17 +187,24 @@ func (s *Server) viewerOrigin(r *http.Request, token string) (*url.URL, error) {
 			return nil, errors.New("remote HTML viewing requires --html-content-origin with a {token} hostname")
 		}
 		_, port, _ := net.SplitHostPort(r.Host)
+		if port != "" && !validPortNumber(port) {
+			return nil, errors.New("request has an invalid viewer port")
+		}
 		host := token + ".localhost"
 		if port != "" {
 			host = net.JoinHostPort(host, port)
 		}
-		return &url.URL{Scheme: requestScheme(r), Host: host}, nil
+		parsed, err := url.Parse(requestScheme(r) + "://" + host)
+		if err != nil || !validHTTPOrigin(parsed) {
+			return nil, errors.New("request has an invalid viewer origin")
+		}
+		return parsed, nil
 	}
 	if strings.Count(template, "{token}") != 1 {
 		return nil, errors.New("HTML content origin must contain exactly one {token} placeholder")
 	}
 	parsed, err := url.Parse(strings.Replace(template, "{token}", token, 1))
-	if err != nil || parsed.Scheme != "https" || parsed.Host == "" || parsed.User != nil || (parsed.Path != "" && parsed.Path != "/") || parsed.RawQuery != "" || parsed.Fragment != "" {
+	if err != nil || parsed.Scheme != "https" || parsed.Host == "" || parsed.User != nil || (parsed.Path != "" && parsed.Path != "/") || parsed.RawQuery != "" || parsed.Fragment != "" || (parsed.Port() != "" && !validPortNumber(parsed.Port())) {
 		return nil, errors.New("remote HTML content origin must be an absolute HTTPS origin")
 	}
 	parsed.Path = ""
@@ -246,7 +253,7 @@ func validateHTMLViewerOrigins(contentTemplate, application string) error {
 		return errors.New("HTML content origin must contain exactly one {token} placeholder")
 	}
 	content, err := url.Parse(strings.Replace(contentTemplate, "{token}", marker, 1))
-	if err != nil || !validHTTPOrigin(content) || content.Scheme != "https" {
+	if err != nil || !validHTTPOrigin(content) || content.Scheme != "https" || (content.Port() != "" && !validPortNumber(content.Port())) {
 		return errors.New("remote HTML content origin must be an absolute HTTPS origin")
 	}
 	labels := strings.Split(strings.ToLower(content.Hostname()), ".")
@@ -464,7 +471,7 @@ func (s *Server) serveHTMLViewerHost(w http.ResponseWriter, r *http.Request) boo
 	setViewerResourceHeaders(w)
 	w.Header().Set("Content-Type", resource.contentType)
 	if activeViewerDocumentMIME(resource.contentType) {
-		w.Header().Set("Content-Security-Policy", viewerDocumentCSP(grant.appOrigin))
+		w.Header().Set("Content-Security-Policy", viewerDocumentCSP(grant))
 	}
 	content := resource.content
 	if rel == grant.notePath {
@@ -533,12 +540,4 @@ func setViewerResourceHeaders(w http.ResponseWriter) {
 	w.Header().Set("Cross-Origin-Resource-Policy", "cross-origin")
 	w.Header().Set("Referrer-Policy", "no-referrer")
 	w.Header().Set("X-Content-Type-Options", "nosniff")
-}
-
-func viewerDocumentCSP(appOrigin string) string {
-	return "sandbox allow-scripts; default-src 'self' https: data: blob:; " +
-		"connect-src 'self' https: data: blob:; img-src 'self' https: data: blob:; " +
-		"font-src 'self' https: data:; style-src 'self' https: 'unsafe-inline'; " +
-		"script-src 'self' https: 'unsafe-inline' 'unsafe-eval' blob:; " +
-		"frame-ancestors " + appOrigin
 }

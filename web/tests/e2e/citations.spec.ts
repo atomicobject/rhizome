@@ -1,3 +1,4 @@
+import { lookup } from "node:dns/promises";
 import { expect, test, type Locator, type Page } from "./fixtures";
 import { chooseView, lastValue, openRecord, tableRows } from "./workspaceView";
 
@@ -46,6 +47,17 @@ async function selectWords(root: Locator, words: string) {
 const cite = (page: Page) => page.getByRole("button", { name: "Cite selection in chat" });
 
 const tray = (page: Page) => page.getByRole("region", { name: "Select for chat" });
+
+async function resolvesSubdomainLocalhost(): Promise<boolean> {
+  try {
+    // run-e2e-server.mjs listens on 127.0.0.1 only, so require IPv4 loopback.
+    const { address } = await lookup("rhizome-probe.localhost", { family: 4 });
+
+    return address === "127.0.0.1";
+  } catch {
+    return false;
+  }
+}
 
 test("quotes a sentence and picks a list item in a native note", async ({ page }) => {
   await page.goto("/notes?note=notes%2Fproduct-brief.md");
@@ -172,8 +184,15 @@ test("quotes and picks inside a sandboxed HTML note through its viewer", async (
   page,
   browserName,
 }) => {
-  // Note frames load from <token>.localhost, which only Chromium's host-resolver flag resolves here.
-  test.skip(browserName === "webkit", "HTML note frames need *.localhost resolution");
+  if (browserName === "webkit") {
+    // WebKit does not accept Chromium's --host-resolver-rules; run only on
+    // runners whose system resolver maps *.localhost to loopback.
+    test.skip(
+      !(await resolvesSubdomainLocalhost()),
+      "HTML note frames need *.localhost loopback resolution",
+    );
+  }
+
   await page.goto("/notes?note=reports%2Fprototype.html");
 
   const prototype = page.frameLocator(
