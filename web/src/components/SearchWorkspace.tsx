@@ -203,8 +203,7 @@ function parseAnchorlessCodeId(id: string): { codeLabelKey: string; startLine?: 
 function resolveRecord(
   requested: string | null,
   results: readonly SearchResultItem[],
-  allowLegacy: boolean,
-  allowReconcile: boolean,
+  allPagesRead: boolean,
 ): string | null {
   if (requested === null) return null;
 
@@ -217,7 +216,7 @@ function resolveRecord(
 
     if (sameAnchor.length === 1 && sameAnchor[0]) return sameAnchor[0].id;
 
-    if (!allowReconcile) return requested;
+    if (!allPagesRead) return requested;
 
     const legacyMatches = results.filter(({ legacyId }) => legacyId === anchored.legacyId);
 
@@ -227,7 +226,7 @@ function resolveRecord(
   const parsed = parseAnchorlessCodeId(requested);
 
   if (parsed) {
-    if (!allowReconcile) return requested;
+    if (!allPagesRead) return requested;
 
     const sameLabel = results.filter(({ codeLabelKey }) => codeLabelKey === parsed.codeLabelKey);
 
@@ -258,7 +257,7 @@ function resolveRecord(
     return requested;
   }
 
-  if (!allowLegacy) return requested;
+  if (!allPagesRead) return requested;
 
   const legacyMatches = results.filter(({ legacyId }) => legacyId === requested);
 
@@ -360,6 +359,17 @@ function RankedSearchWorkspace({
   const location = useRecordLocation(tab.viewParams, active);
   const [reconciled, setReconciled] = useState<{ from: string; to: string } | null>(null);
 
+  const [pendingSelect, setPendingSelect] = useState<{ from: string | null; id: string } | null>(
+    null,
+  );
+
+  // A user click or key move waiting out useLedgerSelection's URL throttle must not be reset
+  // when full results reconcile the previous URL record.
+  const hasPendingSelect =
+    pendingSelect !== null &&
+    pendingSelect.from === location.record &&
+    (previewing || query.hasNextPage || ids.includes(pendingSelect.id));
+
   const activeRequested =
     location.record !== null &&
     reconciled?.from === location.record &&
@@ -368,14 +378,17 @@ function RankedSearchWorkspace({
       : location.record;
 
   const resolvedRecord = useMemo(
-    () => resolveRecord(activeRequested, results, !previewing, !previewing && !query.hasNextPage),
+    () => resolveRecord(activeRequested, results, !previewing && !query.hasNextPage),
     [activeRequested, results, previewing, query.hasNextPage],
   );
 
   // The full search or a later page can still hold the linked result, so nothing else opens until
   // every page is read.
   const seeking =
-    resolvedRecord !== null && (previewing || query.hasNextPage) && !ids.includes(resolvedRecord);
+    !hasPendingSelect &&
+    resolvedRecord !== null &&
+    (previewing || query.hasNextPage) &&
+    !ids.includes(resolvedRecord);
 
   const { fetchNextPage } = query;
 
@@ -385,21 +398,32 @@ function RankedSearchWorkspace({
 
   const handleRecordChange = useCallback(
     (nextId: string | null, options: { replace: boolean }) => {
+      setPendingSelect(null);
       setReconciled(null);
       location.onRecordChange(nextId, options);
     },
     [location],
   );
 
+  const ledgerSelection = useLedgerSelection({
+    // Nothing opens by itself from the early matches, as the full search may put another first.
+    ids: seeking || (previewing && location.record === null) ? NO_IDS : ids,
+    // While results are missing, one the reader chose can still come on a later page.
+    list: previewing || query.hasNextPage ? JSON.stringify(queryKey) : undefined,
+    value: hasPendingSelect ? location.record : resolvedRecord,
+    onChange: handleRecordChange,
+  });
+
   const selection = {
-    ...useLedgerSelection({
-      // Nothing opens by itself from the early matches, as the full search may put another first.
-      ids: seeking || (previewing && location.record === null) ? NO_IDS : ids,
-      // While results are missing, one the reader chose can still come on a later page.
-      list: previewing || query.hasNextPage ? JSON.stringify(queryKey) : undefined,
-      value: resolvedRecord,
-      onChange: handleRecordChange,
-    }),
+    ...ledgerSelection,
+    select: (nextId: string, options?: { push?: boolean }) => {
+      setPendingSelect(nextId !== location.record ? { from: location.record, id: nextId } : null);
+      ledgerSelection.select(nextId, options);
+    },
+    close: () => {
+      setPendingSelect(null);
+      ledgerSelection.close();
+    },
     // The keys wait for the full order, then move through the results on screen even while seeking.
     ids: previewing ? NO_IDS : ids,
   };
@@ -408,6 +432,7 @@ function RankedSearchWorkspace({
     active &&
     !previewing &&
     !seeking &&
+    !hasPendingSelect &&
     location.record !== null &&
     resolvedRecord !== null &&
     resolvedRecord !== location.record &&

@@ -890,9 +890,10 @@ describe("SearchWorkspace", () => {
 
     const { followURL, queryClient, unmount } = renderSearch(null);
     const previewButton = await screen.findByRole("button", { name: "A" });
-    // Clicking the open row twice must not disable reconciliation persistence.
+    // Clicking the open row twice (past the URL throttle) must not disable reconciliation.
     fireEvent.click(previewButton);
     followURL();
+    await act(() => new Promise((resolve) => setTimeout(resolve, 300)));
     fireEvent.click(previewButton);
     followURL();
     await waitFor(() => expect(leaf()).toHaveAccessibleName("A"));
@@ -1094,6 +1095,127 @@ describe("SearchWorkspace", () => {
     );
     followURL();
     expect(leaf()).toHaveTextContent("a.go:20");
+  });
+
+  it("keeps a quick second preview click when full search rolls up the first preview result", async () => {
+    const fn = codeMatch("a.go", "A", {
+      kind: "function",
+      fqn: "p.A",
+      anchorID: "fn",
+      startLine: 20,
+      endLine: 25,
+      score: 0.9,
+    });
+
+    const mod = codeMatch("a.go", "a.go", {
+      kind: "module",
+      fqn: "p.A",
+      anchorID: "mod",
+      startLine: 1,
+      endLine: 1,
+      score: 0.85,
+    });
+
+    const other = codeMatch("b.go", "Other", {
+      kind: "function",
+      fqn: "p.Other",
+      anchorID: "other",
+      startLine: 5,
+      endLine: 8,
+      score: 0.8,
+    });
+
+    const full = deferredReply<WorkspaceSearchResponse>();
+    http.on("GET", "/api/v1/search", (request) =>
+      request.query.get("preview")
+        ? jsonReply<WorkspaceSearchResponse>({ count: 2, total: 2, matches: [fn, other] })
+        : full.promise,
+    );
+    http.on("GET", "/api/v1/files/view", (request) =>
+      jsonReply({
+        path: request.query.get("path") ?? "b.go",
+        lang: "",
+        content: Array.from({ length: 30 }, (_, index) => `line ${index + 1}`).join("\n"),
+      }),
+    );
+
+    const { followURL } = renderSearch(null);
+    const first = await screen.findByRole("button", { name: "A" });
+    const second = screen.getByRole("button", { name: "Other" });
+    vi.useFakeTimers();
+
+    try {
+      fireEvent.click(first);
+      followURL();
+      fireEvent.click(second);
+
+      // Full search rolls fn -> mod while the second click's URL update is still throttled.
+      full.resolve({ count: 2, total: 2, matches: [mod, other] });
+      await act(() => vi.advanceTimersByTimeAsync(100));
+      expect(leaf()).toHaveAccessibleName("Other");
+      expect(new URLSearchParams(window.location.search).get("record")).toBe("a.go#anchor:fn:p.A");
+
+      await act(() => vi.advanceTimersByTimeAsync(250));
+    } finally {
+      vi.useRealTimers();
+    }
+
+    expect(new URLSearchParams(window.location.search).get("record")).toBe(
+      "b.go#anchor:other:p.Other",
+    );
+    followURL();
+    expect(leaf()).toHaveAccessibleName("Other");
+  });
+
+  it("waits for all pages before treating a legacy link as unambiguous", async () => {
+    const first = codeMatch("src/parser.rs", "parser.rs", {
+      kind: "module",
+      fqn: "",
+      anchorID: "anc-mod",
+      startLine: 1,
+      endLine: 1,
+    });
+
+    const second = codeMatch("src/parser.rs", "parse", {
+      kind: "function",
+      fqn: "",
+      anchorID: "anc-fn",
+      startLine: 40,
+      endLine: 45,
+    });
+
+    const note = { type: "note", path: "docs/spec.md", title: "Spec" };
+
+    http.on("GET", "/api/v1/search", (request) =>
+      jsonReply<WorkspaceSearchResponse>(
+        request.query.get("continuationToken")
+          ? { count: 1, total: 3, matches: [second] }
+          : { count: 2, total: 3, continuationToken: "page-two", matches: [note, first] },
+      ),
+    );
+    http.json("GET", "/api/v1/files/view", {
+      path: "src/parser.rs",
+      lang: "rust",
+      content: Array.from({ length: 50 }, (_, index) => `line ${index + 1}`).join("\n"),
+    });
+
+    window.history.replaceState(
+      {},
+      "",
+      "/notes?search=embedded+identifiers&record=src%2Fparser.rs%23",
+    );
+    renderSearch(null, tab.query, window.location.search);
+
+    // Must read page 2, discover both same-path matches share src/parser.rs#, and refuse to
+    // rewrite the ambiguous legacy URL to page 1's module match.
+    await screen.findByRole("button", { name: "parse" });
+    expect(
+      http
+        .requests("GET", "/api/v1/search")
+        .some((request) => request.query.get("continuationToken") === "page-two"),
+    ).toBe(true);
+    expect(new URLSearchParams(window.location.search).get("record")).toBe("src/parser.rs#");
+    expect(leaf()).toHaveAccessibleName("Spec");
   });
 
   it("keeps a selected anchorless same-name match across reorder and a 40->41 line shift", async () => {
