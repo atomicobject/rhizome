@@ -72,8 +72,9 @@ type itemEditTargets struct {
 }
 
 type stagedItems struct {
-	shown      *ontology.DocumentSnapshot
-	currentIDs map[string]string
+	baseFingerprint string
+	shown           *ontology.DocumentSnapshot
+	currentIDs      map[string]string
 }
 
 func (targets *itemEditTargets) resolve(ctx context.Context, scope *noderead.Scope, schema *ontoschema.Schema, session *ontologyEditSession, ref ontology.NodeRef, op OntologyEditOp) (*ontology.NodeProjection, error) {
@@ -100,11 +101,25 @@ func (targets *itemEditTargets) resolve(ctx context.Context, scope *noderead.Sco
 		if err != nil {
 			return nil, err
 		}
+		if staged.shown.ContentFingerprint != revision && expected.RowRevision != "" && expected.SourceHash == "" {
+			return targets.resolveRowPreviewWitness(schema, session, current, staged, ref, op, revision)
+		}
 		shown, ids = staged.shown, staged.currentIDs
 	}
 	if shown.ContentFingerprint != revision || expected.SourceHash != "" && (revision != expected.SourceHash || shown.Content != expected.SourceContent) {
 		return nil, errStaleItem
 	}
+	item, err := resolveRenderedItemInSnapshot(shown, schema, ref)
+	if err != nil {
+		return nil, err
+	}
+	if ids != nil {
+		return projectPairedItem(current, schema, ids[item.Ref.NodeID])
+	}
+	return ontology.ProjectNodeFromSnapshot(current, schema, item.Ref)
+}
+
+func resolveRenderedItemInSnapshot(shown *ontology.DocumentSnapshot, schema *ontoschema.Schema, ref ontology.NodeRef) (*ontology.NodeProjection, error) {
 	// Resolve the rendered position first. Identical preview rows can share
 	// a fingerprint even though they map back to distinct durable items.
 	locator := ref
@@ -117,10 +132,7 @@ func (targets *itemEditTargets) resolve(ctx context.Context, scope *noderead.Sco
 	if fingerprint, ok := strings.CutPrefix(ref.Fragment, "struct:"); ok && fingerprint != item.Ref.Structural {
 		return nil, errStaleItem
 	}
-	if ids != nil {
-		return projectPairedItem(current, schema, ids[item.Ref.NodeID])
-	}
-	return ontology.ProjectNodeFromSnapshot(current, schema, item.Ref)
+	return item, nil
 }
 
 func matchesRenderedTarget(ref, resolved ontology.NodeRef) bool {
@@ -258,7 +270,11 @@ func (targets *itemEditTargets) stagedItems(ctx context.Context, session *ontolo
 			}
 			ids[span.ID] = base.ID
 		}
-		items := &stagedItems{shown: shown, currentIDs: ids}
+		items := &stagedItems{
+			baseFingerprint: current.ContentFingerprint,
+			shown:           shown,
+			currentIDs:      ids,
+		}
 		if !link {
 			targets.staged[path] = items
 		}

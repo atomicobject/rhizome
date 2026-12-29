@@ -934,7 +934,8 @@ func (s *Server) stageOntologyEditSessionResponse(ctx context.Context, sessionID
 	if err := session.checkEditGuardLocked(req.ExpectedRevision, req.ExpectedWitness, baseDocuments); err != nil {
 		return OntologyEditSessionResponse{}, err
 	}
-	canonicalOps, err := s.canonicalizeOntologyEditOpsForSessionLocked(ctx, defs, session, req.Ops)
+	var targets itemEditTargets
+	canonicalOps, err := s.canonicalizeOntologyEditOpsWithTargetsLocked(ctx, defs, session, req.Ops, &targets)
 	if err != nil {
 		return OntologyEditSessionResponse{}, err
 	}
@@ -986,6 +987,7 @@ func (s *Server) stageOntologyEditSessionResponse(ctx context.Context, sessionID
 			return OntologyEditSessionResponse{}, err
 		}
 	}
+	s.updateRowPreviewWitnessesLocked(ctx, defs, session, req, canonicalOps, effectiveOps, &targets)
 	session.Ops = cloneOntologyEditOps(effectiveOps)
 	session.NarrativeLastPrevious = nextNarrativeLastPrevious(effectiveOps, session.NarrativeLastPrevious, incomingNarrativePrev)
 	session.Editor = editor
@@ -1243,6 +1245,7 @@ func (s *Server) commitOntologyEditSessionLocked(ctx context.Context, session *o
 	}
 	session.Ops = nil
 	session.NarrativeLastPrevious = nil
+	session.RowPreviewWitnesses = nil
 	session.Editor = s.newOntologyEditSession(defs.schema)
 	session.Rebased = false
 	session.StalePaths = nil
