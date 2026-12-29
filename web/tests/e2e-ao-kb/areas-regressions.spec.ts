@@ -88,6 +88,279 @@ test("a request button is the kit's chat button, and copies its request", async 
   expect(await copyRequest(page, band)).toMatch(/^\/ao-kb:/);
 });
 
+const STALE_BOOKING_ARTIFACTS = [
+  "artifacts/booking-prd.md",
+  "artifacts/booking-service-outline.md",
+  "artifacts/reception-runbook.md",
+];
+
+const STALE_BOOKING_MODELS = [
+  "artifacts/_assets/_model/capabilities.yaml",
+  "artifacts/_assets/_model/components.yaml",
+  "artifacts/_assets/_model/features.yaml",
+  "artifacts/_assets/_model/requirements.yaml",
+  "artifacts/_assets/_model/screens.yaml",
+];
+
+test(
+  "drift group actions stay gated until model reads finish while independent actions stay usable",
+  { tag: "@booking-fixture" },
+  async ({ page, context }) => {
+    await context.grantPermissions(["clipboard-read", "clipboard-write"]);
+    let releaseModel!: () => void;
+
+    const modelHeld = new Promise<void>((resolve) => {
+      releaseModel = resolve;
+    });
+
+    let modelRequested!: () => void;
+
+    const sawModelRequest = new Promise<void>((resolve) => {
+      modelRequested = resolve;
+    });
+
+    await page.route("**/api/v1/graphql", async (route) => {
+      const { query } = route.request().postDataJSON();
+
+      if (query.includes("aOKBModelFile(")) {
+        modelRequested();
+        await modelHeld;
+      }
+
+      await route.continue();
+    });
+
+    await page.goto(area("review", { tab: "drift" }));
+    const f = content(page);
+    const updatedBand = f.getByRole("row", { name: /^Older than what they cite/ });
+    const writeAll = updatedBand.getByRole("button", { name: "Write all back" });
+
+    const writeAllMenu = updatedBand.getByRole("button", {
+      name: "More ways to use this request",
+    });
+
+    await sawModelRequest;
+    // Knowledge artifacts render first while the product model is still loading.
+    const danglingBand = f.getByRole("row", { name: /^Links that lead nowhere/ });
+    const fixAll = danglingBand.getByRole("button", { name: "Fix them all" });
+    await expect(row(page, "Booking product brief")).toBeVisible();
+    await expect(f.getByText(/Still comparing the product model\./)).toBeVisible();
+    await expect(writeAll).toBeDisabled();
+    await expect(writeAllMenu).toBeDisabled();
+    await expect(fixAll).toBeDisabled();
+
+    // Independent actions stay usable while the model read is pending:
+    // 1) A single artifact's own Write back action in its leaf.
+    await row(page, "Booking product brief").click();
+    const leafWriteBack = leaf(page).getByRole("button", { name: "Write back" });
+    await expect(leafWriteBack).toBeEnabled();
+    const singleCopied = await copyRequest(page, leaf(page));
+    expect(singleCopied).toContain("artifacts/booking-prd.md");
+    expect(singleCopied).not.toContain("artifacts/_assets/_model/features.yaml");
+
+    // 2) An independent knowledge-only group action in Gaps & drift.
+    const independentBand = f.getByRole("row", { name: /^Sources with no recorded date/ });
+    await expect(independentBand.getByRole("button", { name: /^Fix all / })).toBeEnabled();
+    expect(await copyRequest(page, independentBand)).toContain("sourceDate");
+
+    // Once the delayed model read resolves, all stale model YAMLs appear and group actions enable.
+    releaseModel();
+    await expect(row(page, "features.yaml")).toBeVisible();
+    await expect(writeAll).toBeEnabled();
+    await expect(writeAllMenu).toBeEnabled();
+    await expect(fixAll).toBeEnabled();
+
+    // First click copies the complete set (artifacts + model YAMLs) and keeps Copied.
+    const copied = await copyRequest(page, updatedBand);
+
+    for (const path of [...STALE_BOOKING_ARTIFACTS, ...STALE_BOOKING_MODELS]) {
+      expect(copied).toContain(path);
+    }
+
+    expect(copied).not.toContain("artifacts/_assets/_model/flows.yaml");
+    await expect(updatedBand.getByText("Copied.", { exact: true })).toBeVisible();
+
+    const danglingCopied = await copyRequest(page, danglingBand);
+    expect(danglingCopied).toContain("a-missing");
+
+    // Dispatching to Rhizome chat on the group button sends the same complete request.
+    await updatedBand.getByRole("button", { name: "More ways to use this request" }).click();
+    await f.getByRole("menuitemradio", { name: "Draft in Rhizome chat" }).click();
+    const chatPanel = page.getByRole("tabpanel", { name: "Chat" });
+    await expect(chatPanel).toBeVisible();
+    const composer = chatPanel.getByRole("textbox").first();
+
+    for (const path of [...STALE_BOOKING_ARTIFACTS, ...STALE_BOOKING_MODELS]) {
+      await expect(composer).toContainText(path);
+    }
+
+    await expect(composer).not.toContainText("artifacts/_assets/_model/flows.yaml");
+  },
+);
+
+test(
+  "drift model and bindings errors stay honest, keep group actions gated, and recover on retry",
+  { tag: "@booking-fixture" },
+  async ({ page, context }) => {
+    await context.grantPermissions(["clipboard-read", "clipboard-write"]);
+
+    for (const scenario of [
+      {
+        label: "model index",
+        matches: (q: string) => q.includes("aOKBModelFile("),
+        message: "Synthetic model drift failure",
+      },
+      {
+        label: "model bindings",
+        matches: (q: string) => q.includes('__type(name: "AOKBModelRecord")'),
+        message: "Synthetic bindings drift failure",
+      },
+    ]) {
+      let fail = true;
+      await page.unroute("**/api/v1/graphql");
+      await page.route("**/api/v1/graphql", (route) => {
+        const { query } = route.request().postDataJSON();
+
+        return fail && scenario.matches(query)
+          ? route.fulfill({ json: { errors: [{ message: scenario.message }] } })
+          : route.continue();
+      });
+
+      await page.goto(area("review", { tab: "drift" }));
+      const f = content(page);
+      const updatedBand = f.getByRole("row", { name: /^Older than what they cite/ });
+
+      await expect(
+        f.getByText(new RegExp(`The product model could not be compared: ${scenario.message}`)),
+      ).toBeVisible({ timeout: 15_000 });
+      await expect(f.getByText(/Still comparing the product model\./)).toHaveCount(0);
+      await expect(updatedBand.getByRole("button", { name: "Write all back" })).toBeDisabled();
+      await expect(
+        updatedBand.getByRole("button", { name: "More ways to use this request" }),
+      ).toBeDisabled();
+
+      // Independent artifact action remains usable even when the model read failed.
+      await row(page, "Booking product brief").click();
+      await expect(leaf(page).getByRole("button", { name: "Write back" })).toBeEnabled();
+
+      // Retrying after the failure clears loads the model files and unlocks the full request.
+      fail = false;
+      await f.getByRole("button", { name: "Retry" }).click();
+      await expect(row(page, "features.yaml")).toBeVisible();
+      await expect(updatedBand.getByRole("button", { name: "Write all back" })).toBeEnabled();
+      const copied = await copyRequest(page, updatedBand);
+
+      for (const path of [...STALE_BOOKING_ARTIFACTS, ...STALE_BOOKING_MODELS]) {
+        expect(copied, scenario.label).toContain(path);
+      }
+    }
+  },
+);
+
+test(
+  "drift group actions stay gated while bindings load and enable when no model exists",
+  { tag: "@booking-fixture" },
+  async ({ page, context }) => {
+    await context.grantPermissions(["clipboard-read", "clipboard-write"]);
+    let releaseBindings!: () => void;
+
+    const bindingsHeld = new Promise<void>((resolve) => {
+      releaseBindings = resolve;
+    });
+
+    let bindingsRequested!: () => void;
+
+    const sawBindingsRequest = new Promise<void>((resolve) => {
+      bindingsRequested = resolve;
+    });
+
+    await page.route("**/api/v1/graphql", async (route) => {
+      const { query } = route.request().postDataJSON();
+
+      if (query.includes('__type(name: "AOKBModelRecord")')) {
+        bindingsRequested();
+        await bindingsHeld;
+
+        return route.fulfill({ json: { data: { __type: null } } });
+      }
+
+      return route.continue();
+    });
+
+    await page.goto(area("review", { tab: "drift" }));
+    const f = content(page);
+    const updatedBand = f.getByRole("row", { name: /^Older than what they cite/ });
+    const writeAll = updatedBand.getByRole("button", { name: "Write all back" });
+
+    await sawBindingsRequest;
+    await expect(row(page, "Booking product brief")).toBeVisible();
+    await expect(f.getByText(/Still comparing the product model\./)).toBeVisible();
+    await expect(writeAll).toBeDisabled();
+
+    releaseBindings();
+    await expect(writeAll).toBeEnabled();
+    await expect(
+      f.getByText("The product model's bindings are not ready, so its files are not compared."),
+    ).toBeVisible();
+    const copied = await copyRequest(page, updatedBand);
+
+    for (const path of STALE_BOOKING_ARTIFACTS) {
+      expect(copied).toContain(path);
+    }
+
+    expect(copied).not.toContain("features.yaml");
+  },
+);
+
+test(
+  "a failed model refetch keeps loaded model rows and leaf actions while gating group actions",
+  { tag: "@booking-fixture" },
+  async ({ page }) => {
+    let fail = false;
+
+    await page.route("**/api/v1/graphql", (route) => {
+      const { query } = route.request().postDataJSON();
+
+      return fail && query.includes("aOKBModelFile(")
+        ? route.fulfill({ json: { errors: [{ message: "Synthetic model refetch failure" }] } })
+        : route.continue();
+    });
+
+    await page.goto(area("review", { tab: "drift" }));
+    const f = content(page);
+    const updatedBand = f.getByRole("row", { name: /^Older than what they cite/ });
+    const writeAll = updatedBand.getByRole("button", { name: "Write all back" });
+
+    await expect(row(page, "features.yaml")).toBeVisible();
+    await expect(writeAll).toBeEnabled();
+    await row(page, "features.yaml").click();
+    await expect(leaf(page).getByRole("heading", { name: "features.yaml" })).toBeVisible();
+
+    fail = true;
+    await page.evaluate(() => {
+      const frame = document.querySelector<HTMLIFrameElement>(
+        "iframe.experience-frame[data-shown]",
+      );
+
+      frame?.contentWindow?.postMessage(
+        { type: "rhizome:event", event: "stream.reconnected" },
+        window.location.origin,
+      );
+    });
+
+    await expect(
+      f.getByText(/The product model could not be compared: Synthetic model refetch failure/),
+    ).toBeVisible({ timeout: 15_000 });
+    await expect(writeAll).toBeDisabled();
+    await expect(row(page, "features.yaml")).toBeVisible();
+    await expect(leaf(page).getByRole("button", { name: "Write back" })).toBeEnabled();
+
+    fail = false;
+    await f.getByRole("button", { name: "Retry" }).click();
+    await expect(writeAll).toBeEnabled();
+  },
+);
+
 // Every Knowledge Base page plus a record page, checked at each width. Each width is its own
 // test so the two passes do not share one test timeout.
 const narrowPages = () => {
