@@ -778,11 +778,17 @@ func (e *executor) resolveNodeBatchSelectionSet(ctx context.Context, field *ast.
 	unresolved := 0
 	for _, ref := range refs {
 		label := strings.TrimSpace(ref)
-		node, err := e.rootNodeWithFields(ctx, ref, noteFields)
+		node, ambiguous, err := e.rootNodeOutcomeWithFields(ctx, ref, noteFields)
 		item := nodeBatchItem{Input: label}
 		if err != nil {
 			unresolved++
 			item.Error = &diag.Warning{Code: "unresolved_ref", Message: err.Error()}
+			items = append(items, item)
+			continue
+		}
+		if ambiguous {
+			unresolved++
+			item.Error = &diag.Warning{Code: "ambiguous_ref", Message: "node ref is ambiguous; use resolve(ref:) to list candidates"}
 			items = append(items, item)
 			continue
 		}
