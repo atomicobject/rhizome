@@ -2,6 +2,16 @@
 
 ## [Unreleased]
 
+## [v0.63.0] - 2026-12-29
+
+- Limit validation reports and exit status to selected notes or folders. Repairs that would change other notes wait for review.
+- Existing notes can now fail `rzm validate` when YAML changes the spelling of an unquoted number in a text or ID field. Quote the value to preserve it, as in `version: "1.10"` or `serial: "007"`.
+- Agents can explore the schema and a record's links. Code mode preserves incomplete-read warnings and write outcomes when scripts return selected fields.
+- Linked worktrees inherit the main checkout's current user unless you set a local override.
+- The editor preserves newer edits when you retry a save. Note moves and heading renames update Markdown links, and search combines duplicate heading and code matches.
+- Linux Desktop can keep scheduled tasks running in the system tray and start at login.
+- Indexes use less space. Large runs process notes in parallel, and `rzm index --rebuild` reuses existing embeddings unless you pass `--discard-embeddings`.
+
 ## [v0.62.0] - 2026-12-24
 
 - Pages, query recipes, and views keep answering from the previous index while an ontology change rewrites it, including after a restart and while the schema file has an error. A query that needs something only the new schema has waits for the rewrite. Edits still need the current schema.
