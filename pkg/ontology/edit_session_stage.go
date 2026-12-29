@@ -3,6 +3,7 @@ package ontology
 import (
 	"fmt"
 	"github.com/atomicobject/rhizome/pkg/sourceownership"
+	"slices"
 	"strings"
 )
 
@@ -14,13 +15,13 @@ func (s *EditSession) SetScalarField(ref NodeRef, field string, value string) er
 // SetScalarListField stages a scalar-list field replacement for the target node.
 func (s *EditSession) SetScalarListField(ref NodeRef, field string, values []string) error {
 	return s.stage(setFieldOp{
-		Ref: ref, Field: field, Values: append([]string(nil), values...), RequireScalarList: true,
+		Ref: ref, Field: field, Values: slices.Clone(values), RequireScalarList: true,
 	})
 }
 
 // SetLinkField stages a link field replacement for the target node.
 func (s *EditSession) SetLinkField(ref NodeRef, field string, values []string) error {
-	return s.stage(setFieldOp{Ref: ref, Field: field, Values: append([]string(nil), values...), IsLinks: true})
+	return s.stage(setFieldOp{Ref: ref, Field: field, Values: slices.Clone(values), IsLinks: true})
 }
 
 // UnsetField stages removal of a field value while preserving the distinction
@@ -39,7 +40,7 @@ func (s *EditSession) UnsetLinkField(ref NodeRef, field string) error {
 // metadata such as tags or aliases.
 func (s *EditSession) SetRootMetadataList(ref NodeRef, field string, values []string) error {
 	return s.stage(setFieldOp{
-		Ref: ref, Field: strings.TrimSpace(field), Values: append([]string(nil), values...),
+		Ref: ref, Field: strings.TrimSpace(field), Values: slices.Clone(values),
 		RawRootMetadata: true, RequireScalarList: true,
 	})
 }
@@ -57,9 +58,9 @@ func (s *EditSession) UnsetRootMetadataList(ref NodeRef, field string) error {
 // the exact value observed by the editor so concurrent metadata changes conflict.
 func (s *EditSession) SetRootMetadataListWithWitness(ref NodeRef, field string, values, expected []string, expectedKind string, unset bool) error {
 	return s.stage(setFieldOp{
-		Ref: ref, Field: strings.TrimSpace(field), Values: append([]string(nil), values...),
+		Ref: ref, Field: strings.TrimSpace(field), Values: slices.Clone(values),
 		RawRootMetadata: true, RequireScalarList: true, Unset: unset,
-		ExpectedValues: append([]string(nil), expected...), ExpectedValueKind: expectedKind, ExpectedCaptured: true,
+		ExpectedValues: slices.Clone(expected), ExpectedValueKind: expectedKind, ExpectedCaptured: true,
 	})
 }
 

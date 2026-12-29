@@ -1,6 +1,9 @@
 package web
 
 import (
+	"bytes"
+	"encoding/json"
+	"fmt"
 	"github.com/atomicobject/rhizome/pkg/ontology"
 	schemadoc "github.com/atomicobject/rhizome/pkg/ontology/schemadoc"
 	"strings"
@@ -149,7 +152,7 @@ type OntologyEditOp struct {
 	Field            string                  `json:"field,omitempty"`
 	Collection       string                  `json:"collection,omitempty"`
 	Value            string                  `json:"value,omitempty"`
-	Values           []string                `json:"values,omitempty"`
+	Values           []string                `json:"values,omitzero"`
 	FieldValue       *OntologyEditFieldValue `json:"fieldValue,omitempty"`
 	Expected         *OntologyEditExpected   `json:"expected,omitempty"`
 	Markdown         string                  `json:"markdown,omitempty"`
@@ -166,6 +169,40 @@ type OntologyEditOp struct {
 	Level            string                  `json:"level,omitempty"`
 }
 
+// UnmarshalJSON distinguishes omitted "values" from an explicit empty array []
+// and rejects explicit null values so callers cannot silently turn null into a
+// blank scalar or empty list.
+func (op *OntologyEditOp) UnmarshalJSON(data []byte) error {
+	type alias OntologyEditOp
+	var raw struct {
+		alias
+		Values json.RawMessage `json:"values"`
+	}
+	if err := json.Unmarshal(data, &raw); err != nil {
+		return err
+	}
+	*op = OntologyEditOp(raw.alias)
+	if len(raw.Values) == 0 {
+		return nil
+	}
+	if bytes.Equal(bytes.TrimSpace(raw.Values), []byte("null")) {
+		return fmt.Errorf("ontology edit op values must be a string list, not null")
+	}
+	var items []*string
+	if err := json.Unmarshal(raw.Values, &items); err != nil {
+		return err
+	}
+	values := make([]string, len(items))
+	for i, item := range items {
+		if item == nil {
+			return fmt.Errorf("ontology edit op values must not contain null")
+		}
+		values[i] = *item
+	}
+	op.Values = values
+	return nil
+}
+
 // OntologyEditFieldValue preserves the distinction between a missing field,
 // an explicitly empty scalar, and an explicitly empty list in browser edit
 // operations. Kind is one of "unset", "scalar", or "list".
@@ -173,6 +210,36 @@ type OntologyEditFieldValue struct {
 	Kind   string   `json:"kind"`
 	Scalar string   `json:"scalar"`
 	Items  []string `json:"items"`
+}
+
+// UnmarshalJSON rejects null elements inside items while allowing omitted or
+// null items for unset/scalar or empty list forms.
+func (v *OntologyEditFieldValue) UnmarshalJSON(data []byte) error {
+	type alias OntologyEditFieldValue
+	var raw struct {
+		alias
+		Items json.RawMessage `json:"items"`
+	}
+	if err := json.Unmarshal(data, &raw); err != nil {
+		return err
+	}
+	*v = OntologyEditFieldValue(raw.alias)
+	if len(raw.Items) == 0 || bytes.Equal(bytes.TrimSpace(raw.Items), []byte("null")) {
+		return nil
+	}
+	var items []*string
+	if err := json.Unmarshal(raw.Items, &items); err != nil {
+		return err
+	}
+	out := make([]string, len(items))
+	for i, item := range items {
+		if item == nil {
+			return fmt.Errorf("ontology edit fieldValue items must not contain null")
+		}
+		out[i] = *item
+	}
+	v.Items = out
+	return nil
 }
 
 // OntologyEditExpected carries the field and source revision observed by the
@@ -315,7 +382,7 @@ type ModifiedNoteOpView struct {
 	PreviousValue     string           `json:"previousValue,omitempty"`
 	Value             string           `json:"value,omitempty"`
 	PreviousValues    []string         `json:"previousValues,omitempty"`
-	Values            []string         `json:"values,omitempty"`
+	Values            []string         `json:"values,omitzero"`
 	PreviousMarkdown  string           `json:"previousMarkdown,omitempty"`
 	Markdown          string           `json:"markdown,omitempty"`
 	RangeStart        int              `json:"rangeStart,omitempty"`

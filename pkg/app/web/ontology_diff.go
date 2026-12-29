@@ -3,6 +3,7 @@ package web
 import (
 	"context"
 	"fmt"
+	"slices"
 	"sort"
 	"strings"
 	"time"
@@ -200,7 +201,7 @@ func newModifiedNoteOpView(op OntologyEditOp) ModifiedNoteOpView {
 		NodeRef:          ref,
 		Field:            strings.TrimSpace(op.Field),
 		Value:            op.Value,
-		Values:           append([]string(nil), op.Values...),
+		Values:           slices.Clone(op.Values),
 		Markdown:         op.Markdown,
 		PreviousMarkdown: op.PreviousMarkdown,
 		RangeStart:       op.RangeStart,
@@ -209,7 +210,7 @@ func newModifiedNoteOpView(op OntologyEditOp) ModifiedNoteOpView {
 		Body:             op.Body,
 		BlockID:          strings.TrimSpace(op.BlockID),
 		Collection:       strings.TrimSpace(op.Collection),
-		OrderedFragments: append([]string(nil), op.OrderedFragments...),
+		OrderedFragments: slices.Clone(op.OrderedFragments),
 		OldTarget:        op.OldTarget,
 		NewTarget:        op.NewTarget,
 		Property:         strings.TrimSpace(op.Property),

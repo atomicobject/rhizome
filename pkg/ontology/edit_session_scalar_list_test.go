@@ -104,3 +104,41 @@ type Spec @node(paths: ["notes/*.md"]) {
 	require.NoError(t, err)
 	require.Contains(t, plan.Files[0].UpdatedContentPreview, "labels: [beta, gamma]")
 }
+
+func TestEditSessionRejectsScalarWriteOnListFieldAndDistinguishesEmptyListWitnesses(t *testing.T) {
+	root := t.TempDir()
+	writeOntologyTestConfig(t, root)
+	writeOntologySchema(t, root, `
+type Plan @node(paths: ["plans/*.md"]) {
+  status: String @field
+  owners: [String!] @field
+}
+`)
+	notePath := "plans/clear.md"
+	writeOntologyNote(t, root, notePath, "---\nstatus: open\nowners: [Nia, Pat]\n---\n# Clear\n")
+	schema, err := ontoschema.LoadSchema(root)
+	require.NoError(t, err)
+	ref := NodeRef{NotePath: notePath, Kind: NodeKindNote}
+
+	scalarOnList := NewEditSession(obsidian.VaultDefinition{Path: root}, &obsidian.Note{}, schema)
+	require.NoError(t, scalarOnList.SetScalarField(ref, "owners", ""))
+	_, err = scalarOnList.Preview(context.Background())
+	require.ErrorContains(t, err, "list field owners requires a list value")
+
+	writeOntologyNote(t, root, notePath, "---\nstatus: open\nowners: [\"\"]\n---\n# Clear\n")
+	blankItem := NewEditSession(obsidian.VaultDefinition{Path: root}, &obsidian.Note{}, schema)
+	require.NoError(t, blankItem.SetFieldValueWithWitness(ref, "owners", []string{}, []string{}, "list", true, false, false))
+	_, conflicts, err := blankItem.PreviewCurrent(context.Background())
+	require.NoError(t, err)
+	require.Len(t, conflicts, 1)
+	require.Equal(t, ConflictKindFieldChanged, conflicts[0].Kind)
+	require.Equal(t, []string{""}, conflicts[0].CurrentValues)
+
+	clearBlankItem := NewEditSession(obsidian.VaultDefinition{Path: root}, &obsidian.Note{}, schema)
+	require.NoError(t, clearBlankItem.SetFieldValueWithWitness(ref, "owners", []string{}, []string{""}, "list", true, false, false))
+	plan, conflicts, err := clearBlankItem.PreviewCurrent(context.Background())
+	require.NoError(t, err)
+	require.Empty(t, conflicts)
+	require.Len(t, plan.Files, 1)
+	require.Equal(t, "---\nstatus: open\nowners: []\n---\n# Clear\n", plan.Files[0].UpdatedContentPreview)
+}

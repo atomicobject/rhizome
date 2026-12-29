@@ -6,6 +6,7 @@ import (
 	"github.com/atomicobject/rhizome/pkg/ontology"
 	ontoschema "github.com/atomicobject/rhizome/pkg/ontology/schema"
 	"github.com/atomicobject/rhizome/pkg/validate"
+	"slices"
 	"strings"
 )
 
@@ -251,7 +252,7 @@ func applyOntologyEditOp(editSession *ontology.EditSession, schema *ontoschema.S
 			property = strings.TrimSpace(op.Field)
 		}
 		value := op.Value
-		values := append([]string(nil), op.Values...)
+		values := slices.Clone(op.Values)
 		return editSession.StageFileTransform(notePath, func(content string) (string, error) {
 			return validate.ApplySetFrontmatterInMemory(content, property, value, values)
 		})
@@ -365,16 +366,16 @@ func ontologyEditFieldValues(op OntologyEditOp) ([]string, string, error) {
 		case "scalar":
 			return []string{op.FieldValue.Scalar}, "scalar", nil
 		case "list":
-			return append([]string(nil), op.FieldValue.Items...), "list", nil
+			return slices.Clone(op.FieldValue.Items), "list", nil
 		default:
 			return nil, "", fmt.Errorf("unsupported ontology edit field value kind %q", op.FieldValue.Kind)
 		}
 	}
 	if strings.TrimSpace(op.Kind) == "setLinkField" || strings.TrimSpace(op.Kind) == "setRootMetadataList" {
-		return append([]string(nil), op.Values...), "list", nil
+		return slices.Clone(op.Values), "list", nil
 	}
 	if op.Values != nil {
-		return append([]string(nil), op.Values...), "list", nil
+		return slices.Clone(op.Values), "list", nil
 	}
 	return []string{op.Value}, "scalar", nil
 }
