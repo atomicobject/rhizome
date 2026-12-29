@@ -277,6 +277,17 @@ func (c *FileCatalog) supportsActiveViewer(rel string) bool {
 	return ok && provider.Descriptor().Capabilities.Has(noteformat.CapabilityActiveContentViewing)
 }
 
+// hasActiveContentCapability intentionally omits CanProject so active-content
+// notes without a projector fail closed instead of leaking raw source snippets.
+func (c *FileCatalog) hasActiveContentCapability(rel string) bool {
+	format, note := c.noteFormat(rel)
+	if !note {
+		return false
+	}
+	provider, ok := c.formats.Provider(format)
+	return ok && provider.Descriptor().Capabilities.Has(noteformat.CapabilityActiveContentViewing)
+}
+
 func (c *FileCatalog) viewerBootstrapOffset(source noteformat.AuthoredSource) (int, error) {
 	return c.formats.ViewerBootstrapOffset(source)
 }
