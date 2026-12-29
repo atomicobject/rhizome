@@ -1,7 +1,7 @@
 ---
 summary: "Design constraints, invariants, and review checklist for the ontology core: schema compile, projection, node catalog, sync, policy, sections, and identifier allocation under pkg/ontology."
 reference-kind: guide
-last-verified: 2026-12-28
+last-verified: 2026-12-29
 code-paths:
   - pkg/ontology
   - pkg/ontology/schema
@@ -142,6 +142,7 @@ Native source-value workspaces include the declared owner's name in `readOnlyRea
 - **Schema compilation is shared and immutable.** `SchemaCache` captures authored SDL once per lookup, then keys the compiled model by canonical repository root and source hash. Invalid or missing current source is returned as an error rather than serving an older cached model. Web and code-mode layers cache only their executable query form over that model; they do not read and hash the SDL independently.
 - **Source publication has one neutral owner.** `pkg/sourcetxn` owns the `repair-journal/v1` engine, including legacy decoding, recovery, tamper checks, quarantine evidence, and admission. Ontology and browser semantic repairs use the same engine under one `indexlock.Lease`; ontology does not maintain per-path write leases, a process-global edit mutex, or separate source receipts.
 - **Narrative replay follows exact source ownership.** Inline field blocks own their terminating newline. Narrative replay requires the exact or uniquely matching prior Markdown and never chooses the nearest span. Frontmatter uses the shared BOM-aware first-line locator and targeted scalar/list patches, preserving CRLF. Workspace ranges use `ByteRange`; serialized JSON and GraphQL range shapes remain unchanged.
+- **Edit-value comparisons keep stored shapes, no-op pruning, and caller witnesses distinct.** `ProjectedEditFieldValue` reads raw frontmatter/provider values so `[]`, `[""]`, scalar `""`, `null`, and `unset` never collapse together (`pkg/ontology/edit_session_field_values.go`). `ProjectedFieldMatchesValue` governs no-op pruning, rejecting scalar/list cardinality mismatches so invalid writes still reach `validateSetFieldOperation` while matching non-empty single scalars (such as single relations) to their list form and keeping `null` distinct from `[]`. `ProjectedFieldMatchesExpected` and replay witness checks additionally allow `null` list/relation keys and blank single relations to match the workspace editor's `{kind: "list", items: []}` witness in both Markdown and HTML, while conflict reports always emit valid `list` or `scalar` kinds instead of `null`.
 
 ## Must-dos when changing this subsystem
 
@@ -178,7 +179,7 @@ Native source-value workspaces include the declared owner's name in `readOnlyRea
 - `pkg/ontology/schema/type_specificity.go`, `type_match.go` — selector dominance, interface matching
 - `pkg/ontology/schema/policy.go` — `@traversal` → `TypePolicy`
 - `pkg/ontology/schema/identifier_format.go`, `pkg/ontology/idalloc/` — id shape + allocation
-- `pkg/ontology/edit_session.go`, `node_workspace.go`, `node_link.go`, `fixes.go` — write/workspace surfaces; `node_link_targets.go` owns target rendering, while `block_id.go`, `block_id_insert.go`, and `block_id_validation.go` own identifier generation, insertion, and diagnostics
+- `pkg/ontology/edit_session.go`, `edit_session_field_values.go`, `node_workspace.go`, `node_link.go`, `fixes.go` — write/workspace surfaces; `edit_session_field_values.go` owns exact stored-value, no-op pruning, and witness comparisons, `node_link_targets.go` owns target rendering, while `block_id.go`, `block_id_insert.go`, and `block_id_validation.go` own identifier generation, insertion, and diagnostics
 - `pkg/ontology/presentation.go`, `schemadoc/`, `viewconfig/` — shared presentation facts, schema documentation and view config envelope
 
 ## Related docs

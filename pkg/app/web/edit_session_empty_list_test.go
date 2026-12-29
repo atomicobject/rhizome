@@ -403,7 +403,8 @@ func TestPublicImmediateEditsWitnessSeparatesEmptyListBlankItemScalarAndUnset(t 
 		require.Equal(t, ontology.CommitOutcomeCommitted, recovered.Outcome)
 		require.Contains(t, fNull.readPlan(), "owners:\n  - Nia\n")
 
-		// Scalar-stored single value on list field prunes as unchanged on no-op write.
+		// Scalar-stored single value on list field prunes as unchanged on no-op list write,
+		// while a matching scalar write is still rejected instead of being pruned.
 		fSingle := newClearPlanFixture(t, "---\nstatus: open\nowners: Nia\n---\n# Clear\n")
 		unchangedRaw := fSingle.postRaw(
 			"/api/v1/edits",
@@ -413,6 +414,22 @@ func TestPublicImmediateEditsWitnessSeparatesEmptyListBlankItemScalarAndUnset(t 
 		var unchanged OntologyEditSessionResponse
 		require.NoError(t, json.Unmarshal(unchangedRaw, &unchanged))
 		require.Equal(t, ontology.CommitOutcomeUnchanged, unchanged.Outcome)
+
+		fSingle.postRaw(
+			"/api/v1/edits",
+			`{"ops":[{"kind":"setField","field":"owners","path":"plans/clear.md","value":"Nia"}]}`,
+			http.StatusBadRequest,
+		)
+		require.Equal(t, "---\nstatus: open\nowners: Nia\n---\n# Clear\n", fSingle.readPlan())
+
+		// List-stored value on scalar field still rejects matching list writes instead of pruning.
+		fListOnScalar := newClearPlanFixture(t, "---\nstatus: [open]\nowners: [Nia]\n---\n# Clear\n")
+		fListOnScalar.postRaw(
+			"/api/v1/edits",
+			`{"ops":[{"kind":"setField","field":"status","path":"plans/clear.md","values":["open"]}]}`,
+			http.StatusBadRequest,
+		)
+		require.Equal(t, "---\nstatus: [open]\nowners: [Nia]\n---\n# Clear\n", fListOnScalar.readPlan())
 
 		// Markdown and HTML null/blank relation and list editor payloads + single-relation no-op pruning.
 		for name, tc := range map[string]struct {

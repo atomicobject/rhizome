@@ -34,6 +34,7 @@ Workspace-facing ontology code must preserve navigable identities for note roots
 - Link targets implement [[ontology-browser-workspace#^SPEC-0014-US5-AC3]] and [[linkable-embedded-node-identifiers#^SPEC-0023-US1-AC3]]: missing embedded block IDs are surfaced as fix plans, not fragile heading links.
 - Edit sessions implement [[ontology-edit-replay-conflict-contract]]: canonicalize locators before persistence, rebase only through unrelated drift, and conflict on missing nodes, collection drift, or span ownership violations.
 - `EditSession`, web canonicalization, preview, and diff paths implement [[ontology-edit-replay-conflict-contract]].
+- `ProjectedEditFieldValue`, `ProjectedFieldMatchesValue`, and `ProjectedFieldMatchesExpected` separate exact stored values, cardinality-checked no-op pruning, and caller witness checks without conflating `[]`, `[""]`, scalar `""`, `null`, or unset.
 - Replay addresses note roots by path, so a sequence of edits to one note stages and saves; section and embedded refs keep structural verification.
 - Ontology edit recovery preserves later source once a committed journal leaves only cleanup. Prepared journals retain source witnesses; artifact and receipt preflight protects evidence before deletion. The block-ID apply adapter uses this recovery barrier before publishing another edit.
 - Workspace bodies render declared `INLINE` sections and undeclared headings inline through `NodeBodyBlock.RendersInline`, nesting undeclared headings under their containing section.

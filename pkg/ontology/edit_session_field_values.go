@@ -49,11 +49,20 @@ func ProjectedEditFieldValue(projection *NodeProjection, fieldName string) ([]st
 }
 
 // ProjectedFieldMatchesValue reports whether fieldName on projection already
-// holds desiredKind/desiredValues for no-op pruning. Non-empty single scalars
-// (such as a single relation stored as a YAML string) match their single-item
-// list form, while null, empty list [], blank item [""], empty scalar "", and
-// unset remain distinct so writes that change representation are never pruned.
+// holds desiredKind/desiredValues for no-op pruning. Mismatched scalar/list
+// cardinality returns false so invalid edits still reach validation rather than
+// being pruned. Non-empty single scalars (such as a single relation stored as a
+// YAML string) match their single-item list form, while null, empty list [],
+// blank item [""], empty scalar "", and unset remain distinct so writes that
+// change representation are never pruned.
 func ProjectedFieldMatchesValue(projection *NodeProjection, fieldName, desiredKind string, desiredValues []string) bool {
+	if projection != nil && projection.Type != nil {
+		if field := projection.Type.ByName[fieldName]; field != nil && desiredKind != "unset" && field.Kind != ontoschema.FieldKindLink {
+			if (desiredKind == "list") != field.List {
+				return false
+			}
+		}
+	}
 	values, kind, ok := ProjectedEditFieldValue(projection, fieldName)
 	if !ok {
 		return false
