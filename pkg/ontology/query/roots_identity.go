@@ -105,55 +105,60 @@ func (e *executor) rootNoteFromArgs(ctx context.Context, args map[string]any) (*
 }
 
 func (e *executor) rootNodeWithFields(ctx context.Context, input string, fields *noderead.NoteHydrateFields) (*resolvedNode, error) {
+	node, _, err := e.rootNodeOutcomeWithFields(ctx, input, fields)
+	return node, err
+}
+
+func (e *executor) rootNodeOutcomeWithFields(ctx context.Context, input string, fields *noderead.NoteHydrateFields) (*resolvedNode, bool, error) {
 	input = strings.TrimSpace(input)
 	if input == "" {
-		return nil, fmt.Errorf("node ref is required")
+		return nil, false, fmt.Errorf("node ref is required")
 	}
 	ref, candidates, err := e.resolveNodeRefString(ctx, input)
 	if err != nil {
-		return nil, err
+		return nil, false, err
 	}
 	if len(candidates) > 1 {
-		return nil, nil
+		return nil, true, nil
 	}
 	if ref.NotePath == "" {
-		return nil, fmt.Errorf("node ref requires a path or ref")
+		return nil, false, fmt.Errorf("node ref requires a path or ref")
 	}
 	if isCodeNodeKind(ref.Kind) && e.deps.PathOwner != nil && e.deps.PathOwner(ref.NotePath) != PathOwnerCode {
-		return nil, nil
+		return nil, false, nil
 	}
 	if !isCodeNodeKind(ref.Kind) {
 		stored, err := e.storedNotePath(ctx, ref.NotePath)
 		if err != nil {
-			return nil, err
+			return nil, false, err
 		}
 		ref.NotePath = stored
 	}
 	node, err := e.rootNodeFromRefWithFields(ctx, ref, fields)
 	if err == nil && node != nil && node.Code == nil && e.noteSourceDeleted(ref.NotePath) {
-		return nil, nil
+		return nil, false, nil
 	}
 	if err != nil || node != nil || !allowsCodeFileFallback(ref) {
-		return node, err
+		return node, false, err
 	}
 	if !e.allowsCodeFallback(ref.NotePath) {
-		return nil, nil
+		return nil, false, nil
 	}
 	codeRef := ref
 	codeRef.Kind = "CODE_FILE"
 	code, err := e.rootNodeFromRefWithFields(ctx, codeRef, fields)
 	if err != nil || code == nil {
-		return code, err
+		return code, false, err
 	}
 	if e.deps.PathOwner == nil && (code.Code == nil || len(code.Code.Symbols) == 0) {
-		return nil, nil
+		return nil, false, nil
 	}
 	// A fragment request must resolve to an indexed code symbol. A filesystem
 	// path alone is not evidence that a missing note heading is code.
 	if strings.TrimSpace(ref.Fragment) != "" && (code.Code == nil || code.Code.Anchor == nil) {
-		return nil, nil
+		return nil, false, nil
 	}
-	return code, nil
+	return code, false, nil
 }
 
 // noteSourceDeleted reports whether a singular root's note file is gone while

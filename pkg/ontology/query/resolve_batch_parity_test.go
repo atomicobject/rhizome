@@ -454,6 +454,22 @@ type Spec @node(paths: ["*.md", "nested/*.md", "products/*.md"]) {
 		singleItem := singleNodesRes.Data["nodes"].(map[string]any)["items"].([]any)[0]
 		require.Equal(t, singleItem, batchItems[i], "nodes(refs:) parity mismatch for %q", ref)
 	}
+	batchByInput := map[string]map[string]any{}
+	for i, ref := range testRefs {
+		batchByInput[ref] = batchItems[i].(map[string]any)
+	}
+	for _, ambigRef := range []string{"SharedAlias", "dup.md", "AMBIG-ID"} {
+		item := batchByInput[ambigRef]
+		require.Nil(t, item["ref"], ambigRef)
+		require.Nil(t, item["node"], ambigRef)
+		require.Equal(t, "ambiguous_ref", item["error"].(map[string]any)["code"], ambigRef)
+	}
+	for _, missingRef := range []string{"beta.md", "missing.md", "products/missing.md"} {
+		item := batchByInput[missingRef]
+		require.Nil(t, item["ref"], missingRef)
+		require.Nil(t, item["node"], missingRef)
+		require.Equal(t, "unresolved_ref", item["error"].(map[string]any)["code"], missingRef)
+	}
 
 	// Verify active edit-session overlay is never shadowed by shared caches in multi-resolve or nodes(refs:).
 	overlayDeps := deps
