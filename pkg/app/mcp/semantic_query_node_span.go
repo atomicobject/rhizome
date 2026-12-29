@@ -32,10 +32,18 @@ func ontologyNodeSpanExcerpt(ctx context.Context, vaultPath string, h search.Ran
 		return ""
 	}
 	span := strings.TrimSpace(string(b[start:end]))
+	frag := strings.TrimSpace(h.NodeRef.Fragment)
+	hasBlockFrag := strings.HasPrefix(frag, "^") && len(frag) > 1
+	if hasBlockFrag && !containsBlockID(span, frag) {
+		return ""
+	}
 	firstLine, rest, hasRest := strings.Cut(span, "\n")
+	expectedTitle := strings.TrimSpace(firstNonEmpty(h.Heading, h.Title))
 	if _, headingTitle, isHeading := markdownsyntax.ATXHeading(firstLine); isHeading {
-		expectedTitle := strings.TrimSpace(firstNonEmpty(h.Heading, h.Title))
-		if h.NodeRef.Kind == ontology.NodeKindSection && expectedTitle != "" && !strings.EqualFold(strings.TrimSpace(headingTitle), expectedTitle) {
+		if expectedTitle != "" && !strings.EqualFold(strings.TrimSpace(headingTitle), expectedTitle) {
+			return ""
+		}
+		if h.NodeRef.Kind == ontology.NodeKindEmbedded && expectedTitle == "" && !hasBlockFrag {
 			return ""
 		}
 		if !hasRest {
@@ -44,8 +52,33 @@ func ontologyNodeSpanExcerpt(ctx context.Context, vaultPath string, h search.Ran
 		return strings.TrimSpace(rest)
 	}
 	if h.NodeRef.Kind == ontology.NodeKindSection {
-		// Stale byte offset after an unindexed edit no longer points at a heading.
 		return ""
 	}
-	return span
+	if hasBlockFrag {
+		return span
+	}
+	// Unanchored non-heading EMBEDDED offsets cannot be verified against live
+	// edits; fall back instead of showing potentially shifted text.
+	return ""
+}
+
+func containsBlockID(text, blockFrag string) bool {
+	offset := 0
+	for offset < len(text) {
+		idx := strings.Index(text[offset:], blockFrag)
+		if idx < 0 {
+			return false
+		}
+		pos := offset + idx
+		after := pos + len(blockFrag)
+		if after == len(text) || !isBlockIDChar(text[after]) {
+			return true
+		}
+		offset = after
+	}
+	return false
+}
+
+func isBlockIDChar(b byte) bool {
+	return (b >= 'a' && b <= 'z') || (b >= 'A' && b <= 'Z') || (b >= '0' && b <= '9') || b == '-' || b == '_'
 }

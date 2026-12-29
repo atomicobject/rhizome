@@ -765,3 +765,91 @@ func TestOntologyNodeSpanExcerptRejectsStaleSectionByteOffsets(t *testing.T) {
 	require.NoError(t, os.WriteFile(full, []byte(edited), 0o644))
 	require.Empty(t, ontologyNodeSpanExcerpt(context.Background(), vault, hit))
 }
+
+func TestOntologyNodeSpanExcerptVerifiesEmbeddedNodeOffsets(t *testing.T) {
+	t.Parallel()
+	vault := t.TempDir()
+	noteRel := "notes/spec.md"
+	full := filepath.Join(vault, filepath.FromSlash(noteRel))
+	require.NoError(t, os.MkdirAll(filepath.Dir(full), 0o755))
+
+	initial := "# Spec\n\n## Alpha\n\nalpha text\n\n## User Story\n\nstory details\n\n- [ ] Ship fix ^act-1\n- [ ] Unanchored task\n"
+	require.NoError(t, os.WriteFile(full, []byte(initial), 0o644))
+
+	storyStart := strings.Index(initial, "## User Story")
+	storyEnd := strings.Index(initial, "\n- [ ] Ship fix")
+	headingEmbedded := search.RankedResult{
+		Candidate: search.Candidate{
+			SourceRef: search.SourceRef{
+				Path:    noteRel,
+				Title:   "User Story",
+				Heading: "User Story",
+				Kind:    "ontology_node",
+				NodeRef: &ontology.NodeRef{
+					NotePath:  noteRel,
+					Fragment:  "user-story-31",
+					TypeName:  "UserStory",
+					Kind:      ontology.NodeKindEmbedded,
+					StartByte: storyStart,
+					EndByte:   storyEnd,
+				},
+			},
+			Type: "note",
+		},
+	}
+	require.Equal(t, "story details", ontologyNodeSpanExcerpt(context.Background(), vault, headingEmbedded))
+
+	// Block-ID anchored non-heading embedded item works when fresh.
+	itemStart := strings.Index(initial, "- [ ] Ship fix")
+	itemEnd := strings.Index(initial, "\n- [ ] Unanchored")
+	blockItem := search.RankedResult{
+		Candidate: search.Candidate{
+			SourceRef: search.SourceRef{
+				Path: noteRel,
+				Kind: "ontology_node",
+				NodeRef: &ontology.NodeRef{
+					NotePath:  noteRel,
+					Fragment:  "^act-1",
+					TypeName:  "ActionItem",
+					Kind:      ontology.NodeKindEmbedded,
+					StartByte: itemStart,
+					EndByte:   itemEnd,
+				},
+			},
+			Type: "note",
+		},
+	}
+	require.Equal(t, "- [ ] Ship fix ^act-1", ontologyNodeSpanExcerpt(context.Background(), vault, blockItem))
+
+	// Unanchored non-heading embedded item falls back cleanly instead of trusting unverified offsets.
+	unanchoredStart := strings.Index(initial, "- [ ] Unanchored")
+	unanchoredItem := search.RankedResult{
+		Candidate: search.Candidate{
+			SourceRef: search.SourceRef{
+				Path: noteRel,
+				Kind: "ontology_node",
+				NodeRef: &ontology.NodeRef{
+					NotePath:  noteRel,
+					Fragment:  "item-90",
+					TypeName:  "ActionItem",
+					Kind:      ontology.NodeKindEmbedded,
+					StartByte: unanchoredStart,
+					EndByte:   len(initial),
+				},
+			},
+			Type: "note",
+		},
+	}
+	require.Empty(t, ontologyNodeSpanExcerpt(context.Background(), vault, unanchoredItem))
+
+	// Shifting the file invalidates both heading-backed and block-ID embedded spans.
+	shifted := "# Spec\n\n## Alpha\n\nlonger alpha prose pushes everything down in the file\n\n## User Story\n\nstory details\n\n- [ ] Ship fix ^act-10\n"
+	require.NoError(t, os.WriteFile(full, []byte(shifted), 0o644))
+	require.Empty(t, ontologyNodeSpanExcerpt(context.Background(), vault, headingEmbedded))
+	require.Empty(t, ontologyNodeSpanExcerpt(context.Background(), vault, blockItem))
+
+	// Replacing the heading at the same byte offset must also reject the mismatch.
+	replaced := strings.Replace(initial, "## User Story", "## Other Name", 1)
+	require.NoError(t, os.WriteFile(full, []byte(replaced), 0o644))
+	require.Empty(t, ontologyNodeSpanExcerpt(context.Background(), vault, headingEmbedded))
+}
