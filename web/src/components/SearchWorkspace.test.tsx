@@ -248,6 +248,68 @@ describe("SearchWorkspace", () => {
     expect(onRefineSearch).toHaveBeenCalledTimes(2);
   });
 
+  it("rejects root-only folder values in ranked search and preserves the active folder", () => {
+    const unfiltered = renderSearch();
+
+    openFilter();
+    const unfilteredInput = screen.getByRole("textbox", { name: "Search folder" });
+
+    for (const value of ["/", "///", " / "]) {
+      fireEvent.change(unfilteredInput, { target: { value } });
+      fireEvent.keyDown(unfilteredInput, { key: "Enter" });
+      expect(unfilteredInput).toHaveValue("");
+    }
+
+    fireEvent.change(unfilteredInput, { target: { value: "///" } });
+    fireEvent.mouseDown(document.body);
+    expect(unfiltered.onRefineSearch).not.toHaveBeenCalled();
+
+    // Leading/trailing slashes around a vault-relative folder still apply.
+    openFilter();
+    const validInput = screen.getByRole("textbox", { name: "Search folder" });
+    fireEvent.change(validInput, { target: { value: "/docs/" } });
+    fireEvent.keyDown(validInput, { key: "Enter" });
+    expect(unfiltered.onRefineSearch).toHaveBeenCalledWith("search-tab:1", {
+      scope: "all",
+      noteType: null,
+      folder: "/docs/",
+    });
+    unfiltered.unmount();
+
+    // A ranked tab already narrowed to a folder keeps that selection instead of broadening or submitting "/".
+    const onRefineSearch = vi.fn();
+    render(
+      <SearchWorkspace
+        tab={{ ...tab, filters: { scope: "all", noteType: null, folder: "docs" } }}
+        active
+        types={[]}
+        onRefineSearch={onRefineSearch}
+        onOpenNote={vi.fn()}
+        onScrollPosition={vi.fn()}
+      />,
+    );
+
+    openFilter();
+    const scopedInput = screen.getByRole("textbox", { name: "Search folder" });
+    expect(scopedInput).toHaveValue("docs");
+    fireEvent.change(scopedInput, { target: { value: "/" } });
+    fireEvent.blur(scopedInput);
+    expect(scopedInput).toHaveValue("docs");
+    fireEvent.change(scopedInput, { target: { value: "///" } });
+    fireEvent.keyDown(scopedInput, { key: "Enter" });
+    expect(scopedInput).toHaveValue("docs");
+    expect(onRefineSearch).not.toHaveBeenCalled();
+
+    // Intentionally clearing the folder still works.
+    fireEvent.change(scopedInput, { target: { value: "" } });
+    fireEvent.blur(scopedInput);
+    expect(onRefineSearch).toHaveBeenCalledWith("search-tab:1", {
+      scope: "all",
+      noteType: null,
+      folder: "",
+    });
+  });
+
   it("reads the open note at its canonical target, for its summary and its note's name", async () => {
     renderSearch();
     await screen.findByRole("button", { name: "Embedded identifiers" });
@@ -940,5 +1002,13 @@ describe("SearchWorkspace folder listing", () => {
     fireEvent.blur(folder);
     expect(folder).toHaveValue("Notes");
     expect(onRefineSearch).toHaveBeenCalledTimes(1);
+
+    // Navigating to the vault root stays valid in FolderNotes.
+    fireEvent.change(folder, { target: { value: "/" } });
+    fireEvent.keyDown(folder, { key: "Enter" });
+    expect(onRefineSearch).toHaveBeenLastCalledWith("search-tab:1", {
+      ...folderTab.filters,
+      folder: "/",
+    });
   });
 });

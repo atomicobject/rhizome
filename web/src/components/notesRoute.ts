@@ -8,7 +8,7 @@ import type { IssueGroupTarget } from "../lib/customViewMessages";
 import { formatTypeName } from "../lib/typeNames";
 import { decodeURLFragment, encodeURLFragment } from "../lib/noteDeepLink";
 import {
-  listsNotes,
+  hasValidSearch,
   normalizeSearchFilters,
   normalizeSearchQuery,
   type SearchFilters,
@@ -242,7 +242,7 @@ export function parseNotesLocation(pathname: string, search: string, hash: strin
     folder: params.get("folder"),
   });
 
-  if (searchQuery !== null && (searchQuery || listsNotes(searchFilters))) {
+  if (searchQuery !== null && hasValidSearch(searchQuery, searchFilters)) {
     location.search = searchQuery;
     location.searchFilters = searchFilters;
     const stableSearchTabID = normalizeSearchTabID(params.get("searchTab"));
@@ -312,8 +312,10 @@ export function buildNotesLocation({
 
   const filters = normalizeSearchFilters({ scope: scope ?? undefined, noteType, folder });
 
-  if (!note && search != null && (normalizeSearchQuery(search) || listsNotes(filters))) {
-    params.set("search", normalizeSearchQuery(search));
+  const normalizedSearch = search != null ? normalizeSearchQuery(search) : null;
+
+  if (!note && normalizedSearch !== null && hasValidSearch(normalizedSearch, filters)) {
+    params.set("search", normalizedSearch);
 
     if (filters.scope !== "all") params.set("scope", filters.scope);
 

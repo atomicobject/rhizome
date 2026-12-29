@@ -1,7 +1,12 @@
 import { noteTabID } from "./noteTabIdentity";
 import { isNodeRef, isFiniteNumber, isJsonObject, isString } from "../api/parse";
 import { boundedViewParams, normalizeNotePath } from "./notesRoute";
-import { listsNotes, normalizeSearchFilters, searchTabIdentity } from "./searchState";
+import {
+  hasValidSearch,
+  normalizeSearchFilters,
+  normalizeSearchQuery,
+  searchTabIdentity,
+} from "./searchState";
 import type { NodeRef } from "../api/types";
 import type { NoteTab, SearchTab, Tab, ViewTab } from "./useNoteTabs";
 
@@ -171,8 +176,10 @@ export function parseStoredTabs(raw: string | null): Array<NoteTab | SearchTab |
         folder: isString(value.folder) ? value.folder : null,
       });
 
-      if (!value.query.trim() && !listsNotes(filters)) continue;
-      const identity = searchTabIdentity(value.query, filters);
+      const query = normalizeSearchQuery(value.query);
+
+      if (!hasValidSearch(query, filters)) continue;
+      const identity = searchTabIdentity(query, filters);
 
       if (searchIdentities.has(identity)) continue;
       let id = isString(value.id) && value.id.startsWith("search-tab:") ? value.id : "";
@@ -187,7 +194,7 @@ export function parseStoredTabs(raw: string | null): Array<NoteTab | SearchTab |
       tabs.push({
         id,
         kind: "search",
-        query: value.query.trim().replace(/\s+/g, " "),
+        query,
         filters,
         scrollTop: isFiniteNumber(value.scrollTop) && value.scrollTop >= 0 ? value.scrollTop : 0,
         viewParams: boundedViewParams(isString(value.viewParams) ? value.viewParams : null),

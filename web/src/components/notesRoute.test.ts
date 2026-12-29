@@ -252,6 +252,19 @@ describe("parseNotesLocation", () => {
     expect(parseNotesLocation("/notes", "?search=", "").search).toBeUndefined();
   });
 
+  it("ignores a ranked search restricted to the root-only folder marker", () => {
+    expect(buildNotesLocation({ selection: { kind: "all" }, search: "plan", folder: "/" })).toBe(
+      "/notes",
+    );
+    expect(buildNotesLocation({ selection: { kind: "all" }, search: "plan", folder: "///" })).toBe(
+      "/notes",
+    );
+    expect(parseNotesLocation("/notes", "?search=plan&folder=%2F", "").search).toBeUndefined();
+    expect(
+      parseNotesLocation("/notes", "?search=plan&folder=%2F%2F%2F", "").search,
+    ).toBeUndefined();
+  });
+
   it("gives an explicit note URL precedence over search parameters", () => {
     const location = parseNotesLocation("/notes", "?note=a.md&search=ignored", "");
     expect(location.note).toBe("a.md");

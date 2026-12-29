@@ -88,7 +88,7 @@ describe("parseStoredTabs", () => {
     ]);
   });
 
-  it("restores folder and untyped listings but drops an empty search without either", () => {
+  it("restores folder and untyped listings but drops invalid search tabs", () => {
     expect(
       parseStoredTabs(
         JSON.stringify({
@@ -97,12 +97,15 @@ describe("parseStoredTabs", () => {
             { kind: "search", id: "search-tab:1", query: "", folder: "Notes" },
             { kind: "search", id: "search-tab:2", query: "" },
             { kind: "search", id: "search-tab:3", query: "", noteType: "__untyped__" },
+            { kind: "search", id: "search-tab:4", query: "", folder: "/" },
+            { kind: "search", id: "search-tab:5", query: "plan", folder: "/" },
           ],
         }),
       ),
     ).toMatchObject([
       { id: "search-tab:1", query: "", filters: { folder: "Notes" } },
       { id: "search-tab:3", query: "", filters: { noteType: "__untyped__", folder: null } },
+      { id: "search-tab:4", query: "", filters: { folder: "/" } },
     ]);
   });
 
@@ -483,6 +486,18 @@ describe("useNoteTabs", () => {
     expect(result.current.activeId).toBe(id);
     expect(result.current.activeTab).toMatchObject({ query: "plan", filters: { folder: "Notes" } });
     expect(new URLSearchParams(window.location.search).get("search")).toBe("plan");
+
+    // Ranked search rejects root-only folder filters without losing the active folder.
+    act(() => result.current.refineSearch(id, { folder: "/" }));
+    act(() => result.current.refineSearch(id, { folder: "///" }));
+    expect(result.current.activeTab).toMatchObject({ query: "plan", filters: { folder: "Notes" } });
+    expect(new URLSearchParams(window.location.search).get("folder")).toBe("Notes");
+
+    // Opening a ranked search directly with root-only folder is also rejected, while root folder listing works.
+    act(() => result.current.openSearch("plan", { folder: "/" }));
+    expect(result.current.activeTab).toMatchObject({ query: "plan", filters: { folder: "Notes" } });
+    act(() => result.current.openSearch("", { folder: "/" }));
+    expect(result.current.activeTab).toMatchObject({ query: "", filters: { folder: "/" } });
   });
 
   it("refines one search tab in place and keeps its stable tab identity", async () => {
