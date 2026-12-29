@@ -34,6 +34,9 @@ func buildSemanticOptions(g semanticQueryGroup, anchors map[string]codeanchor.In
 	headerLen := len(header)
 	fullCost := estimateFullCost(g.match, vaultPath, budget, docs)
 	excerptCost := estimateExcerptCost(g, anchors)
+	if g.match.Type == "code" && fullCost <= 0 {
+		excerptCost = 0
+	}
 	outlineCost := estimateOutlineCost(g, anchors)
 	signatureCost := estimateSignatureCost(g, anchors)
 	stubCost := headerLen + 80
@@ -272,10 +275,16 @@ func tokenSet(text string, limit int) map[string]struct{} {
 func estimateFullCost(match SemanticMatchPayload, vaultPath string, budget int, docs docMatcher) int {
 	full, ok := safeJoinVaultPath(vaultPath, match.Path)
 	if !ok {
+		if match.Type == "code" {
+			return 0
+		}
 		return 1200
 	}
 	if fi, err := os.Stat(full); err == nil {
 		if fi.Size() <= 0 {
+			if match.Type == "code" {
+				return 0
+			}
 			return 1200
 		}
 		size := int(fi.Size())
@@ -286,6 +295,9 @@ func estimateFullCost(match SemanticMatchPayload, vaultPath string, budget int, 
 			}
 		}
 		return size
+	}
+	if match.Type == "code" {
+		return 0
 	}
 	return 1200
 }
@@ -344,20 +356,11 @@ func estimateSignatureCost(g semanticQueryGroup, anchors map[string]codeanchor.I
 	if g.match.Type != "code" {
 		return 200
 	}
-	for _, h := range g.hits {
-		if h.AnchorID == "" {
-			continue
-		}
-		a, ok := anchors[h.AnchorID]
-		if !ok {
-			continue
-		}
-		size := len(a.Signature) + len(a.DocComment)
-		if size > 0 {
-			return size + 40
-		}
+	text := anchorSignatureText(g, anchors)
+	if text == "" {
+		return 0
 	}
-	return 260
+	return len(text) + 40
 }
 
 func estimateOutlineCost(g semanticQueryGroup, anchors map[string]codeanchor.IntelAnchor) int {
