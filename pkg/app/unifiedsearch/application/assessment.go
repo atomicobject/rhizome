@@ -404,13 +404,12 @@ func queryTermCoverage(concepts [][]string, evidence []search.Evidence) float64 
 }
 
 // missingSingleDigitConcept reports whether the query contains a distinguishing
-// single-digit concept that the candidate's recorded term inventory did not match.
-// A wrong-number note ("Phase 12" for "Phase 2") must not pass lexical corroboration.
+// single-digit concept that is absent from recorded specificity terms.
+// Require positive proof even when query_specificity is absent (for example,
+// when FTS5 stemmed a word that queryframe did not expand) so wrong-number
+// candidates cannot bypass lexical corroboration.
 func missingSingleDigitConcept(concepts [][]string, evidence []search.Evidence) bool {
-	matched, sawMatched := matchedQueryTerms(evidence)
-	if !sawMatched {
-		return false
-	}
+	matched, _ := matchedQueryTerms(evidence)
 	for _, concept := range concepts {
 		if len(concept) == 1 && len(concept[0]) == 1 && concept[0][0] >= '0' && concept[0][0] <= '9' {
 			if _, ok := matched[concept[0]]; !ok {

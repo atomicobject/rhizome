@@ -1121,4 +1121,19 @@ func TestAssessQueryHandlesSingleDigitEntitiesAndCorroboration(t *testing.T) {
 	require.Len(t, phaseAssessed, 2)
 	require.Equal(t, RelevanceUseful, phaseAssessed[0].Relevance, "wrong-number note must not pass lexical corroboration")
 	require.Equal(t, RelevanceStrong, phaseAssessed[1].Relevance)
+
+	// When FTS5 stems a word queryframe does not expand ("running" -> "run"),
+	// EnrichCandidate adds no query_specificity; missing digit proof must still
+	// block corroboration on a wrong-number candidate.
+	stemmedWrongNumber := queryframe.EnrichCandidate(queryframe.Extract("running 2"), search.Candidate{
+		SourceRef: search.SourceRef{Path: "runs/run-12.md", Title: "Run 12"},
+		Type:      "note",
+		Evidence: []search.Evidence{
+			{Type: "note_vector_similarity", RawScore: 0.55},
+			{Type: "intel_doc_match", RawScore: 0.85, Source: "pkg/store", Details: map[string]string{"snippet": "Run 12 checklist"}},
+		},
+	})
+	stemmedAssessed := AssessQuery("running 2", search.IntentSearch, []search.RankedResult{{Candidate: stemmedWrongNumber, FinalScore: 0.9}})
+	require.Len(t, stemmedAssessed, 1)
+	require.Equal(t, RelevanceUseful, stemmedAssessed[0].Relevance, "missing query_specificity must not bypass single-digit corroboration check")
 }
