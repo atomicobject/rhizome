@@ -657,4 +657,105 @@ describe("useOntologyEditSession distinct ID-less batches", () => {
     expect(result.current.session?.ops).toHaveLength(2);
     expect(result.current.session?.ops?.[0]).toMatchObject({ markdown: "Draft 2" });
   });
+
+  it("drops the provisional ID when a queued repeat matches an accepted addition after a blocking delete is refused", async () => {
+    const addStoryA: OntologyEditOp = {
+      kind: "addEmbeddedNode",
+      path: "specs/spec.md#Stories",
+      collection: "stories",
+      heading: "Story A",
+      body: "status:: TODO",
+      blockId: "story-a",
+    };
+
+    const invalidDelete: OntologyEditOp = {
+      kind: "deleteNode",
+      path: "specs/spec.md#^missing",
+    };
+
+    let revision = 0;
+    let serverOps: OntologyEditOp[] = [];
+    let sessionId = "";
+
+    http.on("POST", "/api/v1/edit-sessions", ({ body }) => {
+      const parsed = JSON.parse(body || "{}");
+      sessionId = parsed.sessionId;
+      revision = 1;
+      serverOps = parsed.ops.map((op: OntologyEditOp) => ({
+        ...op,
+        nodeId: "specs/spec.md#Stories",
+        structuralFingerprint: "fp-stories",
+      }));
+
+      return jsonReply(
+        sessionResponse({
+          sessionId,
+          revision,
+          createRequestId: parsed.requestId,
+          sessionWitness: `w${revision}`,
+          ops: serverOps,
+        }),
+      );
+    });
+
+    const { result } = renderHook(() => useOntologyEditSession(), { wrapper });
+    await act(async () => {
+      await result.current.stageOps([addStoryA]);
+    });
+
+    const acceptedAdd = result.current.session!.ops![0];
+    const api = `/api/v1/edit-sessions/${sessionId}`;
+
+    http.on("POST", `${api}/stage`, ({ body }) => {
+      const parsed = JSON.parse(body || "{}");
+
+      if (parsed.ops.some((op: OntologyEditOp) => op.kind === "deleteNode")) {
+        return jsonReply({ error: "missing node", code: "BAD_REQUEST" }, 400);
+      }
+
+      const byId = new Map((parsed.replace ? [] : serverOps).map((op) => [op.id, op]));
+
+      for (const op of parsed.ops) byId.set(op.id, op);
+      serverOps = [...byId.values()];
+      revision += 1;
+
+      return jsonReply(
+        sessionResponse({
+          sessionId,
+          revision,
+          sessionWitness: `w${revision}`,
+          ops: serverOps,
+        }),
+      );
+    });
+    http.json("POST", `${api}/commit`, {
+      ...sessionResponse({
+        sessionId,
+        revision: 3,
+        committedWitness: "w2",
+        sessionWitness: "w3",
+        outcome: "committed",
+        ops: [],
+        hasUncommittedChanges: false,
+      }),
+    });
+
+    await act(async () => {
+      const refusedDelete = result.current.stageOps([invalidDelete]);
+      const repeatAdd = result.current.stageOps([addStoryA]);
+      await expect(refusedDelete).rejects.toThrow("missing node");
+      await repeatAdd;
+    });
+
+    expect(result.current.unacknowledged).toBe(false);
+    expect(result.current.session?.ops).toEqual([acceptedAdd]);
+
+    await act(async () => {
+      await result.current.commit();
+    });
+
+    const committed = JSON.parse(http.requests("POST", `${api}/commit`)[0]?.body || "{}");
+    expect(committed.snapshot.ops).toEqual([acceptedAdd]);
+    expect(result.current.session).toBeNull();
+  });
 });

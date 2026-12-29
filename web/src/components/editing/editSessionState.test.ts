@@ -300,6 +300,33 @@ describe("editSessionState batch compaction", () => {
       id: deleteWithCollection.incoming[0].id,
       collection: "stories",
     });
+
+    const addStoryA: OntologyEditOp = {
+      kind: "addEmbeddedNode",
+      path: "specs/spec.md#Stories",
+      collection: "stories",
+      heading: "Story A",
+      body: "status:: TODO",
+      blockId: "story-a",
+    };
+
+    const add1 = consolidateSourceOperations([], [addStoryA], []);
+
+    const canonicalAdd: OntologyEditOp = {
+      ...add1.incoming[0],
+      nodeId: "specs/spec.md#Stories",
+      structuralFingerprint: "fp-stories",
+    };
+
+    const add2 = consolidateSourceOperations([canonicalAdd], [addStoryA], []);
+    const afterRepeatAdd = compactOperations(add2.current, add2.incoming);
+
+    expect(afterRepeatAdd).toHaveLength(1);
+    expect(afterRepeatAdd[0]).toMatchObject({
+      id: canonicalAdd.id,
+      nodeId: canonicalAdd.nodeId,
+      structuralFingerprint: canonicalAdd.structuralFingerprint,
+    });
   });
 
   it("does not fold a repeated ID-less op into an earlier match across a reversing edit", () => {

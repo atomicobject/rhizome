@@ -452,7 +452,19 @@ function sameNonFieldTarget(old: OntologyEditOp, op: OntologyEditOp): boolean {
     return old.path === op.path;
   }
 
-  return hashKey([{ ...old, id: undefined }]) === hashKey([{ ...op, id: undefined }]);
+  if (op.nodeId && old.nodeId !== op.nodeId) return false;
+
+  if (op.structuralFingerprint && old.structuralFingerprint !== op.structuralFingerprint)
+    return false;
+
+  const comparable = (candidate: OntologyEditOp) => ({
+    ...candidate,
+    id: undefined,
+    nodeId: op.nodeId ? candidate.nodeId : undefined,
+    structuralFingerprint: op.structuralFingerprint ? candidate.structuralFingerprint : undefined,
+  });
+
+  return hashKey([comparable(old)]) === hashKey([comparable(op)]);
 }
 
 function mayReverseNonFieldOp(other: OntologyEditOp, op: OntologyEditOp): boolean {

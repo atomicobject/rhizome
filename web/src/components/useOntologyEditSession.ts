@@ -807,8 +807,48 @@ function useOntologyEditSessionState(vaultKey: string | null) {
         .then(async (restored) => {
           // A queued edit needs the restored draft for both rollback and whole-file staging.
           if (restored) {
+            const previousIncoming = incoming;
             base = restored;
             ({ incoming, optimisticOps } = prepare());
+
+            const prevOwnRevisions = new Map(ownRevisions);
+            const nextKeys = new Set(incoming.map(operationKey));
+            let remapped = false;
+
+            for (let i = 0; i < incoming.length; i++) {
+              const oldKey = operationKey(previousIncoming[i]);
+              const newKey = operationKey(incoming[i]);
+
+              if (oldKey === newKey) continue;
+              remapped = true;
+              const rev = prevOwnRevisions.get(oldKey);
+
+              if (rev === undefined) continue;
+
+              if (!nextKeys.has(oldKey)) ownRevisions.delete(oldKey);
+              ownRevisions.set(newKey, Math.max(ownRevisions.get(newKey) ?? 0, rev));
+
+              if (localRevisionsRef.current.get(oldKey) === rev) {
+                localRevisionsRef.current.delete(oldKey);
+                localOpsRef.current = localOpsRef.current.filter(
+                  (op) => operationKey(op) !== oldKey,
+                );
+              }
+
+              if ((localRevisionsRef.current.get(newKey) ?? 0) <= rev) {
+                localRevisionsRef.current.set(newKey, rev);
+                localOpsRef.current = compactOperations(localOpsRef.current, [incoming[i]]);
+              }
+            }
+
+            if (remapped && sessionRef.current) {
+              applySession({
+                ...sessionRef.current,
+                ops: localOpsRef.current,
+                hasUncommittedChanges: localOpsRef.current.length > 0,
+              });
+            }
+
             recovery = {
               ops: optimisticOps,
               revisions: new Map([...base.revisions, ...ownRevisions]),
