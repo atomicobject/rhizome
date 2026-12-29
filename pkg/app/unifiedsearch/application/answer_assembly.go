@@ -127,7 +127,7 @@ func buildAssessedAnswer(intent search.Intent, query string, facets []RequiredFa
 			})
 		}
 		directSpecificity := queryframe.ScoreFields(queryframe.Extract(query), queryframe.Fields{Path: r.Path, Title: r.Title, Symbol: r.Symbol, FQN: r.FQN}).Value
-		inputs = append(inputs, answer.Input{Type: r.Type, Path: r.Path, Title: r.Title, Symbol: r.Symbol, FQN: r.FQN, Score: r.FinalScore, Specificity: queryframe.SpecificityScore(r.Evidence), DirectSpecificity: directSpecificity, Granularity: r.Granularity, NodeRef: answeradapt.NodeRef(r.NodeRef), SupportingOnly: search.IsPrecisionIntent(intent) && source.Eligibility != EvidencePrimary, SupportedRoles: append([]string(nil), source.SupportedRoles...), Relevance: string(source.Relevance), Eligibility: string(source.Eligibility), Relationship: source.Relationship, FacetProofs: facetProofs, IdentityMatch: search.HasEvidence(r.Evidence, "path_exact", "note_title_exact", "symbol_exact", "definition_anchor")})
+		inputs = append(inputs, answer.Input{Type: r.Type, Path: r.Path, Title: r.Title, Symbol: r.Symbol, FQN: r.FQN, AnchorID: canonicalAnchorID(r), Score: r.FinalScore, Specificity: queryframe.SpecificityScore(r.Evidence), DirectSpecificity: directSpecificity, Granularity: r.Granularity, NodeRef: answeradapt.NodeRef(r.NodeRef), SupportingOnly: search.IsPrecisionIntent(intent) && source.Eligibility != EvidencePrimary, SupportedRoles: append([]string(nil), source.SupportedRoles...), Relevance: string(source.Relevance), Eligibility: string(source.Eligibility), Relationship: source.Relationship, FacetProofs: facetProofs, IdentityMatch: search.HasEvidence(r.Evidence, "path_exact", "note_title_exact", "symbol_exact", "definition_anchor")})
 	}
 	var packet answer.Response
 	if len(facets) == 0 {

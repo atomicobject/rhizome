@@ -700,3 +700,28 @@ func TestRenderedSemanticContentKinds(t *testing.T) {
 	assignContentField(&excerpted, planExcerpt, excerpt, truncated)
 	require.Equal(t, SemanticMatchPayload{}, excerpted)
 }
+
+func TestApplySemanticAnswerPresentationMatchesDistinctAnchorsInSameFile(t *testing.T) {
+	t.Parallel()
+	packet := answer.Response{
+		MustRead: []answer.Item{
+			{Type: "anchor", Path: "scripts/worker.py", Symbol: "worker.py", AnchorID: "mod-worker"},
+		},
+		Supporting: []answer.Item{
+			{Type: "anchor", Path: "scripts/worker.py", Symbol: "run_sync", FQN: "worker.run_sync", AnchorID: "fn-run-sync"},
+			{Type: "anchor", Path: "scripts/worker.py", Symbol: "missing", AnchorID: "unmatched-anchor"},
+		},
+	}
+	matches := []SemanticMatchPayload{
+		{Type: "code", Path: "scripts/worker.py", AnchorID: "mod-worker", StartLine: 1, Preview: "module docstring"},
+		{Type: "code", Path: "scripts/worker.py", AnchorID: "fn-run-sync", StartLine: 6, Preview: "def run_sync() -> None:"},
+	}
+
+	got := applySemanticAnswerPresentation(packet, matches)
+	require.Equal(t, 1, got.MustRead[0].Line)
+	require.Equal(t, "module docstring", got.MustRead[0].Preview)
+	require.Equal(t, 6, got.Supporting[0].Line)
+	require.Equal(t, "def run_sync() -> None:", got.Supporting[0].Preview)
+	require.Zero(t, got.Supporting[1].Line, "unmatched AnchorID must not borrow a sibling symbol's line")
+	require.Empty(t, got.Supporting[1].Preview, "unmatched AnchorID must not borrow a sibling symbol's preview")
+}

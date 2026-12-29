@@ -175,6 +175,8 @@ func semanticResponseIdentities(response agentapi.SemanticQueryResponse) []strin
 		switch {
 		case match.NodeRef != nil && match.NodeRef.Kind != "" && match.NodeRef.Kind != "NOTE":
 			out[i] = strings.Join([]string{"node", match.NodeRef.NotePath, match.NodeRef.NodeID, match.NodeRef.Fragment, match.NodeRef.Structural}, "\x00")
+		case strings.TrimSpace(match.AnchorID) != "":
+			out[i] = "anchor\x00" + strings.TrimSpace(match.AnchorID)
 		case match.FQN != "":
 			out[i] = strings.Join([]string{"fqn", match.FQN, match.Path}, "\x00")
 		default:
