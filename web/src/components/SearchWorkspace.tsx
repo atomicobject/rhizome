@@ -494,10 +494,20 @@ function RankedSearchWorkspace({
   const response = pages.at(-1);
   const hasMore = query.hasNextPage;
 
+  const refreshSearch = () => void queryClient.resetQueries({ queryKey }); // the preview's key starts with it
+
   const continuationStale =
     query.isFetchNextPageError &&
     query.error instanceof ApiError &&
     query.error.code === "CONTINUATION_STALE";
+
+  const indexChanged =
+    query.isError &&
+    !query.isFetchNextPageError &&
+    query.error instanceof ApiError &&
+    query.error.code === "INDEX_CHANGED";
+
+  const initialIndexChanged = indexChanged && !query.data;
 
   const degradedLanes =
     response?.lanes?.filter((lane) =>
@@ -540,6 +550,12 @@ function RankedSearchWorkspace({
   ];
 
   const refreshFailed = query.isError && !query.isFetchNextPageError && results.length > 0;
+
+  const refreshIndexChanged =
+    refreshFailed &&
+    query.error instanceof ApiError &&
+    (query.error.code === "INDEX_CHANGED" || query.error.code === "CONTINUATION_STALE");
+
   const noteTypes = types.filter((type) => type.role === "note");
   const { scope, noteType, folder } = tab.filters;
   const hasFilters = Boolean(noteType) || Boolean(folder);
@@ -565,11 +581,7 @@ function RankedSearchWorkspace({
   const more = () => {
     if (continuationStale)
       return (
-        <button
-          type="button"
-          className="rz-text-button"
-          onClick={() => void queryClient.resetQueries({ queryKey })} // the preview's key starts with it
-        >
+        <button type="button" className="rz-text-button" onClick={refreshSearch}>
           Results changed. Refresh search
         </button>
       );
@@ -652,7 +664,7 @@ function RankedSearchWorkspace({
           status={
             seeking && !query.isError
               ? { status: "loading" }
-              : query.data || previewing
+              : query.data || previewing || initialIndexChanged
                 ? { status: "ready" }
                 : sectionStatus(query)
           }
@@ -660,7 +672,10 @@ function RankedSearchWorkspace({
           partial={
             (refreshFailed || notices.length > 0) && (
               <>
-                {refreshFailed && "Search refresh failed. The previous results remain visible."}{" "}
+                {refreshFailed &&
+                  (refreshIndexChanged
+                    ? "The index changed while refreshing. The previous results remain visible."
+                    : "Search refresh failed. The previous results remain visible.")}{" "}
                 {notices.length > 0 && <Notice messages={notices} />}
               </>
             )
@@ -724,6 +739,16 @@ function RankedSearchWorkspace({
             <div key="more" role="row" className="ledger-more rz-grid">
               <div role="cell">{end}</div>
             </div>
+          )}
+          {initialIndexChanged && (
+            <Empty key="index-changed" title="Index changed during search">
+              <p role="status">
+                The index updated while this search was running.{" "}
+                <button type="button" className="rz-text-button" onClick={refreshSearch}>
+                  Refresh search
+                </button>
+              </p>
+            </Empty>
           )}
           {query.data && results.length === 0 && (
             <Empty key="empty" title={incomplete ? "Search incomplete" : "No matches"}>

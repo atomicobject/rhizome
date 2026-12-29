@@ -207,6 +207,7 @@ var (
 	ErrCursorRefreshRequired = errors.New("search continuation refresh required")
 	ErrCursorInvalid         = errors.New("invalid search continuation")
 	ErrCursorStale           = errors.New("stale search continuation")
+	ErrIndexChanged          = errors.New("index changed during search")
 )
 
 const (

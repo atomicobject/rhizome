@@ -39,7 +39,11 @@ const (
 	PublicErrorStreamingUnsupported = "STREAMING_UNSUPPORTED"
 	// PublicErrorIndexInitializing identifies a retryable 503 from an
 	// index-dependent read while first-launch indexing is still in progress.
-	PublicErrorIndexInitializing    = "INDEX_INITIALIZING"
+	PublicErrorIndexInitializing = "INDEX_INITIALIZING"
+	// PublicErrorIndexChanged identifies a 409 when the search index
+	// generation moved while a first-page search (without a continuation token)
+	// was running.
+	PublicErrorIndexChanged         = "INDEX_CHANGED"
 	PublicErrorInternal             = "INTERNAL"
 	PublicErrorValidationPageLimit  = "VALIDATION_PAGE_INVALID_LIMIT"
 	PublicErrorValidationPageCursor = "VALIDATION_PAGE_INVALID_CURSOR"

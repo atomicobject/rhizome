@@ -78,6 +78,11 @@ func (s *Server) handleSearch(w http.ResponseWriter, r *http.Request) {
 				Error: strings.TrimSpace(strings.TrimPrefix(err.Error(), "continuation_stale:")),
 				Code:  "CONTINUATION_STALE",
 			})
+		case errors.Is(err, unifiedsearch.ErrIndexChanged):
+			writeJSON(w, http.StatusConflict, ErrorResponse{
+				Error: err.Error(),
+				Code:  PublicErrorIndexChanged,
+			})
 		default:
 			writeError(w, http.StatusBadRequest, err)
 		}

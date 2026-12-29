@@ -71,7 +71,7 @@ func Run(ctx context.Context, opts Options) (Result, error) {
 			return "", err
 		}
 		if after != generationBefore {
-			return "", fmt.Errorf("%w: index changed during search", ErrCursorStale)
+			return "", ErrIndexChanged
 		}
 		return after, nil
 	}

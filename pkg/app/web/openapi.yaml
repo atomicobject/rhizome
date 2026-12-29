@@ -262,6 +262,15 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/SearchResponse"
+        "409":
+          description: >-
+            Search could not complete against a single index generation (`INDEX_CHANGED` on a
+            first-page search without a continuation token, or `CONTINUATION_STALE` when a
+            continuation token's index generation or ranked window changed).
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
   /api/v1/search/notes:
     get:
       operationId: searchPublicNotes

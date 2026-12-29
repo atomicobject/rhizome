@@ -2,6 +2,7 @@
 
 ## [Unreleased]
 
+- First-page ranked searches (without a continuation token) whose index generation changes mid-flight now return `ErrIndexChanged` (and HTTP 409 `INDEX_CHANGED` on `/api/v1/search`) instead of falsely reporting a stale continuation (`CONTINUATION_STALE`), keeping first-page snapshot verification and true continuation guards intact while giving the web search workspace clear state feedback and a manual `Refresh search` recovery action without extra retries or provider calls.
 - Ranked search now retains distinguishing single digits alongside meaningful words (such as `plain text 7`, `Phase 2`, and `Sprint 7`) in SQLite FTS5 queries and `queryframe` concept/specificity scoring without matching digits inside longer numbers or relaxing single-letter noise, stopwords, or bare-number queries.
 - Ranked search now gives same-path code results stable, source-based identities (using persisted `anchorID` or code metadata when `anchorID` is absent) so selecting, navigating, refreshing, or opening the second of multiple matches on one file opens its own line instead of the first, while preserving unambiguous legacy `path#fqn` and `path#` deep links.
 - Typed `text:` queries that warn with `source_unavailable` now report `status: "unknown_candidate_bound"` and `hasMore: null` in `extensions.typedRoots` unless lookahead already proved `status: "capped"`, preventing falsely `complete` empty or partial results while indexing is in flight.
