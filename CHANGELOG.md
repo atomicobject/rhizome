@@ -2,6 +2,7 @@
 
 ## [Unreleased]
 
+- Sandboxed HTML notes now include their own validated grant origin in `connect-src` so WebKit can fetch adjacent vault resources over local HTTP without weakening `sandbox allow-scripts`, opaque-origin isolation, or per-grant boundaries.
 - Rapid follow-up edits to distinct fields on the same embedded view row no longer fail with `This note changed. Please reload it and try again.` when an earlier `rowRevision`-witnessed field append advances the server's preview before the view refreshes; live edit sessions retain bounded, exact verified intermediate preview witnesses scoped to that unchanged row and revalidate disk origin, span pairing, and target field state while still rejecting sibling, reordered, overwritten, or stale-disk addresses.
 - GraphQL `nodes(refs:)` batches now report item-level `error.code` `"ambiguous_ref"` when a ref matches multiple notes or identifiers (keeping `ref` and `node` null without guessing or leaking candidate paths), while missing or failed refs continue to report `"unresolved_ref"` and the root preserves its aggregate `"unresolved_ref"` warning.
 - Markdown search now coalesces and deduplicates lexical `doc_section` hits with their matching ontology-backed heading hits before ranking limits and across facets, preserving the strongest score and catalog/typed metadata so another real destination fits while keeping same-label headings at different byte locations and typed records distinct.

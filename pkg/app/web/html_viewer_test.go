@@ -66,6 +66,15 @@ func TestHTMLViewerCapabilityServesIsolatedDocumentAndResources(t *testing.T) {
 		t.Fatalf("CSP = %q", got)
 	}
 	requireScriptOnlySandbox(t, document.Header().Get("Content-Security-Policy"))
+	wantOrigin := parsed.Scheme + "://" + parsed.Host
+	if got := cspDirective(document.Header().Get("Content-Security-Policy"), "connect-src"); got != "'self' "+wantOrigin+" https: data: blob:" {
+		t.Fatalf("connect-src = %q, want %q", got, "'self' "+wantOrigin+" https: data: blob:")
+	}
+	for _, directive := range []string{"default-src", "img-src", "font-src", "style-src", "script-src"} {
+		if got := cspDirective(document.Header().Get("Content-Security-Policy"), directive); strings.Contains(got, wantOrigin) {
+			t.Fatalf("%s unexpectedly includes viewer origin: %q", directive, got)
+		}
+	}
 	if got := document.Header().Get("Referrer-Policy"); got != "no-referrer" {
 		t.Fatalf("Referrer-Policy = %q", got)
 	}
@@ -134,6 +143,142 @@ func requireScriptOnlySandbox(t *testing.T, csp string) {
 	if !scripts {
 		t.Fatalf("sandbox must permit scripts: %q", csp)
 	}
+}
+
+func cspDirective(csp, name string) string {
+	for _, directive := range strings.Split(csp, ";") {
+		fields := strings.Fields(directive)
+		if len(fields) > 0 && strings.EqualFold(fields[0], name) {
+			return strings.Join(fields[1:], " ")
+		}
+	}
+	return ""
+}
+
+func TestHTMLViewerCSPConnectSrcPreservesIsolationAndValidation(t *testing.T) {
+	root := t.TempDir()
+	writeViewerFixture(t, root, "reports/prototype.html", "<!doctype html><html><body>Report</body></html>")
+
+	t.Run("local grants stay isolated and ignore request Host reflection", func(t *testing.T) {
+		srv := newViewerTestServer(root, "")
+		first := createViewer(t, srv, "http://127.0.0.1:8787", htmlViewerCreateRequest{Path: "reports/prototype.html"})
+		second := createViewer(t, srv, "http://127.0.0.1:8787", htmlViewerCreateRequest{Path: "reports/prototype.html"})
+		firstURL, err := url.Parse(first.URL)
+		if err != nil {
+			t.Fatal(err)
+		}
+		secondURL, err := url.Parse(second.URL)
+		if err != nil {
+			t.Fatal(err)
+		}
+
+		// Request with uppercase Host; CSP must use the stored canonical grant
+		// origin rather than reflecting the request header.
+		req := httptest.NewRequest(http.MethodGet, first.URL, nil)
+		req.Host = strings.ToUpper(firstURL.Host)
+		rec := httptest.NewRecorder()
+		srv.Handler().ServeHTTP(rec, req)
+		if rec.Code != http.StatusOK {
+			t.Fatalf("first viewer status = %d", rec.Code)
+		}
+		firstConnect := cspDirective(rec.Header().Get("Content-Security-Policy"), "connect-src")
+		wantFirst := "'self' http://" + firstURL.Host + " https: data: blob:"
+		if firstConnect != wantFirst {
+			t.Fatalf("first connect-src = %q, want %q", firstConnect, wantFirst)
+		}
+		if strings.Contains(firstConnect, "127.0.0.1") || strings.Contains(firstConnect, second.ID) || strings.Contains(firstConnect, "*") {
+			t.Fatalf("first connect-src leaked disallowed origin: %q", firstConnect)
+		}
+
+		secondResp := requestViewer(t, srv, http.MethodGet, second.URL, nil)
+		if secondResp.Code != http.StatusOK {
+			t.Fatalf("second viewer status = %d", secondResp.Code)
+		}
+		secondConnect := cspDirective(secondResp.Header().Get("Content-Security-Policy"), "connect-src")
+		wantSecond := "'self' http://" + secondURL.Host + " https: data: blob:"
+		if secondConnect != wantSecond {
+			t.Fatalf("second connect-src = %q, want %q", secondConnect, wantSecond)
+		}
+		if strings.Contains(secondConnect, first.ID) {
+			t.Fatalf("second connect-src leaked first grant token: %q", secondConnect)
+		}
+	})
+
+	t.Run("remote HTTPS template preserves scheme and explicit port", func(t *testing.T) {
+		for _, tc := range []struct {
+			name     string
+			template string
+		}{
+			{name: "default port", template: "https://{token}.content.example.test"},
+			{name: "explicit port", template: "https://{token}.content.example.test:8443"},
+		} {
+			t.Run(tc.name, func(t *testing.T) {
+				srv := newViewerTestServer(root, tc.template)
+				srv.cfg.ApplicationOrigin = "https://rhizome.example.test"
+				created := createViewer(t, srv, "https://rhizome.example.test", htmlViewerCreateRequest{Path: "reports/prototype.html"})
+				parsed, err := url.Parse(created.URL)
+				if err != nil {
+					t.Fatal(err)
+				}
+				resp := requestViewer(t, srv, http.MethodGet, created.URL, nil)
+				if resp.Code != http.StatusOK {
+					t.Fatalf("remote viewer status = %d", resp.Code)
+				}
+				csp := resp.Header().Get("Content-Security-Policy")
+				requireScriptOnlySandbox(t, csp)
+				wantConnect := "'self' https://" + parsed.Host + " https: data: blob:"
+				if got := cspDirective(csp, "connect-src"); got != wantConnect {
+					t.Fatalf("connect-src = %q, want %q", got, wantConnect)
+				}
+				if got := cspDirective(csp, "frame-ancestors"); got != "https://rhizome.example.test" {
+					t.Fatalf("frame-ancestors = %q", got)
+				}
+			})
+		}
+	})
+
+	t.Run("invalid or hostile grant origins are omitted from connect-src", func(t *testing.T) {
+		const fallback = "'self' https: data: blob:"
+		for _, tc := range []struct {
+			name  string
+			grant htmlViewerGrant
+		}{
+			{name: "wildcard host", grant: htmlViewerGrant{id: "abc", scheme: "http", host: "*.localhost:8787", appOrigin: "http://127.0.0.1:8787"}},
+			{name: "bare localhost", grant: htmlViewerGrant{id: "localhost", scheme: "http", host: "localhost:8787", appOrigin: "http://127.0.0.1:8787"}},
+			{name: "IP literal", grant: htmlViewerGrant{id: "127", scheme: "http", host: "127.0.0.1:8787", appOrigin: "http://localhost:8787"}},
+			{name: "matches app origin", grant: htmlViewerGrant{id: "abc", scheme: "https", host: "abc.example.test", appOrigin: "https://abc.example.test"}},
+			{name: "missing token label", grant: htmlViewerGrant{id: "abc", scheme: "http", host: "other.localhost:8787", appOrigin: "http://127.0.0.1:8787"}},
+			{name: "non-HTTP scheme", grant: htmlViewerGrant{id: "abc", scheme: "javascript", host: "abc.localhost", appOrigin: "http://127.0.0.1:8787"}},
+			{name: "CSP delimiter injection", grant: htmlViewerGrant{id: "abc", scheme: "http", host: "abc.localhost:8787;script-src", appOrigin: "http://127.0.0.1:8787"}},
+			{name: "invalid port range", grant: htmlViewerGrant{id: "abc", scheme: "http", host: "abc.localhost:70000", appOrigin: "http://127.0.0.1:8787"}},
+			{name: "trailing colon", grant: htmlViewerGrant{id: "abc", scheme: "http", host: "abc.localhost:", appOrigin: "http://127.0.0.1:8787"}},
+			{name: "single quote in hostname", grant: htmlViewerGrant{id: "abc", scheme: "http", host: "abc.'self'.localhost:8787", appOrigin: "http://127.0.0.1:8787"}},
+		} {
+			t.Run(tc.name, func(t *testing.T) {
+				if got := cspDirective(viewerDocumentCSP(tc.grant), "connect-src"); got != fallback {
+					t.Fatalf("connect-src = %q, want %q", got, fallback)
+				}
+			})
+		}
+	})
+
+	t.Run("loopback viewer creation rejects invalid host port", func(t *testing.T) {
+		srv := newViewerTestServer(root, "")
+		for _, host := range []string{"127.0.0.1:8787;evil", "127.0.0.1:70000", "127.0.0.1:0"} {
+			payload, err := json.Marshal(htmlViewerCreateRequest{Path: "reports/prototype.html"})
+			if err != nil {
+				t.Fatal(err)
+			}
+			req := httptest.NewRequest(http.MethodPost, "http://127.0.0.1/api/v1/html-viewers", bytes.NewReader(payload))
+			req.Host = host
+			req.Header.Set("Origin", "http://127.0.0.1:8787")
+			rec := httptest.NewRecorder()
+			srv.handleHTMLViewers(rec, req)
+			if rec.Code != http.StatusServiceUnavailable {
+				t.Fatalf("host %q status = %d, want %d", host, rec.Code, http.StatusServiceUnavailable)
+			}
+		}
+	})
 }
 
 func TestHTMLViewerCapabilityRequiresRemoteOriginConfiguration(t *testing.T) {
@@ -506,6 +651,7 @@ func TestHTMLViewerRemoteOriginsAreValidatedBeforeServing(t *testing.T) {
 		{name: "HTTP application", content: "https://{token}.content.example.test", application: "http://rhizome.example.test", wantError: "HTTPS"},
 		{name: "missing application", content: "https://{token}.content.example.test", wantError: "both"},
 		{name: "partial token label", content: "https://viewer-{token}.content.example.test", application: "https://rhizome.example.test", wantError: "complete hostname label"},
+		{name: "invalid content port", content: "https://{token}.content.example.test:70000", application: "https://rhizome.example.test", wantError: "absolute HTTPS origin"},
 		{name: "application path", content: "https://{token}.content.example.test", application: "https://rhizome.example.test/app", wantError: "absolute HTTPS origin"},
 	} {
 		t.Run(test.name, func(t *testing.T) {
