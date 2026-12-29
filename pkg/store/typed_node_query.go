@@ -157,7 +157,11 @@ func compileNodePlanSorts(sorts []readmodel.FieldSort) []compiledNodeSort {
 			if sortSpec.NullsLast {
 				nulls = " NULLS LAST"
 			}
-			expr := fmt.Sprintf("(SELECT %s(ontology_node_field_values.%s) FROM ontology_node_field_values WHERE ontology_node_field_values.node_id = ontology_nodes.node_id AND ontology_node_field_values.field_name = ?)", aggregate, column)
+			extraCond := ""
+			if column == "value_norm" {
+				extraCond = " AND ontology_node_field_values.source_presence != 'null' AND ontology_node_field_values.value_kind != 'null' AND ontology_node_field_values.value_kind != 'object' AND ontology_node_field_values.value_kind != 'array' AND (ontology_node_field_values.value_norm != '' OR ontology_node_field_values.source_presence = 'value')"
+			}
+			expr := fmt.Sprintf("(SELECT %s(ontology_node_field_values.%s) FROM ontology_node_field_values WHERE ontology_node_field_values.node_id = ontology_nodes.node_id AND ontology_node_field_values.field_name = ?%s)", aggregate, column, extraCond)
 			alias := fmt.Sprintf("_sort_%d", i)
 			out = append(out, compiledNodeSort{
 				selectExpr:    expr,

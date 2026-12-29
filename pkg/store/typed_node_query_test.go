@@ -486,6 +486,91 @@ func TestOntologyNodesByTypePlanCandidates_NarrowingAndCapSemantics(t *testing.T
 	})
 }
 
+func TestOntologyNodesByTypePlan_SortStringPresenceAndContainers(t *testing.T) {
+	t.Parallel()
+
+	ctx := context.Background()
+	store, err := Open(currentSchemaTestDBPath(t, "sort-presence.db"))
+	require.NoError(t, err)
+	t.Cleanup(func() { require.NoError(t, store.Close()) })
+
+	model := readmodel.NodeReadModel{NotePaths: []string{"data/services.yaml"}}
+	nodes := []struct {
+		id    string
+		start int64
+		rows  []readmodel.FieldValueRow
+	}{
+		{"pay", 10, []readmodel.FieldValueRow{{ValueKind: "string", ValueText: "Pay", ValueNorm: "pay", SourcePresence: "value", SourceValueKind: "string"}}},
+		{"emoji", 20, []readmodel.FieldValueRow{{ValueKind: "string", ValueText: "🎉 done", ValueNorm: "🎉 done", SourcePresence: "value", SourceValueKind: "string"}}},
+		{"empty", 30, []readmodel.FieldValueRow{{ValueKind: "string", ValueText: "", ValueNorm: "", SourcePresence: "value", SourceValueKind: "string"}}},
+		{"yaml_null", 40, []readmodel.FieldValueRow{{ValueKind: "null", ValueText: "", ValueNorm: "", SourcePresence: "null", SourceValueKind: "null"}}},
+		{"object", 50, []readmodel.FieldValueRow{{ValueKind: "object", ValueText: "", ValueNorm: "", SourcePresence: "value", SourceValueKind: "object"}}},
+		{"empty_array", 60, []readmodel.FieldValueRow{{ValueKind: "array", ValueText: "", ValueNorm: "", SourcePresence: "value", SourceValueKind: "array"}}},
+		{"md_presence_only", 70, []readmodel.FieldValueRow{{ValueKind: "string", ValueText: "", ValueNorm: "", SourcePresence: "", SourceValueKind: ""}}},
+		{"missing", 80, nil},
+	}
+	for _, n := range nodes {
+		model.Nodes = append(model.Nodes, readmodel.NodeRow{
+			NodeID: n.id, NotePath: "data/services.yaml", NodeRefJSON: fmt.Sprintf(`{"NodeID":%q}`, n.id),
+			NodeKind: "EMBEDDED", TypeName: "Service", StartByte: n.start, EndByte: n.start + 5,
+			Fragment: n.id, SourceLocator: "data/services.yaml#" + n.id, UpdatedAt: 1,
+		})
+		for i, row := range n.rows {
+			row.NodeID = n.id
+			row.NotePath = "data/services.yaml"
+			row.TypeName = "Service"
+			row.FieldName = "name"
+			row.ListOrdinal = i
+			row.UpdatedAt = 1
+			model.FieldValues = append(model.FieldValues, row)
+		}
+	}
+	require.NoError(t, store.ReplaceOntologyNodeReadModel(ctx, model))
+
+	for _, tc := range []struct {
+		name            string
+		desc, nullsLast bool
+		want            []string
+	}{
+		{"asc nulls last", false, true, []string{"empty", "pay", "emoji", "yaml_null", "object", "empty_array", "md_presence_only", "missing"}},
+		{"desc nulls last", true, true, []string{"emoji", "pay", "empty", "yaml_null", "object", "empty_array", "md_presence_only", "missing"}},
+		{"asc nulls first", false, false, []string{"yaml_null", "object", "empty_array", "md_presence_only", "missing", "empty", "pay", "emoji"}},
+		{"desc default", true, false, []string{"emoji", "pay", "empty", "yaml_null", "object", "empty_array", "md_presence_only", "missing"}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			got, err := store.OntologyNodesByTypePlan(ctx, readmodel.NodeQueryPlan{
+				TypeNames: []string{"Service"},
+				Sort:      []readmodel.FieldSort{{FieldName: "name", ValueKind: "string", Desc: tc.desc, NullsLast: tc.nullsLast}},
+				Limit:     20,
+			})
+			require.NoError(t, err)
+			require.Equal(t, tc.want, nodeIDs(got))
+		})
+	}
+
+	// Verify string sort keeps the node_id/field_name index seek with no table scan.
+	query, args, err := ontologyNodesByTypePlanSQL(readmodel.NodeQueryPlan{
+		TypeNames: []string{"Service"},
+		Sort:      []readmodel.FieldSort{{FieldName: "name", ValueKind: "string", NullsLast: true}},
+		Limit:     10,
+	})
+	require.NoError(t, err)
+	rows, err := store.db.QueryContext(ctx, "EXPLAIN QUERY PLAN "+query, args...)
+	require.NoError(t, err)
+	var details []string
+	for rows.Next() {
+		var id, parent, unused int
+		var detail string
+		require.NoError(t, rows.Scan(&id, &parent, &unused, &detail))
+		details = append(details, detail)
+	}
+	require.NoError(t, rows.Err())
+	require.NoError(t, rows.Close())
+	plan := strings.Join(details, "\n")
+	require.Contains(t, plan, "SEARCH ontology_node_field_values USING INDEX idx_ontology_node_field_values_node (node_id=? AND field_name=?)")
+	require.NotContains(t, plan, "SCAN ontology_node_field_values")
+}
+
 func nodeIDs(rows []readmodel.NodeRow) []string {
 	out := make([]string, len(rows))
 	for i, row := range rows {

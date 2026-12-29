@@ -1077,7 +1077,7 @@ type AliasTask @node(paths: ["tasks/*.md"]) {
 		require.Zero(t, spy.pageNodesCalls)
 	})
 
-	t.Run("grouped pushed string sort preserves empty string before omitted NULL inside empty bucket", func(t *testing.T) {
+	t.Run("grouped pushed string sort treats blank markdown frontmatter like omitted NULL inside empty bucket", func(t *testing.T) {
 		files := map[string]string{
 			"tasks/a.md": "---\nstatus: doing\n---\n# Omitted Bucket\n",
 			"tasks/z.md": "---\nstatus: doing\nbucket: \"\"\n---\n# Empty String Bucket\n",
@@ -1095,8 +1095,8 @@ type AliasTask @node(paths: ["tasks/*.md"]) {
 		}}
 		_, spy, fastSvc, generalSvc := buildIndexedViewsFixture(t, indexedViewsParitySchema, files, authored)
 		got := executeWithParity(t, ctx, spy, generalSvc, fastSvc, "custom.tasks-empty-bucket-sort", ExecuteRequest{})
-		require.Equal(t, "tasks/z.md", got.Rows[0].Path)
-		require.Equal(t, "tasks/a.md", got.Rows[1].Path)
+		require.Equal(t, "tasks/a.md", got.Rows[0].Path)
+		require.Equal(t, "tasks/z.md", got.Rows[1].Path)
 		require.Positive(t, spy.pageNodesCalls)
 	})
 

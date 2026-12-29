@@ -124,7 +124,7 @@ func rowMatchesFilter(row TableRow, filter viewconfig.FilterSpec, capabilities m
 		}
 		switch op {
 		case "eq", "neq", "in", "contains", "exists", "missing", "gt", "gte", "lt", "lte":
-			return pushdown.Match(predicate, indexedScalarRows(value, false, cap.ValueKind)), nil
+			return pushdown.Match(predicate, indexedScalarRows(value, cap.ValueKind)), nil
 		}
 	}
 	switch op {

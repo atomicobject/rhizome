@@ -252,12 +252,28 @@ func presentValues(binding FieldBinding) []string {
 	return binding.Values
 }
 
-func ontologyNodeFieldValueForValue(schema *ontoschema.Schema, node readmodel.NodeRow, field *ontoschema.Field, binding FieldBinding, value string, ordinal int, now int64) readmodel.FieldValueRow {
-	row, _ := ontologyNodeFieldValueForValueWithOptions(schema, node, field, binding, value, ordinal, now, BuildIntelOntologyNodeReadModelOptions{})
-	return row
+// FieldValueRowsForBinding converts a projected FieldBinding into the same
+// materialized field rows that catalog indexing persists, preserving
+// SourcePresence and ValueKind for residual evaluation and sorting.
+func FieldValueRowsForBinding(field *ontoschema.Field, binding FieldBinding) []readmodel.FieldValueRow {
+	if field == nil {
+		return nil
+	}
+	values := presentValues(binding)
+	if len(values) == 0 {
+		return nil
+	}
+	rows := make([]readmodel.FieldValueRow, 0, len(values))
+	for _, value := range values {
+		if field.Kind == ontoschema.FieldKindLink && strings.TrimSpace(value) == "" {
+			continue
+		}
+		rows = append(rows, ontologyFieldValueRowForBinding(field, binding, value))
+	}
+	return rows
 }
 
-func ontologyNodeFieldValueForValueWithOptions(schema *ontoschema.Schema, node readmodel.NodeRow, field *ontoschema.Field, binding FieldBinding, value string, ordinal int, now int64, opts BuildIntelOntologyNodeReadModelOptions) (readmodel.FieldValueRow, *readmodel.LinkDependencyRow) {
+func ontologyFieldValueRowForBinding(field *ontoschema.Field, binding FieldBinding, value string) readmodel.FieldValueRow {
 	row := FieldValueRow(field, value)
 	if field.Record != nil && (field.TypeName == "String" || field.Record.References != nil) {
 		row.ValueText = value
@@ -267,6 +283,16 @@ func ontologyNodeFieldValueForValueWithOptions(schema *ontoschema.Schema, node r
 	if binding.SourceKind == ontoschema.FieldSourceProperty && len(binding.Values) == 0 && binding.ValueKind != "" {
 		row.ValueKind = string(binding.ValueKind)
 	}
+	return row
+}
+
+func ontologyNodeFieldValueForValue(schema *ontoschema.Schema, node readmodel.NodeRow, field *ontoschema.Field, binding FieldBinding, value string, ordinal int, now int64) readmodel.FieldValueRow {
+	row, _ := ontologyNodeFieldValueForValueWithOptions(schema, node, field, binding, value, ordinal, now, BuildIntelOntologyNodeReadModelOptions{})
+	return row
+}
+
+func ontologyNodeFieldValueForValueWithOptions(schema *ontoschema.Schema, node readmodel.NodeRow, field *ontoschema.Field, binding FieldBinding, value string, ordinal int, now int64, opts BuildIntelOntologyNodeReadModelOptions) (readmodel.FieldValueRow, *readmodel.LinkDependencyRow) {
+	row := ontologyFieldValueRowForBinding(field, binding, value)
 	row.NodeID = node.NodeID
 	row.NotePath = node.NotePath
 	row.TypeName = node.TypeName

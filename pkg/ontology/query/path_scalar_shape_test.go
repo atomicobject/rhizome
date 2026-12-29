@@ -121,7 +121,7 @@ func TestPathScalarFilterParity(t *testing.T) {
 		{`filters: [{field: "deep", op: neq, value: "123"}], sort: [{field: "path"}]`, allExceptValid},
 		{`filters: [{field: "deep", op: neq, value: ""}], sort: [{field: "path"}]`, []string{"mapping", "mixed", "emptyList", "blank", "whitespace", "nullValue", "missing", "valid"}},
 		{`filters: [{field: "deep", op: exists}]`, []string{"valid"}},
-		{`sort: [{field: "deep", direction: asc}]`, []string{"mapping", "mixed", "emptyList", "blank", "whitespace", "valid", "nullValue", "missing"}},
+		{`sort: [{field: "deep", direction: asc}]`, []string{"valid", "mapping", "mixed", "emptyList", "blank", "whitespace", "nullValue", "missing"}},
 		{`sort: [{field: "deep", direction: desc}]`, []string{"valid", "mapping", "mixed", "emptyList", "blank", "whitespace", "nullValue", "missing"}},
 	} {
 		for _, prefix := range []string{"", `find: "Project", `, `property: {name: "title", value: "Project"}, `} {

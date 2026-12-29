@@ -3,7 +3,6 @@ package pushdown
 import (
 	"cmp"
 	"github.com/atomicobject/rhizome/pkg/ontology/readmodel"
-	ontoschema "github.com/atomicobject/rhizome/pkg/ontology/schema"
 	"math"
 	"strings"
 )
@@ -60,7 +59,7 @@ func PredicateValueKind(row readmodel.FieldValueRow) string {
 	}
 }
 func ScalarFromRow(row readmodel.FieldValueRow, kind string) Scalar {
-	if row.SourcePresence == "null" || row.ValueKind == "object" || (row.ValueKind == "array") {
+	if row.SourcePresence == "null" || row.ValueKind == "null" || row.ValueKind == "object" || row.ValueKind == "array" {
 		return Scalar{}
 	}
 	kind = strings.ToLower(strings.TrimSpace(kind))
@@ -103,16 +102,12 @@ func ScalarFromRow(row readmodel.FieldValueRow, kind string) Scalar {
 	return value
 }
 
-func PresentSortValues(field *ontoschema.Field, values []string, present bool) []string {
-	if len(values) == 0 && present && field != nil && field.Kind != ontoschema.FieldKindLink {
-		return []string{""}
-	}
-	return values
-}
-
 func AggregateSortRows(rows []readmodel.FieldValueRow, kind string, desc bool) Scalar {
 	var best Scalar
 	for _, row := range rows {
+		if !rowHasScalarValue(row) {
+			continue
+		}
 		best = selectSortValue(best, ScalarFromRow(row, kind), desc)
 	}
 	return best

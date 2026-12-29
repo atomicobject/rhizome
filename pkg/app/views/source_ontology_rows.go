@@ -8,6 +8,7 @@ import (
 	"github.com/atomicobject/rhizome/pkg/diag"
 	"github.com/atomicobject/rhizome/pkg/ontology"
 	"github.com/atomicobject/rhizome/pkg/ontology/noderead"
+	"github.com/atomicobject/rhizome/pkg/ontology/readmodel"
 	ontoschema "github.com/atomicobject/rhizome/pkg/ontology/schema"
 )
 
@@ -32,9 +33,28 @@ func (r defaultSourceResolver) enrichRowFromRecord(row TableRow, record noderead
 	if r.opts.Schema != nil {
 		if noteType := r.opts.Schema.Types[row.ResolvedType]; noteType != nil {
 			addSemanticFields(row.Fields, noteType, record)
+			row.recordFieldRows = recordFieldRowsForType(noteType, record)
 		}
 	}
 	return row
+}
+
+func recordFieldRowsForType(noteType *ontoschema.NoteType, record noderead.NodeRecord) map[string][]readmodel.FieldValueRow {
+	if noteType == nil || noteType.Record == nil {
+		return nil
+	}
+	out := make(map[string][]readmodel.FieldValueRow, len(noteType.Fields))
+	for _, field := range noteType.Fields {
+		if field == nil || field.Record == nil || field.Name == "" {
+			continue
+		}
+		key := strings.ToLower(strings.TrimSpace(field.Name))
+		out[key] = record.FieldValues[key]
+	}
+	if len(out) == 0 {
+		return nil
+	}
+	return out
 }
 func addSemanticFields(fields map[string]any, noteType *ontoschema.NoteType, record noderead.NodeRecord) {
 	for _, field := range noteType.Fields {

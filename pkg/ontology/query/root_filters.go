@@ -99,11 +99,11 @@ func (e *executor) sortEmbeddedRootSections(ctx context.Context, records []*sect
 		}
 		return section.Note.Path
 	})
-	sortRootRecords(records, raw, func(section *sectionRecord, field string) []string {
+	sortRootRecords(records, raw, func(section *sectionRecord, field string) []readmodel.FieldValueRow {
 		if field == recordFieldUpdatedAt && recordFactFree(e.schema, e.schema.Types[section.TypeName], field) {
-			return updated(section)
+			return sortFieldRowsFromValues(nil, field, updated(section))
 		}
-		return e.sectionRootSortFieldValues(section, field)
+		return e.sectionRootSortFieldRows(section, field)
 	}, func(section *sectionRecord, field string) *ontoschema.Field {
 		return rootSchemaField(e.schema.Types[section.TypeName], field)
 	}, e.rootSectionStableKey)
@@ -111,13 +111,17 @@ func (e *executor) sortEmbeddedRootSections(ctx context.Context, records []*sect
 
 func (e *executor) sortRootNotes(ctx context.Context, records []*noteRecord, raw any) {
 	updated := rootSortUpdatedAt(ctx, e, raw, records, func(note *noteRecord) string { return note.Path })
-	sortRootRecords(records, raw, func(note *noteRecord, field string) []string {
+	sortRootRecords(records, raw, func(note *noteRecord, field string) []readmodel.FieldValueRow {
 		if field == recordFieldUpdatedAt && recordFactFree(e.schema, e.schema.Types[note.TypeName], field) {
-			return updated(note)
+			return sortFieldRowsFromValues(nil, field, updated(note))
 		}
-		values := e.noteRootFieldValues(note, field)
 		schemaField := rootSchemaField(e.schema.Types[note.TypeName], field)
-		return pushdown.PresentSortValues(schemaField, values, note.hasField(schemaField))
+		if schemaField != nil && schemaField.SourcePath != "" {
+			if rows := note.IndexedFields[strings.ToLower(schemaField.Name)]; len(rows) > 0 {
+				return rows
+			}
+		}
+		return sortFieldRowsFromValues(schemaField, field, e.noteRootFieldValues(note, field))
 	}, func(note *noteRecord, field string) *ontoschema.Field {
 		return rootSchemaField(e.schema.Types[note.TypeName], field)
 	}, rootNoteStableKey)
@@ -164,7 +168,7 @@ func rootSortUpdatedAt[T any](ctx context.Context, e *executor, raw any, records
 	}
 }
 
-func sortRootRecords[T any](records []T, raw any, fieldValues func(T, string) []string, schemaField func(T, string) *ontoschema.Field, stableKey func(T) pushdown.StableKey) {
+func sortRootRecords[T any](records []T, raw any, fieldRows func(T, string) []readmodel.FieldValueRow, schemaField func(T, string) *ontoschema.Field, stableKey func(T) pushdown.StableKey) {
 	items := rootSortInputs(raw)
 	sorts := make([]readmodel.FieldSort, 0, len(items))
 	for _, spec := range items {
@@ -181,37 +185,37 @@ func sortRootRecords[T any](records []T, raw any, fieldValues func(T, string) []
 		}
 		sorts = append(sorts, readmodel.FieldSort{FieldName: name, ValueKind: kind, Desc: strings.EqualFold(spec.Direction, "desc"), NullsLast: true})
 	}
-	pushdown.SortItems(records, sorts, func(record T, name string) []readmodel.FieldValueRow {
-		values := fieldValues(record, name)
-		rows := make([]readmodel.FieldValueRow, len(values))
-		for i, value := range values {
-			rows[i] = ontology.FieldValueRow(schemaField(record, name), value)
-			if pushdown.IsBuiltinFieldKey(name) {
-				rows[i].ValueNorm = value
-			}
-		}
-		return rows
-	}, stableKey)
+	pushdown.SortItems(records, sorts, fieldRows, stableKey)
 }
 
-func (e *executor) sectionRootSortFieldValues(section *sectionRecord, fieldName string) []string {
+func sortFieldRowsFromValues(field *ontoschema.Field, name string, values []string) []readmodel.FieldValueRow {
+	rows := make([]readmodel.FieldValueRow, len(values))
+	for i, value := range values {
+		rows[i] = ontology.FieldValueRow(field, value)
+		if pushdown.IsBuiltinFieldKey(name) {
+			rows[i].ValueNorm = value
+		}
+	}
+	return rows
+}
+
+func (e *executor) sectionRootSortFieldRows(section *sectionRecord, fieldName string) []readmodel.FieldValueRow {
 	field := rootSchemaField(e.schema.Types[section.TypeName], fieldName)
 	if field == nil {
-		return e.sectionRootFieldValues(section, fieldName)
+		return sortFieldRowsFromValues(nil, fieldName, e.sectionRootFieldValues(section, fieldName))
 	}
 	if rows := section.indexedFields[strings.ToLower(strings.TrimSpace(field.Name))]; len(rows) > 0 {
-		values := make([]string, len(rows))
-		for i, row := range rows {
-			values[i] = row.ValueText
-		}
-		return values
+		return rows
+	}
+	if section.indexedFieldsLoaded {
+		return nil
 	}
 	if section.Projection != nil {
 		if binding, ok := section.Projection.Fields[field.Name]; ok {
-			return pushdown.PresentSortValues(field, binding.Values, binding.Present)
+			return ontology.FieldValueRowsForBinding(field, binding)
 		}
 	}
-	return pushdown.PresentSortValues(field, section.fieldValues(field, section.PropertyCase), section.hasFieldValue(field, section.PropertyCase))
+	return sortFieldRowsFromValues(field, fieldName, section.fieldValues(field, section.PropertyCase))
 }
 
 func (e *executor) sectionRootFieldValues(section *sectionRecord, fieldName string) []string {
