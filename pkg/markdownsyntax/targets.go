@@ -170,7 +170,9 @@ func markdownSourceLines(content string) []markdownSourceLine {
 	return lines
 }
 
-func MaskProtected(content string) string { return MaskProtectedSpans(content, ProtectedSpans(content)) }
+func MaskProtected(content string) string {
+	return MaskProtectedSpans(content, ProtectedSpans(content))
+}
 
 func setextHeadingLevel(trimmed string) (int, bool) {
 	if len(trimmed) < 1 {

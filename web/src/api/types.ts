@@ -536,6 +536,7 @@ export type NodeWorkspace = {
   };
   nodeLocator?: NodeLocator;
   linkTarget?: components["schemas"]["NodeLinkTarget"];
+  linkFixOps?: OntologyEditOp[];
 };
 
 export type NodeWorkspaceGraph = Pick<NodeWorkspace, "focusedNodeId" | "nodes" | "edges" | "views">;
