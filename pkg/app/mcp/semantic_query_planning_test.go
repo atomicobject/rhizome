@@ -615,4 +615,10 @@ func TestCodeExcerptFallback_SkipsMultipleLeadingBoilerplateHeadersAndLongCommen
 		assert.True(t, isBoilerplateLine(line), "expected boilerplate for %q", line)
 	}
 	assert.False(t, isBoilerplateLine(`module "vpc" {`), "Terraform module block must remain substantive")
+
+	// Executable code sharing a line with a block comment must remain substantive.
+	assert.False(t, isLowSignalSpan(`/* generated */ console.log("ready");`))
+	assert.False(t, isLowSignalSpan("/* header\n*/ export const ready = true;"))
+	assert.True(t, isLowSignalSpan("/* header */ package main"))
+	assert.True(t, isLowSignalSpan("/* comment only */"))
 }

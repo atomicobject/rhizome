@@ -83,17 +83,34 @@ func firstSubstantiveCodeOffset(text string) (int, bool) {
 			offset = nextOffset
 			continue
 		}
-		if inBlockComment {
-			if strings.Contains(trim, "*/") {
+		for {
+			trim = strings.TrimSpace(trim)
+			if trim == "" {
+				break
+			}
+			if inBlockComment {
+				end := strings.Index(trim, "*/")
+				if end < 0 {
+					trim = ""
+					break
+				}
 				inBlockComment = false
+				trim = trim[end+2:]
+				continue
 			}
-			offset = nextOffset
-			continue
+			if strings.HasPrefix(trim, "/*") {
+				end := strings.Index(trim[2:], "*/")
+				if end < 0 {
+					inBlockComment = true
+					trim = ""
+					break
+				}
+				trim = trim[2+end+2:]
+				continue
+			}
+			break
 		}
-		if strings.HasPrefix(trim, "/*") {
-			if !strings.Contains(trim[2:], "*/") {
-				inBlockComment = true
-			}
+		if trim == "" {
 			offset = nextOffset
 			continue
 		}
