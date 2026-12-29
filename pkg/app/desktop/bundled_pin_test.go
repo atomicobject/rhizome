@@ -8,6 +8,7 @@ import (
 	"path/filepath"
 	"testing"
 
+	"github.com/atomicobject/rhizome/pkg/app/appbundle"
 	"github.com/atomicobject/rhizome/pkg/app/repoexec"
 	appruntime "github.com/atomicobject/rhizome/pkg/app/runtime"
 	appupdate "github.com/atomicobject/rhizome/pkg/app/update"
@@ -55,6 +56,33 @@ func recordRuntimeStart(s *Service, folder, version string) *appruntime.EnsureOp
 	return &opened
 }
 
+func TestOpenProtectsAnotherInstallationPublishedAfterTheIdentityCheck(t *testing.T) {
+	setTestVersion(t, "v1.2.3", "release")
+	selected := bundledAppScript(t, "Rhizome.app", appbundle.ReleaseIdentifier, `
+case "$1" in
+  --version) echo 'rzm version v1.2.3' ;;
+  serve) echo 'serve --headless' ;;
+  *) exit 2 ;;
+esac`)
+	dir := t.TempDir()
+	owner := workingScript(t, filepath.Join(dir, repoexec.ExecutableName()))
+	require.NoError(t, os.WriteFile(filepath.Join(dir, appbundle.DesktopExecutableName()), []byte("desktop"), 0o755))
+
+	s := testService(t)
+	folder := config(t, repoconfig.LocalRhizomeConfig{Version: "v1.2.3"})
+	_, err := s.Trust(folder)
+	require.NoError(t, err)
+	s.ensure = func(ctx context.Context, opts appruntime.EnsureOptions) (appruntime.EnsureResult, error) {
+		fakeRuntime(t, folder, appruntime.InstanceManifest{VaultPath: folder, Executable: owner}, appruntime.Health{
+			VaultPath: folder, PID: os.Getpid(), RunID: "other-run", Mode: appruntime.ModeHeadless, BuildID: "other-build",
+		}, 0)
+		return appruntime.Ensure(ctx, opts)
+	}
+	_, err = s.Open(t.Context(), Request{Folder: folder, Executable: selected})
+	code(t, err, "runtime_error")
+	require.ErrorContains(t, err, "Restart Rhizome")
+}
+
 func TestExactBundledPinMatchUsesReleaseAppWithoutDownloadAcrossCallers(t *testing.T) {
 	setTestVersion(t, "v1.2.3", "release")
 	argsLog := filepath.Join(t.TempDir(), "invocations.log")
@@ -92,6 +120,7 @@ esac`, argsLog, argsLog, argsLog))
 	require.Equal(t, bundled, opened.Executable)
 	require.Equal(t, appruntime.BuildID("v1.2.3", bundled), opened.BuildID)
 	require.Equal(t, "v1.2.3", res.Version)
+	require.Nil(t, opened.CheckBuildReplacement, "the pin authorizes replacement even when the app supplies it")
 
 	_, err = s.Open(context.Background(), Request{Folder: folder, Executable: bundled})
 	require.NoError(t, err)

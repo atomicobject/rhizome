@@ -140,27 +140,32 @@ func ownBundledExecutable() string {
 // bundledExecutable returns the resolved path of a Rhizome companion in a
 // macOS bundle, a portable image, or beside the desktop in a local build.
 func bundledExecutable(path string) (string, error) {
+	executable, _, err := resolveCompanion(path)
+	return executable, err
+}
+
+func resolveCompanion(path string) (executable, installRoot string, err error) {
 	bundle, err := appbundle.Resolve(path)
 	if err != nil {
-		return "", err
+		return "", "", err
 	}
 	if bundle != nil {
 		sidecar := filepath.Join(bundle.Root, "Contents", "MacOS", repoexec.ExecutableName())
 		if bundle.Portable || (bundle.Rhizome() && appbundle.SamePath(bundle.ExecutablePath, sidecar)) {
-			return bundle.ExecutablePath, nil
+			return bundle.ExecutablePath, bundle.Root, nil
 		}
-		return "", nil
+		return "", "", nil
 	}
 	if appbundle.BesideDesktop(path) {
 		resolved, err := filepath.EvalSymlinks(path)
 		if err != nil {
-			return "", err
+			return "", "", err
 		}
 		if appbundle.SamePath(resolved, filepath.Join(filepath.Dir(resolved), repoexec.ExecutableName())) {
-			return resolved, nil
+			return resolved, filepath.Dir(resolved), nil
 		}
 	}
-	return "", nil
+	return "", "", nil
 }
 
 func (s *Service) neutralDir() (string, func(), error) {

@@ -138,10 +138,8 @@ func randomHex(n int) (string, error) {
 	return hex.EncodeToString(raw), nil
 }
 
-// BuildID identifies the code a runtime runs. Released builds differ by
-// version; development builds share a version, so the executable's size and
-// modification time are folded in. Clients replace a headless runtime whose
-// BuildID differs from their own.
+// BuildID identifies a build by version and, when available, the executable's
+// size and modification time. EnsureOptions controls how clients handle a mismatch.
 func BuildID(version, executable string) string {
 	h := sha256.New()
 	h.Write([]byte(strings.TrimSpace(version)))

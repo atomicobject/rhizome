@@ -240,6 +240,25 @@ func TestEnsureRefusesAnAttachedBuildMismatch(t *testing.T) {
 	require.Nil(t, spawned.Load(), "an attached runtime is never replaced")
 }
 
+func TestEnsureCanRefuseReplacementOfTheVerifiedHeadlessOwner(t *testing.T) {
+	vault := newTestVault(t)
+	owner := startFakeRuntime(t, vault, ModeHeadless, "old-build")
+	published := owner.manifest
+	published.Executable = filepath.Join(t.TempDir(), "owner")
+	require.NoError(t, WriteManifest(vault, published))
+	_, err := Ensure(t.Context(), EnsureOptions{
+		VaultPath: vault, Executable: testBinary(t), BuildID: "new-build",
+		CheckBuildReplacement: func(running string) error {
+			require.Equal(t, published.Executable, running)
+			return ErrBuildMismatch
+		},
+	})
+	require.ErrorIs(t, err, ErrBuildMismatch)
+	_, live, err := LiveManifest(t.Context(), vault)
+	require.NoError(t, err)
+	require.Equal(t, published.RunID, live.RunID)
+}
+
 func TestEnsureReplacesAHeadlessBuildMismatch(t *testing.T) {
 	vault := newTestVault(t)
 	startFakeRuntime(t, vault, ModeHeadless, "old-build")
