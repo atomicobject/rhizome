@@ -58,6 +58,7 @@ The check uses the selected companion's installation root, or the invoking bridg
 - 2026-12-27T23:46:00Z With a fresh binary, both cases preserved the original run. Restart switched builds and a subsequent Open reused the new run. All nine desktop cases passed with `go test -mod=vendor -count=1 -parallel=1 -tags 'fts5 integration' -run '^TestDesktop' -v ./tests/integration/runtime` and the prebuilt binary. The focused runtime tests passed. A pin assertion also ran on a later worktree selection. Moved the assertion to the pin call.
 
 - 2026-12-28T00:02:46Z Focused desktop tests passed after scoping the assertion. The runtime and desktop checks used `go test -mod=vendor -p=1 -count=1 -parallel=1 -tags fts5 -run '^Test(Ensure|CanceledReplacement|Open|Bundled|ExactBundled|ExternalAttaches|RuntimeFailure|.*(Companion|Competing|OtherApp|DesktopBuild))' ./pkg/app/runtime ./pkg/app/desktop`. The rerun selected the desktop cases only. The two specs and effort passed ontology and frozen scope validation in a temporary fixture.
+- 2026-12-29T03:02:39Z Rebased onto `main` (`3236ebe42`), resolved the test-helper conflict in `pkg/app/desktop/bundled_pin_test.go`, and re-verified `pkg/app/desktop`, `pkg/app/runtime`, and `TestDesktop` integration tests in an isolated environment.
 
 ## Review Ledger
 
@@ -65,6 +66,8 @@ The check uses the selected companion's installation root, or the invoking bridg
 | --- | --- | --- | --- |
 | 1 | Opus 5.6 High | Changes requested | S1 added the final retry step. S2 protected global overrides. S3 retained the requested pin behavior. S4 restored the desktop stop constraint. |
 | 2 | Opus 5.6 High | Approved | No open findings on the revised patch against `7545a31db`. |
+| greptile 1 | Greptile | 4/5 (1 P1) | Added conflict and recovery steps (**Restart Rhizome**, then **Try again**) to `desktop/README.md`. |
+| greptile 2 | Greptile | 5/5 | Verified on `c77074e` with no unresolved comments after clarifying two runtime API comments. |
 
 ## Deviations
 
