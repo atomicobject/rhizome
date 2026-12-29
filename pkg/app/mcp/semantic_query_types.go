@@ -321,8 +321,9 @@ type semanticContentOption struct {
 }
 
 type semanticSelection struct {
-	plan contentPlan
-	cost int
+	plan      contentPlan
+	cost      int
+	fallbacks []contentPlan
 }
 
 type semanticSelectionContext struct {

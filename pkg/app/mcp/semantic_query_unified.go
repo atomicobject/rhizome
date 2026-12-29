@@ -360,6 +360,8 @@ func runResolvedSemanticQuery(ctx context.Context, cfg Config, tracker *sessionT
 		summaryKey := candidateSummaryKey(group, anchorMeta)
 		bestIdx := -1
 		bestRatio := 0.0
+		stubIdx := -1
+		stubRatio := 0.0
 		for i, opt := range opts {
 			if opt.cost > remainingBudget {
 				continue
@@ -369,14 +371,47 @@ func runResolvedSemanticQuery(ctx context.Context, cfg Config, tracker *sessionT
 				break
 			}
 			ratio := adjustOptionRatio(opt, group, summaryKey, groupKey, selectionContext, queryIntent, docMatcher)
+			if group.match.Type == "code" && !queryIntent.Fetch && opt.plan == planStub {
+				if ratio > stubRatio {
+					stubRatio = ratio
+					stubIdx = i
+				}
+				continue
+			}
 			if ratio > bestRatio {
 				bestRatio = ratio
 				bestIdx = i
 			}
 		}
+		if bestIdx < 0 {
+			bestIdx = stubIdx
+		}
 		if bestIdx >= 0 {
 			opt := opts[bestIdx]
-			selected[gr.idx] = semanticSelection{plan: opt.plan, cost: opt.cost}
+			var fallbacks []contentPlan
+			if group.match.Type == "code" && opt.plan != planStub {
+				type scoredOption struct {
+					plan  contentPlan
+					ratio float64
+				}
+				candidates := make([]scoredOption, 0, len(opts))
+				for _, candidate := range opts {
+					if candidate.cost > remainingBudget || candidate.plan == opt.plan || candidate.plan == planStub {
+						continue
+					}
+					candidates = append(candidates, scoredOption{
+						plan:  candidate.plan,
+						ratio: adjustOptionRatio(candidate, group, summaryKey, groupKey, selectionContext, queryIntent, docMatcher),
+					})
+				}
+				sort.SliceStable(candidates, func(i, j int) bool {
+					return candidates[i].ratio > candidates[j].ratio
+				})
+				for _, candidate := range candidates {
+					fallbacks = append(fallbacks, candidate.plan)
+				}
+			}
+			selected[gr.idx] = semanticSelection{plan: opt.plan, cost: opt.cost, fallbacks: fallbacks}
 			remainingBudget -= opt.cost
 			recordSemanticSelection(&selectionContext, group, groupKey, summaryKey, opt.plan, queryIntent, docMatcher)
 		}
@@ -493,7 +528,7 @@ func runResolvedSemanticQuery(ctx context.Context, cfg Config, tracker *sessionT
 				}
 			}
 
-			match.Preview = previewFromBody(body, match, cfg, notePreviewCache, codePreviewCache, codeAnchorCache, intelStore, g, anchorMeta)
+			match.Preview = previewFromBody(ctx, body, match, cfg, notePreviewCache, codePreviewCache, codeAnchorCache, intelStore, g, anchorMeta)
 			matches[idx] = match
 			displayRank++
 		}
@@ -524,7 +559,7 @@ func runResolvedSemanticQuery(ctx context.Context, cfg Config, tracker *sessionT
 				used += addLen
 				match.Included = true
 				assignContentField(&match, planStub, stubBody, false)
-				match.Preview = previewFromBody("", match, cfg, notePreviewCache, codePreviewCache, codeAnchorCache, intelStore, g, anchorMeta)
+				match.Preview = previewFromBody(ctx, "", match, cfg, notePreviewCache, codePreviewCache, codeAnchorCache, intelStore, g, anchorMeta)
 				matches[idx] = match
 				included[idx] = true
 			}

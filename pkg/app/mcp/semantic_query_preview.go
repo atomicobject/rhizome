@@ -15,9 +15,13 @@ import (
 	"github.com/atomicobject/rhizome/pkg/vault/frontmatter"
 )
 
-func previewFromBody(body string, match SemanticMatchPayload, config Config, noteCache, codeCache map[string]string, codeAnchorCache map[string][]codeanchor.IntelAnchor, intel *semdb.Store, group semanticQueryGroup, anchors map[string]codeanchor.IntelAnchor) string {
+func previewFromBody(ctx context.Context, body string, match SemanticMatchPayload, config Config, noteCache, codeCache map[string]string, codeAnchorCache map[string][]codeanchor.IntelAnchor, intel *semdb.Store, group semanticQueryGroup, anchors map[string]codeanchor.IntelAnchor) string {
 	body = strings.TrimSpace(body)
-	if isLowSignalSpan(body) {
+	if match.Type == "note" {
+		if isLowSignalNoteSpan(body) {
+			body = ""
+		}
+	} else if isLowSignalSpan(body) {
 		body = ""
 	}
 	preview := ""
@@ -35,7 +39,7 @@ func previewFromBody(body string, match SemanticMatchPayload, config Config, not
 		preview = trimPreview(firstNonEmpty(match.Heading, match.Title), 240)
 	}
 	if needsPreviewFromHit(preview, match) {
-		if hitPreview := previewFromHit(group, config.VaultPath, anchors); hitPreview != "" {
+		if hitPreview := previewFromHit(ctx, group, config.VaultPath, anchors); hitPreview != "" {
 			return hitPreview
 		}
 	}
@@ -46,18 +50,18 @@ func previewFromBody(body string, match SemanticMatchPayload, config Config, not
 		return preview
 	}
 	if match.Type == "code" && needsCodePreviewFallback(preview, match) {
-		if anchorPreview := previewFromPathAnchors(group, codeAnchorCache, intel); anchorPreview != "" {
+		if anchorPreview := previewFromPathAnchors(ctx, group, codeAnchorCache, intel); anchorPreview != "" {
 			return anchorPreview
 		}
-		if fallback := codePreviewFromFile(config.VaultPath, match.Path, codeCache); fallback != "" {
+		if fallback := codePreviewFromFile(ctx, config.VaultPath, match.Path, codeCache); fallback != "" {
 			return fallback
 		}
 	}
-	if match.Type == "code" && isBoilerplateLine(strings.ToLower(preview)) {
-		if anchorPreview := previewFromPathAnchors(group, codeAnchorCache, intel); anchorPreview != "" {
+	if match.Type == "code" && (isBoilerplateLine(preview) || isPunctuationOnlyLine(preview)) {
+		if anchorPreview := previewFromPathAnchors(ctx, group, codeAnchorCache, intel); anchorPreview != "" {
 			return anchorPreview
 		}
-		if fallback := codePreviewFromFile(config.VaultPath, match.Path, codeCache); fallback != "" {
+		if fallback := codePreviewFromFile(ctx, config.VaultPath, match.Path, codeCache); fallback != "" {
 			return fallback
 		}
 	}
@@ -122,20 +126,20 @@ func needsCodePreviewFallback(preview string, match SemanticMatchPayload) bool {
 	if preview == "" {
 		return true
 	}
-	if strings.HasPrefix(strings.ToLower(preview), "package ") {
+	if isBoilerplateLine(preview) || isPunctuationOnlyLine(preview) {
 		return true
 	}
 	return len(preview) < 60
 }
 
-func previewFromHit(group semanticQueryGroup, vaultPath string, anchors map[string]codeanchor.IntelAnchor) string {
+func previewFromHit(ctx context.Context, group semanticQueryGroup, vaultPath string, anchors map[string]codeanchor.IntelAnchor) string {
 	if group.match.Type == "note" {
 		for _, h := range group.hits {
 			// A node chunk's ordinal does not index the note's heading sections.
 			if h.ChunkIndex < 0 || h.Kind == embeddings.OntologyNodeOwnerType {
 				continue
 			}
-			txt := embeddings.CoreChunkBody(embeddings.ChunkTextForPath(vaultPath, h.Path, h.ChunkIndex, nil))
+			txt := embeddings.CoreChunkBody(semanticQueryChunkText(ctx, semanticReadNote, vaultPath, h.Path, h.ChunkIndex))
 			if strings.TrimSpace(txt) != "" {
 				return trimPreview(strings.TrimSpace(txt), 240)
 			}
@@ -153,12 +157,12 @@ func previewFromHit(group semanticQueryGroup, vaultPath string, anchors map[stri
 			continue
 		}
 		a, ok := anchors[h.AnchorID]
-		if !ok {
+		if !ok || isSyntheticModuleAnchorSpan(a) {
 			continue
 		}
 		full, ok := safeJoinVaultPath(vaultPath, group.match.Path)
 		if ok {
-			if b, err := os.ReadFile(full); err == nil {
+			if b, err := readSemanticQueryFile(ctx, semanticReadCode, full); err == nil {
 				if span := strings.TrimSpace(codeanchor.ExtractSpan(b, a)); span != "" {
 					if isLowSignalSpan(span) {
 						continue
@@ -171,7 +175,7 @@ func previewFromHit(group semanticQueryGroup, vaultPath string, anchors map[stri
 	return ""
 }
 
-func previewFromPathAnchors(group semanticQueryGroup, cache map[string][]codeanchor.IntelAnchor, intel *semdb.Store) string {
+func previewFromPathAnchors(ctx context.Context, group semanticQueryGroup, cache map[string][]codeanchor.IntelAnchor, intel *semdb.Store) string {
 	if group.match.Type != "code" || intel == nil {
 		return ""
 	}
@@ -181,7 +185,7 @@ func previewFromPathAnchors(group semanticQueryGroup, cache map[string][]codeanc
 	}
 	anchors := cache[path]
 	if anchors == nil {
-		list, err := intel.IntelAnchorsByPath(context.Background(), path)
+		list, err := intel.IntelAnchorsByPath(ctx, path)
 		if err != nil || len(list) == 0 {
 			cache[path] = nil
 			return ""
@@ -192,6 +196,7 @@ func previewFromPathAnchors(group semanticQueryGroup, cache map[string][]codeanc
 	if len(anchors) == 0 {
 		return ""
 	}
+	anchors = prioritizeMatchedModuleAnchor(anchors, group.match)
 	lines := make([]string, 0, 3)
 	for _, a := range anchors {
 		if line := anchorPreviewLine(a); line != "" {
@@ -207,7 +212,7 @@ func previewFromPathAnchors(group semanticQueryGroup, cache map[string][]codeanc
 	return trimPreview(strings.Join(lines, "\n"), 240)
 }
 
-func codePreviewFromFile(vaultPath, relPath string, cache map[string]string) string {
+func codePreviewFromFile(ctx context.Context, vaultPath, relPath string, cache map[string]string) string {
 	if vaultPath == "" || relPath == "" {
 		return ""
 	}
@@ -218,7 +223,7 @@ func codePreviewFromFile(vaultPath, relPath string, cache map[string]string) str
 	if !ok {
 		return ""
 	}
-	b, err := os.ReadFile(full)
+	b, err := readSemanticQueryFile(ctx, semanticReadCode, full)
 	if err != nil {
 		return ""
 	}
@@ -233,6 +238,7 @@ func codePreviewFromContent(content string) string {
 	}
 	lines := strings.Split(content, "\n")
 	var out []string
+	var fallbackLines []string
 	var commentBuf []string
 	inBlockComment := false
 	inImport := false
@@ -245,6 +251,12 @@ func codePreviewFromContent(content string) string {
 		text := strings.TrimSpace(strings.Join(commentBuf, " "))
 		commentBuf = commentBuf[:0]
 		return text
+	}
+	appendBlockComment := func(raw string) {
+		cleaned := strings.TrimSpace(strings.TrimLeft(strings.TrimSpace(raw), "*"))
+		if cleaned != "" {
+			commentBuf = append(commentBuf, cleaned)
+		}
 	}
 
 	for i := 0; i < maxScan; i++ {
@@ -261,27 +273,24 @@ func codePreviewFromContent(content string) string {
 		}
 		if inBlockComment {
 			if end := strings.Index(trim, "*/"); end >= 0 {
-				commentBuf = append(commentBuf, strings.TrimSpace(trim[:end]))
+				appendBlockComment(trim[:end])
 				inBlockComment = false
 			} else {
-				commentBuf = append(commentBuf, strings.TrimSpace(trim))
+				appendBlockComment(trim)
 			}
 			continue
 		}
 		if strings.HasPrefix(trim, "/*") {
 			if end := strings.Index(trim, "*/"); end >= 0 {
-				commentBuf = append(commentBuf, strings.TrimSpace(strings.TrimPrefix(trim[:end], "/*")))
+				appendBlockComment(strings.TrimPrefix(trim[:end], "/*"))
 			} else {
 				inBlockComment = true
-				commentBuf = append(commentBuf, strings.TrimSpace(strings.TrimPrefix(trim, "/*")))
+				appendBlockComment(strings.TrimPrefix(trim, "/*"))
 			}
 			continue
 		}
 		if strings.HasPrefix(trim, "//") || strings.HasPrefix(trim, "#") || strings.HasPrefix(trim, "--") {
 			commentBuf = append(commentBuf, strings.TrimSpace(strings.TrimPrefix(trim, "//")))
-			continue
-		}
-		if isBoilerplateLine(trim) {
 			continue
 		}
 		if inImport {
@@ -292,6 +301,9 @@ func codePreviewFromContent(content string) string {
 		}
 		if strings.HasPrefix(trim, "import ") || strings.HasPrefix(trim, "from ") {
 			inImport = strings.HasSuffix(trim, "(") || strings.HasSuffix(trim, "import(")
+			continue
+		}
+		if isBoilerplateLine(trim) || isPunctuationOnlyLine(trim) {
 			continue
 		}
 		if decl := codeSignatureLine(trim); decl != "" {
@@ -307,95 +319,17 @@ func codePreviewFromContent(content string) string {
 			continue
 		}
 		commentBuf = commentBuf[:0]
-		if len(out) == 0 {
-			out = append(out, trim)
+		if len(fallbackLines) < 3 {
+			fallbackLines = append(fallbackLines, trim)
 		}
-		if len(out) >= 3 {
-			break
-		}
+	}
+	if len(out) == 0 {
+		out = fallbackLines
 	}
 	if len(out) == 0 {
 		return ""
 	}
 	return trimPreview(strings.Join(out, "\n"), 240)
-}
-
-func isBoilerplateLine(trim string) bool {
-	lower := strings.ToLower(trim)
-	switch {
-	case strings.HasPrefix(lower, "package "):
-		return true
-	case strings.HasPrefix(lower, "import "):
-		return true
-	case strings.HasPrefix(lower, "from "):
-		return true
-	case strings.HasPrefix(lower, "using "):
-		return true
-	case strings.HasPrefix(lower, "namespace "):
-		return true
-	case strings.HasPrefix(lower, "module "):
-		return true
-	}
-	return false
-}
-
-func isLowSignalSpan(span string) bool {
-	span = strings.TrimSpace(span)
-	if span == "" {
-		return true
-	}
-	lines := strings.Split(span, "\n")
-	nonEmpty := 0
-	var first string
-	for _, line := range lines {
-		trim := strings.TrimSpace(line)
-		if trim == "" {
-			continue
-		}
-		if strings.HasPrefix(trim, "//") || strings.HasPrefix(trim, "#") || strings.HasPrefix(trim, "--") {
-			continue
-		}
-		if first == "" {
-			first = trim
-		}
-		nonEmpty++
-		if nonEmpty > 1 {
-			break
-		}
-	}
-	if nonEmpty == 0 {
-		return true
-	}
-	if nonEmpty == 1 && isBoilerplateLine(strings.ToLower(first)) {
-		return true
-	}
-	return false
-}
-
-func codeSignatureLine(trim string) string {
-	lower := strings.ToLower(trim)
-	switch {
-	case strings.HasPrefix(lower, "func "):
-		return trim
-	case strings.HasPrefix(lower, "def "):
-		return trim
-	case strings.HasPrefix(lower, "class "):
-		return trim
-	case strings.HasPrefix(lower, "interface "):
-		return trim
-	case strings.HasPrefix(lower, "struct "):
-		return trim
-	case strings.HasPrefix(lower, "enum "):
-		return trim
-	case strings.HasPrefix(lower, "type "):
-		return trim
-	case strings.HasPrefix(lower, "public ") || strings.HasPrefix(lower, "private ") || strings.HasPrefix(lower, "protected "):
-		return trim
-	}
-	if strings.Contains(trim, "(") && (strings.Contains(trim, "{") || strings.HasSuffix(trim, ")") || strings.Contains(trim, "=>")) {
-		return trim
-	}
-	return ""
 }
 
 func previewFromAnchors(group semanticQueryGroup, anchors map[string]codeanchor.IntelAnchor, maxItems int) string {
@@ -448,11 +382,6 @@ func anchorPreviewLine(anchor codeanchor.IntelAnchor) string {
 	}
 	doc = trimPreview(doc, 120)
 	return trimPreview(sig+" — "+doc, 160)
-}
-
-func isLowSignalSignature(sig string) bool {
-	sig = strings.TrimSpace(sig)
-	return sig == "" || isBoilerplateLine(sig)
 }
 
 func notePreviewText(config Config, relPath string, cache map[string]string) string {

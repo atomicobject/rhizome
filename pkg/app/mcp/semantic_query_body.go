@@ -17,9 +17,10 @@ import (
 
 func materializeSemanticBodies(ctx context.Context, cfg Config, intel *semdb.Store, groups []semanticQueryGroup, selected map[int]semanticSelection, anchors map[string]codeanchor.IntelAnchor, offset int) map[int]semanticBody {
 	type task struct {
-		idx      int
-		plan     contentPlan
-		maxChars int
+		idx       int
+		plan      contentPlan
+		fallbacks []contentPlan
+		maxChars  int
 	}
 	type result struct {
 		idx  int
@@ -37,8 +38,21 @@ func materializeSemanticBodies(ctx context.Context, cfg Config, intel *semdb.Sto
 			defer wg.Done()
 			for t := range tasks {
 				group := groups[t.idx]
-				body, fingerprint, truncated := renderSemanticBody(ctx, cfg, intel, group, anchors, t.plan, t.maxChars)
-				results <- result{idx: t.idx, body: semanticBody{plan: t.plan, body: body, fingerprint: fingerprint, truncated: truncated}}
+				plan := t.plan
+				body, fingerprint, truncated := renderSemanticBody(ctx, cfg, intel, group, anchors, plan, t.maxChars)
+				if group.match.Type == "code" && plan != planStub && isLowSignalBody(group.match.Type, plan, body) {
+					for _, fallback := range t.fallbacks {
+						if fallback == plan || fallback == planStub {
+							continue
+						}
+						fbBody, fbFingerprint, fbTruncated := renderSemanticBody(ctx, cfg, intel, group, anchors, fallback, t.maxChars)
+						if !isLowSignalBody(group.match.Type, fallback, fbBody) {
+							plan, body, fingerprint, truncated = fallback, fbBody, fbFingerprint, fbTruncated
+							break
+						}
+					}
+				}
+				results <- result{idx: t.idx, body: semanticBody{plan: plan, body: body, fingerprint: fingerprint, truncated: truncated}}
 			}
 		}()
 	}
@@ -52,7 +66,7 @@ func materializeSemanticBodies(ctx context.Context, cfg Config, intel *semdb.Sto
 		for idx, sel := range selected {
 			header := semanticHeader(offset+idx, groups[idx].match, groups[idx].score)
 			maxChars := max(400, sel.cost-len(header))
-			tasks <- task{idx: idx, plan: sel.plan, maxChars: maxChars}
+			tasks <- task{idx: idx, plan: sel.plan, fallbacks: sel.fallbacks, maxChars: maxChars}
 		}
 		close(tasks)
 	}()
@@ -79,7 +93,7 @@ func renderSemanticPiece(rank int, match SemanticMatchPayload, score float64, bo
 
 func assignContentField(match *SemanticMatchPayload, plan contentPlan, body string, truncated bool) {
 	body = strings.TrimSpace(body)
-	if isLowSignalSpan(body) {
+	if isLowSignalBody(match.Type, plan, body) {
 		return
 	}
 	match.ContentKind = string(plan)
@@ -200,7 +214,7 @@ func readCodeExcerptWithTruncation(ctx context.Context, vaultPath string, group 
 	}
 	text := strings.TrimSpace(string(b))
 	if len(anchors) == 0 {
-		return trimSemanticBody(text, maxChars)
+		return codeExcerptFallback(text, maxChars)
 	}
 
 	spans := make([]string, 0, 2)
@@ -217,12 +231,19 @@ func readCodeExcerptWithTruncation(ctx context.Context, vaultPath string, group 
 			continue
 		}
 		seen[a.AnchorID] = struct{}{}
-		if span := strings.TrimSpace(codeanchor.ExtractSpan(b, a)); span != "" {
-			if isLowSignalSpan(span) {
+		if !isSyntheticModuleAnchorSpan(a) {
+			if span := strings.TrimSpace(codeanchor.ExtractSpan(b, a)); span != "" {
+				if isLowSignalSpan(span) {
+					continue
+				}
+				spans = append(spans, span)
+				if len(spans) >= 2 {
+					break
+				}
 				continue
 			}
-			spans = append(spans, span)
-		} else if sig := strings.TrimSpace(a.Signature); sig != "" {
+		}
+		if sig := strings.TrimSpace(a.Signature); sig != "" {
 			if isLowSignalSignature(sig) && strings.TrimSpace(a.DocComment) == "" {
 				continue
 			}
@@ -230,43 +251,36 @@ func readCodeExcerptWithTruncation(ctx context.Context, vaultPath string, group 
 			if doc := strings.TrimSpace(a.DocComment); doc != "" {
 				s = s + "\n" + doc
 			}
-			spans = append(spans, s)
+			if !isLowSignalSpan(s) {
+				spans = append(spans, s)
+			}
 		}
 		if len(spans) >= 2 {
 			break
 		}
 	}
+	if len(spans) == 0 && hasMatchedCodeSymbol(group.match) && group.match.StartLine > 0 && group.match.EndLine >= group.match.StartLine {
+		span := strings.TrimSpace(codeanchor.ExtractSpan(b, codeanchor.IntelAnchor{
+			StartLine: int64(group.match.StartLine),
+			EndLine:   int64(group.match.EndLine),
+		}))
+		if span != "" && !isLowSignalSpan(span) {
+			spans = append(spans, span)
+		}
+	}
 	if len(spans) == 0 {
-		return trimSemanticBody(text, maxChars)
+		return codeExcerptFallback(text, maxChars)
 	}
 	joined := strings.Join(spans, "\n\n")
 	return trimSemanticBody(strings.TrimSpace(joined), maxChars)
 }
 
 func renderAnchorSignatureWithTruncation(group semanticQueryGroup, anchors map[string]codeanchor.IntelAnchor, maxChars int) (string, bool) {
-	for _, h := range group.hits {
-		if h.AnchorID == "" {
-			continue
-		}
-		a, ok := anchors[h.AnchorID]
-		if !ok {
-			continue
-		}
-		var parts []string
-		if sig := strings.TrimSpace(a.Signature); sig != "" {
-			if !isLowSignalSignature(sig) {
-				parts = append(parts, sig)
-			}
-		}
-		if doc := strings.TrimSpace(a.DocComment); doc != "" {
-			parts = append(parts, doc)
-		}
-		if len(parts) == 0 {
-			continue
-		}
-		return trimSemanticBody(strings.Join(parts, "\n"), maxChars)
+	text := anchorSignatureText(group, anchors)
+	if text == "" {
+		return "", false
 	}
-	return "", false
+	return trimSemanticBody(text, maxChars)
 }
 
 const maxCodeOutlineEntries = 6
@@ -308,16 +322,17 @@ func codeOutlineEntries(group semanticQueryGroup, anchors map[string]codeanchor.
 		return nil
 	}
 	entries := make([]codeOutlineEntry, 0, maxItems)
-	seen := map[string]struct{}{}
+	seenAnchor := map[string]struct{}{}
+	seenSig := map[string]struct{}{}
 	for _, h := range group.hits {
 		id := strings.TrimSpace(h.AnchorID)
 		if id == "" {
 			continue
 		}
-		if _, ok := seen[id]; ok {
+		if _, ok := seenAnchor[id]; ok {
 			continue
 		}
-		seen[id] = struct{}{}
+		seenAnchor[id] = struct{}{}
 		a, ok := anchors[id]
 		if !ok {
 			continue
@@ -330,12 +345,49 @@ func codeOutlineEntries(group semanticQueryGroup, anchors map[string]codeanchor.
 		if entry.signature == "" && entry.doc == "" {
 			continue
 		}
+		if entry.signature != "" {
+			seenSig[fmt.Sprintf("%d:%s", entry.line, entry.signature)] = struct{}{}
+		}
 		entries = append(entries, entry)
 		if len(entries) >= maxItems {
 			break
 		}
 	}
+	if len(entries) < maxItems && len(group.match.Symbols) > 0 {
+		for _, sym := range group.match.Symbols {
+			sig := codeOutlineSymbolSignature(sym)
+			if sig == "" {
+				continue
+			}
+			key := fmt.Sprintf("%d:%s", sym.StartLine, sig)
+			if _, ok := seenSig[key]; ok {
+				continue
+			}
+			seenSig[key] = struct{}{}
+			entries = append(entries, codeOutlineEntry{
+				line:      int64(sym.StartLine),
+				signature: sig,
+			})
+			if len(entries) >= maxItems {
+				break
+			}
+		}
+	}
 	return entries
+}
+
+func codeOutlineSymbolSignature(sym SymbolHit) string {
+	sig := strings.TrimSpace(sym.Signature)
+	if isLowSignalSignature(sig) {
+		sig = ""
+	}
+	if sig != "" {
+		return trimPreview(sig, 180)
+	}
+	if strings.EqualFold(strings.TrimSpace(sym.Kind), "module") {
+		return ""
+	}
+	return trimPreview(strings.TrimSpace(firstNonEmpty(sym.Symbol, sym.FQN)), 180)
 }
 
 func codeOutlineSignature(anchor codeanchor.IntelAnchor) string {

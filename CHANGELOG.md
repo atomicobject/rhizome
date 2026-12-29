@@ -2,6 +2,7 @@
 
 ## [Unreleased]
 
+- Code search results for docless modules now select a renderable outline, excerpt, or full body instead of an empty signature plan, fall back across renderable code plans when a selected plan yields no signal, and skip boilerplate headers (such as `<?php`, `use`, `namespace`, shebangs, and standalone braces) when building code previews.
 - Ranked search tabs now reject root-only folder filters (`/` or repeated slashes) instead of sending an invalid `folder=/` request to `/api/v1/search`, preserving the active folder filter while keeping root and untyped folder listings working.
 - Clearing a list field with `values: []` through `/api/v1/edits` or `/api/v1/edit-sessions` now writes an empty list (`[]`) instead of `[""]`, keeps explicit empty lists across session serialization and restart, rejects scalar or `null` list payloads, and distinguishes `[]`, `[""]`, `""`, `null`, and unset in field-change witnesses.
 - Staging multiple ID-less edits of the same kind in one batch (such as two frontmatter updates or two added embedded items on one collection) now keeps every edit in order instead of dropping earlier ones before the session is created or saved.

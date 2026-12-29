@@ -655,7 +655,7 @@ func TestPreviewFromBodyRendersUsefulPreview(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			group := tt.group
 			group.match = tt.match
-			preview := previewFromBody(tt.body, tt.match, cfg, map[string]string{}, map[string]string{}, map[string][]codeanchor.IntelAnchor{}, nil, group, tt.anchors)
+			preview := previewFromBody(context.Background(), tt.body, tt.match, cfg, map[string]string{}, map[string]string{}, map[string][]codeanchor.IntelAnchor{}, nil, group, tt.anchors)
 			if tt.want != "" {
 				require.Equal(t, tt.want, preview)
 			}

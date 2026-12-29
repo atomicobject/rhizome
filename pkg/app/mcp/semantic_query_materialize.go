@@ -320,6 +320,7 @@ func attachModuleOutlines(ctx context.Context, store *semdb.Store, page []semant
 		if err != nil {
 			continue
 		}
+		outline = prioritizeMatchedModuleAnchor(outline, group.match)
 		seen := map[string]struct{}{}
 		for _, anchor := range outline {
 			if strings.EqualFold(strings.TrimSpace(anchor.Kind), "module") || strings.TrimSpace(anchor.Symbol) == "" {
