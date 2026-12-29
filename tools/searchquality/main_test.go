@@ -316,7 +316,7 @@ func TestSameResolvedPathDetectsHardLinkAlias(t *testing.T) {
 
 func TestEvaluationRankedSourceRetainsCanonicalSymbolIdentityWithFileFallback(t *testing.T) {
 	const wantIdentity = "fqn\x00example.Worker.Run\x00fixture/src/worker.go"
-	ranked := search.RankedResult{Candidate: search.Candidate{SourceRef: search.SourceRef{Path: "src/worker.go", FQN: "example.Worker.Run"}}}
+	ranked := search.RankedResult{Candidate: search.Candidate{SourceRef: search.SourceRef{Path: "src/worker.go", FQN: "example.Worker.Run", Kind: "function", AnchorID: "anchor-worker-run"}}}
 
 	fileSource, fileIdentity := evaluationRankedSource(qualityeval.Case{Judgments: map[string]qualityeval.Judgment{
 		"fixture/src/worker.go": {Grade: 2},

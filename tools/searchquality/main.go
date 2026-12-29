@@ -268,14 +268,16 @@ func prefixedSource(prefix, source string) string {
 
 func evaluationRankedSource(c qualityeval.Case, prefix string, ranked search.RankedResult) (source, identity string) {
 	source = prefixedSource(prefix, ranked.Path)
-	copy := ranked
-	copy.Path = source
-	if copy.NodeRef != nil {
-		node := *copy.NodeRef
-		node.NotePath = prefixedSource(prefix, node.NotePath)
-		copy.NodeRef = &node
+	switch {
+	case ranked.NodeRef != nil && ranked.NodeRef.Kind != "" && ranked.NodeRef.Kind != "NOTE":
+		identity = strings.Join([]string{"node", prefixedSource(prefix, ranked.NodeRef.NotePath), ranked.NodeRef.NodeID, ranked.NodeRef.Fragment, ranked.NodeRef.Structural}, "\x00")
+	case ranked.FQN != "":
+		identity = strings.Join([]string{"fqn", ranked.FQN, source}, "\x00")
+	case source != "":
+		identity = "path\x00" + source
+	default:
+		identity = searchapplication.CanonicalSourceIdentity(ranked)
 	}
-	identity = searchapplication.CanonicalSourceIdentity(copy)
 	if _, explicitlyJudged := c.Judgments[identity]; explicitlyJudged {
 		return identity, identity
 	}

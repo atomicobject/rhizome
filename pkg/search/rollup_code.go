@@ -59,6 +59,30 @@ func (r *CodeRollupper) Rollup(ctx context.Context, spec QuerySpec, results []Ra
 	}
 
 	out := append([]RankedResult(nil), passthrough...)
+	anchorIndex := make(map[string]int, len(out))
+	for i, rr := range out {
+		if id := rollupAnchorID(rr); id != "" {
+			if prev, ok := anchorIndex[id]; !ok || rollupResultBetter(spec.Intent, rr, out[prev]) {
+				anchorIndex[id] = i
+			}
+		}
+	}
+	emit := func(rr RankedResult) {
+		if id := rollupAnchorID(rr); id != "" {
+			if idx, ok := anchorIndex[id]; ok {
+				if rollupResultBetter(spec.Intent, rr, out[idx]) {
+					merged := rr
+					merged.Candidate = mergeRollupCandidate(rr.Candidate, out[idx].Candidate)
+					out[idx] = merged
+				} else {
+					out[idx].Candidate = mergeRollupCandidate(out[idx].Candidate, rr.Candidate)
+				}
+				return
+			}
+			anchorIndex[id] = len(out)
+		}
+		out = append(out, rr)
+	}
 
 	for _, p := range paths {
 		group := byPath[p]
@@ -112,12 +136,12 @@ func (r *CodeRollupper) Rollup(ctx context.Context, spec QuerySpec, results []Ra
 		// An exact symbol or definition hit is the answer; a small file must not
 		// replace it with its module summary.
 		if HasEvidence(top[0].Evidence, "symbol_exact", "symbol_match", "definition_anchor") {
-			out = append(out, top[0])
+			emit(top[0])
 			continue
 		}
 		chooseModule := small || spread >= spreadCount || sum3 >= best*1.8
 		if !chooseModule {
-			out = append(out, top[0])
+			emit(top[0])
 			continue
 		}
 
@@ -132,7 +156,7 @@ func (r *CodeRollupper) Rollup(ctx context.Context, spec QuerySpec, results []Ra
 			}
 		}
 		if moduleID == "" {
-			out = append(out, top[0])
+			emit(top[0])
 			continue
 		}
 
@@ -149,8 +173,22 @@ func (r *CodeRollupper) Rollup(ctx context.Context, spec QuerySpec, results []Ra
 		for i := 1; i < len(top); i++ {
 			synth.Candidate = MergeCandidate(synth.Candidate, top[i].Candidate)
 		}
+		// Keep top[0]'s own FQN/Title instead of letting MergeCandidate.FillFrom
+		// borrow a secondary symbol's metadata onto an already-module top hit.
+		synth.FQN = top[0].FQN
+		synth.Title = top[0].Title
 		synth.FinalScore = math.Max(best, sum3/2)
-		out = append(out, synth)
+
+		// If the winning symbol hit is already present in passthrough at least
+		// as strongly as the rolled-up module (for example from intel_lexical),
+		// fold into that symbol instead of synthesizing a second module hit.
+		if topID := rollupAnchorID(top[0]); topID != "" && topID != moduleID {
+			if existingIdx, exists := anchorIndex[topID]; exists && !rollupResultBetter(spec.Intent, synth, out[existingIdx]) {
+				emit(top[0])
+				continue
+			}
+		}
+		emit(synth)
 	}
 
 	sort.Slice(out, func(i, j int) bool {
@@ -163,4 +201,49 @@ func (r *CodeRollupper) Rollup(ctx context.Context, spec QuerySpec, results []Ra
 		out = out[:spec.Limits.Total]
 	}
 	return out, nil
+}
+
+func rollupAnchorID(rr RankedResult) string {
+	if rr.NodeRef != nil && rr.NodeRef.Kind != "" && rr.NodeRef.Kind != "NOTE" {
+		return ""
+	}
+	if id := strings.TrimSpace(rr.AnchorID); id != "" {
+		return id
+	}
+	switch rr.Handle.Kind {
+	case knowledge.KindAnchor, knowledge.KindCodeChunk:
+		return strings.TrimSpace(rr.Handle.ID)
+	}
+	if rr.Owner.Kind == knowledge.KindAnchor {
+		return strings.TrimSpace(rr.Owner.ID)
+	}
+	return ""
+}
+
+func rollupResultBetter(intent Intent, left, right RankedResult) bool {
+	leftTier := rankingTier(intent, left.Evidence)
+	rightTier := rankingTier(intent, right.Evidence)
+	if leftTier != rightTier {
+		return leftTier > rightTier
+	}
+	if left.FinalScore != right.FinalScore {
+		return left.FinalScore > right.FinalScore
+	}
+	return rankedResultKey(left) < rankedResultKey(right)
+}
+
+func mergeRollupCandidate(primary, secondary Candidate) Candidate {
+	merged := MergeCandidate(primary, secondary)
+	if strings.EqualFold(strings.TrimSpace(primary.Kind), "module") && strings.EqualFold(strings.TrimSpace(secondary.Kind), "module") {
+		if strings.TrimSpace(primary.FQN) == "" {
+			merged.Symbol = primary.Symbol
+			merged.Title = primary.Title
+			merged.FQN = ""
+		} else if strings.TrimSpace(secondary.FQN) == "" {
+			merged.Symbol = secondary.Symbol
+			merged.Title = secondary.Title
+			merged.FQN = ""
+		}
+	}
+	return merged
 }

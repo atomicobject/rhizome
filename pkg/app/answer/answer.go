@@ -31,6 +31,7 @@ type Item struct {
 	DirectSpecificity float64      `json:"directSpecificity,omitempty"`
 	NodeRef           *NodeRef     `json:"nodeRef,omitempty"`
 	LinkTarget        *LinkTarget  `json:"linkTarget,omitempty"`
+	AnchorID          string       `json:"-"`
 	SupportingOnly    bool         `json:"-"`
 	SupportedRoles    []string     `json:"-"`
 	Relevance         string       `json:"-"`
@@ -115,6 +116,7 @@ type Input struct {
 	Granularity       string
 	NodeRef           *NodeRef
 	LinkTarget        *LinkTarget
+	AnchorID          string
 	// SupportingOnly keeps useful context in the packet without presenting it
 	// as mandatory evidence for the requested task.
 	SupportingOnly bool
@@ -270,6 +272,7 @@ func classifyItem(in Input) Item {
 		DirectSpecificity: in.DirectSpecificity,
 		NodeRef:           in.NodeRef,
 		LinkTarget:        in.LinkTarget,
+		AnchorID:          strings.TrimSpace(in.AnchorID),
 		SupportingOnly:    in.SupportingOnly,
 		SupportedRoles:    normalizeRoles(in),
 		Relevance:         strings.TrimSpace(in.Relevance),
@@ -884,6 +887,9 @@ func appendAssessedMissing(intent search.Intent, selected []Item, requiredFacetK
 func itemKey(item Item) string {
 	if item.NodeRef != nil && item.NodeRef.Kind != "" && item.NodeRef.Kind != "NOTE" {
 		return strings.Join([]string{"node", item.NodeRef.NotePath, item.NodeRef.NodeID, item.NodeRef.Fragment, item.NodeRef.StructuralFingerprint}, "|")
+	}
+	if anchorID := strings.TrimSpace(item.AnchorID); anchorID != "" {
+		return "anchor|" + anchorID
 	}
 	if fqn := strings.TrimSpace(item.FQN); fqn != "" {
 		return "fqn|" + fqn + "|" + strings.TrimSpace(item.Path)

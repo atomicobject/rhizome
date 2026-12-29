@@ -71,6 +71,12 @@ func AggregateFacets(responses []search.Response, limit int) []search.RankedResu
 	// [[search-quality-evaluation-corpus#^spec-0041-us2-ac3]].
 	// RATIONALE: multi-query facets should converge on one packet while preserving
 	// evidence that a source matched more than one facet.
+	var allResults []search.RankedResult
+	for _, response := range responses {
+		allResults = append(allResults, response.Results...)
+	}
+	resolver := newRollupProxyResolver(allResults)
+
 	observations := map[string][]facetObservation{}
 	for responseIndex, response := range responses {
 		facetKey := strings.TrimSpace(response.Query.Text) + "\x00" + string(response.Query.Intent)
@@ -80,7 +86,7 @@ func AggregateFacets(responses []search.Response, limit int) []search.RankedResu
 		facetAssessments := AssessQuery(response.Query.Text, response.Query.Intent, response.Results)
 		leaderIndex := facetLeaderIndex(response)
 		for rank, result := range response.Results {
-			key := CanonicalSourceIdentity(result)
+			key := resolver.key(result)
 			result.Evidence = append(result.Evidence, search.Evidence{Type: "query_match", Source: "multi_query", Details: map[string]string{
 				"query":              response.Query.Text,
 				"mode":               string(response.Query.Intent),
@@ -107,7 +113,7 @@ func AggregateFacets(responses []search.Response, limit int) []search.RankedResu
 		agg := facetAggregate{key: key, result: group[0].result, bestRank: group[0].rank, bestScore: group[0].result.FinalScore, observedFacets: map[string]struct{}{}}
 		for index, observation := range group {
 			if index > 0 {
-				agg.result.Candidate = search.MergeCandidate(agg.result.Candidate, observation.result.Candidate)
+				agg.result.Candidate = mergeCanonicalCandidate(agg.result.Candidate, observation.result.Candidate)
 			}
 			if observation.rank < agg.bestRank {
 				agg.bestRank = observation.rank

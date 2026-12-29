@@ -166,13 +166,27 @@ func hydrateSemanticGroupNoteTypes(ctx context.Context, store *semdb.Store, grou
 }
 
 func applySemanticAnswerPresentation(packet answer.Response, matches []SemanticMatchPayload) answer.Response {
+	byAnchor := make(map[string]SemanticMatchPayload, len(matches))
 	byKey := make(map[string]SemanticMatchPayload, len(matches))
 	for _, match := range matches {
-		byKey[semanticMatchKey(match)] = match
+		if anchorID := strings.TrimSpace(match.AnchorID); anchorID != "" {
+			if _, exists := byAnchor[anchorID]; !exists {
+				byAnchor[anchorID] = match
+			}
+		}
+		if key := semanticMatchKey(match); key != "" {
+			if _, exists := byKey[key]; !exists {
+				byKey[key] = match
+			}
+		}
 	}
 	apply := func(items []answer.Item) {
 		for i := range items {
-			match, ok := byKey[semanticAnswerItemKey(items[i])]
+			anchorID := strings.TrimSpace(items[i].AnchorID)
+			match, ok := byAnchor[anchorID]
+			if anchorID == "" {
+				match, ok = byKey[semanticAnswerItemKey(items[i])]
+			}
 			if !ok {
 				continue
 			}
