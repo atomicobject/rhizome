@@ -104,8 +104,8 @@ func TestPlannerSQLAndMaterializedEvaluationAgree(t *testing.T) {
 		require.Empty(t, blankList.Pushed.Predicates)
 		require.Len(t, blankList.Residual, 1)
 
-		// Presence-only empty rows (SourcePresence == "") participate in sort
-		// above, but must not match scalar range, equality, or contains checks.
+		// Presence-only empty rows (SourcePresence == "") must not match scalar
+		// range, equality, contains, or sort-key checks.
 		for _, pred := range []readmodel.FieldPredicate{
 			{FieldName: "label", Op: readmodel.FieldOpLT, Values: []readmodel.FieldValueRow{ontology.FieldValueRow(label, "[[Q1 Plan#Nope]]")}},
 			{FieldName: "label", Op: readmodel.FieldOpLTE, Values: []readmodel.FieldValueRow{ontology.FieldValueRow(label, "z")}},
@@ -118,5 +118,39 @@ func TestPlannerSQLAndMaterializedEvaluationAgree(t *testing.T) {
 		require.True(t, Match(readmodel.FieldPredicate{FieldName: "label", Op: readmodel.FieldOpEq, Values: []readmodel.FieldValueRow{ontology.FieldValueRow(label, "")}}, recordEmpty))
 		require.True(t, Match(readmodel.FieldPredicate{FieldName: "label", Op: readmodel.FieldOpLT, Values: []readmodel.FieldValueRow{ontology.FieldValueRow(label, "a")}}, recordEmpty))
 		require.True(t, Match(readmodel.FieldPredicate{FieldName: "label", Op: readmodel.FieldOpExists}, recordEmpty))
+
+		// Sort SQL and materialized SortItems must agree on presence-only rows,
+		// YAML nulls, objects, arrays, and explicit RECORD empty strings.
+		sortPlan := planner.Plan(ctx, nil, []SortInput{{Field: "label"}})
+		sortPlan.Pushed.TypeNames = []string{"Task"}
+		sortPlan.Pushed.Limit = 100
+		labelIndexed, err := store.OntologyNodesByTypePlan(ctx, sortPlan.Pushed)
+		require.NoError(t, err)
+		labelOrdered := append([]readmodel.NodeRow(nil), model.Nodes...)
+		SortItems(labelOrdered, sortPlan.Pushed.Sort, func(node readmodel.NodeRow, field string) []readmodel.FieldValueRow {
+			return rows[node.NodeID][field]
+		}, func(node readmodel.NodeRow) StableKey {
+			return StableKey{NotePath: node.NotePath, NodeID: node.NodeID}
+		})
+		labelSQLIDs, labelResidualIDs := []string{}, []string{}
+		for _, node := range labelIndexed {
+			labelSQLIDs = append(labelSQLIDs, node.NodeID)
+		}
+		for _, node := range labelOrdered {
+			labelResidualIDs = append(labelResidualIDs, node.NodeID)
+		}
+		require.Equal(t, []string{"b", "a", "c", "d"}, labelSQLIDs)
+		require.Equal(t, labelSQLIDs, labelResidualIDs)
+
+		require.True(t, AggregateSortRows(recordEmpty, "string", false).Present)
+		require.Equal(t, "", AggregateSortRows(recordEmpty, "string", false).text)
+		for _, absent := range [][]readmodel.FieldValueRow{
+			{{ValueText: "", ValueNorm: "", ValueKind: "null", SourcePresence: "null"}},
+			{{ValueText: "", ValueNorm: "", ValueKind: "object", SourcePresence: "value"}},
+			{{ValueText: "", ValueNorm: "", ValueKind: "array", SourcePresence: "value"}},
+			{{ValueText: "", ValueNorm: "", ValueKind: "string", SourcePresence: ""}},
+		} {
+			require.False(t, AggregateSortRows(absent, "string", false).Present, "row=%+v", absent)
+		}
 	}
 }

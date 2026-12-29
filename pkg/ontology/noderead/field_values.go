@@ -56,6 +56,19 @@ func (s *Scope) scalarFieldRows(record NodeRecord, name string, field *ontoschem
 	if rows := record.FieldValues[strings.ToLower(strings.TrimSpace(name))]; len(rows) > 0 {
 		return rows
 	}
+	readsNoteTitle := name != ontology.WrittenTitleField && s.service.Schema != nil && ontology.ReadsNoteTitle(s.service.Schema.Types[record.TypeName], field) && (record.Ref.Kind == "" || record.Ref.Kind == ontology.NodeKindNote) && record.Title != ""
+	if field != nil && !readsNoteTitle {
+		if binding, ok := record.projectedFields[field.Name]; ok {
+			return ontology.FieldValueRowsForBinding(field, ontology.FieldBinding{
+				FieldName:  field.Name,
+				SourceKind: binding.sourceKind,
+				Present:    binding.present,
+				Presence:   binding.presence,
+				ValueKind:  binding.valueKind,
+				Values:     binding.values,
+			})
+		}
+	}
 	values := s.scalarFieldValues(record, name, field)
 	rows := make([]readmodel.FieldValueRow, len(values))
 	for i, value := range values {
@@ -71,9 +84,9 @@ func (s *Scope) scalarFieldValues(record NodeRecord, name string, field *ontosch
 	}
 	if field != nil {
 		if binding, ok := record.projectedFields[field.Name]; ok {
-			values = pushdown.PresentSortValues(field, binding.values, binding.present)
-		} else if extracted, present, applicable := s.schemaFieldValues(record, field); applicable {
-			values = pushdown.PresentSortValues(field, extracted, present)
+			values = binding.values
+		} else if extracted, applicable := s.schemaFieldValues(record, field); applicable {
+			values = extracted
 		} else {
 			values = s.FieldValues(record, name)
 		}
@@ -93,7 +106,7 @@ func (s *Scope) FieldValues(record NodeRecord, field string) []string {
 		// Committed note records carry raw metadata rather than indexed field
 		// values. Read schema fields the way the indexer does, so a renamed
 		// property key or an inline mention in prose cannot reorder the merge.
-		if values, _, ok := s.schemaFieldValues(record, s.recordSchemaField(record, field)); ok {
+		if values, ok := s.schemaFieldValues(record, s.recordSchemaField(record, field)); ok {
 			return values
 		}
 		return recordFieldValues(record, field)
@@ -108,43 +121,39 @@ func (s *Scope) FieldValues(record NodeRecord, field string) []string {
 
 // schemaFieldValues reads a note-level schema field from its declared source
 // using its authored property names, matching ontology.extractFieldValues. It
-// reports values, authored presence, and whether the rule applies. Embedded
-// nodes author fields inside the body; some types use other sources.
-func (s *Scope) schemaFieldValues(record NodeRecord, field *ontoschema.Field) ([]string, bool, bool) {
+// reports values and whether the rule applies. Embedded nodes author fields
+// inside the body; some types use other sources.
+func (s *Scope) schemaFieldValues(record NodeRecord, field *ontoschema.Field) ([]string, bool) {
 	if s.service.Schema == nil || (record.Ref.Kind != "" && record.Ref.Kind != ontology.NodeKindNote) {
-		return nil, false, false
+		return nil, false
 	}
 	if field == nil {
-		return nil, false, false
+		return nil, false
 	}
 	if field.SourcePath != "" {
-		value, present := ontoschema.FrontmatterPathValue(record.Frontmatter, field.SourcePath)
-		return ontology.FieldTextValues(field, value), present, true
+		value, _ := ontoschema.FrontmatterPathValue(record.Frontmatter, field.SourcePath)
+		return ontology.FieldTextValues(field, value), true
 	}
 	switch field.SourceKind {
 	case ontoschema.FieldSourceInline:
 		var out []string
-		present := false
 		for _, name := range ontoschema.FieldSourceNames(field) {
 			if values, ok := caseInsensitiveValue(record.InlineProps, name); ok {
-				present = true
 				out = append(out, values...)
 			}
 		}
-		return out, present, true
+		return out, true
 	case ontoschema.FieldSourceFrontmatter, "":
-		present := false
 		for _, name := range ontoschema.FieldSourceNames(field) {
 			if value, ok := caseInsensitiveValue(record.Frontmatter, name); ok {
-				present = true
 				if value != nil {
-					return ontology.FieldTextValues(field, value), true, true
+					return ontology.FieldTextValues(field, value), true
 				}
 			}
 		}
-		return nil, present, true
+		return nil, true
 	default:
-		return nil, false, false
+		return nil, false
 	}
 }
 

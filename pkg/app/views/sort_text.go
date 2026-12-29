@@ -20,9 +20,9 @@ func sortRows(rows []TableRow, specs []viewconfig.SortSpec, capabilities []Field
 	for i, row := range rows {
 		order[i] = i
 		for j, spec := range specs {
-			value, exists := fieldValue(row, spec.Field)
+			value, _ := fieldValue(row, spec.Field)
 			if cap := caps[spec.Field]; indexedScalarSort(cap) {
-				value = pushdown.AggregateSortRows(indexedScalarRows(value, exists, cap.ValueKind), cap.ValueKind, strings.EqualFold(spec.Direction, "desc"))
+				value = pushdown.AggregateSortRows(rowIndexedScalarRows(row, cap, value), cap.ValueKind, strings.EqualFold(spec.Direction, "desc"))
 			}
 			values[i*len(specs)+j] = value
 		}
@@ -64,20 +64,25 @@ func indexedScalarField(kind string) *ontoschema.Field {
 	return &ontoschema.Field{Kind: ontoschema.FieldKindScalar, TypeName: kind}
 }
 
-func indexedScalarRows(value any, present bool, kind string) []readmodel.FieldValueRow {
+func rowIndexedScalarRows(row TableRow, cap FieldCapability, value any) []readmodel.FieldValueRow {
+	if cap.SourceKind != "builtin" && cap.CanonicalField != "" && row.recordFieldRows != nil {
+		if rows, ok := row.recordFieldRows[strings.ToLower(strings.TrimSpace(cap.CanonicalField))]; ok {
+			return rows
+		}
+	}
+	return indexedScalarRows(value, cap.ValueKind)
+}
+
+func indexedScalarRows(value any, kind string) []readmodel.FieldValueRow {
 	field := indexedScalarField(kind)
 	if values, ok := listValues(value); ok {
 		var rows []readmodel.FieldValueRow
 		for _, item := range values {
-			rows = append(rows, indexedScalarRows(item, false, kind)...)
-		}
-		if len(rows) == 0 && present {
-			rows = append(rows, ontology.FieldValueRow(field, ""))
+			rows = append(rows, indexedScalarRows(item, kind)...)
 		}
 		return rows
 	}
 	texts := ontology.FieldTextValues(field, value)
-	texts = pushdown.PresentSortValues(field, texts, present)
 	rows := make([]readmodel.FieldValueRow, len(texts))
 	for i, text := range texts {
 		rows[i] = ontology.FieldValueRow(field, text)

@@ -367,13 +367,14 @@ type TableRow struct {
 	Path           string           `json:"path,omitempty"`
 	Title          string           `json:"title,omitempty"`
 	// NoteTitle is the title of the note an embedded record is written in.
-	NoteTitle      string                          `json:"noteTitle,omitempty"`
-	ResolvedType   string                          `json:"resolvedType,omitempty"`
-	UpdatedAt      int64                           `json:"updatedAt,omitempty"`
-	HasIssues      bool                            `json:"hasIssues,omitempty"`
-	Tags           []string                        `json:"tags,omitempty"`
-	Fields         map[string]any                  `json:"fields,omitempty"`
-	RelationValues map[string][]TableRelationValue `json:"relationValues,omitempty"`
+	NoteTitle       string                          `json:"noteTitle,omitempty"`
+	ResolvedType    string                          `json:"resolvedType,omitempty"`
+	UpdatedAt       int64                           `json:"updatedAt,omitempty"`
+	HasIssues       bool                            `json:"hasIssues,omitempty"`
+	Tags            []string                        `json:"tags,omitempty"`
+	Fields          map[string]any                  `json:"fields,omitempty"`
+	RelationValues  map[string][]TableRelationValue `json:"relationValues,omitempty"`
+	recordFieldRows map[string][]readmodel.FieldValueRow
 }
 type TableGroup struct {
 	Field              string       `json:"field"`

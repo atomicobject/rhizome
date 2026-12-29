@@ -69,3 +69,64 @@ func TestStandardViewsReadStructuredValuesAndPresence(t *testing.T) {
 		}
 	}
 }
+
+func TestRecordViewSortPreservesEmptyStringAndExcludesNullAndContainers(t *testing.T) {
+	t.Parallel()
+	service := structuredServiceView(t, `services:
+  - id: A
+    name: Pay
+  - id: B
+    name: ""
+  - id: C
+    name: ~
+  - id: D
+  - id: E
+    name: {x: 1}
+  - id: F
+    name: []
+  - id: G
+    name: "🎉 done"
+`)
+	rowIDs := func(rows []TableRow) []string {
+		out := make([]string, 0, len(rows))
+		for _, row := range rows {
+			out = append(out, row.Fields["id"].(string))
+		}
+		return out
+	}
+
+	pushedAsc, err := service.Execute(t.Context(), "services", ExecuteRequest{
+		Sort: []viewconfig.SortSpec{{Field: "name", Direction: "asc"}},
+	})
+	require.NoError(t, err)
+	pushedAscIDs := rowIDs(pushedAsc.Rows)
+	require.Equal(t, []string{"B", "A", "G"}, pushedAscIDs[:3])
+	require.ElementsMatch(t, []string{"C", "D", "E", "F"}, pushedAscIDs[3:])
+
+	pushedDesc, err := service.Execute(t.Context(), "services", ExecuteRequest{
+		Sort: []viewconfig.SortSpec{{Field: "name", Direction: "desc"}},
+	})
+	require.NoError(t, err)
+	pushedDescIDs := rowIDs(pushedDesc.Rows)
+	require.Equal(t, []string{"G", "A", "B"}, pushedDescIDs[:3])
+	require.Equal(t, pushedAscIDs[3:], pushedDescIDs[3:])
+
+	// Residual secondary sort (refs is not pushable) and reversed primary/secondary
+	// order must preserve explicit "" and keep null/mapping/empty-array/absent last.
+	for _, tc := range []struct {
+		name string
+		sort []viewconfig.SortSpec
+		want []string
+	}{
+		{"name asc then refs asc", []viewconfig.SortSpec{{Field: "name", Direction: "asc"}, {Field: "refs", Direction: "asc"}}, pushedAscIDs},
+		{"refs asc then name asc", []viewconfig.SortSpec{{Field: "refs", Direction: "asc"}, {Field: "name", Direction: "asc"}}, pushedAscIDs},
+		{"name desc then refs asc", []viewconfig.SortSpec{{Field: "name", Direction: "desc"}, {Field: "refs", Direction: "asc"}}, pushedDescIDs},
+		{"refs asc then name desc", []viewconfig.SortSpec{{Field: "refs", Direction: "asc"}, {Field: "name", Direction: "desc"}}, pushedDescIDs},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			res, err := service.Execute(t.Context(), "services", ExecuteRequest{Sort: tc.sort})
+			require.NoError(t, err)
+			require.Equal(t, tc.want, rowIDs(res.Rows))
+		})
+	}
+}

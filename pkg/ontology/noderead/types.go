@@ -4,6 +4,7 @@ import (
 	"github.com/atomicobject/rhizome/pkg/noteformat"
 	"github.com/atomicobject/rhizome/pkg/ontology"
 	"github.com/atomicobject/rhizome/pkg/ontology/readmodel"
+	ontoschema "github.com/atomicobject/rhizome/pkg/ontology/schema"
 )
 
 // HydrateProfile controls how much note/node data Hydrate should materialize.
@@ -67,8 +68,11 @@ type NodeRecord struct {
 }
 
 type projectedFieldValues struct {
-	values  []string
-	present bool
+	values     []string
+	present    bool
+	presence   ontology.SourcePresence
+	valueKind  noteformat.MetadataValueKind
+	sourceKind ontoschema.FieldSource
 }
 
 // NodeTarget is a user-facing locator string to resolve into a canonical NodeRef.

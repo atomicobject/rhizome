@@ -180,7 +180,13 @@ func (s *Scope) nodeRecordFromProjectionLocked(projection *ontology.NodeProjecti
 func captureProjectedFieldValues(projection *ontology.NodeProjection) map[string]projectedFieldValues {
 	values := make(map[string]projectedFieldValues, len(projection.Fields))
 	for name, binding := range projection.Fields {
-		values[name] = projectedFieldValues{values: append([]string(nil), binding.Values...), present: binding.Present}
+		values[name] = projectedFieldValues{
+			values:     append([]string(nil), binding.Values...),
+			present:    binding.Present,
+			presence:   binding.Presence,
+			valueKind:  binding.ValueKind,
+			sourceKind: binding.SourceKind,
+		}
 	}
 	return values
 }

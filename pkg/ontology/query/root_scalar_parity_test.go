@@ -303,9 +303,9 @@ type Item implements Section @node(locator: EMBEDDED)
 				args := fmt.Sprintf(`sort: [{field: "label", direction: %s}]%s`, direction, page)
 				indexed := executeScalarParityRows(t, env, "task", args, "label")
 				if page == "" {
-					keys := []string{"a", "d", "e", "f", "g", "b", "c"}
+					keys := []string{"g", "b", "a", "c", "d", "e", "f"}
 					if direction == "desc" {
-						keys = []string{"b", "g", "a", "d", "e", "f", "c"}
+						keys = []string{"b", "g", "a", "c", "d", "e", "f"}
 					}
 					require.Equal(t, keys, scalarParityKeys(indexed))
 				}
