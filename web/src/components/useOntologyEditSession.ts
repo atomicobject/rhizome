@@ -238,7 +238,17 @@ function useOntologyEditSessionState(vaultKey: string | null) {
           (op) => byKey.has(operationKey(op)) || !prior.has(operationKey(op)),
         );
 
-        localOpsRef.current = compactOperations(canonical, localOpsRef.current);
+        localOpsRef.current = compactOperations(canonical, localOpsRef.current, {
+          reorder: (op) => {
+            const key = operationKey(op);
+            const submittedRevision = submittedRevisions.get(key);
+
+            return (
+              submittedRevision !== undefined &&
+              (localRevisionsRef.current.get(key) || 0) > submittedRevision
+            );
+          },
+        });
       }
 
       applyServerSession(next);
@@ -592,7 +602,9 @@ function useOntologyEditSessionState(vaultKey: string | null) {
           );
 
           if (advanced && pending.length)
-            localOpsRef.current = compactOperations(next.ops || [], localOpsRef.current);
+            localOpsRef.current = compactOperations(next.ops || [], localOpsRef.current, {
+              reorder: () => false,
+            });
           applyServerSession(next);
           resumeClicks(pending);
         } else {
@@ -655,6 +667,18 @@ function useOntologyEditSessionState(vaultKey: string | null) {
 
       setSavedWorkspaces(NO_WORKSPACES);
       const previous = sessionRef.current;
+      const fallbackIds = new Map<number, string>();
+
+      const assignOpID = (index: number) => {
+        let id = fallbackIds.get(index);
+
+        if (!id) {
+          id = newEditRequestID("op");
+          fallbackIds.set(index, id);
+        }
+
+        return id;
+      };
 
       let base: StageBase = {
         ops: localOpsRef.current,
@@ -666,7 +690,12 @@ function useOntologyEditSessionState(vaultKey: string | null) {
           options.replace ? [] : base.ops,
           ops,
           previous?.baseDocuments,
+          assignOpID,
         );
+
+        for (let i = 0; i < incoming.length; i++) {
+          if (incoming[i].id && !fallbackIds.has(i)) fallbackIds.set(i, incoming[i].id!);
+        }
 
         return {
           incoming,
@@ -726,6 +755,7 @@ function useOntologyEditSessionState(vaultKey: string | null) {
         const restored = compactOperations(
           consolidateSourceOperations(before, laterSources, previous?.baseDocuments).current,
           retained,
+          { reorder: (op) => superseded(operationKey(op)) },
         );
 
         for (const key of keys) {
@@ -777,8 +807,48 @@ function useOntologyEditSessionState(vaultKey: string | null) {
         .then(async (restored) => {
           // A queued edit needs the restored draft for both rollback and whole-file staging.
           if (restored) {
+            const previousIncoming = incoming;
             base = restored;
             ({ incoming, optimisticOps } = prepare());
+
+            const prevOwnRevisions = new Map(ownRevisions);
+            const nextKeys = new Set(incoming.map(operationKey));
+            let remapped = false;
+
+            for (let i = 0; i < incoming.length; i++) {
+              const oldKey = operationKey(previousIncoming[i]);
+              const newKey = operationKey(incoming[i]);
+
+              if (oldKey === newKey) continue;
+              remapped = true;
+              const rev = prevOwnRevisions.get(oldKey);
+
+              if (rev === undefined) continue;
+
+              if (!nextKeys.has(oldKey)) ownRevisions.delete(oldKey);
+              ownRevisions.set(newKey, Math.max(ownRevisions.get(newKey) ?? 0, rev));
+
+              if (localRevisionsRef.current.get(oldKey) === rev) {
+                localRevisionsRef.current.delete(oldKey);
+                localOpsRef.current = localOpsRef.current.filter(
+                  (op) => operationKey(op) !== oldKey,
+                );
+              }
+
+              if ((localRevisionsRef.current.get(newKey) ?? 0) <= rev) {
+                localRevisionsRef.current.set(newKey, rev);
+                localOpsRef.current = compactOperations(localOpsRef.current, [incoming[i]]);
+              }
+            }
+
+            if (remapped && sessionRef.current) {
+              applySession({
+                ...sessionRef.current,
+                ops: localOpsRef.current,
+                hasUncommittedChanges: localOpsRef.current.length > 0,
+              });
+            }
+
             recovery = {
               ops: optimisticOps,
               revisions: new Map([...base.revisions, ...ownRevisions]),
@@ -871,7 +941,7 @@ function useOntologyEditSessionState(vaultKey: string | null) {
               );
             });
 
-            recovery.ops = compactOperations(next.ops || [], unsent);
+            recovery.ops = compactOperations(next.ops || [], unsent, { reorder: () => false });
           }
 
           setError(null);

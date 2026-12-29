@@ -1,3 +1,4 @@
+import { hashKey } from "@tanstack/react-query";
 import {
   decodeJson,
   isCallable,
@@ -76,16 +77,94 @@ export function mergeBaseDocuments(
   return [...merged.values()];
 }
 
-export function operationKey(op: OntologyEditOp): string {
-  if (op.id) return op.id;
+const FIELD_EDIT_KINDS = new Set(["setField", "setLinkField", "setRootMetadataList"]);
 
-  return [op.kind, op.path, op.nodeId || "", op.field || op.collection || ""].join(":");
+function isFieldEdit(op: OntologyEditOp): boolean {
+  return FIELD_EDIT_KINDS.has(op.kind);
+}
+
+function notePathOf(op: OntologyEditOp): string {
+  return op.path.split("#", 1)[0] || op.path;
+}
+
+function explicitId(op: OntologyEditOp): string {
+  return op.id?.trim() || "";
+}
+
+function replaceableKey(op: OntologyEditOp): string | null {
+  const id = explicitId(op);
+
+  if (id) return id;
+
+  if (isFieldEdit(op) || op.kind === "setSource") return operationKey(op);
+
+  return null;
+}
+
+function mayWriteSameField(other: OntologyEditOp, op: OntologyEditOp): boolean {
+  if (notePathOf(other) !== notePathOf(op)) return false;
+
+  if (isFieldEdit(op) && isFieldEdit(other)) {
+    if (other.nodeId && op.nodeId && other.nodeId !== op.nodeId) return false;
+
+    if (
+      other.structuralFingerprint &&
+      op.structuralFingerprint &&
+      other.structuralFingerprint !== op.structuralFingerprint
+    )
+      return false;
+
+    return (
+      (other.kind === "setRootMetadataList") !== (op.kind === "setRootMetadataList") ||
+      (other.field || "").trim().toLowerCase() === (op.field || "").trim().toLowerCase()
+    );
+  }
+
+  if (isFieldEdit(op)) {
+    return (
+      other.kind === "setFrontmatter" ||
+      other.kind === "setSource" ||
+      other.kind === "appendAlias" ||
+      other.kind === "rewriteBrokenLink"
+    );
+  }
+
+  if (op.kind === "setFrontmatter") {
+    const property = (op.property || op.field || "").trim().toLowerCase();
+    const otherProperty = (other.property || other.field || "").trim().toLowerCase();
+
+    return (
+      isFieldEdit(other) ||
+      other.kind === "setSource" ||
+      (other.kind === "setFrontmatter" && property === otherProperty)
+    );
+  }
+
+  return other.kind === "setSource";
+}
+
+export function operationKey(op: OntologyEditOp): string {
+  const id = explicitId(op);
+
+  if (id) return id;
+
+  return [op.kind, op.path, op.nodeId || "", op.field || op.property || op.collection || ""].join(
+    ":",
+  );
 }
 
 export function identifyFieldEdit(op: OntologyEditOp): OntologyEditOp {
-  if (op.id || !["setField", "setLinkField", "setRootMetadataList"].includes(op.kind)) return op;
+  if (explicitId(op) || !isFieldEdit(op)) return op;
 
   return { ...op, id: operationKey(op) };
+}
+
+type CompactOptions = {
+  reorder?: (op: OntologyEditOp) => boolean;
+};
+
+function shouldReorder(op: OntologyEditOp, options?: CompactOptions): boolean {
+  return options?.reorder ? options.reorder(op) : true;
 }
 
 /** A newer replacement starts from the field value this submitted boundary saved. */
@@ -177,34 +256,97 @@ export function remapCommittedEditOps(
   });
 }
 
-export function compactOperations(current: OntologyEditOp[], incoming: OntologyEditOp[]) {
-  const next = new Map(current.map((op) => [operationKey(op), op]));
+export function compactOperations(
+  current: OntologyEditOp[],
+  incoming: OntologyEditOp[],
+  options?: CompactOptions,
+) {
+  const out: OntologyEditOp[] = [];
+  const positions = new Map<string, number>();
 
-  for (const op of incoming) next.set(operationKey(op), op);
+  const apply = (op: OntologyEditOp, allowReorder: boolean) => {
+    const key = replaceableKey(op);
 
-  return [...next.values()];
+    if (key === null) {
+      out.push(op);
+
+      return;
+    }
+
+    const index = positions.get(key);
+
+    if (index === undefined) {
+      positions.set(key, out.length);
+      out.push(op);
+
+      return;
+    }
+
+    if (!allowReorder || !shouldReorder(op, options)) {
+      out[index] = op;
+
+      return;
+    }
+
+    let last = out.length - 1;
+
+    while (last > index && !mayWriteSameField(out[last], op)) last--;
+
+    for (let i = index; i < last; i++) {
+      out[i] = out[i + 1];
+      const movedKey = replaceableKey(out[i]);
+
+      if (movedKey !== null) positions.set(movedKey, i);
+    }
+
+    out[last] = op;
+    positions.set(key, last);
+  };
+
+  for (const op of current) apply(op, false);
+
+  for (const op of incoming) apply(op, true);
+
+  return out;
 }
 
 export function consolidateSourceOperations(
   current: OntologyEditOp[],
   incoming: OntologyEditOp[],
   baseDocuments: OntologyEditSessionResponse["baseDocuments"],
+  assignOpID?: (index: number, op: OntologyEditOp) => string,
 ) {
   let nextCurrent = current;
-  const targets = new Map(current.map((op) => [operationKey(op), op]));
+  const targets = new Map<string, OntologyEditOp>();
 
-  const normalized = incoming.map((op) => {
+  for (const op of current) {
+    const key = replaceableKey(op);
+
+    if (key !== null) targets.set(key, op);
+  }
+
+  const normalized = incoming.map((op, index) => {
     if (op.kind !== "setSource") {
-      const next = keepReplacedTarget(targets, op);
-      targets.set(operationKey(next), next);
+      const next = keepReplacedTarget(targets, op, () =>
+        assignOpID ? assignOpID(index, op) : newEditRequestID("op"),
+      );
+
+      const key = replaceableKey(next);
+
+      if (key !== null) {
+        targets.delete(key);
+        targets.set(key, next);
+      }
 
       return next;
     }
 
-    const notePath = op.path.split("#", 1)[0] || op.path;
+    const notePath = notePathOf(op);
     nextCurrent = nextCurrent.filter((candidate) => {
-      if ((candidate.path.split("#", 1)[0] || candidate.path) !== notePath) return true;
-      targets.delete(operationKey(candidate));
+      if (notePathOf(candidate) !== notePath) return true;
+      const key = replaceableKey(candidate);
+
+      if (key !== null) targets.delete(key);
 
       return false;
     });
@@ -244,13 +386,165 @@ function sameFieldTarget(a: OntologyEditOp, b: OntologyEditOp) {
   );
 }
 
+function sameNormalizedNarrative(a?: string, b?: string): boolean {
+  const norm = (value?: string) => (value ?? "").replaceAll("\r\n", "\n").trim();
+  const left = norm(a);
+
+  return left !== "" && left === norm(b);
+}
+
+function sameExpectedSource(
+  a?: OntologyEditOp["expected"],
+  b?: OntologyEditOp["expected"],
+): boolean {
+  return Boolean(
+    a?.sourceHash &&
+    a.sourceHash === b?.sourceHash &&
+    a.sourceContent !== undefined &&
+    a.sourceContent === b?.sourceContent,
+  );
+}
+
+function sameNonFieldTarget(old: OntologyEditOp, op: OntologyEditOp): boolean {
+  if (old.kind !== op.kind) return false;
+
+  if (op.kind === "setNarrative") {
+    return (
+      old.path === op.path &&
+      (!op.nodeId || old.nodeId === op.nodeId) &&
+      (!op.structuralFingerprint ||
+        !old.structuralFingerprint ||
+        old.structuralFingerprint === op.structuralFingerprint) &&
+      old.rangeStart === op.rangeStart &&
+      old.rangeEnd === op.rangeEnd &&
+      (sameNormalizedNarrative(op.previousMarkdown, old.previousMarkdown) ||
+        sameNormalizedNarrative(op.previousMarkdown, old.markdown))
+    );
+  }
+
+  if (op.kind === "deleteNode") {
+    if (old.path !== op.path || (op.nodeId && old.nodeId !== op.nodeId)) return false;
+
+    if (op.structuralFingerprint && old.structuralFingerprint)
+      return op.structuralFingerprint === old.structuralFingerprint;
+
+    if (!op.structuralFingerprint && (op.nodeId || op.path).includes("#item-"))
+      return sameExpectedSource(old.expected, op.expected);
+
+    return true;
+  }
+
+  if (op.kind === "ensureBlockID") {
+    if (
+      notePathOf(old) !== notePathOf(op) ||
+      (old.blockId || "") !== (op.blockId || "") ||
+      (old.nodeId || "") !== (op.nodeId || "")
+    )
+      return false;
+
+    if (op.structuralFingerprint || old.structuralFingerprint) {
+      if (op.structuralFingerprint && old.structuralFingerprint)
+        return op.structuralFingerprint === old.structuralFingerprint;
+
+      return sameExpectedSource(old.expected, op.expected);
+    }
+
+    return old.path === op.path;
+  }
+
+  if (op.nodeId && old.nodeId !== op.nodeId) return false;
+
+  if (op.structuralFingerprint && old.structuralFingerprint !== op.structuralFingerprint)
+    return false;
+
+  const comparable = (candidate: OntologyEditOp) => ({
+    ...candidate,
+    id: undefined,
+    nodeId: op.nodeId ? candidate.nodeId : undefined,
+    structuralFingerprint: op.structuralFingerprint ? candidate.structuralFingerprint : undefined,
+  });
+
+  return hashKey([comparable(old)]) === hashKey([comparable(op)]);
+}
+
+function mayReverseNonFieldOp(other: OntologyEditOp, op: OntologyEditOp): boolean {
+  if (notePathOf(other) !== notePathOf(op)) return false;
+
+  if (other.kind === "setSource") return true;
+
+  switch (op.kind) {
+    case "addEmbeddedNode":
+      return other.kind === "deleteNode" || other.kind === "setBlockID";
+    case "deleteNode":
+      return (
+        other.kind === "addEmbeddedNode" ||
+        other.kind === "setBlockID" ||
+        other.kind === "ensureBlockID"
+      );
+    case "rewriteBrokenLink":
+      return (
+        other.kind === "rewriteBrokenLink" ||
+        isFieldEdit(other) ||
+        other.kind === "setFrontmatter" ||
+        other.kind === "setNarrative" ||
+        other.kind === "insertNarrative" ||
+        other.kind === "addEmbeddedNode" ||
+        other.kind === "addSectionScaffold"
+      );
+    case "reorderCollection":
+      return (
+        (other.kind === "reorderCollection" &&
+          (other.collection || "") === (op.collection || "")) ||
+        other.kind === "addEmbeddedNode" ||
+        other.kind === "deleteNode"
+      );
+    case "setFrontmatter": {
+      if (mayWriteSameField(other, op) || other.kind === "rewriteBrokenLink") return true;
+
+      if (other.kind !== "appendAlias") return false;
+      const property = (op.property || op.field || "").trim().toLowerCase();
+
+      return property === "aliases" || property === "alias";
+    }
+
+    case "appendAlias":
+      return isFieldEdit(other) || other.kind === "setFrontmatter";
+    case "setNarrative":
+    case "insertNarrative":
+      return other.kind === "rewriteBrokenLink";
+    case "ensureBlockID":
+      return other.kind === "setBlockID";
+    case "setBlockID":
+      return other.kind === "setBlockID" || other.kind === "ensureBlockID";
+    default:
+      return false;
+  }
+}
+
+function findMatchingNonFieldTarget(
+  targets: Map<string, OntologyEditOp>,
+  op: OntologyEditOp,
+): OntologyEditOp | undefined {
+  const ordered = [...targets.values()];
+
+  for (let i = ordered.length - 1; i >= 0; i--) {
+    const candidate = ordered[i];
+
+    if (sameNonFieldTarget(candidate, op)) return candidate;
+
+    if (mayReverseNonFieldOp(candidate, op)) return undefined;
+  }
+
+  return undefined;
+}
+
 function keepReplacedTarget(
   targets: Map<string, OntologyEditOp>,
   op: OntologyEditOp,
+  nextOpID: () => string,
 ): OntologyEditOp {
-  let replaced = targets.get(operationKey(op));
-
-  if (["setField", "setLinkField", "setRootMetadataList"].includes(op.kind)) {
+  if (isFieldEdit(op)) {
+    let replaced = targets.get(operationKey(op));
     // A different sibling can occupy the same preview offset. Reuse a field
     // only if the target agrees, including edits saved under older IDs.
     const collision = replaced && !sameFieldTarget(replaced, op);
@@ -260,10 +554,47 @@ function keepReplacedTarget(
 
     if (!replaced)
       return collision ? { ...op, id: newEditRequestID("field") } : identifyFieldEdit(op);
-    op = { ...op, id: operationKey(replaced) };
+
+    return {
+      ...op,
+      id: operationKey(replaced),
+      path: replaced.path,
+      nodeId: replaced.nodeId,
+      structuralFingerprint: replaced.structuralFingerprint,
+      expected: replaced.expected ?? op.expected,
+    };
   }
 
-  if (!replaced) return op;
+  const id = explicitId(op);
+
+  if (!id) {
+    const replaced = findMatchingNonFieldTarget(targets, op);
+
+    if (!replaced) return { ...op, id: nextOpID() };
+
+    const merged: OntologyEditOp = {
+      ...op,
+      id: operationKey(replaced),
+      path: replaced.path,
+      nodeId: replaced.nodeId,
+      structuralFingerprint: replaced.structuralFingerprint,
+      expected: replaced.expected ?? op.expected,
+    };
+
+    if (op.kind === "setNarrative" && replaced.previousMarkdown) {
+      merged.previousMarkdown = replaced.previousMarkdown;
+    }
+
+    if (op.kind === "deleteNode") {
+      merged.collection = replaced.collection;
+    }
+
+    return merged;
+  }
+
+  const replaced = targets.get(id);
+
+  if (!replaced || replaced.kind !== op.kind || notePathOf(replaced) !== notePathOf(op)) return op;
 
   return {
     ...op,

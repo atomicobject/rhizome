@@ -2,6 +2,7 @@
 
 ## [Unreleased]
 
+- Staging multiple ID-less edits of the same kind in one batch (such as two frontmatter updates or two added embedded items on one collection) now keeps every edit in order instead of dropping earlier ones before the session is created or saved.
 - The editor keeps pending changes visible after a failed restore. If a Save reply is lost, retrying confirms the earlier Save and leaves newer edits ready to save.
 - Typed `text:` queries now also warn with `source_unavailable` during full-discovery and non-in-place note or record saves when lexical or ontology rows are temporarily retired before ontology publication finishes, preventing a falsely complete empty result.
 
