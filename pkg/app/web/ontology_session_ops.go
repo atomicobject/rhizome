@@ -23,18 +23,18 @@ func cloneOntologyEditOps(in []OntologyEditOp) []OntologyEditOp {
 	out := make([]OntologyEditOp, 0, len(in))
 	for _, op := range in {
 		cloned := op
-		cloned.Values = append([]string(nil), op.Values...)
-		cloned.OrderedFragments = append([]string(nil), op.OrderedFragments...)
+		cloned.Values = slices.Clone(op.Values)
+		cloned.OrderedFragments = slices.Clone(op.OrderedFragments)
 		if op.FieldValue != nil {
 			fieldValue := *op.FieldValue
-			fieldValue.Items = append([]string(nil), op.FieldValue.Items...)
+			fieldValue.Items = slices.Clone(op.FieldValue.Items)
 			cloned.FieldValue = &fieldValue
 		}
 		if op.Expected != nil {
 			expected := *op.Expected
 			if op.Expected.Field != nil {
 				fieldValue := *op.Expected.Field
-				fieldValue.Items = append([]string(nil), op.Expected.Field.Items...)
+				fieldValue.Items = slices.Clone(op.Expected.Field.Items)
 				expected.Field = &fieldValue
 			}
 			cloned.Expected = &expected
@@ -412,68 +412,4 @@ func replaceableOntologyEditOpKey(op OntologyEditOp) (string, bool) {
 		return "", false
 	}
 	return strings.Join([]string{kind, canonicalNodeRefKey(ref), field}, "|"), true
-}
-
-func (s *Server) ontologyEditOpMatchesCurrentValue(ctx context.Context, defs *ontologyDefinitions, nodeScope *noderead.Scope, op OntologyEditOp) (bool, error) {
-	if !isOntologyFieldEdit(op) {
-		return false, nil
-	}
-	field := strings.TrimSpace(op.Field)
-	if field == "" {
-		return false, nil
-	}
-	ref, err := ontologyNodeRefFromOp(op)
-	if err != nil {
-		return false, nil
-	}
-	projection, err := s.resolveNodeProjection(ctx, defs, nodeScope, ref)
-	if err != nil {
-		return false, nil
-	}
-	binding, ok := projection.Fields[field]
-	if !ok {
-		if strings.EqualFold(field, "title") {
-			return len(ontologyEditOpValues(op)) == 1 && oneLineOntologyEditTitleValue(ontologyEditOpValues(op)[0]) == projectedOntologyEditTitle(projection), nil
-		}
-		return false, nil
-	}
-	desiredKind := ontologyEditOpFieldValueKind(op)
-	if desiredKind == "unset" {
-		return !binding.Present, nil
-	}
-	currentValues := binding.Values
-	if desiredKind == "scalar" && binding.Present && len(currentValues) == 0 {
-		currentValues = []string{""}
-	}
-	return binding.Present && slices.Equal(currentValues, ontologyEditOpValues(op)), nil
-}
-
-func ontologyEditOpFieldValueKind(op OntologyEditOp) string {
-	if op.FieldValue != nil {
-		switch strings.ToLower(strings.TrimSpace(op.FieldValue.Kind)) {
-		case "unset", "scalar", "list":
-			return strings.ToLower(strings.TrimSpace(op.FieldValue.Kind))
-		}
-	}
-	if strings.TrimSpace(op.Kind) == "setLinkField" || strings.TrimSpace(op.Kind) == "setRootMetadataList" || op.Values != nil {
-		return "list"
-	}
-	return "scalar"
-}
-
-func ontologyEditOpValues(op OntologyEditOp) []string {
-	if op.FieldValue != nil {
-		switch strings.ToLower(strings.TrimSpace(op.FieldValue.Kind)) {
-		case "unset":
-			return nil
-		case "scalar":
-			return []string{op.FieldValue.Scalar}
-		case "list":
-			return append([]string(nil), op.FieldValue.Items...)
-		}
-	}
-	if strings.TrimSpace(op.Kind) == "setLinkField" || strings.TrimSpace(op.Kind) == "setRootMetadataList" || op.Values != nil {
-		return append([]string(nil), op.Values...)
-	}
-	return []string{op.Value}
 }

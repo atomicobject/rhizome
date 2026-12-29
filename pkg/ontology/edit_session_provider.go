@@ -370,8 +370,10 @@ func providerRootFieldValueForReplay(state *documentState, op setFieldOp) ([]str
 		return nil, "unset", nil
 	}
 	values, kind := []string{""}, "scalar"
+	isNull := false
 	switch typed := fact.Value.Export().(type) {
 	case nil:
+		isNull = true
 	case []any:
 		values, kind = make([]string, 0, len(typed)), "list"
 		for _, item := range typed {
@@ -380,21 +382,37 @@ func providerRootFieldValueForReplay(state *documentState, op setFieldOp) ([]str
 	default:
 		values = []string{fmt.Sprint(typed)}
 	}
-	values, kind = inStatedForm(op, values, kind)
+	var field *ontoschema.Field
+	if !op.RawRootMetadata && !strings.EqualFold(op.Field, "title") && !strings.EqualFold(op.Field, ontoschema.TypeFieldName()) {
+		field, _, _ = providerRootSchemaField(state.schema, node, op)
+	}
+	if isNull {
+		if !op.ExpectedCaptured {
+			return nil, "null", nil
+		}
+		if op.IsLinks || op.RequireScalarList || op.RawRootMetadata || (field != nil && (field.List || field.Kind == ontoschema.FieldKindLink)) {
+			return []string{}, "list", nil
+		}
+		return []string{""}, "scalar", nil
+	}
+	values, kind = inStatedForm(op, field, values, kind)
 	return values, kind, nil
 }
 
 // inStatedForm gives an authored value the form that op's expected value uses. Pages state
-// a single relation as a list, and null as blank. An empty list is not a blank value. A value
-// with no such form, like an object, stays as it is, so it never equals what a page shows.
-func inStatedForm(op setFieldOp, values []string, kind string) ([]string, string) {
+// a single relation as a list, null list/relation keys as an empty list, and null scalars as
+// blank. An empty list is not a blank scalar, and a non-relation blank scalar is not an empty
+// list. A value with no such form, like an object, stays as it is, so it never equals what a
+// page shows.
+func inStatedForm(op setFieldOp, field *ontoschema.Field, values []string, kind string) ([]string, string) {
 	if !op.ExpectedCaptured || op.ExpectedValueKind == kind || op.ExpectedValueKind == "unset" || len(values) > 1 {
 		return values, kind
 	}
-	if op.ExpectedValueKind == "list" && len(values) == 1 && values[0] == "" {
-		return nil, "list"
+	isLink := op.IsLinks || (field != nil && field.Kind == ontoschema.FieldKindLink)
+	if isLink && op.ExpectedValueKind == "list" && kind == "scalar" && len(values) == 1 && values[0] == "" {
+		return []string{}, "list"
 	}
-	if op.ExpectedValueKind == "scalar" && strings.Join(values, "") == "" {
+	if strings.Join(values, "") == "" {
 		return values, kind
 	}
 	return values, op.ExpectedValueKind

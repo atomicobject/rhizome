@@ -180,6 +180,9 @@ func validateSetFieldOperation(projection *NodeProjection, op setFieldOp, schema
 	if op.RequireScalarList && !fieldSupportsValueList(field) {
 		return nil, fmt.Errorf("%w: field %s is not a scalar or enum list", errUnsupportedTarget, op.Field)
 	}
+	if !op.Unset && !op.IsLinks && !op.RequireScalarList && field.List {
+		return nil, fmt.Errorf("%w: list field %s requires a list value", errUnsupportedTarget, op.Field)
+	}
 	if op.IsLinks && field.Kind != ontoschema.FieldKindLink {
 		return nil, fmt.Errorf("%w: field %s is not a relation", errUnsupportedTarget, op.Field)
 	}

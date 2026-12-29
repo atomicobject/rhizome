@@ -41,25 +41,7 @@ func setFieldOpMatchesBase(state *documentState, op setFieldOp) bool {
 	if strings.EqualFold(op.Field, "title") {
 		return len(op.Values) == 1 && oneLineTitleValue(op.Values[0]) == projectedNodeTitle(projection)
 	}
-	binding, ok := projection.Fields[op.Field]
-	if !ok {
-		return false
-	}
-	if op.Unset {
-		return !binding.Present
-	}
-	if !binding.Present {
-		return false
-	}
-	if len(op.Values) != len(binding.Values) {
-		return false
-	}
-	for i := range op.Values {
-		if op.Values[i] != binding.Values[i] {
-			return false
-		}
-	}
-	return true
+	return ProjectedFieldMatchesValue(projection, op.Field, fieldValueKindForOp(op), op.Values)
 }
 
 func fieldChangedConflict(baseState, currentState *documentState, ops []editOp) *ConflictReport {
@@ -92,21 +74,22 @@ func fieldChangedConflict(baseState, currentState *documentState, ops []editOp) 
 		if err != nil || equalEditFieldValue(expectedKind, expected, currentKind, current) {
 			continue
 		}
+		reportCurrent, reportKind := conflictCurrentFieldValue(currentState, op, current, currentKind)
 		return &ConflictReport{
 			Kind:             ConflictKindFieldChanged,
 			NotePath:         op.Ref.NotePath,
 			NodeRef:          op.Ref.String(),
 			Field:            op.Field,
 			ExpectedValue:    formatEditValues(expected),
-			CurrentValue:     formatEditValues(current),
-			CurrentValues:    append([]string(nil), current...),
-			CurrentValueKind: currentKind,
+			CurrentValue:     formatEditValues(reportCurrent),
+			CurrentValues:    slices.Clone(reportCurrent),
+			CurrentValueKind: reportKind,
 			ProposedValue:    formatEditValues(op.Values),
 			Message: fmt.Sprintf(
 				"field %s changed: expected %q, current %q, proposed %q",
 				op.Field,
 				formatEditValues(expected),
-				formatEditValues(current),
+				formatEditValues(reportCurrent),
 				formatEditValues(op.Values),
 			),
 		}
@@ -203,26 +186,36 @@ func fieldValueForReplay(state *documentState, op setFieldOp) ([]string, string,
 	if projection == nil || projection.Type == nil {
 		return nil, "", fmt.Errorf("%w: node type is required", errMissingNode)
 	}
-	binding, ok := projection.Fields[op.Field]
+	values, kind, ok := ProjectedEditFieldValue(projection, op.Field)
 	if !ok {
 		return nil, "", fmt.Errorf("%w: field %s not found", errMissingField, op.Field)
 	}
-	if !binding.Present {
-		return nil, "unset", nil
-	}
-	kind := "scalar"
-	if op.IsLinks || op.RequireScalarList {
-		kind = "list"
-	}
-	if op.ExpectedCaptured && op.ExpectedValueKind != "unset" {
-		// A removal names no kind, so read the value in the form the caller stated.
-		kind = op.ExpectedValueKind
-	}
-	values := append([]string(nil), binding.Values...)
-	if kind == "scalar" && len(values) == 0 {
-		values = []string{""}
+	field := projection.Type.ByName[op.Field]
+	if op.ExpectedCaptured {
+		values, kind = witnessValueInStatedForm(field, op.ExpectedValueKind, values, kind)
+		return values, kind, nil
 	}
 	return values, kind, nil
+}
+
+// conflictCurrentFieldValue maps internal "null" presence to a valid wire
+// OntologyEditFieldValue kind ("list" or "scalar") so a caller resolving a
+// conflict ("Keep mine") can echo the reported current value back.
+func conflictCurrentFieldValue(state *documentState, op setFieldOp, values []string, kind string) ([]string, string) {
+	if kind != "null" {
+		return values, kind
+	}
+	if op.IsLinks || op.RequireScalarList || op.RawRootMetadata {
+		return nil, "list"
+	}
+	if state != nil {
+		if _, projection, err := projectState(state, op.Ref); err == nil && projection != nil && projection.Type != nil {
+			if field := projection.Type.ByName[op.Field]; field != nil && (field.List || field.Kind == ontoschema.FieldKindLink) {
+				return nil, "list"
+			}
+		}
+	}
+	return []string{""}, "scalar"
 }
 
 func fieldValueKindForOp(op setFieldOp) string {

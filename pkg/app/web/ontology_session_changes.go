@@ -1,7 +1,9 @@
 package web
 
 import (
+	"context"
 	"github.com/atomicobject/rhizome/pkg/ontology"
+	"github.com/atomicobject/rhizome/pkg/ontology/noderead"
 	"slices"
 	"sort"
 	"strings"
@@ -173,6 +175,70 @@ func sameOntologyFieldValue(left, right OntologyEditOp) bool {
 	leftValues, leftKind, leftErr := ontologyEditFieldValues(left)
 	rightValues, rightKind, rightErr := ontologyEditFieldValues(right)
 	return leftErr == nil && rightErr == nil && leftKind == rightKind && slices.Equal(leftValues, rightValues)
+}
+
+func (s *Server) ontologyEditOpMatchesCurrentValue(ctx context.Context, defs *ontologyDefinitions, nodeScope *noderead.Scope, op OntologyEditOp) (bool, error) {
+	if !isOntologyFieldEdit(op) {
+		return false, nil
+	}
+	field := strings.TrimSpace(op.Field)
+	if field == "" {
+		return false, nil
+	}
+	ref, err := ontologyNodeRefFromOp(op)
+	if err != nil {
+		return false, nil
+	}
+	projection, err := s.resolveNodeProjection(ctx, defs, nodeScope, ref)
+	if err != nil {
+		return false, nil
+	}
+	if op.Expected != nil && op.Expected.Field != nil {
+		expectedValues, expectedKind, err := ontologyEditFieldValues(OntologyEditOp{FieldValue: op.Expected.Field})
+		if err != nil {
+			return false, nil
+		}
+		if !ontology.ProjectedFieldMatchesExpected(projection, field, expectedKind, expectedValues) {
+			return false, nil
+		}
+	}
+	if _, ok := projection.Fields[field]; !ok {
+		if strings.EqualFold(field, "title") {
+			return len(ontologyEditOpValues(op)) == 1 && oneLineOntologyEditTitleValue(ontologyEditOpValues(op)[0]) == projectedOntologyEditTitle(projection), nil
+		}
+		return false, nil
+	}
+	return ontology.ProjectedFieldMatchesValue(projection, field, ontologyEditOpFieldValueKind(op), ontologyEditOpValues(op)), nil
+}
+
+func ontologyEditOpFieldValueKind(op OntologyEditOp) string {
+	if op.FieldValue != nil {
+		switch strings.ToLower(strings.TrimSpace(op.FieldValue.Kind)) {
+		case "unset", "scalar", "list":
+			return strings.ToLower(strings.TrimSpace(op.FieldValue.Kind))
+		}
+	}
+	if strings.TrimSpace(op.Kind) == "setLinkField" || strings.TrimSpace(op.Kind) == "setRootMetadataList" || op.Values != nil {
+		return "list"
+	}
+	return "scalar"
+}
+
+func ontologyEditOpValues(op OntologyEditOp) []string {
+	if op.FieldValue != nil {
+		switch strings.ToLower(strings.TrimSpace(op.FieldValue.Kind)) {
+		case "unset":
+			return nil
+		case "scalar":
+			return []string{op.FieldValue.Scalar}
+		case "list":
+			return slices.Clone(op.FieldValue.Items)
+		}
+	}
+	if strings.TrimSpace(op.Kind) == "setLinkField" || strings.TrimSpace(op.Kind) == "setRootMetadataList" || op.Values != nil {
+		return slices.Clone(op.Values)
+	}
+	return []string{op.Value}
 }
 
 func changedFieldsByNode(ops []OntologyEditOp) map[string][]string {
