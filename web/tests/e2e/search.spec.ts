@@ -392,3 +392,96 @@ test("keeps the right pane's tabs fixed, with the page's outline and not its nam
     0,
   );
 });
+
+test("selects, restores, and opens same-path code results and legacy deep links on the real line", async ({
+  page,
+  request,
+}) => {
+  // Real indexed backend path: an unambiguous legacy path#fqn deep link resolves to the anchored
+  // symbol and opens the exact line in Explorer.
+  await page.unroute("**/api/v1/search?*");
+  const live = await request.get("/api/v1/search?q=add_task&scope=code");
+  expect(live.ok()).toBeTruthy();
+  const liveBody = await live.json();
+
+  const liveHit = liveBody.matches?.find(
+    (match: { path?: string; symbol?: string }) =>
+      match.path === "src/todoapp/services/tasks.py" && match.symbol === "add_task",
+  );
+
+  expect(liveHit?.startLine).toBeGreaterThan(1);
+
+  const legacyRecord = `${liveHit.path}#${liveHit.fqn || ""}`;
+  await page.goto(`/notes?search=add_task&scope=code&record=${encodeURIComponent(legacyRecord)}`);
+  const leaf = page.getByRole("article");
+  await expect(leaf).toContainText(`src/todoapp/services/tasks.py:${liveHit.startLine}`);
+  await expect(leaf.locator("pre")).toContainText("def add_task(");
+  await leaf.getByRole("button", { name: /^Open source/ }).click();
+  await expect(page).toHaveURL(
+    new RegExp(`/explorer\\?file=src%2Ftodoapp%2Fservices%2Ftasks\\.py&line=${liveHit.startLine}`),
+  );
+  await expect(page.locator(`[data-line="${liveHit.startLine}"]`)).toHaveAttribute(
+    "aria-current",
+    "location",
+  );
+
+  // Same-path code matches with missing FQN stay distinct across selection, reordered reload,
+  // and Open source against the real /api/v1/files/view endpoint.
+  let requests = 0;
+
+  const samePath = [
+    {
+      type: "code",
+      path: "src/todoapp/services/tasks.py",
+      title: "tasks.py",
+      symbol: "tasks.py",
+      kind: "module",
+      fqn: "",
+      anchorID: "anc-tasks-module",
+      startLine: 1,
+      endLine: 1,
+      score: 0.9,
+    },
+    {
+      type: "code",
+      path: "src/todoapp/services/tasks.py",
+      title: "complete_task",
+      symbol: "complete_task",
+      kind: "function",
+      fqn: "",
+      anchorID: "anc-tasks-complete",
+      startLine: 44,
+      endLine: 46,
+      score: 0.8,
+    },
+  ];
+
+  await page.route("**/api/v1/search?*", async (route) => {
+    requests += 1;
+    await route.fulfill({
+      json: {
+        count: samePath.length,
+        total: samePath.length,
+        matches: requests > 1 ? [...samePath].reverse() : samePath,
+        lanes: [],
+        warnings: [],
+      },
+    });
+  });
+
+  await page.goto("/notes?search=tasks&scope=code");
+  await page.getByRole("button", { name: "complete_task", exact: true }).click();
+  await expect(leaf).toContainText("src/todoapp/services/tasks.py:44");
+  await expect(leaf.locator("pre")).toContainText("def complete_task(task_id: str) -> None:");
+  await expect
+    .poll(() => new URL(page.url()).searchParams.get("record"))
+    .toBe("src/todoapp/services/tasks.py#anchor:anc-tasks-complete");
+
+  await page.reload();
+  await expect(leaf).toContainText("src/todoapp/services/tasks.py:44");
+  await expect(leaf.locator("pre")).toContainText("def complete_task(task_id: str) -> None:");
+
+  await leaf.getByRole("button", { name: /^Open source/ }).click();
+  await expect(page).toHaveURL(/\/explorer\?file=src%2Ftodoapp%2Fservices%2Ftasks\.py&line=44/);
+  await expect(page.locator('[data-line="44"]')).toHaveAttribute("aria-current", "location");
+});
