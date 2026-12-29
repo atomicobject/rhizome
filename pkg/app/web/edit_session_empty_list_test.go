@@ -431,15 +431,40 @@ func TestPublicImmediateEditsWitnessSeparatesEmptyListBlankItemScalarAndUnset(t 
 		)
 		require.Equal(t, "---\nstatus: [open]\nowners: [Nia]\n---\n# Clear\n", fListOnScalar.readPlan())
 
-		// YAML null list element [null] stays distinct from literal string ["null"] in both pruning and witness checks.
+		// YAML null list element [null] stays distinct from literal string ["null"] in both pruning and witness checks,
+		// and reports a valid wire CurrentValueKind so Keep mine can recover cleanly.
 		fNullItem := newClearPlanFixture(t, "---\nstatus: open\nowners: [null]\n---\n# Clear\n")
-		fNullItem.postRaw(
+		nullConflictRaw := fNullItem.postRaw(
 			"/api/v1/edits",
 			`{"ops":[{"kind":"setField","field":"owners","path":"plans/clear.md","values":["Nia"],"expected":{"field":{"kind":"list","items":["null"]}}}]}`,
 			http.StatusConflict,
 		)
+		var nullConflict OntologyEditSessionResponse
+		require.NoError(t, json.Unmarshal(nullConflictRaw, &nullConflict))
+		require.Len(t, nullConflict.Conflicts, 1)
+		require.Equal(t, "scalar", nullConflict.Conflicts[0].CurrentValueKind)
+		require.Equal(t, []string{"[null]"}, nullConflict.Conflicts[0].CurrentValues)
 		require.Equal(t, "---\nstatus: open\nowners: [null]\n---\n# Clear\n", fNullItem.readPlan())
-		writeNullStrRaw := fNullItem.postRaw(
+
+		// Keep mine echoes the reported conflict witness and finishes the edit.
+		keepMineBody, err := json.Marshal(map[string]any{"ops": []OntologyEditOp{{
+			Kind: "setField", Path: "plans/clear.md", Field: "owners", Values: []string{"Nia"},
+			Expected: &OntologyEditExpected{Field: &OntologyEditFieldValue{
+				Kind:   nullConflict.Conflicts[0].CurrentValueKind,
+				Scalar: nullConflict.Conflicts[0].CurrentValue,
+				Items:  nullConflict.Conflicts[0].CurrentValues,
+			}},
+		}}})
+		require.NoError(t, err)
+		recoveredNullRaw := fNullItem.postRaw("/api/v1/edits", string(keepMineBody), http.StatusOK)
+		var recoveredNull OntologyEditSessionResponse
+		require.NoError(t, json.Unmarshal(recoveredNullRaw, &recoveredNull))
+		require.Equal(t, ontology.CommitOutcomeCommitted, recoveredNull.Outcome)
+		require.Equal(t, "---\nstatus: open\nowners: [Nia]\n---\n# Clear\n", fNullItem.readPlan())
+
+		// Writing literal ["null"] over [null] is not pruned as unchanged.
+		fNullWrite := newClearPlanFixture(t, "---\nstatus: open\nowners: [null]\n---\n# Clear\n")
+		writeNullStrRaw := fNullWrite.postRaw(
 			"/api/v1/edits",
 			`{"ops":[{"kind":"setField","field":"owners","path":"plans/clear.md","values":["null"]}]}`,
 			http.StatusOK,
@@ -447,7 +472,7 @@ func TestPublicImmediateEditsWitnessSeparatesEmptyListBlankItemScalarAndUnset(t 
 		var wroteNullStr OntologyEditSessionResponse
 		require.NoError(t, json.Unmarshal(writeNullStrRaw, &wroteNullStr))
 		require.Equal(t, ontology.CommitOutcomeCommitted, wroteNullStr.Outcome)
-		require.Equal(t, "---\nstatus: open\nowners: [\"null\"]\n---\n# Clear\n", fNullItem.readPlan())
+		require.Equal(t, "---\nstatus: open\nowners: [\"null\"]\n---\n# Clear\n", fNullWrite.readPlan())
 
 		// Markdown and HTML null/blank relation and list editor payloads + single-relation no-op pruning.
 		for name, tc := range map[string]struct {

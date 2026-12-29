@@ -198,11 +198,16 @@ func fieldValueForReplay(state *documentState, op setFieldOp) ([]string, string,
 	return values, kind, nil
 }
 
-// conflictCurrentFieldValue maps internal "null" presence to a valid wire
-// OntologyEditFieldValue kind ("list" or "scalar") so a caller resolving a
-// conflict ("Keep mine") can echo the reported current value back.
+// conflictCurrentFieldValue maps internal presence kinds ("null", "raw-list",
+// "object") to a valid wire OntologyEditFieldValue kind ("list" or "scalar") so
+// a caller resolving a conflict ("Keep mine") can echo the reported current
+// value back.
 func conflictCurrentFieldValue(state *documentState, op setFieldOp, values []string, kind string) ([]string, string) {
-	if kind != "null" {
+	switch kind {
+	case "raw-list", "object":
+		return values, "scalar"
+	case "null":
+	default:
 		return values, kind
 	}
 	if op.IsLinks || op.RequireScalarList || op.RawRootMetadata {

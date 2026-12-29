@@ -106,6 +106,9 @@ func witnessValueInStatedForm(field *ontoschema.Field, expectedKind string, valu
 		}
 		return []string{""}, "scalar"
 	}
+	if (kind == "raw-list" || kind == "object") && expectedKind == "scalar" {
+		return values, "scalar"
+	}
 	if expectedKind == "list" && kind == "scalar" && len(values) == 1 && values[0] == "" && field != nil && field.Kind == ontoschema.FieldKindLink {
 		return []string{}, "list"
 	}
@@ -159,7 +162,7 @@ func rawEditFieldValue(field *ontoschema.Field, raw any) ([]string, string) {
 			values = append(values, rawEditListItem(field, item))
 		}
 		if hasNull {
-			return values, "raw-list"
+			return []string{"[" + strings.Join(values, ", ") + "]"}, "raw-list"
 		}
 		return values, "list"
 	case []string:
@@ -183,8 +186,6 @@ func rawEditFieldValue(field *ontoschema.Field, raw any) ([]string, string) {
 
 func rawEditListItem(field *ontoschema.Field, item any) string {
 	switch typed := item.(type) {
-	case nil:
-		return "null"
 	case string:
 		return normalizeFieldValue(field, typed)
 	default:
