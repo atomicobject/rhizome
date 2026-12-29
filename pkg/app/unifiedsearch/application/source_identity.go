@@ -5,6 +5,7 @@ import (
 	"strings"
 
 	"github.com/atomicobject/rhizome/pkg/app/answer"
+	"github.com/atomicobject/rhizome/pkg/ontology"
 	"github.com/atomicobject/rhizome/pkg/search"
 	"github.com/atomicobject/rhizome/pkg/search/knowledge"
 )
@@ -13,13 +14,16 @@ import (
 // and folds later evidence into it. Adapters therefore cannot expose multiple
 // presentation rows for one canonical source identity.
 func DedupeCanonicalSources(results []search.RankedResult) []search.RankedResult {
-	resolver := newRollupProxyResolver(results)
+	resolver := newCanonicalSourceResolver(results)
 	out := make([]search.RankedResult, 0, len(results))
 	indexes := make(map[string]int, len(results))
 	for _, result := range results {
 		key := resolver.key(result)
 		if index, ok := indexes[key]; ok {
 			out[index].Candidate = mergeCanonicalCandidate(out[index].Candidate, result.Candidate)
+			if result.FinalScore > out[index].FinalScore {
+				out[index].FinalScore = result.FinalScore
+			}
 			continue
 		}
 		indexes[key] = len(out)
@@ -28,33 +32,60 @@ func DedupeCanonicalSources(results []search.RankedResult) []search.RankedResult
 	return out
 }
 
-type rollupProxyResolver struct {
-	realModules  map[string]struct{}
-	symbolTarget map[string]string
+type canonicalSourceResolver struct {
+	realModules       map[string]struct{}
+	symbolTarget      map[string]string
+	headingTarget     map[string]*search.RankedResult
+	ambiguousHeadings map[string]struct{}
 }
 
-// newRollupProxyResolver maps a rolled-up module hit (Kind "module" carrying a
-// borrowed symbol FQN) to the unique non-module symbol with the same (FQN,
-// Path) when both appear together and no real empty-FQN module hit already
-// claims that module anchor. Distinct non-module anchors sharing an FQN are
-// never aliased to one another.
-func newRollupProxyResolver(results []search.RankedResult) *rollupProxyResolver {
-	var hasRolledModule bool
+// newCanonicalSourceResolver handles two cross-lane identity aliases without
+// collapsing distinct entities:
+//   - a rolled-up code module carrying a borrowed symbol FQN aliases to the
+//     unique non-module symbol with the same (FQN, Path) unless a real empty-FQN
+//     module or conflicting rolled-up FQNs claim that module anchor;
+//   - a bare lexical doc_section Markdown heading aliases to the unique
+//     ontology-backed heading at the exact same note path and source locator.
+func newCanonicalSourceResolver(results []search.RankedResult) *canonicalSourceResolver {
+	var hasRolledModule, hasBareDocSection bool
 	for _, result := range results {
 		if isRolledUpModule(result) {
 			hasRolledModule = true
+		}
+		if search.IsBareDocSectionCandidate(result.Candidate) {
+			hasBareDocSection = true
+		}
+		if hasRolledModule && hasBareDocSection {
 			break
 		}
 	}
-	if !hasRolledModule {
+	if !hasRolledModule && !hasBareDocSection {
 		return nil
 	}
-	r := &rollupProxyResolver{
-		realModules:  make(map[string]struct{}),
-		symbolTarget: make(map[string]string),
+	r := &canonicalSourceResolver{}
+	if hasRolledModule {
+		r.realModules = make(map[string]struct{})
+		r.symbolTarget = make(map[string]string)
+	}
+	if hasBareDocSection {
+		r.headingTarget = make(map[string]*search.RankedResult)
+		r.ambiguousHeadings = make(map[string]struct{})
 	}
 	rolledModuleFQN := make(map[string]string)
 	for _, result := range results {
+		if hasBareDocSection && search.IsOntologyHeadingCandidate(result.Candidate) {
+			locator := search.MarkdownHeadingLocator(*result.NodeRef)
+			id := CanonicalSourceIdentity(result)
+			if existing, ok := r.headingTarget[locator]; !ok {
+				copyResult := result
+				r.headingTarget[locator] = &copyResult
+			} else if CanonicalSourceIdentity(*existing) != id {
+				r.ambiguousHeadings[locator] = struct{}{}
+			}
+		}
+		if !hasRolledModule {
+			continue
+		}
 		if strings.EqualFold(strings.TrimSpace(result.Kind), "module") {
 			if id := canonicalAnchorID(result); id != "" {
 				fqn := strings.TrimSpace(result.FQN)
@@ -87,9 +118,20 @@ func newRollupProxyResolver(results []search.RankedResult) *rollupProxyResolver 
 	return r
 }
 
-func (r *rollupProxyResolver) key(result search.RankedResult) string {
+func (r *canonicalSourceResolver) key(result search.RankedResult) string {
 	key := CanonicalSourceIdentity(result)
-	if r == nil || !isRolledUpModule(result) {
+	if r == nil {
+		return key
+	}
+	if len(r.headingTarget) > 0 && search.IsBareDocSectionCandidate(result.Candidate) {
+		locator := search.MarkdownHeadingLocator(*result.NodeRef)
+		if _, ambiguous := r.ambiguousHeadings[locator]; !ambiguous {
+			if target := r.headingTarget[locator]; target != nil && search.SameMarkdownHeading(result.Candidate, target.Candidate) {
+				return CanonicalSourceIdentity(*target)
+			}
+		}
+	}
+	if len(r.symbolTarget) == 0 || !isRolledUpModule(result) {
 		return key
 	}
 	if id := canonicalAnchorID(result); id != "" {
@@ -111,6 +153,10 @@ func isRolledUpModule(result search.RankedResult) bool {
 }
 
 func mergeCanonicalCandidate(primary, secondary search.Candidate) search.Candidate {
+	if (search.IsBareDocSectionCandidate(primary) && search.IsOntologyHeadingCandidate(secondary) && search.SameMarkdownHeading(primary, secondary)) ||
+		(search.IsOntologyHeadingCandidate(primary) && search.IsBareDocSectionCandidate(secondary) && search.SameMarkdownHeading(secondary, primary)) {
+		return search.MergeMarkdownHeadingCandidate(primary, secondary)
+	}
 	merged := search.MergeCandidate(primary, secondary)
 	if strings.EqualFold(strings.TrimSpace(primary.Kind), "module") && strings.EqualFold(strings.TrimSpace(secondary.Kind), "module") {
 		primaryFQN := strings.TrimSpace(primary.FQN)
@@ -138,14 +184,21 @@ func mergeCanonicalCandidate(primary, secondary search.Candidate) search.Candida
 	return merged
 }
 
-// CanonicalizeSources coalesces note chunks by their owner and then removes
-// duplicate canonical sources. It preserves the earliest rank while retaining
-// the best note score and all deterministic evidence facts.
+func isWholeNoteResult(result search.RankedResult) bool {
+	return result.Type == "note" && result.Owner.String() != "" &&
+		(result.NodeRef == nil || result.NodeRef.Kind == "" || result.NodeRef.Kind == ontology.NodeKindNote)
+}
+
+// CanonicalizeSources coalesces whole-note chunks by their owner and then
+// removes duplicate canonical sources. Section and embedded nodes keep their
+// distinct authored identities while lexical doc_section hits merge with their
+// matching ontology heading. It preserves the earliest rank while retaining
+// the best score and all deterministic evidence facts.
 func CanonicalizeSources(results []search.RankedResult) []search.RankedResult {
 	out := make([]search.RankedResult, 0, len(results))
 	noteIndexes := make(map[string]int)
 	for _, result := range results {
-		if result.Type != "note" || result.Owner.String() == "" {
+		if !isWholeNoteResult(result) {
 			out = append(out, result)
 			continue
 		}

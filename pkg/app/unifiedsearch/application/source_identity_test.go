@@ -3,6 +3,7 @@ package application
 import (
 	"testing"
 
+	"github.com/atomicobject/rhizome/pkg/ontology"
 	"github.com/atomicobject/rhizome/pkg/search"
 	"github.com/atomicobject/rhizome/pkg/search/knowledge"
 	"github.com/stretchr/testify/require"
@@ -328,4 +329,163 @@ func TestBuildAssessedAnswerKeepsDistinctAnchorIdentitiesSharingFQN(t *testing.T
 	require.Equal(t, resultIdentity(firstOverload), itemIdentity(packet.MustRead[0]))
 	require.NotEqual(t, resultIdentity(firstOverload), resultIdentity(secondOverload))
 	require.Equal(t, "high", packet.Confidence.Level)
+}
+
+func TestDedupeAndCanonicalizeMarkdownHeadingsPreserveBestScoreAndTypedMetadata(t *testing.T) {
+	path := "notes/guides/Lamp.md"
+	owner := knowledge.NoteHandle(path)
+	authoredID := path + "#burner-39"
+	catalogID := "cat-burner-39"
+	parentID := "cat-lamp-root"
+
+	bareLexical := search.RankedResult{
+		Candidate: search.Candidate{
+			SourceRef: search.SourceRef{
+				Path:       path,
+				Title:      "Burner",
+				ChunkIndex: 2,
+				NoteID:     path,
+				NodeID:     authoredID,
+				NodeRef: &ontology.NodeRef{
+					NotePath:  path,
+					Fragment:  "burner-39",
+					NodeID:    authoredID,
+					Kind:      ontology.NodeKindSection,
+					StartByte: 39,
+					EndByte:   86,
+				},
+			},
+			Handle:   knowledge.Handle{Kind: knowledge.KindFile, ID: path, Fragments: []string{"doc", "sec-burner"}},
+			Owner:    owner,
+			Type:     "doc_section",
+			Evidence: []search.Evidence{{Type: "intel_doc_match", RawScore: 0.92, Source: "pkg/store"}},
+		},
+		FinalScore: 1.40,
+	}
+	typedOnto := search.RankedResult{
+		Candidate: search.Candidate{
+			SourceRef: search.SourceRef{
+				Path:         path,
+				Title:        "Burner",
+				Heading:      "Burner",
+				Breadcrumb:   "notes/guides/Lamp.md > GuideSection > Burner",
+				Kind:         "ontology_node",
+				Granularity:  "node_body",
+				ChunkIndex:   0,
+				NoteID:       path,
+				NodeID:       catalogID,
+				ParentNodeID: parentID,
+				NodeRef: &ontology.NodeRef{
+					NotePath:   path,
+					Fragment:   "burner-39",
+					NodeID:     authoredID,
+					TypeName:   "GuideSection",
+					Kind:       ontology.NodeKindSection,
+					StartByte:  39,
+					EndByte:    86,
+					Structural: "fp-burner",
+				},
+			},
+			Handle:   knowledge.NodeChunkHandle(catalogID, path, "node_body", 0),
+			Owner:    owner,
+			Type:     "note",
+			Evidence: []search.Evidence{{Type: "note_vector_similarity", RawScore: 0.72, Source: "pkg/semantic"}},
+		},
+		FinalScore: 0.95,
+	}
+
+	// Lexical first (higher score) + ontology second (richer metadata).
+	forward := CanonicalizeSources([]search.RankedResult{bareLexical, typedOnto})
+	require.Len(t, forward, 1)
+	require.Equal(t, 1.40, forward[0].FinalScore, "must preserve strongest score")
+	require.Equal(t, catalogID, forward[0].NodeID, "must upgrade to catalog NodeID")
+	require.Equal(t, parentID, forward[0].ParentNodeID, "must preserve catalog ParentNodeID")
+	require.Equal(t, "GuideSection", forward[0].NodeRef.TypeName, "must preserve typed section metadata")
+	require.Equal(t, 0, forward[0].ChunkIndex, "must keep ontology chunk ordinal")
+	require.True(t, hasEvidence(forward[0].Evidence, "intel_doc_match"))
+	require.True(t, hasEvidence(forward[0].Evidence, "note_vector_similarity"))
+
+	// Ontology first (lower score) + lexical second (higher score).
+	reverse := CanonicalizeSources([]search.RankedResult{typedOnto, bareLexical})
+	require.Len(t, reverse, 1)
+	require.Equal(t, 1.40, reverse[0].FinalScore, "must preserve strongest score even when second hit scored higher")
+	require.Equal(t, catalogID, reverse[0].NodeID)
+	require.Equal(t, "GuideSection", reverse[0].NodeRef.TypeName)
+	require.True(t, hasEvidence(reverse[0].Evidence, "intel_doc_match"))
+	require.True(t, hasEvidence(reverse[0].Evidence, "note_vector_similarity"))
+
+	// Cross-facet aggregation merges bare lexical in facet 1 with ontology heading in facet 2.
+	aggregated := AggregateFacets([]search.Response{
+		{Query: search.QuerySpec{Text: "burner", Intent: search.IntentSearch}, Results: []search.RankedResult{bareLexical}},
+		{Query: search.QuerySpec{Text: "flame height", Intent: search.IntentSearch}, Results: []search.RankedResult{typedOnto}},
+	}, 10)
+	require.Len(t, aggregated, 1)
+	require.Equal(t, 1.40, aggregated[0].FinalScore)
+	require.Equal(t, catalogID, aggregated[0].NodeID)
+	require.Equal(t, "GuideSection", aggregated[0].NodeRef.TypeName)
+	require.True(t, hasEvidence(aggregated[0].Evidence, "intel_doc_match"))
+	require.True(t, hasEvidence(aggregated[0].Evidence, "note_vector_similarity"))
+}
+
+func TestCanonicalizeSourcesPreservesDistinctHeadingOffsetsAndTypedRecords(t *testing.T) {
+	path := "notes/DoubleWick.md"
+	owner := knowledge.NoteHandle(path)
+	firstWick := search.RankedResult{
+		Candidate: search.Candidate{
+			SourceRef: search.SourceRef{
+				Path: path, Title: "Wick", Kind: "ontology_node", Granularity: "node_body", ChunkIndex: 0,
+				NoteID: path, NodeID: "cat-wick-48", ParentNodeID: "cat-root",
+				NodeRef: &ontology.NodeRef{NotePath: path, Fragment: "wick-48", NodeID: path + "#wick-48", TypeName: "_FallbackSection", Kind: ontology.NodeKindSection, StartByte: 48, EndByte: 85, Structural: "fp-48"},
+			},
+			Handle: knowledge.NodeChunkHandle("cat-wick-48", path, "node_body", 0),
+			Owner:  owner,
+			Type:   "note",
+		},
+		FinalScore: 1.2,
+	}
+	secondWick := search.RankedResult{
+		Candidate: search.Candidate{
+			SourceRef: search.SourceRef{
+				Path: path, Title: "Wick", Kind: "ontology_node", Granularity: "node_body", ChunkIndex: 0,
+				NoteID: path, NodeID: "cat-wick-85", ParentNodeID: "cat-root",
+				NodeRef: &ontology.NodeRef{NotePath: path, Fragment: "wick-85", NodeID: path + "#wick-85", TypeName: "_FallbackSection", Kind: ontology.NodeKindSection, StartByte: 85, EndByte: 120, Structural: "fp-85"},
+			},
+			Handle: knowledge.NodeChunkHandle("cat-wick-85", path, "node_body", 0),
+			Owner:  owner,
+			Type:   "note",
+		},
+		FinalScore: 1.1,
+	}
+
+	got := CanonicalizeSources([]search.RankedResult{firstWick, secondWick})
+	require.Len(t, got, 2, "same heading label at different byte locations must remain distinct")
+	require.Equal(t, "cat-wick-48", got[0].NodeID)
+	require.Equal(t, "cat-wick-85", got[1].NodeID)
+
+	recA := search.RankedResult{
+		Candidate: search.Candidate{
+			SourceRef: search.SourceRef{
+				Path: "data/items.yaml", Title: "Item A", Kind: "ontology_node", NoteID: "data/items.yaml", NodeID: "cat-rec-a",
+				NodeRef: &ontology.NodeRef{NotePath: "data/items.yaml", Fragment: "record:a", NodeID: "record-v1-a", TypeName: "CatalogItem", Kind: ontology.NodeKindEmbedded, Structural: "fp-a"},
+			},
+			Handle: knowledge.NodeChunkHandle("cat-rec-a", "data/items.yaml", "node_body", 0),
+			Owner:  knowledge.RecordOwnerHandle("cat-rec-a", "data/items.yaml"),
+			Type:   "note",
+		},
+		FinalScore: 0.9,
+	}
+	recB := search.RankedResult{
+		Candidate: search.Candidate{
+			SourceRef: search.SourceRef{
+				Path: "data/items.yaml", Title: "Item B", Kind: "ontology_node", NoteID: "data/items.yaml", NodeID: "cat-rec-b",
+				NodeRef: &ontology.NodeRef{NotePath: "data/items.yaml", Fragment: "record:b", NodeID: "record-v1-b", TypeName: "CatalogItem", Kind: ontology.NodeKindEmbedded, Structural: "fp-b"},
+			},
+			Handle: knowledge.NodeChunkHandle("cat-rec-b", "data/items.yaml", "node_body", 0),
+			Owner:  knowledge.RecordOwnerHandle("cat-rec-b", "data/items.yaml"),
+			Type:   "note",
+		},
+		FinalScore: 0.8,
+	}
+	gotRecords := CanonicalizeSources([]search.RankedResult{recA, recB})
+	require.Len(t, gotRecords, 2, "typed records in one host file must remain distinct")
 }

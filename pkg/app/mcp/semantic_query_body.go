@@ -199,6 +199,9 @@ func readNoteExcerptWithTruncation(ctx context.Context, vaultPath string, group 
 				return trimSemanticBody(strings.TrimSpace(txt), maxChars)
 			}
 		}
+		if span := ontologyNodeSpanExcerpt(ctx, vaultPath, h); span != "" {
+			return trimSemanticBody(span, maxChars)
+		}
 	}
 	return readAndTrimMarkdownWithTruncation(ctx, vaultPath, group.match.Path, maxChars)
 }

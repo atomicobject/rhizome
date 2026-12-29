@@ -75,7 +75,7 @@ func AggregateFacets(responses []search.Response, limit int) []search.RankedResu
 	for _, response := range responses {
 		allResults = append(allResults, response.Results...)
 	}
-	resolver := newRollupProxyResolver(allResults)
+	resolver := newCanonicalSourceResolver(allResults)
 
 	observations := map[string][]facetObservation{}
 	for responseIndex, response := range responses {

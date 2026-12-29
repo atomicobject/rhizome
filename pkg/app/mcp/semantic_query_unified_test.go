@@ -725,3 +725,43 @@ func TestApplySemanticAnswerPresentationMatchesDistinctAnchorsInSameFile(t *test
 	require.Zero(t, got.Supporting[1].Line, "unmatched AnchorID must not borrow a sibling symbol's line")
 	require.Empty(t, got.Supporting[1].Preview, "unmatched AnchorID must not borrow a sibling symbol's preview")
 }
+
+func TestOntologyNodeSpanExcerptRejectsStaleSectionByteOffsets(t *testing.T) {
+	t.Parallel()
+	vault := t.TempDir()
+	noteRel := "notes/manual.md"
+	full := filepath.Join(vault, filepath.FromSlash(noteRel))
+	require.NoError(t, os.MkdirAll(filepath.Dir(full), 0o755))
+
+	initial := "# Manual\n\n## Alpha\n\nold body A\n\n## Beta\n\nbody B details\n"
+	require.NoError(t, os.WriteFile(full, []byte(initial), 0o644))
+	betaStart := strings.Index(initial, "## Beta")
+	require.Greater(t, betaStart, 0)
+
+	hit := search.RankedResult{
+		Candidate: search.Candidate{
+			SourceRef: search.SourceRef{
+				Path:    noteRel,
+				Title:   "Beta",
+				Heading: "Beta",
+				Kind:    "ontology_node",
+				NodeRef: &ontology.NodeRef{
+					NotePath:  noteRel,
+					Fragment:  "beta",
+					Kind:      ontology.NodeKindSection,
+					StartByte: betaStart,
+					EndByte:   len(initial),
+				},
+			},
+			Type: "note",
+		},
+	}
+
+	require.Equal(t, "body B details", ontologyNodeSpanExcerpt(context.Background(), vault, hit))
+
+	// Lengthening section Alpha shifts "## Beta" forward; the stale offsets now
+	// land inside Alpha's prose and must return "" rather than wrong section text.
+	edited := "# Manual\n\n## Alpha\n\nexpanded prose before old body A pushes beta down\n\n## Beta\n\nbody B details\n"
+	require.NoError(t, os.WriteFile(full, []byte(edited), 0o644))
+	require.Empty(t, ontologyNodeSpanExcerpt(context.Background(), vault, hit))
+}
