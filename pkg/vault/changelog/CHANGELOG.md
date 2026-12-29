@@ -5,6 +5,7 @@
 ## [v0.63.0] - 2026-12-29
 
 - Limit validation reports and exit status to selected notes or folders. Repairs that would change other notes wait for review.
+- Existing notes can now fail `rzm validate` when YAML changes the spelling of an unquoted number in a text or ID field. Quote the value to preserve it, as in `version: "1.10"` or `serial: "007"`.
 - Agents can explore the schema and a record's links. Code mode preserves incomplete-read warnings and write outcomes when scripts return selected fields.
 - Linked worktrees inherit the main checkout's current user unless you set a local override.
 - The editor preserves newer edits when you retry a save. Note moves and heading renames update Markdown links, and search combines duplicate heading and code matches.
