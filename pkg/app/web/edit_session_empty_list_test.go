@@ -431,6 +431,24 @@ func TestPublicImmediateEditsWitnessSeparatesEmptyListBlankItemScalarAndUnset(t 
 		)
 		require.Equal(t, "---\nstatus: [open]\nowners: [Nia]\n---\n# Clear\n", fListOnScalar.readPlan())
 
+		// YAML null list element [null] stays distinct from literal string ["null"] in both pruning and witness checks.
+		fNullItem := newClearPlanFixture(t, "---\nstatus: open\nowners: [null]\n---\n# Clear\n")
+		fNullItem.postRaw(
+			"/api/v1/edits",
+			`{"ops":[{"kind":"setField","field":"owners","path":"plans/clear.md","values":["Nia"],"expected":{"field":{"kind":"list","items":["null"]}}}]}`,
+			http.StatusConflict,
+		)
+		require.Equal(t, "---\nstatus: open\nowners: [null]\n---\n# Clear\n", fNullItem.readPlan())
+		writeNullStrRaw := fNullItem.postRaw(
+			"/api/v1/edits",
+			`{"ops":[{"kind":"setField","field":"owners","path":"plans/clear.md","values":["null"]}]}`,
+			http.StatusOK,
+		)
+		var wroteNullStr OntologyEditSessionResponse
+		require.NoError(t, json.Unmarshal(writeNullStrRaw, &wroteNullStr))
+		require.Equal(t, ontology.CommitOutcomeCommitted, wroteNullStr.Outcome)
+		require.Equal(t, "---\nstatus: open\nowners: [\"null\"]\n---\n# Clear\n", fNullItem.readPlan())
+
 		// Markdown and HTML null/blank relation and list editor payloads + single-relation no-op pruning.
 		for name, tc := range map[string]struct {
 			path    string

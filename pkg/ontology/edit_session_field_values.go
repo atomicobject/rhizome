@@ -149,8 +149,17 @@ func rawEditFieldValue(field *ontoschema.Field, raw any) ([]string, string) {
 	switch typed := raw.(type) {
 	case []any:
 		values := make([]string, 0, len(typed))
+		hasNull := false
 		for _, item := range typed {
+			if item == nil {
+				hasNull = true
+				values = append(values, "null")
+				continue
+			}
 			values = append(values, rawEditListItem(field, item))
+		}
+		if hasNull {
+			return values, "raw-list"
 		}
 		return values, "list"
 	case []string:
