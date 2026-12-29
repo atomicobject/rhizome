@@ -2,6 +2,7 @@ package indexcore_test
 
 import (
 	"context"
+	"encoding/json"
 	"os"
 	"path/filepath"
 	"testing"
@@ -14,6 +15,47 @@ import (
 	"github.com/atomicobject/rhizome/pkg/vault/obsidian"
 	"github.com/stretchr/testify/require"
 )
+
+type typedRootCoverageJSON struct {
+	RequestedFirst int    `json:"requestedFirst"`
+	ReturnedCount  int    `json:"returnedCount"`
+	Offset         int    `json:"offset"`
+	HasMore        *bool  `json:"hasMore"`
+	NextOffset     *int   `json:"nextOffset"`
+	Status         string `json:"status"`
+}
+
+func typedRootCoverageForAlias(t *testing.T, result query.Result, alias string) typedRootCoverageJSON {
+	t.Helper()
+	raw, ok := result.Extensions["typedRoots"]
+	require.True(t, ok, "missing extensions.typedRoots")
+	encoded, err := json.Marshal(raw)
+	require.NoError(t, err)
+	var byAlias map[string]typedRootCoverageJSON
+	require.NoError(t, json.Unmarshal(encoded, &byAlias))
+	cov, ok := byAlias[alias]
+	require.True(t, ok, "missing typedRoots coverage for alias %q", alias)
+	return cov
+}
+
+func requireUnknownCoverage(t *testing.T, result query.Result, alias string, returned int, msgAndArgs ...any) {
+	t.Helper()
+	cov := typedRootCoverageForAlias(t, result, alias)
+	require.Equal(t, "unknown_candidate_bound", cov.Status, msgAndArgs...)
+	require.Equal(t, returned, cov.ReturnedCount, msgAndArgs...)
+	require.Nil(t, cov.HasMore, msgAndArgs...)
+	require.Nil(t, cov.NextOffset, msgAndArgs...)
+}
+
+func requireCompleteCoverage(t *testing.T, result query.Result, alias string, returned int, msgAndArgs ...any) {
+	t.Helper()
+	cov := typedRootCoverageForAlias(t, result, alias)
+	require.Equal(t, "complete", cov.Status, msgAndArgs...)
+	require.Equal(t, returned, cov.ReturnedCount, msgAndArgs...)
+	require.NotNil(t, cov.HasMore, msgAndArgs...)
+	require.False(t, *cov.HasMore, msgAndArgs...)
+	require.Nil(t, cov.NextOffset, msgAndArgs...)
+}
 
 func TestTypedTextWarnsDuringAtomicOwnerChange(t *testing.T) {
 	t.Parallel()
@@ -49,6 +91,7 @@ func TestTypedTextWarnsDuringAtomicOwnerChange(t *testing.T) {
 		require.Empty(t, result.Errors)
 		require.Empty(t, result.Extensions["warnings"])
 		require.Equal(t, []any{map[string]any{"path": path, "owner": owner}}, result.Data["matches"])
+		requireCompleteCoverage(t, result, "matches", 1)
 	}
 	checkPublished("old")
 	save("new-owner")
@@ -70,6 +113,7 @@ func TestTypedTextWarnsDuringAtomicOwnerChange(t *testing.T) {
 	require.Equal(t, "source_unavailable", warning.Code)
 	require.Equal(t, []string{"matches"}, warning.Path)
 	require.Contains(t, warning.Message, path)
+	requireUnknownCoverage(t, during, "matches", 0)
 	checkPublished("new-owner")
 }
 
@@ -132,6 +176,7 @@ func TestTypedTextWarnsDuringFullDiscoveryAtomicOwnerChange(t *testing.T) {
 		require.Empty(t, result.Errors)
 		require.Empty(t, result.Extensions["warnings"])
 		require.Equal(t, []any{map[string]any{"path": path, "owner": owner}}, result.Data["matches"])
+		requireCompleteCoverage(t, result, "matches", 1)
 	}
 	checkPublished(query.Execute(ctx, deps, sc, prepared), "old")
 
@@ -180,6 +225,7 @@ func TestTypedTextWarnsDuringFullDiscoveryAtomicOwnerChange(t *testing.T) {
 		require.Equal(t, []string{"matches"}, warnings[0].Path, name)
 		require.Contains(t, warnings[0].Message, path, name)
 		require.NotContains(t, warnings[0].Message, neighbor, name)
+		requireUnknownCoverage(t, result, "matches", 0, name)
 	}
 	checkPublished(afterOntology, "new-owner")
 	checkPublished(query.Execute(ctx, deps, sc, prepared), "new-owner")
@@ -239,11 +285,13 @@ func TestTypedTextWarnsDuringAliasMetadataRebuild(t *testing.T) {
 	require.Len(t, warnings, 1)
 	require.Equal(t, "source_unavailable", warnings[0].Code)
 	require.Equal(t, []string{"matches"}, warnings[0].Path)
+	requireUnknownCoverage(t, beforeOntology, "matches", 0)
 
 	after := query.Execute(ctx, deps, sc, prepared)
 	require.Empty(t, after.Errors)
 	require.Empty(t, after.Extensions["warnings"])
 	require.Equal(t, []any{map[string]any{"path": path, "owner": "new-owner"}}, after.Data["matches"])
+	requireCompleteCoverage(t, after, "matches", 1)
 }
 
 func TestTypedTextIgnoresUnrelatedPathRestrictedPendingNote(t *testing.T) {
@@ -310,6 +358,7 @@ type Memo @node(paths: ["memos/*.md"]) { owner: String @field }
 		require.Empty(t, result.Errors, name)
 		require.Empty(t, result.Extensions["warnings"], name)
 		require.Equal(t, []any{map[string]any{"path": "tasks/t1.md", "owner": "alice"}}, result.Data["matches"], name)
+		requireCompleteCoverage(t, result, "matches", 1, name)
 	}
 }
 
@@ -394,10 +443,114 @@ type Service @node(locator: EMBEDDED) @source(shape: RECORD, paths: ["model/*.ya
 		require.Equal(t, "source_unavailable", warnings[0].Code, name)
 		require.Equal(t, []string{"matches"}, warnings[0].Path, name)
 		require.Contains(t, warnings[0].Message, path, name)
+		requireUnknownCoverage(t, result, "matches", 0, name)
 	}
 
 	after := query.Execute(ctx, deps, sc, prepared)
 	require.Empty(t, after.Errors)
 	require.Empty(t, after.Extensions["warnings"])
 	require.Equal(t, []any{map[string]any{"notePath": path, "owner": "new-owner"}}, after.Data["matches"])
+	requireCompleteCoverage(t, after, "matches", 1)
+}
+
+func TestTypedTextCoverageAliasesAndCappedIndependenceDuringSave(t *testing.T) {
+	t.Parallel()
+	ctx := t.Context()
+	f := newFixture(t)
+	f.request.VaultDefinition.Includes = []string{"tasks/*.md", "memos/*.md"}
+	writeFixtureNote(t, f, ".rhizome/ontology/schema.graphql", `
+type Task @node(paths: ["tasks/*.md"]) { owner: String @field }
+type Memo @node(paths: ["memos/*.md"]) { owner: String @field }
+`)
+	require.NoError(t, os.MkdirAll(filepath.Join(f.root, "tasks"), 0o755))
+	require.NoError(t, os.MkdirAll(filepath.Join(f.root, "memos"), 0o755))
+	saveTask1 := func(owner string) {
+		t.Helper()
+		writeFixtureNote(t, f, "tasks/t1.md.tmp", "---\nowner: "+owner+"\n---\n# Task 1\n\nObservation qz000001 sharedword.\n")
+		require.NoError(t, os.Rename(filepath.Join(f.root, "tasks/t1.md.tmp"), filepath.Join(f.root, "tasks/t1.md")))
+	}
+	saveTask1("old")
+	writeFixtureNote(t, f, "tasks/t2.md", "---\nowner: bob\n---\n# Task 2\n\nStill has sharedword.\n")
+	writeFixtureNote(t, f, "tasks/t3.md", "---\nowner: carol\n---\n# Task 3\n\nAlso has sharedword.\n")
+	writeFixtureNote(t, f, "memos/m1.md", "---\nowner: dana\n---\n# Memo 1\n\nObservation qz000001.\n")
+	f.publish(t, f.request)
+
+	sc, err := schema.LoadSchema(f.root)
+	require.NoError(t, err)
+	exec, err := query.BuildExecutableSchema(sc)
+	require.NoError(t, err)
+	prepared, errs := query.Prepare(exec, `{
+	  missed: task(text: "qz000001", first: 5) { path }
+	  capped: task(text: "sharedword", first: 1) { path }
+	  unaffected: memo(text: "qz000001", first: 5) { path }
+	}`)
+	require.Empty(t, errs)
+	deps := typedTextDeps(t, f)
+
+	saveTask1("new-owner")
+	discovery, err := indexcore.Discover(ctx, f.request, f.store)
+	require.NoError(t, err)
+	require.True(t, discovery.FullDiscovery)
+
+	var atTransition, beforeOntology query.Result
+	var sawTransition, sawBeforeOntology bool
+	writer := publishHookWriter{
+		Writer: f.writer,
+		beforeOntology: func(ctx context.Context) error {
+			if !sawBeforeOntology {
+				sawBeforeOntology = true
+				beforeOntology = query.Execute(ctx, deps, sc, prepared)
+			}
+			return nil
+		},
+	}
+	_, err = indexcore.Publish(ctx, f.lease, f.request, discovery, f.service, f.store, writer,
+		indexcore.PublishOptions{AfterPreparedOwnershipCommit: func(ctx context.Context) error {
+			sawTransition = true
+			atTransition = query.Execute(ctx, deps, sc, prepared)
+			return nil
+		}})
+	require.NoError(t, err)
+	require.True(t, sawTransition)
+	require.True(t, sawBeforeOntology)
+
+	for name, result := range map[string]query.Result{
+		"after prepared ownership commit": atTransition,
+		"before ontology publication":     beforeOntology,
+	} {
+		require.Empty(t, result.Errors, name)
+		require.Equal(t, []any{}, result.Data["missed"], name)
+		require.Len(t, result.Data["capped"].([]any), 1, name)
+		require.Equal(t, []any{map[string]any{"path": "memos/m1.md"}}, result.Data["unaffected"], name)
+
+		warnings, _ := result.Extensions["warnings"].([]query.Warning)
+		require.Len(t, warnings, 2, name)
+		for i, alias := range []string{"missed", "capped"} {
+			require.Equal(t, "source_unavailable", warnings[i].Code, name)
+			require.Equal(t, []string{alias}, warnings[i].Path, name)
+			require.Contains(t, warnings[i].Message, "tasks/t1.md", name)
+		}
+
+		requireUnknownCoverage(t, result, "missed", 0, name)
+		cappedCov := typedRootCoverageForAlias(t, result, "capped")
+		require.Equal(t, "capped", cappedCov.Status, name)
+		require.Equal(t, 1, cappedCov.ReturnedCount, name)
+		require.NotNil(t, cappedCov.HasMore, name)
+		require.True(t, *cappedCov.HasMore, name)
+		require.NotNil(t, cappedCov.NextOffset, name)
+		require.Equal(t, 1, *cappedCov.NextOffset, name)
+		requireCompleteCoverage(t, result, "unaffected", 1, name)
+	}
+
+	after := query.Execute(ctx, deps, sc, prepared)
+	require.Empty(t, after.Errors)
+	require.Empty(t, after.Extensions["warnings"])
+	requireCompleteCoverage(t, after, "missed", 1)
+	cappedAfter := typedRootCoverageForAlias(t, after, "capped")
+	require.Equal(t, "capped", cappedAfter.Status)
+	require.NotNil(t, cappedAfter.HasMore)
+	require.True(t, *cappedAfter.HasMore)
+	require.NotNil(t, cappedAfter.NextOffset)
+	require.Equal(t, 1, *cappedAfter.NextOffset)
+	requireCompleteCoverage(t, after, "unaffected", 1)
 }

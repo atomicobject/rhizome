@@ -94,11 +94,13 @@ func TestTypedTextWarnsAfterInterruptedPublishRevertedToOriginalContent(t *testi
 	require.Len(t, warnings, 1)
 	require.Equal(t, "source_unavailable", warnings[0].Code)
 	require.Equal(t, []string{"matches"}, warnings[0].Path)
+	requireUnknownCoverage(t, beforeOntology, "matches", 0)
 
 	after := query.Execute(ctx, deps, sc, prepared)
 	require.Empty(t, after.Errors)
 	require.Empty(t, after.Extensions["warnings"])
 	require.Equal(t, []any{map[string]any{"path": path, "owner": "old"}}, after.Data["matches"])
+	requireCompleteCoverage(t, after, "matches", 1)
 }
 
 func TestTypedTextWarnsDuringInPlaceTagAdditionBeforeOntologyCommits(t *testing.T) {
@@ -156,12 +158,14 @@ func TestTypedTextWarnsDuringInPlaceTagAdditionBeforeOntologyCommits(t *testing.
 		require.Equal(t, "source_unavailable", warnings[0].Code, name)
 		require.Equal(t, []string{"matches"}, warnings[0].Path, name)
 		require.Contains(t, warnings[0].Message, path, name)
+		requireUnknownCoverage(t, result, "matches", 0, name)
 	}
 
 	after := query.Execute(ctx, deps, sc, prepared)
 	require.Empty(t, after.Errors)
 	require.Empty(t, after.Extensions["warnings"])
 	require.Equal(t, []any{map[string]any{"path": path, "owner": "alice"}}, after.Data["matches"])
+	requireCompleteCoverage(t, after, "matches", 1)
 }
 
 func TestTypedTextEdgeCasesDuringFullDiscoveryPublication(t *testing.T) {
@@ -209,9 +213,11 @@ type Task implements Work @node(matches: ["tag:task"]) { owner: String @field }
 		require.Len(t, warnings, 1)
 		require.Equal(t, "source_unavailable", warnings[0].Code)
 		require.Contains(t, warnings[0].Message, path)
+		requireUnknownCoverage(t, plain, "matches", 0)
 
 		require.Empty(t, overlaid.Errors)
 		require.Empty(t, overlaid.Extensions["warnings"])
+		requireCompleteCoverage(t, overlaid, "matches", 0)
 	})
 
 	t.Run("deleted note does not trigger source_unavailable", func(t *testing.T) {
@@ -255,6 +261,8 @@ type Task implements Work @node(matches: ["tag:task"]) { owner: String @field }
 		require.True(t, sawBeforeOntology)
 		require.Empty(t, atTransition.Extensions["warnings"])
 		require.Empty(t, beforeOntology.Extensions["warnings"])
+		requireCompleteCoverage(t, atTransition, "matches", 0)
+		requireCompleteCoverage(t, beforeOntology, "matches", 0)
 	})
 
 	t.Run("fatal unreadable note does not emit source_unavailable after fatal projection", func(t *testing.T) {
@@ -298,5 +306,48 @@ type Service @node(locator: EMBEDDED) @source(shape: RECORD, paths: ["model/*.ya
 		for _, w := range warnings {
 			require.NotEqual(t, "source_unavailable", w.Code)
 		}
+		requireCompleteCoverage(t, atTransition, "matches", 0)
+	})
+
+	t.Run("unbounded pending publication marks coverage unknown_candidate_bound", func(t *testing.T) {
+		t.Parallel()
+		f := newFixture(t)
+		writeFixtureNote(t, f, ".rhizome/ontology/schema.graphql", `type Task @node(matches: ["tag:task"]) { owner: String @field }`)
+		writeFixtureNote(t, f, "notes/t1.md", "---\ntags: [task]\nowner: old\n---\n# T1\n\nObservation qz000001.\n")
+		f.publish(t, f.request)
+
+		sc, err := schema.LoadSchema(f.root)
+		require.NoError(t, err)
+		exec, err := query.BuildExecutableSchema(sc)
+		require.NoError(t, err)
+		prepared, errs := query.Prepare(exec, `{ matches: task(text: "qz000001", first: 5) { path } }`)
+		require.Empty(t, errs)
+		deps := typedTextDeps(t, f)
+
+		// Open an ownership transition without a scoped checkpoint to trigger
+		// pending.Unbounded = true while the note's lexical rows are gone.
+		_, err = f.store.ApplyOwnershipTransitions(ctx, []store.OwnershipTransition{{
+			Path:   "notes/t1.md",
+			Target: store.OwnershipTargetNote,
+			Note: &store.NoteSourceState{
+				Title:             "T1",
+				FormatID:          "markdown",
+				ContentHash:       "unbounded-h1",
+				ProviderVersion:   "v1",
+				ProjectionVersion: "p1",
+				Status:            store.NoteProjectionStatusStale,
+				ObservedAt:        999,
+			},
+		}})
+		require.NoError(t, err)
+
+		res := query.Execute(ctx, deps, sc, prepared)
+		require.Empty(t, res.Errors)
+		require.Equal(t, []any{}, res.Data["matches"])
+		warnings, _ := res.Extensions["warnings"].([]query.Warning)
+		require.Len(t, warnings, 1)
+		require.Equal(t, "source_unavailable", warnings[0].Code)
+		require.Equal(t, []string{"matches"}, warnings[0].Path)
+		requireUnknownCoverage(t, res, "matches", 0)
 	})
 }

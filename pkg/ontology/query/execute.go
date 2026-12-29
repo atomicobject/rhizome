@@ -202,6 +202,10 @@ type rootPage[T any] struct {
 	publicationPending bool
 }
 
+func (p rootPage[T]) hasUnavailableSource() bool {
+	return len(p.unavailablePaths) > 0 || p.publicationPending
+}
+
 type typedRootCoverage struct {
 	RequestedFirst int    `json:"requestedFirst"`
 	ReturnedCount  int    `json:"returnedCount"`
@@ -690,7 +694,7 @@ func (e *executor) resolveRootField(ctx context.Context, field *ast.Field, path 
 						return nil, false
 					}
 				}
-				coverage := newTypedRootCoverage(first, offset, len(records), hasMore, fetchFirst <= first, page.candidateBound)
+				coverage := newTypedRootCoverage(first, offset, len(records), hasMore, fetchFirst <= first, page.candidateBound || page.hasUnavailableSource())
 				e.typedRootCoverage[path[len(path)-1]] = coverage
 				e.warnMalformedSources(ctx, typeName, args, typedRootMetadataFields(args, coverage.partial()), coverage.partial(), path)
 				return e.resolveSectionList(ctx, records, field.SelectionSet, path), true
@@ -702,7 +706,7 @@ func (e *executor) resolveRootField(ctx context.Context, field *ast.Field, path 
 			}
 			e.warnTextSearchUnavailable(path, page.unavailablePaths, page.publicationPending)
 			records, hasMore := pageTypedRootRecords(page.records, first, offset, selector)
-			coverage := newTypedRootCoverage(first, offset, len(records), hasMore, fetchFirst <= first, page.candidateBound)
+			coverage := newTypedRootCoverage(first, offset, len(records), hasMore, fetchFirst <= first, page.candidateBound || page.hasUnavailableSource())
 			e.typedRootCoverage[path[len(path)-1]] = coverage
 			e.warnMalformedSources(ctx, typeName, args, typedRootMetadataFields(args, coverage.partial()), coverage.partial(), path)
 			return e.resolveNodeList(ctx, records, field.SelectionSet, path), true

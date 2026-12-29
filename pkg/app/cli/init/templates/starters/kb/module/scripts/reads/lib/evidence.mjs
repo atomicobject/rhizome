@@ -52,8 +52,9 @@ async function read(rzm, query, variables) {
   const r = await rzm.ontologyQuery({ query, variables });
   if (!r.ok || r.payload?.errors?.length) throw queryError(r.payload?.errors?.[0]?.message ?? r.stderr ?? 'query failed');
   const { typedRoots = {}, warnings = [] } = r.payload.extensions ?? {};
+  const unavailable = new Set(warnings.filter((w) => w.code === 'source_unavailable' && w.path?.length === 1).map((w) => w.path[0]));
   const incomplete = Object.fromEntries(Object.entries(typedRoots).filter(([, root]) => root.hasMore || root.status !== 'complete')
-    .map(([name, root]) => [name, root.hasMore ? 'more rows' : root.status]));
+    .map(([name, root]) => [name, root.hasMore ? 'more rows' : unavailable.has(name) ? 'source_unavailable' : root.status]));
   return { data: r.payload.data, warnings, incomplete };
 }
 
@@ -169,7 +170,7 @@ async function declaredBy(rzm, paths, ids, edges, n = 0) {
     incomplete: Object.fromEntries([
       ...lists.flatMap(({ truncated, error }, i) => (truncated ? [[INVERSE[lanes[i][0]], error ?? 'too many links']] : [])),
       ...(named.data.back ?? []).filter((note) => note.backlinked.length === most).map((note) => [`links to ${note.path}`, `first ${most}`]),
-      ...byId.flatMap((id, i) => (named.incomplete[`i${i}`] ? [[`links to ${id}`, `first ${mentions} mentions`]] : [])),
+      ...byId.flatMap((id, i) => (named.incomplete[`i${i}`] ? [[`links to ${id}`, named.incomplete[`i${i}`] === 'more rows' ? `first ${mentions} mentions` : named.incomplete[`i${i}`]]] : [])),
     ]),
   };
 }

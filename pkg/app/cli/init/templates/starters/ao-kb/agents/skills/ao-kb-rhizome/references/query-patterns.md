@@ -63,7 +63,7 @@ Build per-kind queries from introspection rather than a static list: kinds diffe
 
 ## Coverage
 
-- Typed-root coverage is in `extensions.typedRoots[alias]` (recipes: one level deeper, under `payload.result`). `complete` is the whole set. `capped`: page on with `nextOffset`. `unknown_page_bound` returns a `nextOffset` to probe or narrow; `unknown_candidate_bound` has none, so narrow the query.
+- Typed-root coverage is in `extensions.typedRoots[alias]` (recipes: one level deeper, under `payload.result`). `complete` is the whole set. `capped`: page on with `nextOffset`. `unknown_page_bound` returns a `nextOffset` to probe or narrow; `unknown_candidate_bound` has none: retry after indexing if `extensions.warnings` reports `source_unavailable`, otherwise narrow the query.
 - Nested relation lists have their own bounds; `neighborhood` reports `truncated`. A recipe's list may be capped even when its root is complete.
 - Reverse fields (`supersededBy`, `contradictedBy`, …) miss frontmatter connections and inverse aliases. AO's `kb_query.py links` and `derived` normalize them.
 - Per the starter guide, the `supports` field can fail for a whole claim when one of its targets is not a claim; other fields on that claim still answer.

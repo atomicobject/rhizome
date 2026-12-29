@@ -113,6 +113,7 @@ func TestTypedRootTextWarnsOnlyForUnavailableHits(t *testing.T) {
 	}
 	prepared, errs := Prepare(env.execSchema, `{
 	  affected: work(text: "indemnity", first: 3, filters: [{field: "status", op: eq, value: "open"}]) { ... on NoteNode { path } }
+	  capped: work(text: "indemnity", first: 1, sort: [{field: "path", direction: asc}]) { ... on NoteNode { path } }
 	  singleton: meeting(text: "legal", first: 3) { path }
 	  staged: meeting(text: "discussed", first: 3) { path }
 	  absent: meeting(text: "unmatched", first: 3) { path }
@@ -121,12 +122,13 @@ func TestTypedRootTextWarnsOnlyForUnavailableHits(t *testing.T) {
 	result := Execute(t.Context(), deps, env.schema, prepared)
 	require.Empty(t, result.Errors)
 	require.Equal(t, []string{"notes/matters/contract.md"}, resultPaths(result.Data["affected"]))
+	require.Len(t, resultPaths(result.Data["capped"]), 1)
 	require.Empty(t, result.Data["singleton"])
 	require.Empty(t, result.Data["staged"])
 	require.Empty(t, result.Data["absent"])
 	warnings, _ := result.Extensions["warnings"].([]Warning)
-	require.Len(t, warnings, 2)
-	for i, alias := range []string{"affected", "singleton"} {
+	require.Len(t, warnings, 3)
+	for i, alias := range []string{"affected", "capped", "singleton"} {
 		require.Equal(t, "source_unavailable", warnings[i].Code)
 		require.Equal(t, []string{alias}, warnings[i].Path)
 		require.Contains(t, warnings[i].Message, missing)
@@ -136,9 +138,21 @@ func TestTypedRootTextWarnsOnlyForUnavailableHits(t *testing.T) {
 	coverage := result.Extensions["typedRoots"].(map[string]typedRootCoverage)
 	require.Equal(t, "unknown_candidate_bound", coverage["affected"].Status)
 	require.Nil(t, coverage["affected"].HasMore)
-	require.Equal(t, "complete", coverage["singleton"].Status)
+	require.Nil(t, coverage["affected"].NextOffset)
+	require.Equal(t, "capped", coverage["capped"].Status)
+	require.NotNil(t, coverage["capped"].HasMore)
+	require.True(t, *coverage["capped"].HasMore)
+	require.NotNil(t, coverage["capped"].NextOffset)
+	require.Equal(t, 1, *coverage["capped"].NextOffset)
+	require.Equal(t, "unknown_candidate_bound", coverage["singleton"].Status)
+	require.Nil(t, coverage["singleton"].HasMore)
+	require.Nil(t, coverage["singleton"].NextOffset)
 	require.Equal(t, "complete", coverage["staged"].Status)
+	require.NotNil(t, coverage["staged"].HasMore)
+	require.False(t, *coverage["staged"].HasMore)
 	require.Equal(t, "complete", coverage["absent"].Status)
+	require.NotNil(t, coverage["absent"].HasMore)
+	require.False(t, *coverage["absent"].HasMore)
 }
 
 func TestInterfaceRootTextSpansImplementors(t *testing.T) {
