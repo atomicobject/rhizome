@@ -6,6 +6,7 @@ import (
 	"github.com/atomicobject/rhizome/pkg/ontology"
 	"github.com/atomicobject/rhizome/pkg/ontology/readmodel"
 	semdb "github.com/atomicobject/rhizome/pkg/store"
+	"math"
 	"path/filepath"
 	"sort"
 	"strconv"
@@ -163,7 +164,7 @@ func propertyValue(row semdb.NotePropertyValueRow) any {
 			return int(value)
 		}
 	case semdb.NotePropertyValueFloat:
-		if value, err := strconv.ParseFloat(strings.TrimSpace(row.ValueText), 64); err == nil {
+		if value, err := strconv.ParseFloat(strings.TrimSpace(row.ValueText), 64); err == nil && !math.IsNaN(value) && !math.IsInf(value, 0) {
 			return value
 		}
 	}
