@@ -110,6 +110,7 @@ function driftGroups(
   site: Site,
   data: Knowledge,
   model: ReturnType<typeof modelObservations> | undefined,
+  modelComplete: boolean,
 ) {
   const found = observations(data, today());
   const claim = (path: string) => site.byPath.get(path) as OAssertion | undefined;
@@ -243,7 +244,11 @@ function driftGroups(
     label: "Add a source link",
     prompt: `/ao-kb:curate Add a Sources link to each of these assertions, citing the source its provenance names (gap: missing Sources links).\n${list(lines)}`,
   });
-  const all = (label: string, task: Task) => ({ label, text: task.prompt });
+  const all = (label: string, task: Task, disabled = false) => ({
+    label,
+    text: task.prompt,
+    disabled,
+  });
   const updatedFiles = model?.sync ?? [];
   const unknownFiles = model?.unknown ?? [];
 
@@ -256,6 +261,7 @@ function driftGroups(
       ask: all(
         "Write all back",
         writeBack([...updated.map(behind), ...updatedFiles.map(fileRows)]),
+        !modelComplete,
       ),
       rows: [
         ...updated.map((o) =>
@@ -297,6 +303,7 @@ function driftGroups(
           ...unknown.map((o) => o.record.path),
           ...unknownFiles.map((g) => g.file.notePath),
         ]),
+        !modelComplete,
       ),
       rows: [
         ...unknown.map((o) =>
@@ -314,7 +321,11 @@ function driftGroups(
       id: "dangling",
       title: "Links that lead nowhere",
       why: "It names a record that is not here.",
-      ask: all("Fix them all", fix(dangling.map((o) => `${o.record.path}: ${o.basis}`))),
+      ask: all(
+        "Fix them all",
+        fix(dangling.map((o) => `${o.record.path}: ${o.basis}`)),
+        !modelComplete,
+      ),
       rows: dangling.map((o) =>
         row("dangling", o, {
           detail: o.risk ? o.basis.replace(/ is unresolved or ambiguous.*$/, "") : o.reason,
@@ -350,19 +361,22 @@ export function useDrift(site: Site | undefined) {
   const index = useModelIndex(ready);
   const binding = useBindingFreshness();
   const freshness = useFreshnessNote();
+  const noModel = bindings.isSuccess && !ready;
+  const modelComplete = bindings.isSuccess && (!ready || index.isSuccess);
+  const modelData = ready ? index.data : undefined;
   const found = useMemo(() => {
     if (!site || !data) return undefined;
     const model =
-      index.data &&
-      modelObservations(index.data.files, index.data.records, index.data.specs, data.assertion);
-    return driftGroups(site, data, model);
-  }, [site, data, index.data]);
-  const failed = ready ? index.error : null;
-  const noModel = bindings.isSuccess && !ready;
+      modelData &&
+      modelObservations(modelData.files, modelData.records, modelData.specs, data.assertion);
+    return driftGroups(site, data, model, modelComplete);
+  }, [site, data, modelData, modelComplete]);
+  const failed = bindings.error ?? (ready ? index.error : null);
   const read = !!found && !query.error && !capped && !site?.incomplete.length;
   const modelRead =
     noModel ||
     (bindings.isSuccess &&
+      ready &&
       index.isSuccess &&
       !index.data.capped &&
       binding.isSuccess &&
@@ -370,7 +384,7 @@ export function useDrift(site: Site | undefined) {
   const notes = [
     capped &&
       `Not every ${incomplete.join(", ")} record was read, so this covers only the records read.`,
-    index.data?.capped &&
+    modelData?.capped &&
       `Only the first ${MODEL_CEILING.toLocaleString("en-US")} model records and 200 model files were compared.`,
     failed && `The product model could not be compared: ${failed.message}`,
     ready && freshness,
@@ -380,11 +394,21 @@ export function useDrift(site: Site | undefined) {
     notWritten: found?.notWritten ?? 0,
     query,
     /** The product model is still being compared, so more may be listed. */
-    reading: ready && (index.isPending || binding.isPending),
+    reading:
+      bindings.isPending ||
+      (!bindings.isSuccess && bindings.isFetching) ||
+      (ready &&
+        (index.isPending ||
+          (!index.isSuccess && index.isFetching) ||
+          (!failed && binding.isPending))),
     /** There is no product model to compare. */
     noModel,
     notes,
-    onRetry: failed ? () => void index.refetch() : undefined,
+    onRetry: bindings.error
+      ? () => void bindings.refetch()
+      : ready && index.error
+        ? () => void index.refetch()
+        : undefined,
     /** Checks these reads left unfinished, so an empty list says nothing about them. */
     unverified: [
       !read && "artifact sync dates",

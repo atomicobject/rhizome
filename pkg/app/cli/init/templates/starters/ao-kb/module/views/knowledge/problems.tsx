@@ -33,7 +33,7 @@ export type ProblemGroup = {
   why: ReactNode;
   rows: Problem[];
   /** One request for every record in the band. */
-  ask?: { label: string; text: string };
+  ask?: { label: string; text: string; disabled?: boolean };
   /** The records' own page, filtered to the same ones. */
   link?: ReactNode;
   /** Kept for reference: the band starts closed. */
@@ -129,6 +129,7 @@ export function Problems({
                     <Ask
                       text={g.ask.text}
                       label={g.ask.label}
+                      disabled={g.ask.disabled}
                       icon={<MessageSquare />}
                       shortcut={null}
                       end={false}
