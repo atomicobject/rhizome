@@ -294,7 +294,7 @@ func codePreviewFromContent(content string) string {
 			continue
 		}
 		if inImport {
-			if trim == ")" {
+			if isImportBlockClose(trim) {
 				inImport = false
 			}
 			continue

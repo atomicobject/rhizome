@@ -49,11 +49,11 @@ func anchorSignatureText(group semanticQueryGroup, anchors map[string]codeanchor
 
 func codeExcerptFallback(text string, maxChars int) (string, bool) {
 	trimmed, truncated := trimSemanticBody(text, maxChars)
-	if !isLowSignalSpan(trimmed) || isLowSignalSpan(text) {
+	if !isLowSignalSpan(trimmed) {
 		return trimmed, truncated
 	}
-	start := firstSubstantiveCodeOffset(text)
-	if start <= 0 || start >= len(text) {
+	start, ok := firstSubstantiveCodeOffset(text)
+	if !ok || start <= 0 || start >= len(text) {
 		return trimmed, truncated
 	}
 	slice, _ := trimSemanticBody(text[start:], maxChars)
@@ -63,7 +63,7 @@ func codeExcerptFallback(text string, maxChars int) (string, bool) {
 	return slice, true
 }
 
-func firstSubstantiveCodeOffset(text string) int {
+func firstSubstantiveCodeOffset(text string) (int, bool) {
 	inBlockComment := false
 	inImport := false
 	offset := 0
@@ -102,7 +102,7 @@ func firstSubstantiveCodeOffset(text string) int {
 			continue
 		}
 		if inImport {
-			if trim == ")" {
+			if isImportBlockClose(trim) {
 				inImport = false
 			}
 			offset = nextOffset
@@ -117,13 +117,24 @@ func firstSubstantiveCodeOffset(text string) int {
 			offset = nextOffset
 			continue
 		}
-		return offset
+		return offset, true
 	}
-	return 0
+	return 0, false
+}
+
+func isImportBlockClose(trim string) bool {
+	if !strings.HasPrefix(trim, ")") {
+		return false
+	}
+	rest := strings.TrimSpace(trim[1:])
+	return rest == "" || rest == ";" || strings.HasPrefix(rest, "//") || strings.HasPrefix(rest, "/*") || strings.HasPrefix(rest, "#")
 }
 
 func isBoilerplateLine(trim string) bool {
 	lower := strings.ToLower(strings.TrimSpace(trim))
+	if idx := strings.Index(lower, " //"); idx >= 0 {
+		lower = strings.TrimSpace(lower[:idx])
+	}
 	if lower == "" {
 		return false
 	}
@@ -157,7 +168,10 @@ func isBoilerplateLine(trim string) bool {
 		return strings.HasSuffix(lower, ";") || strings.HasSuffix(lower, "{") || len(strings.Fields(lower)) <= 2
 	case strings.HasPrefix(lower, "module "):
 		fields := strings.Fields(lower)
-		return len(fields) == 2 || (len(fields) == 3 && fields[2] == "where")
+		if len(fields) == 2 {
+			return true
+		}
+		return len(fields) == 3 && (fields[2] == "where" || (fields[2] == "{" && !strings.ContainsAny(fields[1], `"'`)))
 	case strings.HasPrefix(lower, "declare(strict_types"):
 		return true
 	case strings.HasPrefix(lower, "require "), strings.HasPrefix(lower, "require_relative "):
@@ -192,35 +206,8 @@ func isLowSignalSpan(span string) bool {
 	if span == "" {
 		return true
 	}
-	lines := strings.Split(span, "\n")
-	nonEmpty := 0
-	var first string
-	for _, line := range lines {
-		trim := strings.TrimSpace(line)
-		if trim == "" {
-			continue
-		}
-		if strings.HasPrefix(trim, "//") || strings.HasPrefix(trim, "#") || strings.HasPrefix(trim, "--") {
-			continue
-		}
-		if isPunctuationOnlyLine(trim) {
-			continue
-		}
-		if first == "" {
-			first = trim
-		}
-		nonEmpty++
-		if nonEmpty > 1 {
-			break
-		}
-	}
-	if nonEmpty == 0 {
-		return true
-	}
-	if nonEmpty == 1 && isBoilerplateLine(first) {
-		return true
-	}
-	return false
+	_, ok := firstSubstantiveCodeOffset(span)
+	return !ok
 }
 
 func isLowSignalNoteSpan(span string) bool {

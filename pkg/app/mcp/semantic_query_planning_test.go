@@ -191,6 +191,7 @@ func TestPreviewFromBody_SkipsLanguageBoilerplateAndModuleLineOne(t *testing.T) 
 		"worker.cjs":      "\"use strict\";\nconst fs = require(\"node:fs\");\n\nfunction runWorker(jobId) {\n    return fs.existsSync(jobId);\n}\n",
 		"bootstrap.py":    "#!/usr/bin/env python3\nimport os\n\nasync def bootstrap_queue(name: str) -> None:\n    os.getenv(name)\n",
 		"errors.go":       "package billing\n\nimport (\n\t\"context\"\n\t\"fmt\"\n)\n\nvar ErrEmpty = fmt.Errorf(\"empty\")\n",
+		"commented_go.go": "package billing // import \"example.com/billing\"\n\nimport (\n\t\"context\"\n\t\"fmt\"\n) // standard library\n\nfunc ReconcileAll(ctx context.Context) error {\n\treturn fmt.Errorf(\"todo\")\n}\n",
 	}
 	for name, content := range files {
 		require.NoError(t, os.WriteFile(filepath.Join(dir, name), []byte(content), 0o644))
@@ -252,6 +253,13 @@ func TestPreviewFromBody_SkipsLanguageBoilerplateAndModuleLineOne(t *testing.T) 
 			path:     "errors.go",
 			body:     files["errors.go"],
 			contains: "var ErrEmpty",
+			excludes: []string{`"context"`, `"fmt"`},
+		},
+		{
+			name:     "Go closes multiline import block with trailing comment",
+			path:     "commented_go.go",
+			body:     files["commented_go.go"],
+			contains: "func ReconcileAll(ctx context.Context) error",
 			excludes: []string{`"context"`, `"fmt"`},
 		},
 	}
@@ -573,4 +581,38 @@ func TestReadCodeExcerpt_PlainModuleHitWithoutMatchedSymbolUsesFileExcerpt(t *te
 	}
 	body, _, _ := renderSemanticBody(context.Background(), Config{VaultPath: dir}, nil, group, map[string]codeanchor.IntelAnchor{modAnchor.AnchorID: modAnchor}, planExcerpt, 1000)
 	require.Contains(t, body, "func ReconcileLedger", "plain module excerpt should represent the file, not only the first alphabetical helper")
+}
+
+func TestCodeExcerptFallback_SkipsMultipleLeadingBoilerplateHeadersAndLongComments(t *testing.T) {
+	t.Parallel()
+	dir := t.TempDir()
+	src := "<?php\nnamespace Demo\\Batch;\nuse Demo\\Support\\Clock;\n\n" +
+		strings.Repeat("// license and banner header commentary exceeding excerpt budget\n", 14) +
+		"function execute_batch(array $items): int {\n    return count($items);\n}\n"
+	require.NoError(t, os.WriteFile(filepath.Join(dir, "batch.php"), []byte(src), 0o644))
+
+	modAnchor := codeanchor.IntelAnchor{
+		AnchorID: "mod-batch", Kind: "module", Path: "batch.php", Symbol: "batch.php", StartLine: 1, EndLine: 1,
+	}
+	group := semanticQueryGroup{
+		match: SemanticMatchPayload{Type: "code", Path: "batch.php", Title: "batch.php", Symbol: "batch.php"},
+		hits:  []search.RankedResult{{Candidate: search.Candidate{SourceRef: search.SourceRef{AnchorID: modAnchor.AnchorID}}}},
+	}
+	body, _, truncated := renderSemanticBody(context.Background(), Config{VaultPath: dir}, nil, group, map[string]codeanchor.IntelAnchor{modAnchor.AnchorID: modAnchor}, planExcerpt, 600)
+	require.True(t, truncated)
+	require.Contains(t, body, "function execute_batch(array $items): int")
+	require.False(t, isLowSignalSpan(body))
+
+	// Inline trailing comments on boilerplate headers remain recognized, while
+	// quoted Terraform module blocks still count as substantive code.
+	for _, line := range []string{
+		`package foo // import "example.com/foo"`,
+		`namespace Demo.App // root`,
+		`using System; // core`,
+		`use std::io; // prelude`,
+		`module helpers {`,
+	} {
+		assert.True(t, isBoilerplateLine(line), "expected boilerplate for %q", line)
+	}
+	assert.False(t, isBoilerplateLine(`module "vpc" {`), "Terraform module block must remain substantive")
 }
