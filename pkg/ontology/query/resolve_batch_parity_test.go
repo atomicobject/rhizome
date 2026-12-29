@@ -26,9 +26,15 @@ type resolveWorkCountingStore struct {
 	pathLoads       atomic.Int64
 	aliasLoads      atomic.Int64
 	locatorLoads    atomic.Int64
+	propertyLoads   atomic.Int64
 	planLoads       atomic.Int64
 	flagLoads       atomic.Int64
 	assessmentLoads atomic.Int64
+}
+
+func (s *resolveWorkCountingStore) CurrentNotePropertyValues(ctx context.Context, paths, props []string, source semdb.NotePropertySource) ([]semdb.NotePropertyValueRow, error) {
+	s.propertyLoads.Add(1)
+	return s.Store.CurrentNotePropertyValues(ctx, paths, props, source)
 }
 
 func (s *resolveWorkCountingStore) CurrentNoteMetadataPaths(ctx context.Context) ([]string, error) {
@@ -65,6 +71,7 @@ func (s *resolveWorkCountingStore) reset() {
 	s.pathLoads.Store(0)
 	s.aliasLoads.Store(0)
 	s.locatorLoads.Store(0)
+	s.propertyLoads.Store(0)
 	s.planLoads.Store(0)
 	s.flagLoads.Store(0)
 	s.assessmentLoads.Store(0)
@@ -484,7 +491,7 @@ type Spec @node(paths: ["*.md", "nested/*.md", "products/*.md"]) {
 	wg.Wait()
 }
 
-func TestExecute_ResolveAndNodesPreserveFrontmatterTypeFallbackOutsideConfiguredPaths(t *testing.T) {
+func TestExecute_ResolveAndNodesDoNotLeakSelectorMismatchedFrontmatterType(t *testing.T) {
 	env := newCustomQueryTestEnv(t, `
 type Product @node(paths: ["products/*.md"]) {
   sku: String @field(source: "sku")
@@ -493,14 +500,18 @@ type Product @node(paths: ["products/*.md"]) {
 		"products/in.md": "---\ntype: Product\nsku: IN-1\n---\n# In\n",
 		"other/out.md":   "---\ntype: Product\nsku: OUT-1\n---\n# Out\n",
 	})
-	// Confirm ontology_note_types has no row for other/out.md so type detection relies on frontmatter fallback.
+	// Confirm ontology_note_types has no row for other/out.md (selector mismatch).
 	typeRows, err := env.store.OntologyTypesByPaths(context.Background(), []string{"other/out.md"})
 	require.NoError(t, err)
 	require.Empty(t, typeRows["other/out.md"].TypeName)
 
+	store := &resolveWorkCountingStore{Store: env.store}
 	deps := env.deps(nil)
+	deps.Store = store
+	deps.ExactNotePropertyValues = nil
 
-	// 1. Single and multi-alias resolve must preserve resolvedType and ref.typeName.
+	// 1. Single and multi-alias resolve must stay untyped for selector-mismatched notes
+	// while keeping narrow point reads free of property table queries.
 	multiQ, errs := Prepare(env.execSchema, `query {
   in: resolve(ref: "products/in.md") { found resolvedType ref { typeName } }
   out: resolve(ref: "other/out.md") { found resolvedType ref { typeName } }
@@ -508,40 +519,96 @@ type Product @node(paths: ["products/*.md"]) {
 	require.Empty(t, errs)
 	multiRes := Execute(context.Background(), deps, env.schema, multiQ)
 	require.Empty(t, multiRes.Errors)
+	require.EqualValues(t, 0, store.propertyLoads.Load(), "multi-alias resolve without property fields must not read note properties")
+
+	inResolve := multiRes.Data["in"].(map[string]any)
+	require.Equal(t, true, inResolve["found"])
+	require.Equal(t, "Product", inResolve["resolvedType"])
+	require.Equal(t, "Product", inResolve["ref"].(map[string]any)["typeName"])
+
 	outResolve := multiRes.Data["out"].(map[string]any)
 	require.Equal(t, true, outResolve["found"])
-	require.Equal(t, "Product", outResolve["resolvedType"])
-	require.Equal(t, "Product", outResolve["ref"].(map[string]any)["typeName"])
+	require.Equal(t, "", outResolve["resolvedType"])
+	require.Nil(t, outResolve["ref"].(map[string]any)["typeName"])
 
+	store.reset()
 	singleQ, errs := Prepare(env.execSchema, `query {
   out: resolve(ref: "other/out.md") { found resolvedType ref { typeName } }
 }`)
 	require.Empty(t, errs)
 	singleRes := Execute(context.Background(), deps, env.schema, singleQ)
 	require.Empty(t, singleRes.Errors)
+	require.EqualValues(t, 0, store.propertyLoads.Load(), "single resolve must not read note properties")
 	require.Equal(t, outResolve, singleRes.Data["out"])
 
-	// 2. nodes(refs:) must return identical __typename, resolvedType, and ref.typeName with or without frontmatter.
+	// 2. nodes(refs:) must return identical UntypedNote identity with or without frontmatter,
+	// preserve raw frontmatter.type separately, and avoid reading properties on minimal selections.
 	qMinimal, errs := Prepare(env.execSchema, `query {
+  nodes(refs: ["products/in.md", "other/out.md"], first: 10) {
+    items {
+      ref { typeName }
+      node {
+        __typename
+        resolvedType
+        ... on UntypedNote { untypedTitle: title }
+        ... on Product { sku }
+      }
+    }
+  }
+}`)
+	require.Empty(t, errs)
+	qTypeOnly, errs := Prepare(env.execSchema, `query {
   nodes(refs: ["other/out.md"], first: 10) {
-    items { ref { typeName } node { __typename resolvedType } }
+    items {
+      ref { typeName }
+      node {
+        __typename
+        resolvedType
+        ... on UntypedNote { untypedTitle: title }
+      }
+    }
   }
 }`)
 	require.Empty(t, errs)
 	qWithFM, errs := Prepare(env.execSchema, `query {
   nodes(refs: ["other/out.md"], first: 10) {
-    items { ref { typeName } node { __typename resolvedType ... on NoteNode { frontmatter } } }
+    items {
+      ref { typeName }
+      node {
+        __typename
+        resolvedType
+        ... on UntypedNote { untypedTitle: title }
+        ... on NoteNode { frontmatter }
+      }
+    }
   }
 }`)
 	require.Empty(t, errs)
-	minItem := Execute(context.Background(), deps, env.schema, qMinimal).Data["nodes"].(map[string]any)["items"].([]any)[0].(map[string]any)
+
+	store.reset()
+	typeOnlyItem := Execute(context.Background(), deps, env.schema, qTypeOnly).Data["nodes"].(map[string]any)["items"].([]any)[0].(map[string]any)
+	require.EqualValues(t, 0, store.propertyLoads.Load(), "minimal nodes(refs:) without property fields must not read note properties")
+
+	minItems := Execute(context.Background(), deps, env.schema, qMinimal).Data["nodes"].(map[string]any)["items"].([]any)
+	inItem := minItems[0].(map[string]any)
+	minItem := minItems[1].(map[string]any)
 	fmItem := Execute(context.Background(), deps, env.schema, qWithFM).Data["nodes"].(map[string]any)["items"].([]any)[0].(map[string]any)
-	require.Equal(t, "Product", minItem["ref"].(map[string]any)["typeName"])
-	require.Equal(t, "Product", minItem["node"].(map[string]any)["resolvedType"])
-	require.Equal(t, "Product", minItem["node"].(map[string]any)["__typename"])
-	require.Equal(t, fmItem["ref"], minItem["ref"])
-	require.Equal(t, fmItem["node"].(map[string]any)["resolvedType"], minItem["node"].(map[string]any)["resolvedType"])
-	require.Equal(t, fmItem["node"].(map[string]any)["__typename"], minItem["node"].(map[string]any)["__typename"])
+
+	require.Equal(t, "Product", inItem["ref"].(map[string]any)["typeName"])
+	require.Equal(t, "Product", inItem["node"].(map[string]any)["__typename"])
+	require.Equal(t, "Product", inItem["node"].(map[string]any)["resolvedType"])
+	require.Equal(t, "IN-1", inItem["node"].(map[string]any)["sku"])
+	require.NotContains(t, inItem["node"].(map[string]any), "untypedTitle")
+
+	for _, item := range []map[string]any{typeOnlyItem, minItem, fmItem} {
+		require.Nil(t, item["ref"].(map[string]any)["typeName"])
+		node := item["node"].(map[string]any)
+		require.Equal(t, "UntypedNote", node["__typename"])
+		require.Equal(t, "", node["resolvedType"])
+		require.Equal(t, "Out", node["untypedTitle"])
+		require.NotContains(t, node, "sku")
+	}
+	require.Equal(t, "Product", fmItem["node"].(map[string]any)["frontmatter"].(map[string]any)["type"])
 }
 
 func TestExecute_NodesBatchBatchesIssueFlagsForAuthoredScalarSelections(t *testing.T) {

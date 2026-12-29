@@ -6,7 +6,6 @@ import (
 	"sync"
 
 	"github.com/atomicobject/rhizome/pkg/ontology/noderead"
-	ontoschema "github.com/atomicobject/rhizome/pkg/ontology/schema"
 	semdb "github.com/atomicobject/rhizome/pkg/store"
 	"github.com/vektah/gqlparser/v2/ast"
 )
@@ -60,9 +59,8 @@ func (e *executor) newSharedResolvePrefetch(fields []*ast.Field) *sharedResolveP
 	inputs := make([]string, 0, len(fields))
 	inputSet := make(map[string]struct{}, len(fields))
 	mask := &noderead.NoteHydrateFields{
-		NeedMetadata:   true,
-		NeedTypes:      true,
-		OnlyProperties: []string{ontoschema.TypeFieldName()},
+		NeedMetadata: true,
+		NeedTypes:    true,
 	}
 	for _, field := range fields {
 		if field == nil {

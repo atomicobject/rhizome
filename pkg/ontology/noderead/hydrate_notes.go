@@ -342,16 +342,19 @@ func (s *Scope) hydrateStoreNotesLocked(ctx context.Context, pathsList []string,
 		}
 	}
 
-	// Preserve fallback type detection from frontmatter when ontology_note_types had no row.
-	typeFieldKey := ontoschema.TypeFieldName()
-	for _, path := range knownPaths {
-		rec := recordsByPath[path]
-		if rec.TypeName == "" {
-			// An unresolved @node(declaredTypes:) alias is a spelling, not a type name.
-			if t := stringValue(rec.Frontmatter[typeFieldKey]); t != "" && (s.service.Schema == nil || len(s.service.Schema.TypesDeclaredAs(t)) == 0) {
-				rec.TypeName = t
-				rec.Ref.TypeName = t
-				recordsByPath[path] = rec
+	// Without an ontology schema, preserve legacy frontmatter type fallback
+	// when ontology_note_types had no row. With a schema, ontology_note_types
+	// is authoritative; raw frontmatter type stays in Frontmatter/Assessment.
+	if s.service.Schema == nil {
+		typeFieldKey := ontoschema.TypeFieldName()
+		for _, path := range knownPaths {
+			rec := recordsByPath[path]
+			if rec.TypeName == "" {
+				if t := stringValue(rec.Frontmatter[typeFieldKey]); t != "" {
+					rec.TypeName = t
+					rec.Ref.TypeName = t
+					recordsByPath[path] = rec
+				}
 			}
 		}
 	}

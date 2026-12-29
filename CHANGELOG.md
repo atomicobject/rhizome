@@ -2,6 +2,7 @@
 
 ## [Unreleased]
 
+- Note hydration and GraphQL `node`, `note`, `nodes`, and `resolve` queries no longer fall back to raw frontmatter `type:` when an ontology schema is loaded and `ontology_note_types` has no row, so unknown or selector-mismatched declarations stay `UntypedNote` with empty `resolvedType` and null `ref.typeName` while keeping raw `frontmatter.type` and `assessment.declaredType` intact and letting narrow `resolve` and `nodes` reads skip note-property queries.
 - AO Knowledge drift views (`ao-kb.review` and `ao-kb.attention`) now gate model-dependent group actions (`Write all back`, `Add all the dates`, `Fix them all`) until product-model bindings and model index reads complete, report model-bindings read errors with Retry, and keep independent actions and knowledge-only vaults usable.
 - Code search results for docless modules now select a renderable outline, excerpt, or full body instead of an empty signature plan, fall back across renderable code plans when a selected plan yields no signal, and skip boilerplate headers (such as `<?php`, `use`, `namespace`, shebangs, and standalone braces) when building code previews.
 - Ranked search tabs now reject root-only folder filters (`/` or repeated slashes) instead of sending an invalid `folder=/` request to `/api/v1/search`, preserving the active folder filter while keeping root and untyped folder listings working.
