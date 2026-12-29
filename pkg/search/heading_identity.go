@@ -9,8 +9,7 @@ import (
 )
 
 // MarkdownHeadingLocator returns the canonical path#fragment source locator for
-// a Markdown heading NodeRef, or "" for whole-note refs, typed records, and
-// list/checkbox source spans.
+// a Markdown heading NodeRef, or "" for whole-note refs and typed records.
 func MarkdownHeadingLocator(ref ontology.NodeRef) string {
 	if ref.IsZero() || isRecordNodeRef(ref) {
 		return ""
@@ -21,10 +20,6 @@ func MarkdownHeadingLocator(ref ontology.NodeRef) string {
 	notePath := strings.TrimSpace(ref.NotePath)
 	locator := ontology.NodeSourceLocator(ref)
 	if !strings.HasPrefix(locator, notePath+"#") || len(locator) <= len(notePath)+1 {
-		return ""
-	}
-	fragment := locator[len(notePath)+1:]
-	if ref.Kind == ontology.NodeKindEmbedded && ontology.NamesListItem(fragment) {
 		return ""
 	}
 	return locator
@@ -95,12 +90,24 @@ func SameMarkdownHeading(bareDoc, onto Candidate) bool {
 	if docNodeID != "" && ontoNodeID != "" && docNodeID != ontoNodeID {
 		return false
 	}
-	if bareDoc.NodeRef.EndByte > bareDoc.NodeRef.StartByte && onto.NodeRef.EndByte > onto.NodeRef.StartByte {
+	docHasSpan := bareDoc.NodeRef.EndByte > bareDoc.NodeRef.StartByte
+	ontoHasSpan := onto.NodeRef.EndByte > onto.NodeRef.StartByte
+	if docHasSpan && ontoHasSpan {
 		if bareDoc.NodeRef.StartByte != onto.NodeRef.StartByte || bareDoc.NodeRef.EndByte != onto.NodeRef.EndByte {
 			return false
 		}
-	} else if bareDoc.NodeRef.StartByte > 0 && onto.NodeRef.StartByte > 0 && bareDoc.NodeRef.StartByte != onto.NodeRef.StartByte {
-		return false
+	} else {
+		// Unanchored list items and headings titled "Item" share the `item-<offset>`
+		// fragment spelling. For EMBEDDED nodes with that spelling, require matching
+		// authored byte spans on both sides so a list item cannot collide with a heading.
+		notePath := strings.TrimSpace(onto.NodeRef.NotePath)
+		fragment := locator[len(notePath)+1:]
+		if onto.NodeRef.Kind == ontology.NodeKindEmbedded && ontology.NamesListItem(fragment) {
+			return false
+		}
+		if bareDoc.NodeRef.StartByte > 0 && onto.NodeRef.StartByte > 0 && bareDoc.NodeRef.StartByte != onto.NodeRef.StartByte {
+			return false
+		}
 	}
 	return true
 }

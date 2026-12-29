@@ -218,7 +218,27 @@ func TestCoalesceMarkdownHeadingCandidatesSupportsEmbeddedHeadingsBlockIDsAndIte
 		}
 		require.Len(t, coalesceMarkdownHeadingCandidates([]Candidate{bare, ontoSection}), 1)
 
-		listItem := Candidate{
+		// An EMBEDDED heading titled "Item" at the same byte span must also merge.
+		embeddedHeadingItem := ontoSection
+		embeddedHeadingItem.NodeID = "catalog-embedded-item-heading"
+		embeddedHeadingItem.Handle = knowledge.NodeChunkHandle("catalog-embedded-item-heading", path, "node_body", 0)
+		embeddedHeadingItem.NodeRef = &ontology.NodeRef{
+			NotePath:   path,
+			Fragment:   "item-42",
+			NodeID:     authoredID,
+			TypeName:   "EmbeddedItem",
+			Kind:       ontology.NodeKindEmbedded,
+			StartByte:  42,
+			EndByte:    80,
+			Structural: "fp-embedded-item-heading",
+		}
+		mergedEmbedded := coalesceMarkdownHeadingCandidates([]Candidate{bare, embeddedHeadingItem})
+		require.Len(t, mergedEmbedded, 1)
+		require.Equal(t, "catalog-embedded-item-heading", mergedEmbedded[0].NodeID)
+		require.Equal(t, "EmbeddedItem", mergedEmbedded[0].NodeRef.TypeName)
+
+		// An unanchored list item without a matching span must stay excluded.
+		listItemNoSpan := Candidate{
 			SourceRef: SourceRef{
 				Path:        path,
 				Title:       "List item",
@@ -240,7 +260,21 @@ func TestCoalesceMarkdownHeadingCandidatesSupportsEmbeddedHeadingsBlockIDsAndIte
 			Owner:  owner,
 			Type:   "note",
 		}
-		require.False(t, SameMarkdownHeading(bare, listItem))
+		require.False(t, SameMarkdownHeading(bare, listItemNoSpan))
+
+		// A list item at a different byte span must also stay excluded.
+		listItemDiffSpan := listItemNoSpan
+		listItemDiffSpan.NodeRef = &ontology.NodeRef{
+			NotePath:   path,
+			Fragment:   "item-42",
+			NodeID:     authoredID,
+			TypeName:   "ActionItem",
+			Kind:       ontology.NodeKindEmbedded,
+			StartByte:  42,
+			EndByte:    60,
+			Structural: "fp-list-span",
+		}
+		require.False(t, SameMarkdownHeading(bare, listItemDiffSpan))
 		require.Empty(t, MarkdownHeadingLocator(ontology.NodeRef{NotePath: path, Kind: ontology.NodeKindSection}))
 	})
 }
