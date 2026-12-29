@@ -1,6 +1,7 @@
 package application
 
 import (
+	"path/filepath"
 	"strings"
 
 	"github.com/atomicobject/rhizome/pkg/app/answer"
@@ -112,13 +113,25 @@ func isRolledUpModule(result search.RankedResult) bool {
 func mergeCanonicalCandidate(primary, secondary search.Candidate) search.Candidate {
 	merged := search.MergeCandidate(primary, secondary)
 	if strings.EqualFold(strings.TrimSpace(primary.Kind), "module") && strings.EqualFold(strings.TrimSpace(secondary.Kind), "module") {
-		if strings.TrimSpace(primary.FQN) == "" {
+		primaryFQN := strings.TrimSpace(primary.FQN)
+		secondaryFQN := strings.TrimSpace(secondary.FQN)
+		switch {
+		case primaryFQN == "":
 			merged.Symbol = primary.Symbol
 			merged.Title = primary.Title
 			merged.FQN = ""
-		} else if strings.TrimSpace(secondary.FQN) == "" {
+		case secondaryFQN == "":
 			merged.Symbol = secondary.Symbol
 			merged.Title = secondary.Title
+			merged.FQN = ""
+		case primaryFQN != secondaryFQN:
+			// Two distinct symbols rolled up onto the same module anchor: the
+			// combined hit represents the module as a whole, so clear the
+			// single-symbol FQN before downstream CanonicalizeSources runs.
+			if base := filepath.Base(strings.TrimSpace(merged.Path)); base != "" && base != "." {
+				merged.Symbol = base
+				merged.Title = base
+			}
 			merged.FQN = ""
 		}
 	}

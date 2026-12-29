@@ -172,9 +172,14 @@ func TestAggregateFacetsMergesRolledUpModuleWithItsUniqueSymbol(t *testing.T) {
 	for _, r := range mixedRolled {
 		if r.AnchorID == "mod-worker" {
 			modCount++
+			require.Empty(t, r.FQN, "multi-symbol merged module must clear single-symbol FQN")
+			require.Equal(t, "worker.py", r.Symbol)
 		}
 	}
 	require.Equal(t, 1, modCount, "same module anchor must not appear twice across facets with different rolled-up FQNs")
+
+	canonicalized := CanonicalizeSources(mixedRolled)
+	require.Len(t, canonicalized, 2, "downstream CanonicalizeSources must keep the multi-symbol module and concrete function separate")
 }
 
 func TestDedupeCanonicalSourcesPreservesDistinctSymbolsOwnersAndDocFileCitations(t *testing.T) {
