@@ -889,7 +889,11 @@ describe("SearchWorkspace", () => {
     );
 
     const { followURL, queryClient, unmount } = renderSearch(null);
-    fireEvent.click(await screen.findByRole("button", { name: "A" }));
+    const previewButton = await screen.findByRole("button", { name: "A" });
+    // Clicking the open row twice must not disable reconciliation persistence.
+    fireEvent.click(previewButton);
+    followURL();
+    fireEvent.click(previewButton);
     followURL();
     await waitFor(() => expect(leaf()).toHaveAccessibleName("A"));
     const saved = new URLSearchParams(window.location.search).get("record");
@@ -1027,6 +1031,69 @@ describe("SearchWorkspace", () => {
     );
     await waitFor(() => expect(leaf()).toHaveAccessibleName("a.go"));
     expect(leaf()).toHaveTextContent("a.go:1");
+  });
+
+  it("does not overwrite a saved anchored FQN link with a provisional FQN-less preview match", async () => {
+    const previewMod = codeMatch("a.go", "a.go", {
+      kind: "module",
+      fqn: "",
+      anchorID: "mod",
+      startLine: 1,
+      endLine: 1,
+      score: 0.9,
+    });
+
+    const fullFn = codeMatch("a.go", "A", {
+      kind: "function",
+      fqn: "p.A",
+      anchorID: "fn",
+      startLine: 20,
+      endLine: 25,
+      score: 0.85,
+    });
+
+    const unrelated = codeMatch("b.go", "Other", {
+      kind: "function",
+      fqn: "p.Other",
+      anchorID: "other",
+      startLine: 5,
+      endLine: 8,
+      score: 0.99,
+    });
+
+    const full = deferredReply<WorkspaceSearchResponse>();
+    http.on("GET", "/api/v1/search", (request) =>
+      request.query.get("preview")
+        ? jsonReply<WorkspaceSearchResponse>({ count: 1, total: 1, matches: [previewMod] })
+        : full.promise,
+    );
+    http.on("GET", "/api/v1/files/view", (request) =>
+      jsonReply({
+        path: request.query.get("path") ?? "a.go",
+        lang: "go",
+        content: Array.from({ length: 30 }, (_, index) => `line ${index + 1}`).join("\n"),
+      }),
+    );
+
+    window.history.replaceState(
+      {},
+      "",
+      "/notes?search=embedded+identifiers&record=a.go%23anchor%3Amod%3Ap.A",
+    );
+    const { followURL } = renderSearch(null, tab.query, window.location.search);
+
+    await waitFor(() => expect(leaf()).toHaveAccessibleName("a.go"));
+    // Preview keeps the saved link intact so the FQN stays available for the full search.
+    expect(new URLSearchParams(window.location.search).get("record")).toBe("a.go#anchor:mod:p.A");
+
+    full.resolve({ count: 2, total: 2, matches: [unrelated, fullFn] });
+    await screen.findByRole("button", { name: "Other" });
+    await waitFor(() => expect(leaf()).toHaveAccessibleName("A"));
+    await waitFor(() =>
+      expect(new URLSearchParams(window.location.search).get("record")).toBe("a.go#anchor:fn:p.A"),
+    );
+    followURL();
+    expect(leaf()).toHaveTextContent("a.go:20");
   });
 
   it("keeps a selected anchorless same-name match across reorder and a 40->41 line shift", async () => {

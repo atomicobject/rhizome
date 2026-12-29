@@ -1,6 +1,6 @@
 import { useInfiniteQuery, useQuery, useQueryClient } from "@tanstack/react-query";
 import { ArrowUpRight, FileCode2 } from "lucide-react";
-import { useCallback, useEffect, useId, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useId, useMemo, useState } from "react";
 
 import { ApiError, searchWorkspace } from "../api/client";
 import { queryKeys } from "../api/queryKeys";
@@ -359,10 +359,11 @@ function RankedSearchWorkspace({
   const ids = useMemo(() => results.map(({ id }) => id), [results]);
   const location = useRecordLocation(tab.viewParams, active);
   const [reconciled, setReconciled] = useState<{ from: string; to: string } | null>(null);
-  const userChose = useRef(false);
 
   const activeRequested =
-    location.record !== null && reconciled?.from === location.record
+    location.record !== null &&
+    reconciled?.from === location.record &&
+    !ids.includes(location.record)
       ? reconciled.to
       : location.record;
 
@@ -382,13 +383,8 @@ function RankedSearchWorkspace({
     if (active && seeking && !query.isFetching && !query.isError) void fetchNextPage();
   }, [active, seeking, query.isFetching, query.isError, fetchNextPage]);
 
-  useEffect(() => {
-    userChose.current = false;
-  }, [location.record]);
-
   const handleRecordChange = useCallback(
     (nextId: string | null, options: { replace: boolean }) => {
-      userChose.current = true;
       setReconciled(null);
       location.onRecordChange(nextId, options);
     },
@@ -410,6 +406,7 @@ function RankedSearchWorkspace({
 
   const reconciledId =
     active &&
+    !previewing &&
     !seeking &&
     location.record !== null &&
     resolvedRecord !== null &&
@@ -422,11 +419,11 @@ function RankedSearchWorkspace({
     if (reconciledId === null || location.record === null) return;
 
     // Never overwrite a newer user choice waiting in selection state or already on the URL.
-    if (userChose.current || selection.selected !== reconciledId) return;
+    if (selection.selected !== reconciledId) return;
 
     const urlRecord = recordFromViewParams(window.location.search);
 
-    if (urlRecord !== null && urlRecord !== location.record && urlRecord !== reconciled?.to) return;
+    if (urlRecord !== location.record && urlRecord !== reconciled?.to) return;
 
     if (reconciled?.from !== location.record || reconciled?.to !== reconciledId) {
       setReconciled({ from: location.record, to: reconciledId });
