@@ -528,3 +528,24 @@ test("a topic row exposes the records behind its member count", async ({ page, r
   await page.getByRole("button", { name: "Open source" }).click();
   await expect(topic).toHaveAttribute("data-cited-source", "");
 });
+
+test("drift group actions stay usable in a knowledge-only vault without a product model", async ({
+  page,
+}) => {
+  await page.goto(area("review", { tab: "drift" }));
+  const f = frame(page);
+  const band = f.getByRole("row", { name: /^No sync date to compare/ });
+  const addDates = band.getByRole("button", { name: "Add all the dates" });
+
+  await expect(addDates).toBeEnabled();
+  await expect(
+    f.getByText("The product model's bindings are not ready, so its files are not compared."),
+  ).toBeVisible();
+  await addDates.click();
+
+  const chatPanel = page.getByRole("tabpanel", { name: "Chat" });
+  await expect(chatPanel).toBeVisible();
+  const composer = chatPanel.getByRole("textbox").first();
+  await expect(composer).toContainText("artifacts/plans/service-plan.md");
+  await expect(composer).toContainText("artifacts/reviews/fare-review.md");
+});
