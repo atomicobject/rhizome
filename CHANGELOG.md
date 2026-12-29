@@ -2,6 +2,7 @@
 
 ## [Unreleased]
 
+- Ranked search now gives same-path code results stable, source-based identities (using persisted `anchorID` or code metadata when `anchorID` is absent) so selecting, navigating, refreshing, or opening the second of multiple matches on one file opens its own line instead of the first, while preserving unambiguous legacy `path#fqn` and `path#` deep links.
 - Typed `text:` queries that warn with `source_unavailable` now report `status: "unknown_candidate_bound"` and `hasMore: null` in `extensions.typedRoots` unless lookahead already proved `status: "capped"`, preventing falsely `complete` empty or partial results while indexing is in flight.
 - Code search now deduplicates hits that resolve to the same code anchor (such as a lexical module hit and a rolled-up vector module hit) by canonical anchor identity instead of FQN alone, preventing duplicate module rows from crowding out other results while keeping distinct symbols, owners, and doc-only file citations separate.
 - GraphQL and view sorts on typed fields now treat YAML `null` values, non-scalar containers (mappings and empty arrays), and blank Markdown presence rows as missing (`NULLS LAST`) across both indexed SQL and residual/overlay paths, while preserving explicit empty strings (`""`) on structured `RECORD` fields. Previously, `null` and malformed nested mappings could sort as `""` ahead of real values in ascending order even though GraphQL reported `null` (and `exists` excluded nulls and Markdown blanks).

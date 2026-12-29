@@ -486,6 +486,611 @@ describe("SearchWorkspace", () => {
     expect(new URLSearchParams(window.location.search).get("record")).toBe("docs/spec.md#");
   });
 
+  const codeMatch = (
+    path: string,
+    title: string,
+    extra: Partial<NonNullable<WorkspaceSearchResponse["matches"]>[number]> = {},
+  ) => ({ type: "code", path, title, symbol: title, ...extra });
+
+  it("distinguishes same-path code anchors with equal or missing FQN across selection, keyboard navigation, open source, and refresh", async () => {
+    const matches = [
+      codeMatch("src/parser.rs", "Parser", {
+        kind: "type",
+        fqn: "crate::parser::Parser",
+        anchorID: "anc-struct",
+        startLine: 10,
+        endLine: 16,
+        score: 0.95,
+      }),
+      codeMatch("src/parser.rs", "parse", {
+        kind: "method",
+        fqn: "crate::parser::Parser",
+        anchorID: "anc-method",
+        startLine: 40,
+        endLine: 52,
+        score: 0.85,
+      }),
+      codeMatch("src/parser.rs", "parser.rs", {
+        kind: "module",
+        fqn: "",
+        anchorID: "anc-module",
+        startLine: 1,
+        endLine: 1,
+        score: 0.75,
+      }),
+      codeMatch("src/parser.rs", "helper", {
+        kind: "function",
+        fqn: "",
+        anchorID: "anc-helper",
+        startLine: 70,
+        endLine: 75,
+        score: 0.65,
+      }),
+    ];
+
+    let refreshed = false;
+    http.on("GET", "/api/v1/search", () =>
+      jsonReply<WorkspaceSearchResponse>({
+        count: matches.length,
+        total: matches.length,
+        matches: refreshed
+          ? [...matches].reverse().map((match, index) => ({ ...match, score: 0.99 - index * 0.1 }))
+          : matches,
+      }),
+    );
+    http.json("GET", "/api/v1/files/view", {
+      path: "src/parser.rs",
+      lang: "rust",
+      content: Array.from({ length: 80 }, (_, index) => `line ${index + 1}`).join("\n"),
+    });
+
+    const { followURL, queryClient } = renderSearch(null);
+
+    // Clicking the second match sharing FQN opens line 40, not line 10.
+    fireEvent.click(await screen.findByRole("button", { name: "parse" }));
+    followURL();
+    await waitFor(() => expect(leaf().querySelector("pre")).toHaveTextContent(/^line 40\b/));
+    expect(leaf()).toHaveTextContent("src/parser.rs:40");
+    const methodRecord = new URLSearchParams(window.location.search).get("record");
+    expect(methodRecord).toBe("src/parser.rs#anchor:anc-method:crate%3A%3Aparser%3A%3AParser");
+
+    // Refreshing with re-sorted scores preserves the selected method and its Open source target.
+    refreshed = true;
+    await act(() => queryClient.invalidateQueries({ queryKey: queryKeys.search.all() }));
+    await waitFor(() =>
+      expect(within(screen.getByRole("table")).getAllByRole("button")[0]).toHaveAccessibleName(
+        "helper",
+      ),
+    );
+    expect(leaf()).toHaveTextContent("src/parser.rs:40");
+    expect(leaf().querySelector("pre")).toHaveTextContent(/^line 40\b/);
+
+    fireEvent.click(within(leaf()).getByRole("button", { name: /^Open source/ }));
+    expect(window.location.search).toBe("?file=src%2Fparser.rs&line=40");
+
+    // Keyboard navigation moves cleanly across same-path anchors without sticking.
+    window.history.replaceState(
+      {},
+      "",
+      `/notes?search=embedded+identifiers&record=${encodeURIComponent(methodRecord!)}`,
+    );
+    followURL();
+    fireEvent.keyDown(document.body, { key: "k" });
+    followURL();
+    expect(leaf()).toHaveAccessibleName("parser.rs");
+    await waitFor(() => expect(leaf().querySelector("pre")).toHaveTextContent(/^line 1\b/));
+
+    // Selecting a second FQN-less anchor on the same path opens line 70, not line 1.
+    fireEvent.click(screen.getByRole("button", { name: "helper" }));
+    await waitFor(() =>
+      expect(new URLSearchParams(window.location.search).get("record")).toBe(
+        "src/parser.rs#anchor:anc-helper",
+      ),
+    );
+    followURL();
+    expect(leaf()).toHaveTextContent("src/parser.rs:70");
+    await waitFor(() => expect(leaf().querySelector("pre")).toHaveTextContent(/^line 70\b/));
+    fireEvent.click(within(leaf()).getByRole("button", { name: /^Open source/ }));
+    expect(window.location.search).toBe("?file=src%2Fparser.rs&line=70");
+  });
+
+  it("uses source identity instead of ordinal IDs for same-path code results without anchorID", async () => {
+    const matches = [
+      codeMatch("src/parser.rs", "parse", {
+        kind: "function",
+        startLine: 10,
+        endLine: 14,
+        score: 0.9,
+      }),
+      codeMatch("src/parser.rs", "parse", {
+        kind: "function",
+        startLine: 40,
+        endLine: 44,
+        score: 0.85,
+      }),
+      codeMatch("src/parser.rs", "new", {
+        kind: "method",
+        fqn: "crate::Parser",
+        score: 0.8,
+      }),
+      codeMatch("src/parser.rs", "run", {
+        kind: "method",
+        fqn: "crate::Parser",
+        score: 0.75,
+      }),
+      codeMatch("src/parser.rs", "parser.rs", {
+        kind: "module",
+        score: 0.7,
+      }),
+    ];
+
+    let refreshed = false;
+    http.on("GET", "/api/v1/search", () =>
+      jsonReply<WorkspaceSearchResponse>({
+        count: matches.length,
+        total: matches.length,
+        matches: refreshed ? [...matches].reverse() : matches,
+      }),
+    );
+    http.json("GET", "/api/v1/files/view", {
+      path: "src/parser.rs",
+      lang: "rust",
+      content: Array.from({ length: 50 }, (_, index) => `line ${index + 1}`).join("\n"),
+    });
+
+    const { followURL, queryClient } = renderSearch(null);
+
+    const parseRows = await screen.findAllByRole("button", { name: "parse" });
+    expect(parseRows).toHaveLength(2);
+    fireEvent.click(parseRows[1]!);
+    followURL();
+    await waitFor(() => expect(leaf().querySelector("pre")).toHaveTextContent(/^line 40\b/));
+    const line40Record = new URLSearchParams(window.location.search).get("record");
+    expect(line40Record).toBeTruthy();
+    expect(line40Record).not.toMatch(/#2$/);
+
+    // Reordering on refresh keeps the line 40 match open.
+    refreshed = true;
+    await act(() => queryClient.invalidateQueries({ queryKey: queryKeys.search.all() }));
+    await waitFor(() =>
+      expect(within(screen.getByRole("table")).getAllByRole("button")[0]).toHaveAccessibleName(
+        "parser.rs",
+      ),
+    );
+    expect(leaf()).toHaveTextContent("src/parser.rs:40");
+    fireEvent.click(within(leaf()).getByRole("button", { name: /^Open source/ }));
+    expect(window.location.search).toBe("?file=src%2Fparser.rs&line=40");
+
+    // Equal FQN + equal kind without startLine still distinguishes by symbol without ordinal suffix.
+    fireEvent.click(screen.getByRole("button", { name: "run" }));
+    await waitFor(() =>
+      expect(new URLSearchParams(window.location.search).get("record")).toBeTruthy(),
+    );
+    followURL();
+    expect(leaf()).toHaveAccessibleName("run");
+    expect(new URLSearchParams(window.location.search).get("record")).not.toMatch(/#2$/);
+
+    // Whole-file result opens without a line parameter.
+    fireEvent.click(screen.getByRole("button", { name: "parser.rs" }));
+    followURL();
+    expect(leaf()).toHaveAccessibleName("parser.rs");
+    await waitFor(() => expect(leaf().querySelector("pre")).toHaveTextContent(/^line 1\b/));
+    fireEvent.click(within(leaf()).getByRole("button", { name: /^Open source/ }));
+    expect(window.location.search).toBe("?file=src%2Fparser.rs");
+  });
+
+  it("preserves unambiguous legacy code deep links for real anchored payloads across pagination and refresh", async () => {
+    const anchored = codeMatch("pkg/service.go", "Search", {
+      kind: "method",
+      fqn: "service.Search",
+      anchorID: "anc-service-search",
+      startLine: 81,
+      endLine: 95,
+      score: 0.8,
+    });
+
+    const note = { type: "note", path: "docs/spec.md", title: "Search contract", score: 0.9 };
+
+    let refreshed = false;
+    http.on("GET", "/api/v1/search", (request) =>
+      jsonReply<WorkspaceSearchResponse>(
+        refreshed
+          ? { count: 2, total: 2, matches: [anchored, note] }
+          : request.query.get("continuationToken")
+            ? { count: 1, total: 2, matches: [anchored] }
+            : { count: 1, total: 2, continuationToken: "page-two", matches: [note] },
+      ),
+    );
+    http.json("GET", "/api/v1/files/view", {
+      path: "pkg/service.go",
+      lang: "go",
+      content: Array.from({ length: 95 }, (_, index) => `line ${index + 1}`).join("\n"),
+    });
+
+    const { queryClient } = renderSearch(
+      null,
+      tab.query,
+      "record=pkg%2Fservice.go%23service.Search",
+    );
+
+    await waitFor(() => expect(leaf()).toHaveAccessibleName("Search"));
+    expect(await screen.findByText(/^line 81$/)).toBeVisible();
+    expect(http.count("GET", "/api/v1/nodes/preview")).toBe(0);
+
+    // Refreshing and reordering still keeps the legacy-linked result open.
+    refreshed = true;
+    await act(() => queryClient.invalidateQueries({ queryKey: queryKeys.search.all() }));
+    await waitFor(() => expect(leaf()).toHaveAccessibleName("Search"));
+    expect(leaf()).toHaveTextContent("pkg/service.go:81");
+
+    fireEvent.click(within(leaf()).getByRole("button", { name: /^Open source/ }));
+    expect(window.location.search).toBe("?file=pkg%2Fservice.go&line=81");
+  });
+
+  it("preserves an unambiguous legacy empty-FQN deep link and does not collapse an ambiguous one", async () => {
+    http.json("GET", "/api/v1/files/view", {
+      path: "src/main.py",
+      lang: "python",
+      content: Array.from({ length: 30 }, (_, index) => `line ${index + 1}`).join("\n"),
+    });
+
+    const single = renderSearch(
+      {
+        count: 2,
+        total: 2,
+        matches: [
+          { type: "note", path: "docs/spec.md", title: "Spec" },
+          codeMatch("src/main.py", "main", {
+            kind: "function",
+            anchorID: "anc-main",
+            startLine: 12,
+            endLine: 18,
+          }),
+        ],
+      },
+      tab.query,
+      "record=src%2Fmain.py%23",
+    );
+
+    await waitFor(() => expect(leaf()).toHaveAccessibleName("main"));
+    expect(await screen.findByText(/^line 12$/)).toBeVisible();
+    single.unmount();
+
+    // When two results share the legacy `src/main.py#`, it is ambiguous and selecting the second
+    // result still opens its own line and writes its canonical identity.
+    const { followURL } = renderSearch(
+      {
+        count: 2,
+        total: 2,
+        matches: [
+          codeMatch("src/main.py", "main.py", {
+            kind: "module",
+            anchorID: "anc-mod",
+            startLine: 1,
+            endLine: 1,
+          }),
+          codeMatch("src/main.py", "main", {
+            kind: "function",
+            anchorID: "anc-main",
+            startLine: 12,
+            endLine: 18,
+          }),
+        ],
+      },
+      tab.query,
+      "record=src%2Fmain.py%23",
+    );
+
+    await screen.findByRole("button", { name: "main" });
+    fireEvent.click(screen.getByRole("button", { name: "main" }));
+    followURL();
+    expect(await screen.findByText(/^line 12$/)).toBeVisible();
+    expect(new URLSearchParams(window.location.search).get("record")).toBe(
+      "src/main.py#anchor:anc-main",
+    );
+  });
+
+  it("keeps a clicked preview anchor selected when the full search adds another same-path same-FQN anchor", async () => {
+    const fn = codeMatch("a.go", "A", {
+      kind: "function",
+      fqn: "p.A",
+      anchorID: "fn",
+      startLine: 20,
+      endLine: 25,
+      score: 0.9,
+    });
+
+    const mod = codeMatch("a.go", "a.go", {
+      kind: "module",
+      fqn: "p.A",
+      anchorID: "mod",
+      startLine: 1,
+      endLine: 1,
+      score: 0.85,
+    });
+
+    const unrelated = codeMatch("b.go", "Other", {
+      kind: "function",
+      fqn: "p.Other",
+      anchorID: "other",
+      startLine: 5,
+      endLine: 8,
+      score: 0.99,
+    });
+
+    const full = deferredReply<WorkspaceSearchResponse>();
+    http.on("GET", "/api/v1/search", (request) =>
+      request.query.get("preview")
+        ? jsonReply<WorkspaceSearchResponse>({ count: 1, total: 1, matches: [fn] })
+        : full.promise,
+    );
+    http.json("GET", "/api/v1/files/view", {
+      path: "a.go",
+      lang: "go",
+      content: Array.from({ length: 30 }, (_, index) => `line ${index + 1}`).join("\n"),
+    });
+
+    const { followURL } = renderSearch(null);
+    fireEvent.click(await screen.findByRole("button", { name: "A" }));
+    followURL();
+    await waitFor(() => expect(leaf()).toHaveAccessibleName("A"));
+    expect(new URLSearchParams(window.location.search).get("record")).toBe("a.go#anchor:fn:p.A");
+
+    full.resolve({ count: 3, total: 3, matches: [unrelated, mod, fn] });
+    await screen.findByRole("button", { name: "Other" });
+    expect(leaf()).toHaveAccessibleName("A");
+    expect(leaf()).toHaveTextContent("a.go:20");
+    await waitFor(() => expect(leaf().querySelector("pre")).toHaveTextContent(/^line 20\b/));
+
+    fireEvent.click(within(leaf()).getByRole("button", { name: /^Open source/ }));
+    expect(window.location.search).toBe("?file=a.go&line=20");
+  });
+
+  it("keeps a clicked preview symbol open when full search rolls it up into a unique same-FQN module anchor", async () => {
+    const fn = codeMatch("a.go", "A", {
+      kind: "function",
+      fqn: "p.A",
+      anchorID: "fn",
+      startLine: 20,
+      endLine: 25,
+      score: 0.9,
+    });
+
+    const mod = codeMatch("a.go", "a.go", {
+      kind: "module",
+      fqn: "p.A",
+      anchorID: "mod",
+      startLine: 1,
+      endLine: 1,
+      score: 0.85,
+    });
+
+    const unrelated = codeMatch("b.go", "Other", {
+      kind: "function",
+      fqn: "p.Other",
+      anchorID: "other",
+      startLine: 5,
+      endLine: 8,
+      score: 0.99,
+    });
+
+    const full = deferredReply<WorkspaceSearchResponse>();
+    http.on("GET", "/api/v1/search", (request) =>
+      request.query.get("preview")
+        ? jsonReply<WorkspaceSearchResponse>({ count: 1, total: 1, matches: [fn] })
+        : full.promise,
+    );
+    http.on("GET", "/api/v1/files/view", (request) =>
+      jsonReply({
+        path: request.query.get("path") ?? "a.go",
+        lang: "go",
+        content: Array.from({ length: 30 }, (_, index) => `line ${index + 1}`).join("\n"),
+      }),
+    );
+
+    const { followURL, unmount } = renderSearch(null);
+    fireEvent.click(await screen.findByRole("button", { name: "A" }));
+    followURL();
+    await waitFor(() => expect(leaf()).toHaveAccessibleName("A"));
+    const saved = new URLSearchParams(window.location.search).get("record");
+    expect(saved).toBe("a.go#anchor:fn:p.A");
+
+    // Full search replaces fn with the rolled-up module anchor carrying the same path and FQN.
+    full.resolve({ count: 2, total: 2, matches: [unrelated, mod] });
+    await screen.findByRole("button", { name: "Other" });
+    expect(leaf()).toHaveAccessibleName("a.go");
+    expect(leaf()).toHaveTextContent("a.go:1");
+    unmount();
+
+    // If multiple distinct anchors share the same path and FQN while fn is absent, stay conservative.
+    const second = codeMatch("a.go", "A", {
+      kind: "interface",
+      fqn: "p.A",
+      anchorID: "iface",
+      startLine: 10,
+      endLine: 15,
+      score: 0.8,
+    });
+
+    renderSearch(
+      { count: 3, total: 3, matches: [unrelated, mod, second] },
+      tab.query,
+      `record=${encodeURIComponent(saved!)}`,
+    );
+    await waitFor(() => expect(leaf()).toHaveAccessibleName("Other"));
+  });
+
+  it("keeps an unchanged anchorID open when its rolled-up FQN changes and follows unique FQN-less rollups", async () => {
+    const previewMod = codeMatch("a.go", "a.go", {
+      kind: "module",
+      fqn: "p.A",
+      anchorID: "mod",
+      startLine: 1,
+      endLine: 1,
+      score: 0.9,
+    });
+
+    const fullMod = codeMatch("a.go", "a.go", {
+      kind: "module",
+      fqn: "p.B",
+      anchorID: "mod",
+      startLine: 1,
+      endLine: 1,
+      score: 0.85,
+    });
+
+    const unrelated = codeMatch("b.go", "Other", {
+      kind: "function",
+      fqn: "p.Other",
+      anchorID: "other",
+      startLine: 5,
+      endLine: 8,
+      score: 0.99,
+    });
+
+    const full = deferredReply<WorkspaceSearchResponse>();
+    http.on("GET", "/api/v1/search", (request) =>
+      request.query.get("preview")
+        ? jsonReply<WorkspaceSearchResponse>({ count: 1, total: 1, matches: [previewMod] })
+        : full.promise,
+    );
+    http.on("GET", "/api/v1/files/view", (request) =>
+      jsonReply({
+        path: request.query.get("path") ?? "a.go",
+        lang: "go",
+        content: Array.from({ length: 20 }, (_, index) => `line ${index + 1}`).join("\n"),
+      }),
+    );
+
+    const { followURL, unmount } = renderSearch(null);
+    fireEvent.click(await screen.findByRole("button", { name: "a.go" }));
+    followURL();
+    await waitFor(() => expect(leaf()).toHaveAccessibleName("a.go"));
+    expect(new URLSearchParams(window.location.search).get("record")).toBe("a.go#anchor:mod:p.A");
+
+    // Same anchorID returns with a different rolled-up FQN (p.A -> p.B): stays open on a.go.
+    full.resolve({ count: 2, total: 2, matches: [unrelated, fullMod] });
+    await screen.findByRole("button", { name: "Other" });
+    expect(leaf()).toHaveAccessibleName("a.go");
+    expect(leaf()).toHaveTextContent("a.go:1");
+    unmount();
+
+    // FQN-less anchor follows a unique same-path FQN-less rollup once all pages are read.
+    renderSearch(
+      {
+        count: 2,
+        total: 2,
+        matches: [
+          unrelated,
+          codeMatch("a.go", "a.go", {
+            kind: "module",
+            fqn: "",
+            anchorID: "mod",
+            startLine: 1,
+            endLine: 1,
+          }),
+        ],
+      },
+      tab.query,
+      "record=a.go%23anchor%3Afn",
+    );
+    await waitFor(() => expect(leaf()).toHaveAccessibleName("a.go"));
+    expect(leaf()).toHaveTextContent("a.go:1");
+  });
+
+  it("keeps a selected anchorless same-name match across reorder and a 40->41 line shift", async () => {
+    const firstParse = codeMatch("src/parser.rs", "parse", {
+      kind: "function",
+      startLine: 10,
+      endLine: 14,
+      score: 0.9,
+    });
+
+    const secondParse = codeMatch("src/parser.rs", "parse", {
+      kind: "function",
+      startLine: 40,
+      endLine: 44,
+      score: 0.85,
+    });
+
+    const unrelated = codeMatch("src/other.rs", "other", {
+      kind: "function",
+      startLine: 5,
+      endLine: 8,
+      score: 0.7,
+    });
+
+    let phase: "initial" | "shifted" | "tied" = "initial";
+    http.on("GET", "/api/v1/search", () => {
+      if (phase === "shifted") {
+        return jsonReply<WorkspaceSearchResponse>({
+          count: 3,
+          total: 3,
+          matches: [
+            { ...unrelated, score: 0.99 },
+            { ...secondParse, startLine: 41, endLine: 45, score: 0.8 },
+            { ...firstParse, score: 0.75 },
+          ],
+        });
+      }
+
+      if (phase === "tied") {
+        return jsonReply<WorkspaceSearchResponse>({
+          count: 3,
+          total: 3,
+          matches: [
+            { ...unrelated, score: 0.99 },
+            { ...firstParse, startLine: 39, endLine: 40, score: 0.8 },
+            { ...secondParse, startLine: 41, endLine: 45, score: 0.75 },
+          ],
+        });
+      }
+
+      return jsonReply<WorkspaceSearchResponse>({
+        count: 3,
+        total: 3,
+        matches: [firstParse, secondParse, unrelated],
+      });
+    });
+    http.on("GET", "/api/v1/files/view", (request) =>
+      jsonReply({
+        path: request.query.get("path") ?? "src/parser.rs",
+        lang: "rust",
+        content: Array.from({ length: 50 }, (_, index) => `line ${index + 1}`).join("\n"),
+      }),
+    );
+
+    const { followURL, queryClient, unmount } = renderSearch(null);
+    const rows = await screen.findAllByRole("button", { name: "parse" });
+    fireEvent.click(rows[1]!);
+    followURL();
+    const savedRecord = new URLSearchParams(window.location.search).get("record");
+    expect(savedRecord).toBeTruthy();
+    expect(leaf()).toHaveTextContent("src/parser.rs:40");
+    await waitFor(() => expect(leaf().querySelector("pre")).toHaveTextContent(/^line 40\b/));
+
+    // Reorder (unrelated becomes first) + shift 40 -> 41: stays on the shifted parse at line 41.
+    phase = "shifted";
+    await act(() => queryClient.invalidateQueries({ queryKey: queryKeys.search.all() }));
+    await waitFor(() =>
+      expect(within(screen.getByRole("table")).getAllByRole("button")[0]).toHaveAccessibleName(
+        "other",
+      ),
+    );
+    expect(leaf()).toHaveTextContent("src/parser.rs:41");
+    await waitFor(() => expect(leaf().querySelector("pre")).toHaveTextContent(/^line 41\b/));
+
+    fireEvent.click(within(leaf()).getByRole("button", { name: /^Open source/ }));
+    expect(window.location.search).toBe("?file=src%2Fparser.rs&line=41");
+    unmount();
+
+    // Equidistant candidates (39 and 41 for saved 40) are ambiguous and handled conservatively
+    // on restore rather than guessing between them.
+    phase = "tied";
+    renderSearch(null, tab.query, `record=${encodeURIComponent(savedRecord!)}`);
+    await waitFor(() => expect(leaf()).toHaveTextContent("src/other.rs:5"));
+  });
+
   describe("while the full search runs", () => {
     const early = { type: "note", path: "docs/early.md", title: "Early match" };
     const best = { type: "note", path: "docs/spec.md", title: "Best match" };

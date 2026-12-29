@@ -83,6 +83,188 @@ const NO_COLUMNS = [{}];
 
 const NO_IDS: string[] = [];
 
+type SearchResultIdentity = {
+  base: string;
+  anchorKey?: string;
+  codeLabelKey?: string;
+  startLine?: number;
+};
+
+type SearchResultItem = {
+  id: string;
+  legacyId: string;
+  anchorKey?: string;
+  codeLabelKey?: string;
+  startLine?: number;
+  match: WorkspaceSearchMatch;
+};
+
+const legacyResultId = (match: WorkspaceSearchMatch) =>
+  `${match.path ?? ""}#${match.nodeRef?.fragment || match.nodeID || match.fqn || ""}`;
+
+/** Stable record identity for a search match, independent of score and order. */
+function searchResultIdentity(match: WorkspaceSearchMatch): SearchResultIdentity {
+  if (isNoteMatch(match)) return { base: legacyResultId(match) };
+
+  const path = match.path ?? "";
+  const anchorID = match.anchorID?.trim();
+
+  if (anchorID) {
+    const anchorKey = `${path}#anchor:${encodeURIComponent(anchorID)}`;
+    const fqn = match.fqn?.trim();
+
+    return {
+      base: fqn ? `${anchorKey}:${encodeURIComponent(fqn)}` : anchorKey,
+      anchorKey,
+    };
+  }
+
+  const chunkIndex =
+    match.chunkIndex !== undefined && match.chunkIndex >= 0 ? match.chunkIndex : undefined;
+
+  const labelParts = [
+    match.nodeRef?.fragment?.trim() || match.nodeID?.trim() || "",
+    match.kind?.trim() || "",
+    match.fqn?.trim() || "",
+    match.symbol?.trim() || "",
+    match.title?.trim() || "",
+    match.sourceLocator?.trim() || "",
+    chunkIndex !== undefined ? String(chunkIndex) : "",
+  ];
+
+  const codeLabelKey = `${path}#code:${labelParts.map(encodeURIComponent).join(":")}`;
+  const startLine = matchLine(match);
+  const endLine = match.endLine && match.endLine > 0 ? match.endLine : undefined;
+
+  if (!startLine && !endLine) return { base: codeLabelKey, codeLabelKey };
+
+  return {
+    base: `${codeLabelKey}@${startLine ?? ""}-${endLine ?? ""}`,
+    codeLabelKey,
+    startLine,
+  };
+}
+
+function parseAnchoredCodeId(id: string): { anchorKey: string; legacyId: string } | null {
+  const marker = id.lastIndexOf("#anchor:");
+
+  if (marker < 0) return null;
+
+  const suffix = id.slice(marker + "#anchor:".length);
+
+  if (!suffix || suffix.includes("#")) return null;
+
+  const path = id.slice(0, marker);
+  const colon = suffix.indexOf(":");
+
+  if (colon < 0) return { anchorKey: `${path}#anchor:${suffix}`, legacyId: `${path}#` };
+
+  const encodedAnchor = suffix.slice(0, colon);
+  const encodedFqn = suffix.slice(colon + 1);
+
+  if (!encodedAnchor) return null;
+
+  try {
+    return {
+      anchorKey: `${path}#anchor:${encodedAnchor}`,
+      legacyId: `${path}#${encodedFqn ? decodeURIComponent(encodedFqn) : ""}`,
+    };
+  } catch {
+    return null;
+  }
+}
+
+function parseAnchorlessCodeId(id: string): { codeLabelKey: string; startLine?: number } | null {
+  const marker = id.lastIndexOf("#code:");
+
+  if (marker < 0) return null;
+
+  const at = id.indexOf("@", marker);
+
+  if (at < 0) return { codeLabelKey: id };
+
+  const span = id.slice(at + 1);
+  const matched = /^(\d*)-(\d*)$/.exec(span);
+
+  if (!matched) return null;
+
+  const startLine = matched[1] ? Number(matched[1]) : undefined;
+
+  return { codeLabelKey: id.slice(0, at), startLine };
+}
+
+/**
+ * Resolves an older `path#(fragment|nodeID|fqn)` deep link when unambiguous,
+ * keeps an anchored code result matched by its `(path, anchorID)` even if its
+ * rolled-up FQN changes (then by unique `path#fqn` / `path#` rollup once all
+ * pages are read), or follows a shifted anchorless code result to its uniquely
+ * nearest same-label match (leaving equidistant ties unresolved).
+ */
+function resolveRecord(
+  requested: string | null,
+  results: readonly SearchResultItem[],
+  allowLegacy: boolean,
+  allowReconcile: boolean,
+): string | null {
+  if (requested === null) return null;
+
+  if (results.some(({ id }) => id === requested)) return requested;
+
+  const anchored = parseAnchoredCodeId(requested);
+
+  if (anchored) {
+    const sameAnchor = results.filter(({ anchorKey }) => anchorKey === anchored.anchorKey);
+
+    if (sameAnchor.length === 1 && sameAnchor[0]) return sameAnchor[0].id;
+
+    if (!allowReconcile) return requested;
+
+    const legacyMatches = results.filter(({ legacyId }) => legacyId === anchored.legacyId);
+
+    return legacyMatches.length === 1 && legacyMatches[0] ? legacyMatches[0].id : requested;
+  }
+
+  const parsed = parseAnchorlessCodeId(requested);
+
+  if (parsed) {
+    if (!allowReconcile) return requested;
+
+    const sameLabel = results.filter(({ codeLabelKey }) => codeLabelKey === parsed.codeLabelKey);
+
+    if (sameLabel.length === 1 && sameLabel[0]) return sameLabel[0].id;
+
+    // Without a persisted anchorID, follow the uniquely nearest line shift for the same label.
+    if (sameLabel.length > 1 && parsed.startLine !== undefined) {
+      let best: SearchResultItem | undefined;
+      let bestDistance = Infinity;
+      let tied = false;
+
+      for (const item of sameLabel) {
+        if (item.startLine === undefined) continue;
+        const distance = Math.abs(item.startLine - parsed.startLine);
+
+        if (distance < bestDistance) {
+          best = item;
+          bestDistance = distance;
+          tied = false;
+        } else if (distance === bestDistance) {
+          tied = true;
+        }
+      }
+
+      if (best && !tied) return best.id;
+    }
+
+    return requested;
+  }
+
+  if (!allowLegacy) return requested;
+
+  const legacyMatches = results.filter(({ legacyId }) => legacyId === requested);
+
+  return legacyMatches.length === 1 && legacyMatches[0] ? legacyMatches[0].id : requested;
+}
+
 export type SearchWorkspaceProps = {
   tab: SearchTab;
   active: boolean;
@@ -149,24 +331,43 @@ function RankedSearchWorkspace({
 
   const pages = query.data?.pages ?? [];
 
-  const results = useMemo(
-    () =>
-      (early ?? (query.data?.pages ?? []).flatMap((page) => page.matches ?? [])).map((match) => ({
+  const results = useMemo<SearchResultItem[]>(() => {
+    const used = new Set<string>();
+    const seen = new Map<string, number>();
+
+    return (early ?? (query.data?.pages ?? []).flatMap((page) => page.matches ?? [])).map(
+      (match) => {
         // What the server tells results apart by, so a URL finds the same one again. It gives
         // a section's structural hash only some of the time.
-        id: `${match.path}#${match.nodeRef?.fragment || match.nodeID || match.fqn || ""}`,
-        match,
-      })),
-    [early, query.data],
-  );
+        const { base, anchorKey, codeLabelKey, startLine } = searchResultIdentity(match);
+        let count = (seen.get(base) ?? 0) + 1;
+        let id = count === 1 ? base : `${base}#${count}`;
+
+        while (used.has(id)) {
+          count += 1;
+          id = `${base}#${count}`;
+        }
+
+        seen.set(base, count);
+        used.add(id);
+
+        return { id, legacyId: legacyResultId(match), anchorKey, codeLabelKey, startLine, match };
+      },
+    );
+  }, [early, query.data]);
 
   const ids = useMemo(() => results.map(({ id }) => id), [results]);
   const location = useRecordLocation(tab.viewParams, active);
 
+  const resolvedRecord = useMemo(
+    () => resolveRecord(location.record, results, !previewing, !previewing && !query.hasNextPage),
+    [location.record, results, previewing, query.hasNextPage],
+  );
+
   // The full search or a later page can still hold the linked result, so nothing else opens until
   // every page is read.
   const seeking =
-    location.record !== null && (previewing || query.hasNextPage) && !ids.includes(location.record);
+    resolvedRecord !== null && (previewing || query.hasNextPage) && !ids.includes(resolvedRecord);
 
   const { fetchNextPage } = query;
 
@@ -180,7 +381,7 @@ function RankedSearchWorkspace({
       ids: seeking || (previewing && location.record === null) ? NO_IDS : ids,
       // While results are missing, one the reader chose can still come on a later page.
       list: previewing || query.hasNextPage ? JSON.stringify(queryKey) : undefined,
-      value: location.record,
+      value: resolvedRecord,
       onChange: location.onRecordChange,
     }),
     // The keys wait for the full order, then move through the results on screen even while seeking.
