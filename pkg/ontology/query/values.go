@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"fmt"
 	ontoschema "github.com/atomicobject/rhizome/pkg/ontology/schema"
+	"math"
 	"path/filepath"
 	"strconv"
 	"strings"
@@ -42,7 +43,7 @@ func scalarValue(typeName, raw string) any {
 			return value
 		}
 	case "Float":
-		if value, err := strconv.ParseFloat(strings.TrimSpace(raw), 64); err == nil {
+		if value, err := strconv.ParseFloat(strings.TrimSpace(raw), 64); err == nil && !math.IsNaN(value) && !math.IsInf(value, 0) {
 			return value
 		}
 	case "Boolean":

@@ -289,8 +289,8 @@ func sectionScalarValueMatchesType(raw string, field *ontoschema.Field, schema *
 			_, err := strconv.ParseInt(raw, 10, 64)
 			return err == nil
 		case "Float":
-			_, err := strconv.ParseFloat(raw, 64)
-			return err == nil
+			_, ok := ontoschema.ParseScalar(field, raw)
+			return ok
 		case "Boolean":
 			_, err := strconv.ParseBool(strings.ToLower(raw))
 			return err == nil
@@ -306,11 +306,12 @@ func (e *executor) resolveScalarField(ctx context.Context, node *noteRecord, fie
 	values := node.fieldValues(field)
 	var fieldAssessment ontology.FieldAssessment
 	var hasFieldAssessment bool
-	if e.readOverlayTouchesPath(node.Path) {
-		fieldAssessment = ontology.AssessScalarFieldValues(node.Path, node.TypeName, field, e.schema, values, node.hasField(field))
+	if e.readOverlayTouchesPath(node.Path) || (node.TypeName == "" && field.Kind == ontoschema.FieldKindScalar && field.TypeName == "Float") {
 		if field.SourcePath != "" {
 			raw, present := ontoschema.FrontmatterPathValue(node.Frontmatter, field.SourcePath)
 			fieldAssessment = ontology.AssessScalarFieldSource(node.Path, node.TypeName, field, e.schema, raw, present)
+		} else {
+			fieldAssessment = ontology.AssessScalarFieldValues(node.Path, node.TypeName, field, e.schema, values, node.hasField(field))
 		}
 		hasFieldAssessment = true
 	} else {
