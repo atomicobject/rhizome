@@ -321,6 +321,44 @@ test("replaces the search page with a new search and restores it after reload", 
   await expect(tabs).toBeHidden();
 });
 
+test("keeps root-only folder filters out of ranked search while preserving root folder listings", async ({
+  page,
+  request,
+}) => {
+  // The backend contract stays strict: literal "/" is rejected as non-vault-relative.
+  const bad = await request.get("/api/v1/search?q=typed+retrieval&folder=%2F");
+  expect(bad.status()).toBe(400);
+  expect(await bad.text()).toContain("pathPrefix must be vault-relative");
+
+  const searchRequests: string[] = [];
+  page.on("request", (req) => {
+    if (req.url().includes("/api/v1/search?")) searchRequests.push(req.url());
+  });
+
+  await page.goto("/notes?search=typed+retrieval&folder=notes");
+  await expect(page.getByRole("button", { name: "Search Rewrite" })).toBeVisible();
+  const initialCount = searchRequests.length;
+
+  await openFilter(page);
+  const folder = page.getByLabel("Search folder");
+  await expect(folder).toHaveValue("notes");
+
+  for (const invalid of ["/", "///"]) {
+    await folder.fill(invalid);
+    await folder.press("Enter");
+    await expect(folder).toHaveValue("notes");
+  }
+
+  expect(new URL(page.url()).searchParams.get("folder")).toBe("notes");
+  expect(searchRequests).toHaveLength(initialCount);
+  await expect(page.getByRole("button", { name: "Search Rewrite" })).toBeVisible();
+
+  // Root-only folder listing remains reachable without a ranked search input.
+  await page.goto("/notes?search=&folder=%2F");
+  await expect(page.getByRole("heading", { name: "Notes in /" })).toBeVisible();
+  await expect(page.getByRole("searchbox", { name: "Search this folder" })).toHaveCount(0);
+});
+
 test("keeps the right pane's tabs fixed, with the page's outline and not its name", async ({
   page,
 }) => {

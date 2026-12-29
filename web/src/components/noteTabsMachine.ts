@@ -15,9 +15,9 @@ import {
 } from "./notesRoute";
 import {
   DEFAULT_SEARCH_FILTERS,
+  hasValidSearch,
   normalizeSearchFilters,
   normalizeSearchQuery,
-  listsNotes,
   searchTabIdentity,
   type SearchFilters,
 } from "./searchState";
@@ -740,7 +740,7 @@ function openSearch(
   const normalizedQuery = normalizeSearchQuery(query);
   const effectiveFilters = normalizeSearchFilters(filters);
 
-  if (!normalizedQuery && !listsNotes(effectiveFilters)) return state;
+  if (!hasValidSearch(normalizedQuery, effectiveFilters)) return state;
 
   const result = openSearchInto(
     state.tabs,
@@ -809,7 +809,7 @@ function refineSearch(
   const effectiveFilters = normalizeSearchFilters(filters);
   const nextQuery = query === undefined ? current.query : normalizeSearchQuery(query);
 
-  if (!nextQuery && !listsNotes(effectiveFilters)) return state;
+  if (!hasValidSearch(nextQuery, effectiveFilters)) return state;
   const identity = searchTabIdentity(nextQuery, effectiveFilters);
 
   if (identity === searchTabIdentity(current.query, current.filters)) return state;

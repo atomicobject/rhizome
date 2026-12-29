@@ -25,6 +25,13 @@ export const UNTYPED_NOTES = "__untyped__";
 export const listsNotes = (filters: SearchFilters) =>
   Boolean(filters.folder) || filters.noteType === UNTYPED_NOTES;
 
+/** Whether ranked search can apply these filters: path-prefix search cannot target only the vault root. */
+export const acceptsRankedFilters = (filters: SearchFilters) => filters.folder !== ROOT_FOLDER;
+
+/** Whether a query and its filters form a valid ranked search or note listing. */
+export const hasValidSearch = (query: string, filters: SearchFilters) =>
+  query ? acceptsRankedFilters(filters) : listsNotes(filters);
+
 /** A folder filter without surrounding slashes; slashes alone name the vault root. */
 function normalizeFolder(folder: string | null | undefined) {
   const trimmed = folder?.trim();

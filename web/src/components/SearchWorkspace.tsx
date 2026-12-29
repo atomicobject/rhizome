@@ -48,6 +48,7 @@ import {
 import { NoteLeaf } from "./search/NoteLeaf";
 import { SearchFilter } from "./search/SearchFilter";
 import {
+  acceptsRankedFilters,
   folderLabel,
   normalizeSearchFilters,
   resultList,
@@ -331,6 +332,7 @@ function RankedSearchWorkspace({
             types={scope === "code" ? [] : noteTypes}
             onChange={refine}
             onClear={clearFilters}
+            accepts={acceptsRankedFilters}
           />
         }
       />

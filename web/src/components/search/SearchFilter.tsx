@@ -17,7 +17,7 @@ export function SearchFilter({
   types?: readonly OntologyTypeSummary[];
   onChange: (filters: SearchFilters) => void;
   onClear?: () => void;
-  /** Turns down a folder that would leave the page nothing to list; the field then goes back. */
+  /** Turns down a folder filter the page cannot apply; the field then goes back. */
   accepts?: (filters: SearchFilters) => boolean;
 }) {
   const folder = filters.folder ?? "";
