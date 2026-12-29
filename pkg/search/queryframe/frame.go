@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"math"
 	"path/filepath"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -129,14 +130,15 @@ func ScoreFields(frame Frame, fields Fields) Score {
 		if raw == "" {
 			continue
 		}
-		normalized := strings.Join(tokenize(raw), " ")
+		fieldTokens := tokenizeText(raw)
+		normalized := strings.Join(fieldTokens, " ")
 		compact := strings.ReplaceAll(strings.ReplaceAll(normalized, " ", ""), "-", "")
 		fieldConcepts := map[int]struct{}{}
 		for _, term := range scoringTerms {
 			if term == "" {
 				continue
 			}
-			if strings.Contains(raw, term) || strings.Contains(normalized, term) || strings.Contains(compact, strings.ReplaceAll(term, "_", "")) {
+			if termMatchesField(term, raw, normalized, compact, fieldTokens) {
 				matched[term] = struct{}{}
 				total += field.weight
 				fieldConcepts[concepts.of[term]] = struct{}{}
@@ -146,7 +148,7 @@ func ScoreFields(frame Frame, fields Fields) Score {
 			conceptTotals[concept] += field.weight
 		}
 	}
-	if total == 0 {
+	if total == 0 || !hasNonSingleDigitMatch(matched) {
 		return Score{}
 	}
 
@@ -170,7 +172,13 @@ func ScoreFields(frame Frame, fields Fields) Score {
 	support := scoreSupportingFields(frame.SupportTermGroups, fields)
 	contentAvailable := strings.TrimSpace(fields.SourceSnippet) != ""
 
-	if frame.IsExplain() || len(conceptTotals) > maxTitleConcepts {
+	wordConcepts := 0
+	for _, group := range concepts.groups {
+		if !(len(group) == 1 && isSingleDigit(group[0])) {
+			wordConcepts++
+		}
+	}
+	if frame.IsExplain() || wordConcepts > maxTitleConcepts {
 		return Score{Value: value, RankValue: value, SupportValue: support, Matched: out, IdentityMatched: identity, ContentMatched: content, ContentAvailable: contentAvailable}
 	}
 	conceptCount := float64(len(conceptTotals))
@@ -236,18 +244,19 @@ func scoreSupportingFields(groups [][]string, fields Fields) float64 {
 	identity := make([]weightedTerms, 0, len(identityFields))
 	for _, field := range identityFields {
 		fieldTerms := map[string]struct{}{}
-		for _, term := range tokenize(field.text) {
+		for _, term := range tokenizeText(field.text) {
 			fieldTerms[term] = struct{}{}
 		}
 		identity = append(identity, weightedTerms{terms: fieldTerms, weight: field.weight})
 	}
 	content := map[string]struct{}{}
-	for _, term := range tokenize(fields.SourceSnippet) {
+	for _, term := range tokenizeText(fields.SourceSnippet) {
 		content[term] = struct{}{}
 	}
 	total := 0.0
 	matchedGroups := 0
 	identityGroups := 0
+	matchedWordGroup := false
 	for _, group := range groups {
 		bestIdentity := 0.0
 		for _, field := range identity {
@@ -265,9 +274,12 @@ func scoreSupportingFields(groups [][]string, fields Fields) float64 {
 			if bestIdentity > 0 {
 				identityGroups++
 			}
+			if !(len(group) == 1 && isSingleDigit(group[0])) {
+				matchedWordGroup = true
+			}
 		}
 	}
-	if total == 0 {
+	if total == 0 || !matchedWordGroup {
 		return 0
 	}
 	if len(groups) == 1 && identityGroups == 0 {
@@ -321,9 +333,10 @@ func IdentifierTerms(text string) []string {
 }
 
 // PhraseTerms returns normalized identifier components in source order for
-// exact phrase-boundary checks.
+// exact phrase-boundary checks, retaining single digits on both sides so
+// numeric literals such as IPv4 addresses or dates compare consistently.
 func PhraseTerms(text string) []string {
-	return tokenize(text)
+	return tokenizeText(text)
 }
 
 func EnrichCandidate(frame Frame, c search.Candidate) search.Candidate {
@@ -364,10 +377,26 @@ func sortedTokenSet(values map[string]struct{}) []string {
 	return out
 }
 
+func hasNonSingleDigitMatch(matched map[string]struct{}) bool {
+	for term := range matched {
+		if !isSingleDigit(term) {
+			return true
+		}
+	}
+	return false
+}
+
+func termMatchesField(term, raw, normalized, compact string, fieldTokens []string) bool {
+	if isSingleDigit(term) {
+		return slices.Contains(fieldTokens, term)
+	}
+	return strings.Contains(raw, term) || strings.Contains(normalized, term) || strings.Contains(compact, strings.ReplaceAll(term, "_", ""))
+}
+
 func exactMatchedTerms(terms []string, text string) map[string]struct{} {
 	matched := map[string]struct{}{}
 	available := map[string]struct{}{}
-	for _, token := range tokenize(text) {
+	for _, token := range tokenizeText(text) {
 		available[token] = struct{}{}
 	}
 	for _, term := range terms {

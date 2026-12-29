@@ -72,6 +72,9 @@ func (r *LinkTextRetriever) Retrieve(ctx context.Context, spec search.QuerySpec)
 	var terms []string
 	for _, group := range frame.SupportTermGroups {
 		for _, term := range group {
+			if isSingleDigitToken(term) {
+				continue
+			}
 			// Concept matching reads "categories" as "category"; the substring
 			// prefilter needs the shared stem to load it.
 			// ponytail: SQLite LIKE folds ASCII case only, so an uppercase

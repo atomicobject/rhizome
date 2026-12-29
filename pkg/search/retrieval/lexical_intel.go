@@ -44,7 +44,7 @@ func (r *IntelLexicalRetriever) Retrieve(ctx context.Context, spec search.QueryS
 	}
 
 	queryTokens := queryframe.IdentifierTerms(spec.Text)
-	if filtered := filterDocTokens(queryTokens); len(filtered) > 0 {
+	if filtered := filterDocTokens(queryTokens); hasNonSingleDigitToken(filtered) {
 		queryTokens = filtered
 	}
 

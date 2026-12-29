@@ -118,3 +118,10 @@ func TestLinkTextRetrieverLoadsPluralLabelsForASingularQuery(t *testing.T) {
 	require.NoError(t, err)
 	require.Equal(t, []string{"categor"}, store.terms, "the stem matches both category and categories")
 }
+
+func TestLinkTextRetrieverSkipsSingleDigitsInCoarsePrefilter(t *testing.T) {
+	store := &recordingLinkTextSource{}
+	_, err := (&LinkTextRetriever{Store: store}).Retrieve(context.Background(), search.QuerySpec{Text: "Phase 2"})
+	require.NoError(t, err)
+	require.Equal(t, []string{"phase"}, store.terms, "single digits must not trigger LIKE '%2%' scans")
+}

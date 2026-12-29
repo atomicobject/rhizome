@@ -183,14 +183,22 @@ func (idx *Index) SearchNoteFTS(ctx context.Context, query string, limit int) ([
 		return nil, err
 	}
 
-	ftsQuery := sqliteutil.FTS5QueryFromText(query)
-	if ftsQuery == "" {
+	baseExpr, digitExpr := sqliteutil.FTS5QueryPartsFromText(query)
+	if baseExpr == "" {
 		return nil, nil
 	}
+	baseQuery := `{path title body} : (` + baseExpr + `) NOT item_type : "ontology_note_intro"`
 
 	// Match pkg/store's note-filtered BM25 weights (path 0.15, title 1.2, body 2.5),
+	// digit gating (digit credit only when a base word matches title or body),
 	// supplemental region downweighting (0.55 on negative BM25 scores), and tie-breaks.
-	const statement = `
+	var (
+		rawCTE string
+		args   []any
+	)
+	const noteTypesClause = `item_type IN ('doc_section', 'note_region_visible', 'note_region_supplemental', 'ontology_record')`
+	if digitExpr == "" {
+		rawCTE = `
 		WITH raw_hits AS (
 			SELECT
 				rowid,
@@ -201,8 +209,46 @@ func (idx *Index) SearchNoteFTS(ctx context.Context, query string, limit int) ([
 				bm25(intel_fts, 0.0, 0.0, 0.15, 1.2, 2.5) AS raw_score
 			FROM intel_fts
 			WHERE intel_fts MATCH ?
-			  AND item_type IN ('doc_section', 'note_region_visible', 'note_region_supplemental', 'ontology_record')
-		), hits AS (
+			  AND ` + noteTypesClause + `
+		)`
+		args = []any{baseQuery, limit, limit}
+	} else {
+		digitEligibleQuery := "({title body} : (" + baseExpr + ")) AND ({path title body} : (" + digitExpr + "))"
+		baseAndDigitQuery := `{path title body} : ((` + baseExpr + `) AND (` + digitExpr + `)) NOT item_type : "ontology_note_intro"`
+		rawCTE = `
+		WITH digit_eligible AS MATERIALIZED (
+			SELECT rowid AS id
+			FROM intel_fts
+			WHERE intel_fts MATCH ?
+		), raw_hits AS (
+			SELECT
+				rowid,
+				item_type,
+				item_id,
+				path,
+				title,
+				bm25(intel_fts, 0.0, 0.0, 0.15, 1.2, 2.5) AS raw_score
+			FROM intel_fts
+			-- Unary plus keeps each branch one FTS scan instead of restarting BM25 per rowid.
+			WHERE intel_fts MATCH ?
+			  AND +rowid NOT IN (SELECT id FROM digit_eligible)
+			  AND ` + noteTypesClause + `
+			UNION ALL
+			SELECT
+				rowid,
+				item_type,
+				item_id,
+				path,
+				title,
+				bm25(intel_fts, 0.0, 0.0, 0.15, 1.2, 2.5) AS raw_score
+			FROM intel_fts
+			WHERE intel_fts MATCH ?
+			  AND +rowid IN (SELECT id FROM digit_eligible)
+			  AND ` + noteTypesClause + `
+		)`
+		args = []any{digitEligibleQuery, baseQuery, baseAndDigitQuery, limit, limit}
+	}
+	statement := rawCTE + `, hits AS (
 			SELECT *,
 				CASE item_type
 					WHEN 'note_region_supplemental' THEN raw_score * 0.55
@@ -224,7 +270,7 @@ func (idx *Index) SearchNoteFTS(ctx context.Context, query string, limit int) ([
 		ORDER BY h.score, h.path, title
 		LIMIT ?
 	`
-	rows, err := idx.db.QueryContext(ctx, statement, ftsQuery, limit, limit)
+	rows, err := idx.db.QueryContext(ctx, statement, args...)
 	if err != nil {
 		return nil, err
 	}

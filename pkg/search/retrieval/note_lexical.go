@@ -96,7 +96,7 @@ func (r *NoteLexicalRetriever) Retrieve(ctx context.Context, spec search.QuerySp
 	}
 
 	tokens := queryframe.IdentifierTerms(q)
-	if filtered := filterDocTokens(tokens); len(filtered) > 0 {
+	if filtered := filterDocTokens(tokens); hasNonSingleDigitToken(filtered) {
 		tokens = filtered
 	}
 	if len(tokens) == 0 {
@@ -141,6 +141,7 @@ func (r *NoteLexicalRetriever) Retrieve(ctx context.Context, spec search.QuerySp
 		scoredNotes = append(scoredNotes, scored{path: np, title: title, score: score, exactTitle: strings.EqualFold(title, q), exactPath: np == filepath.ToSlash(q) || filepath.Base(np) == q})
 	}
 	if len(scoredNotes) == 0 && !search.IsPrecisionIntent(spec.Intent) {
+		wordTokens, digitTokens := splitSingleDigitTokens(tokens)
 		for _, p := range notes[:min(len(notes), 2000)] {
 			np, ok := cleanTypedNotePath(p)
 			if !ok || !pathMatchesPrefix(np, spec.Filters.PathPrefixes) || !spec.Filters.AllowsTestPath(np) {
@@ -150,8 +151,13 @@ func (r *NoteLexicalRetriever) Retrieve(ctx context.Context, spec search.QuerySp
 			if title == "" {
 				title = paths.NoteTitle(np)
 			}
-			if corrected, ok := boundedTypoMatch(tokens, queryframe.IdentifierTerms(title)); ok {
-				scoredNotes = append(scoredNotes, scored{path: np, title: title, score: 0.55, typo: true})
+			titleTerms := queryframe.PhraseTerms(title)
+			if corrected, ok := boundedTypoMatch(wordTokens, titleTerms); ok {
+				score := 0.55
+				if len(digitTokens) > 0 && !containsAllTokens(titleTerms, digitTokens) {
+					score = 0.45
+				}
+				scoredNotes = append(scoredNotes, scored{path: np, title: title, score: score, typo: true})
 				search.AddRuntimeWarning(ctx, search.Warning{Code: "typo_fallback", Kind: "query_interpretation", Source: "note_lexical", Message: "Included close title matches for " + corrected + "."})
 			}
 		}

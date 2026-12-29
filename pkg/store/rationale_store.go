@@ -84,7 +84,9 @@ func (s *Store) SearchRationaleFTS(ctx context.Context, query string, kinds []st
 	if limit <= 0 {
 		limit = 25
 	}
-	ftsQuery := sqliteutil.FTS5QueryFromText(query)
+	// Keep rationale search on base terms only so path-only rationale rows
+	// cannot gain full content credit or source-owned snippets from a stray digit.
+	ftsQuery, _ := sqliteutil.FTS5QueryPartsFromText(query)
 	if ftsQuery == "" {
 		return nil, nil
 	}

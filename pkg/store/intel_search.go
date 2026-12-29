@@ -62,14 +62,39 @@ func (s *Store) SearchIntelFTSFiltered(ctx context.Context, query string, limit 
 		return nil, err
 	}
 
-	ftsQuery := sqliteutil.FTS5QueryFromText(query)
-	if ftsQuery == "" {
+	statement, args, ok := buildIntelFTSSearchSQL(query, limit, filters)
+	if !ok {
 		return nil, nil
 	}
-	ftsQuery = "{path title body} : (" + ftsQuery + `) NOT item_type : "` + ontologyNoteIntroFTSType + `"`
+	rows, err := s.db.QueryContext(ctx, statement, args...)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
 
-	whereClauses := []string{"intel_fts MATCH ?"}
-	args := []any{ftsQuery}
+	var out []IntelSearchRow
+	for rows.Next() {
+		var r IntelSearchRow
+		if err := rows.Scan(&r.Type, &r.ID, &r.Path, &r.Title, &r.Snippet, &r.TitleHit, &r.BodyHit, &r.Score, &r.Lang, &r.Kind, &r.FQN, &r.SourceNodeID, &r.SectionIndex, &r.StartByte, &r.EndByte, &r.NodeRefJSON, &r.ParentNodeID); err != nil {
+			return nil, err
+		}
+		out = append(out, r)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
+func buildIntelFTSSearchSQL(query string, limit int, filters IntelSearchFilters) (string, []any, bool) {
+	baseExpr, digitExpr := sqliteutil.FTS5QueryPartsFromText(query)
+	if baseExpr == "" {
+		return "", nil, false
+	}
+	baseQuery := "{path title body} : (" + baseExpr + `) NOT item_type : "` + ontologyNoteIntroFTSType + `"`
+
+	var filterClauses []string
+	var filterArgs []any
 	if len(filters.PathPrefixes) > 0 {
 		var parts []string
 		for _, prefix := range filters.PathPrefixes {
@@ -82,10 +107,10 @@ func (s *Store) SearchIntelFTSFiltered(ctx context.Context, query string, limit 
 				continue
 			}
 			parts = append(parts, caseSensitivePathPrefixSQL("path"))
-			args = append(args, prefix, prefix, prefix)
+			filterArgs = append(filterArgs, prefix, prefix, prefix)
 		}
 		if len(parts) > 0 {
-			whereClauses = append(whereClauses, "("+strings.Join(parts, " OR ")+")")
+			filterClauses = append(filterClauses, "("+strings.Join(parts, " OR ")+")")
 		}
 	}
 	if len(filters.Types) > 0 {
@@ -94,14 +119,14 @@ func (s *Store) SearchIntelFTSFiltered(ctx context.Context, query string, limit 
 			switch strings.ToLower(strings.TrimSpace(typ)) {
 			case "note", "notes", "doc_section":
 				parts = append(parts, "?", "?", "?", "?")
-				args = append(args, "doc_section", noteRegionFTSVisible, noteRegionFTSSupplemental, ontologyRecordFTSType)
+				filterArgs = append(filterArgs, "doc_section", noteRegionFTSVisible, noteRegionFTSSupplemental, ontologyRecordFTSType)
 			case "code", "anchor":
 				parts = append(parts, "?")
-				args = append(args, "anchor")
+				filterArgs = append(filterArgs, "anchor")
 			}
 		}
 		if len(parts) > 0 {
-			whereClauses = append(whereClauses, "item_type IN ("+strings.Join(parts, ",")+")")
+			filterClauses = append(filterClauses, "item_type IN ("+strings.Join(parts, ",")+")")
 		}
 	}
 	if len(filters.NoteTypes) > 0 {
@@ -112,28 +137,43 @@ func (s *Store) SearchIntelFTSFiltered(ctx context.Context, query string, limit 
 				continue
 			}
 			parts = append(parts, "?")
-			args = append(args, typeName)
+			filterArgs = append(filterArgs, typeName)
 		}
 		if len(parts) > 0 {
-			whereClauses = append(whereClauses, "item_type IN ('doc_section', 'note_region_visible', 'note_region_supplemental', 'ontology_record') AND EXISTS (SELECT 1 FROM ontology_note_types nt WHERE nt.note_path = intel_fts.path AND nt.type_name IN ("+strings.Join(parts, ",")+"))")
+			filterClauses = append(filterClauses, "item_type IN ('doc_section', 'note_region_visible', 'note_region_supplemental', 'ontology_record') AND EXISTS (SELECT 1 FROM ontology_note_types nt WHERE nt.note_path = intel_fts.path AND nt.type_name IN ("+strings.Join(parts, ",")+"))")
 		}
 	}
 	if predicate, symbolArgs := exactSymbolFilterSQL(filters.ExactSymbols, "a.symbol", "a.fqn"); predicate != "" {
-		whereClauses = append(whereClauses, "item_type = 'anchor' AND EXISTS (SELECT 1 FROM intel_code_anchors a WHERE a.anchor_id = intel_fts.item_id AND "+predicate+")")
-		args = append(args, symbolArgs...)
+		filterClauses = append(filterClauses, "item_type = 'anchor' AND EXISTS (SELECT 1 FROM intel_code_anchors a WHERE a.anchor_id = intel_fts.item_id AND "+predicate+")")
+		filterArgs = append(filterArgs, symbolArgs...)
 	}
 	if filters.TestsOnly {
-		whereClauses = append(whereClauses, testPathSQL("path"))
+		filterClauses = append(filterClauses, testPathSQL("path"))
 	}
 	if filters.ExcludeTests {
-		whereClauses = append(whereClauses, "NOT "+testPathSQL("path"))
+		filterClauses = append(filterClauses, "NOT "+testPathSQL("path"))
+	}
+
+	// The index covers item_type too, so it finds supplemental matches without reading the column.
+	supplementalQuery := `item_type : "` + noteRegionFTSSupplemental + `" AND (` + baseQuery + `)`
+
+	filterSuffix := ""
+	if len(filterClauses) > 0 {
+		filterSuffix = " AND " + strings.Join(filterClauses, " AND ")
 	}
 
 	// Broad words match thousands of rows, so rank from the inverted index first.
 	// Only rows at or above the limit-th score read their stored columns, and
-	// only the final rows build snippets, in a second pass over the same match.
-	// A type or path filter still reads its own columns for every match.
-	statement := `
+	// only the final rows build snippets, in a second pass over the base match.
+	// When distinguishing single digits are present, digit credit applies only
+	// to rows that already match a base term in title or body so path-only code
+	// anchors and records never gain bogus body credit or lose pathOnly status.
+	var (
+		scoredCTE string
+		args      []any
+	)
+	if digitExpr == "" {
+		scoredCTE = `
 		WITH scored AS MATERIALIZED (
 			SELECT
 				rowid AS id,
@@ -143,8 +183,42 @@ func (s *Store) SearchIntelFTSFiltered(ctx context.Context, query string, limit 
 				bm25(intel_fts, 0.0, 0.0, 0.15, 1.2, 2.5) *
 					CASE WHEN rowid IN (SELECT rowid FROM intel_fts WHERE intel_fts MATCH ?) THEN 0.55 ELSE 1 END AS score
 			FROM intel_fts
-			WHERE ` + strings.Join(whereClauses, " AND ") + `
-		), top AS MATERIALIZED (
+			WHERE intel_fts MATCH ?` + filterSuffix + `
+		)`
+		args = append(args, supplementalQuery, baseQuery)
+		args = append(args, filterArgs...)
+	} else {
+		digitEligibleQuery := "({title body} : (" + baseExpr + ")) AND ({path title body} : (" + digitExpr + "))"
+		baseAndDigitQuery := "{path title body} : ((" + baseExpr + ") AND (" + digitExpr + `)) NOT item_type : "` + ontologyNoteIntroFTSType + `"`
+		scoredCTE = `
+		WITH digit_eligible AS MATERIALIZED (
+			SELECT rowid AS id
+			FROM intel_fts
+			WHERE intel_fts MATCH ?
+		), scored AS MATERIALIZED (
+			SELECT
+				rowid AS id,
+				bm25(intel_fts, 0.0, 0.0, 0.15, 1.2, 2.5) *
+					CASE WHEN rowid IN (SELECT rowid FROM intel_fts WHERE intel_fts MATCH ?) THEN 0.55 ELSE 1 END AS score
+			FROM intel_fts
+			-- Unary plus keeps each branch one FTS scan instead of restarting BM25 per rowid.
+			WHERE intel_fts MATCH ? AND +rowid NOT IN (SELECT id FROM digit_eligible)` + filterSuffix + `
+			UNION ALL
+			SELECT
+				rowid AS id,
+				bm25(intel_fts, 0.0, 0.0, 0.15, 1.2, 2.5) *
+					CASE WHEN rowid IN (SELECT rowid FROM intel_fts WHERE intel_fts MATCH ?) THEN 0.55 ELSE 1 END AS score
+			FROM intel_fts
+			-- Unary plus prevents SQLite from turning rowid IN (...) into an FTS INDEX 0:= restart.
+			WHERE intel_fts MATCH ? AND +rowid IN (SELECT id FROM digit_eligible)` + filterSuffix + `
+		)`
+		args = append(args, digitEligibleQuery, supplementalQuery, baseQuery)
+		args = append(args, filterArgs...)
+		args = append(args, supplementalQuery, baseAndDigitQuery)
+		args = append(args, filterArgs...)
+	}
+
+	statement := scoredCTE + `, top AS MATERIALIZED (
 			SELECT f.rowid AS id, s.score, f.item_type, f.item_id, f.path, f.title
 			FROM scored s
 			CROSS JOIN intel_fts f ON f.rowid = s.id
@@ -183,26 +257,6 @@ func (s *Store) SearchIntelFTSFiltered(ctx context.Context, query string, limit 
 		ORDER BY h.score, h.path, title, h.title, h.item_type, h.item_id
 		LIMIT ?
 	`
-	// The index covers item_type too, so it finds supplemental matches without reading the column.
-	supplementalQuery := `item_type : "` + noteRegionFTSSupplemental + `" AND (` + ftsQuery + `)`
-	args = append([]any{supplementalQuery}, args...)
-	args = append(args, limit-1, limit, ftsQuery, limit)
-	rows, err := s.db.QueryContext(ctx, statement, args...)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-
-	var out []IntelSearchRow
-	for rows.Next() {
-		var r IntelSearchRow
-		if err := rows.Scan(&r.Type, &r.ID, &r.Path, &r.Title, &r.Snippet, &r.TitleHit, &r.BodyHit, &r.Score, &r.Lang, &r.Kind, &r.FQN, &r.SourceNodeID, &r.SectionIndex, &r.StartByte, &r.EndByte, &r.NodeRefJSON, &r.ParentNodeID); err != nil {
-			return nil, err
-		}
-		out = append(out, r)
-	}
-	if err := rows.Err(); err != nil {
-		return nil, err
-	}
-	return out, nil
+	args = append(args, limit-1, limit, baseQuery, limit)
+	return statement, args, true
 }

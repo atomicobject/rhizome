@@ -33,7 +33,7 @@ func AssessQuery(query string, intent search.Intent, results []search.RankedResu
 			// neighbour into strong evidence. Standing alone as strong evidence
 			// is a higher bar, applied below: every concept must be matched.
 			lexicalCorroboration := sourceOwnedLexicalScore(result.Evidence)
-			if bareTokenQuery(concepts) || queryTermCoverage(concepts, result.Evidence) < 0.5 {
+			if bareTokenQuery(concepts) || queryTermCoverage(concepts, result.Evidence) < 0.5 || missingSingleDigitConcept(concepts, result.Evidence) {
 				lexicalCorroboration = 0
 			}
 			corroboratingScore := max(lexicalCorroboration, channels[search.EvidenceChannelOntologyStructural])
@@ -386,6 +386,42 @@ func queryTermCoverage(concepts [][]string, evidence []search.Evidence) float64 
 	if len(concepts) == 0 {
 		return 1
 	}
+	matched, sawMatched := matchedQueryTerms(evidence)
+	if !sawMatched {
+		// No term inventory was recorded; do not block on unknown coverage.
+		return 1
+	}
+	covered := 0
+	for _, concept := range concepts {
+		for _, term := range concept {
+			if _, ok := matched[term]; ok {
+				covered++
+				break
+			}
+		}
+	}
+	return float64(covered) / float64(len(concepts))
+}
+
+// missingSingleDigitConcept reports whether the query contains a distinguishing
+// single-digit concept that the candidate's recorded term inventory did not match.
+// A wrong-number note ("Phase 12" for "Phase 2") must not pass lexical corroboration.
+func missingSingleDigitConcept(concepts [][]string, evidence []search.Evidence) bool {
+	matched, sawMatched := matchedQueryTerms(evidence)
+	if !sawMatched {
+		return false
+	}
+	for _, concept := range concepts {
+		if len(concept) == 1 && len(concept[0]) == 1 && concept[0][0] >= '0' && concept[0][0] <= '9' {
+			if _, ok := matched[concept[0]]; !ok {
+				return true
+			}
+		}
+	}
+	return false
+}
+
+func matchedQueryTerms(evidence []search.Evidence) (map[string]struct{}, bool) {
 	matched := map[string]struct{}{}
 	sawMatched := false
 	for _, item := range evidence {
@@ -401,18 +437,5 @@ func queryTermCoverage(concepts [][]string, evidence []search.Evidence) float64 
 			}
 		}
 	}
-	if !sawMatched {
-		// No term inventory was recorded; do not block on unknown coverage.
-		return 1
-	}
-	covered := 0
-	for _, concept := range concepts {
-		for _, term := range concept {
-			if _, ok := matched[term]; ok {
-				covered++
-				break
-			}
-		}
-	}
-	return float64(covered) / float64(len(concepts))
+	return matched, sawMatched
 }
