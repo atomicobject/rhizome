@@ -888,7 +888,7 @@ describe("SearchWorkspace", () => {
       }),
     );
 
-    const { followURL, unmount } = renderSearch(null);
+    const { followURL, queryClient, unmount } = renderSearch(null);
     fireEvent.click(await screen.findByRole("button", { name: "A" }));
     followURL();
     await waitFor(() => expect(leaf()).toHaveAccessibleName("A"));
@@ -900,6 +900,37 @@ describe("SearchWorkspace", () => {
     await screen.findByRole("button", { name: "Other" });
     expect(leaf()).toHaveAccessibleName("a.go");
     expect(leaf()).toHaveTextContent("a.go:1");
+    await waitFor(() =>
+      expect(new URLSearchParams(window.location.search).get("record")).toBe("a.go#anchor:mod:p.A"),
+    );
+    followURL();
+
+    // A third-stage refresh keeps the module anchor but changes its rolled-up FQN (p.A -> p.B):
+    // because the reconciled mod:p.A identity was saved, selection stays on a.go.
+    http.on("GET", "/api/v1/search", () =>
+      jsonReply<WorkspaceSearchResponse>({
+        count: 2,
+        total: 2,
+        matches: [unrelated, { ...mod, fqn: "p.B" }],
+      }),
+    );
+    await act(() => queryClient.invalidateQueries({ queryKey: queryKeys.search.all() }));
+    await waitFor(() =>
+      expect(new URLSearchParams(window.location.search).get("record")).toBe("a.go#anchor:mod:p.B"),
+    );
+    followURL();
+    expect(leaf()).toHaveAccessibleName("a.go");
+    expect(leaf()).toHaveTextContent("a.go:1");
+
+    // A newer user choice replaces the reconciled record and is not overwritten.
+    fireEvent.click(screen.getByRole("button", { name: "Other" }));
+    await waitFor(() =>
+      expect(new URLSearchParams(window.location.search).get("record")).toBe(
+        "b.go#anchor:other:p.Other",
+      ),
+    );
+    followURL();
+    expect(leaf()).toHaveAccessibleName("Other");
     unmount();
 
     // If multiple distinct anchors share the same path and FQN while fn is absent, stay conservative.

@@ -1,6 +1,6 @@
 import { useInfiniteQuery, useQuery, useQueryClient } from "@tanstack/react-query";
 import { ArrowUpRight, FileCode2 } from "lucide-react";
-import { useEffect, useId, useMemo, useState } from "react";
+import { useCallback, useEffect, useId, useMemo, useRef, useState } from "react";
 
 import { ApiError, searchWorkspace } from "../api/client";
 import { queryKeys } from "../api/queryKeys";
@@ -12,7 +12,7 @@ import type {
 import { humanizeName } from "../lib/labels";
 import { useTypeAccentKey } from "../lib/typeAccent";
 import type { StagedSession } from "../staging/stagedQuery";
-import { useRecordLocation } from "../views/recordLocation";
+import { recordFromViewParams, useRecordLocation } from "../views/recordLocation";
 import { ViewHeader } from "./ConfiguredViewHeader";
 import { HeaderTabs } from "./HeaderTabs";
 import { InfoTip } from "./InfoTip";
@@ -358,10 +358,17 @@ function RankedSearchWorkspace({
 
   const ids = useMemo(() => results.map(({ id }) => id), [results]);
   const location = useRecordLocation(tab.viewParams, active);
+  const [reconciled, setReconciled] = useState<{ from: string; to: string } | null>(null);
+  const userChose = useRef(false);
+
+  const activeRequested =
+    location.record !== null && reconciled?.from === location.record
+      ? reconciled.to
+      : location.record;
 
   const resolvedRecord = useMemo(
-    () => resolveRecord(location.record, results, !previewing, !previewing && !query.hasNextPage),
-    [location.record, results, previewing, query.hasNextPage],
+    () => resolveRecord(activeRequested, results, !previewing, !previewing && !query.hasNextPage),
+    [activeRequested, results, previewing, query.hasNextPage],
   );
 
   // The full search or a later page can still hold the linked result, so nothing else opens until
@@ -375,6 +382,19 @@ function RankedSearchWorkspace({
     if (active && seeking && !query.isFetching && !query.isError) void fetchNextPage();
   }, [active, seeking, query.isFetching, query.isError, fetchNextPage]);
 
+  useEffect(() => {
+    userChose.current = false;
+  }, [location.record]);
+
+  const handleRecordChange = useCallback(
+    (nextId: string | null, options: { replace: boolean }) => {
+      userChose.current = true;
+      setReconciled(null);
+      location.onRecordChange(nextId, options);
+    },
+    [location],
+  );
+
   const selection = {
     ...useLedgerSelection({
       // Nothing opens by itself from the early matches, as the full search may put another first.
@@ -382,11 +402,38 @@ function RankedSearchWorkspace({
       // While results are missing, one the reader chose can still come on a later page.
       list: previewing || query.hasNextPage ? JSON.stringify(queryKey) : undefined,
       value: resolvedRecord,
-      onChange: location.onRecordChange,
+      onChange: handleRecordChange,
     }),
     // The keys wait for the full order, then move through the results on screen even while seeking.
     ids: previewing ? NO_IDS : ids,
   };
+
+  const reconciledId =
+    active &&
+    !seeking &&
+    location.record !== null &&
+    resolvedRecord !== null &&
+    resolvedRecord !== location.record &&
+    ids.includes(resolvedRecord)
+      ? resolvedRecord
+      : null;
+
+  useEffect(() => {
+    if (reconciledId === null || location.record === null) return;
+
+    // Never overwrite a newer user choice waiting in selection state or already on the URL.
+    if (userChose.current || selection.selected !== reconciledId) return;
+
+    const urlRecord = recordFromViewParams(window.location.search);
+
+    if (urlRecord !== null && urlRecord !== location.record && urlRecord !== reconciled?.to) return;
+
+    if (reconciled?.from !== location.record || reconciled?.to !== reconciledId) {
+      setReconciled({ from: location.record, to: reconciledId });
+    }
+
+    if (urlRecord !== reconciledId) location.onRecordChange(reconciledId, { replace: true });
+  }, [reconciledId, location, selection.selected, reconciled]);
 
   const open = results.find(({ id }) => id === selection.selected)?.match;
   const response = pages.at(-1);
