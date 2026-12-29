@@ -272,3 +272,59 @@ type ProductSpec @node(paths: ["specs/*.md"]) {
 	close(start)
 	wg.Wait()
 }
+
+func TestScopeHydrateDoesNotLeakUnresolvedDeclaredTypeWithSchemaAndKeepsSchemalessFallback(t *testing.T) {
+	t.Parallel()
+	ctx := context.Background()
+	vaultDef, store, schema := buildFixture(t, `
+type ProductSpec @node(paths: ["specs/*.md"]) {
+  summary: String
+}
+type Other @node(default: true) {
+  title: String!
+}
+`, "---\ntype: ProductSpec\nsummary: Valid\n---\n# Product\n")
+	writeFixtureNote(t, vaultDef.Path, "loose/unknown.md", "---\ntype: Nope\ntitle: Unknown\n---\n# Unknown\n")
+	writeFixtureNote(t, vaultDef.Path, "loose/mismatched.md", "---\ntype: ProductSpec\ntitle: Mismatched\n---\n# Mismatched\n")
+	writeFixtureNote(t, vaultDef.Path, "loose/default.md", "---\ntitle: Default\n---\n# Default\n")
+	_, err := ontologytest.Publish(ctx, testkit.NoteMetadataIndexer(t), vaultDef, &obsidian.Note{}, store)
+	require.NoError(t, err)
+
+	// With schema: unknown and selector-mismatched declarations stay untyped while preserving Frontmatter["type"].
+	withSchema := NewService(vaultDef, &obsidian.Note{}, store, schema).NewScope(ScopeOptions{})
+	records, err := withSchema.Hydrate(ctx, []ontology.NodeRef{
+		{NotePath: "specs/product.md", Kind: ontology.NodeKindNote},
+		{NotePath: "loose/unknown.md", Kind: ontology.NodeKindNote},
+		{NotePath: "loose/mismatched.md", Kind: ontology.NodeKindNote},
+		{NotePath: "loose/default.md", Kind: ontology.NodeKindNote},
+	}, HydrateOptions{Profile: HydrateSummary})
+	require.NoError(t, err)
+	require.Len(t, records, 4)
+
+	require.Equal(t, "ProductSpec", records[0].TypeName)
+	require.Equal(t, "ProductSpec", records[0].Ref.TypeName)
+
+	require.Empty(t, records[1].TypeName)
+	require.Empty(t, records[1].Ref.TypeName)
+	require.Equal(t, "Nope", records[1].Frontmatter["type"])
+
+	require.Empty(t, records[2].TypeName)
+	require.Empty(t, records[2].Ref.TypeName)
+	require.Equal(t, "ProductSpec", records[2].Frontmatter["type"])
+
+	require.Equal(t, "Other", records[3].TypeName)
+	require.Equal(t, "Other", records[3].Ref.TypeName)
+
+	// Without schema: legacy frontmatter type fallback remains intact when ontology_note_types has no row.
+	schemaless := NewService(vaultDef, &obsidian.Note{}, store, nil).NewScope(ScopeOptions{})
+	legacyRecords, err := schemaless.Hydrate(ctx, []ontology.NodeRef{
+		{NotePath: "loose/unknown.md", Kind: ontology.NodeKindNote},
+		{NotePath: "loose/mismatched.md", Kind: ontology.NodeKindNote},
+	}, HydrateOptions{Profile: HydrateSummary})
+	require.NoError(t, err)
+	require.Len(t, legacyRecords, 2)
+	require.Equal(t, "Nope", legacyRecords[0].TypeName)
+	require.Equal(t, "Nope", legacyRecords[0].Ref.TypeName)
+	require.Equal(t, "ProductSpec", legacyRecords[1].TypeName)
+	require.Equal(t, "ProductSpec", legacyRecords[1].Ref.TypeName)
+}

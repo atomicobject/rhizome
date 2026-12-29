@@ -159,9 +159,8 @@ func (e *executor) resolveTargetIdentityWithFields(ctx context.Context, target s
 
 func (e *executor) resolveSelectionHydrateFields(set ast.SelectionSet) *noderead.NoteHydrateFields {
 	mask := &noderead.NoteHydrateFields{
-		NeedMetadata:   true,
-		NeedTypes:      true,
-		OnlyProperties: []string{ontoschema.TypeFieldName()},
+		NeedMetadata: true,
+		NeedTypes:    true,
 	}
 	var walk func(ast.SelectionSet, map[string]bool)
 	walk = func(selSet ast.SelectionSet, seen map[string]bool) {
@@ -233,30 +232,16 @@ func (e *executor) compileNodeBatchHydrateFields(set ast.SelectionSet) (*noderea
 		}
 	}
 	walkBatch(set, make(map[string]bool))
-	typeFieldKey := ontoschema.TypeFieldName()
 	if len(nodeSet) == 0 {
 		return &noderead.NoteHydrateFields{
-			NeedMetadata:   true,
-			NeedTypes:      true,
-			OnlyProperties: []string{typeFieldKey},
+			NeedMetadata: true,
+			NeedTypes:    true,
 		}, noteAssessmentNone
 	}
 	needs := e.compileNoteSelectionNeeds(nodeSet, nil, nil, nil)
 	if needs != nil {
 		needs.NeedMetadata = true
 		needs.NeedTypes = true
-		if !needs.AllProperties {
-			hasType := false
-			for _, prop := range needs.OnlyProperties {
-				if strings.EqualFold(strings.TrimSpace(prop), typeFieldKey) {
-					hasType = true
-					break
-				}
-			}
-			if !hasType {
-				needs.OnlyProperties = append(needs.OnlyProperties, typeFieldKey)
-			}
-		}
 	}
 	var allNoteTypes []string
 	if e != nil && e.schema != nil {
