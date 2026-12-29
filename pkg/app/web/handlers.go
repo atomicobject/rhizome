@@ -91,7 +91,7 @@ func (s *Server) handleSearch(w http.ResponseWriter, r *http.Request) {
 	if preview {
 		resp.ContinuationToken = ""
 	}
-	writeJSON(w, http.StatusOK, mapSearchResponse(resp))
+	writeJSON(w, http.StatusOK, s.mapSearchResponse(resp))
 }
 
 func (s *Server) handleGraphLocal(w http.ResponseWriter, r *http.Request) {
