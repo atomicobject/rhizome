@@ -91,7 +91,15 @@ func (s *Server) handleSearch(w http.ResponseWriter, r *http.Request) {
 	if preview {
 		resp.ContinuationToken = ""
 	}
-	writeJSON(w, http.StatusOK, s.mapSearchResponse(resp))
+	mapped, err := s.mapSearchResponse(ctx, resp)
+	if err != nil {
+		if errors.Is(err, context.Canceled) {
+			return
+		}
+		writeError(w, http.StatusServiceUnavailable, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, mapped)
 }
 
 func (s *Server) handleGraphLocal(w http.ResponseWriter, r *http.Request) {

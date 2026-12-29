@@ -1,6 +1,7 @@
 package web
 
 import (
+	"context"
 	"os"
 	"strings"
 	"unicode/utf8"
@@ -16,13 +17,23 @@ const (
 	displaySnippetEllipsis = "…"
 )
 
-func (s *Server) mapSearchResponse(resp agentapi.SemanticQueryResponse) SearchResponse {
+func (s *Server) mapSearchResponse(ctx context.Context, resp agentapi.SemanticQueryResponse) (SearchResponse, error) {
+	if err := ctx.Err(); err != nil {
+		return SearchResponse{}, err
+	}
 	matches := make([]SearchMatch, 0, len(resp.Matches))
 	for _, m := range resp.Matches {
+		if err := ctx.Err(); err != nil {
+			return SearchResponse{}, err
+		}
 		snippet := strings.TrimSpace(m.Preview)
 		snippetTruncated := m.ContentTruncated
 		projected := false
-		if handled, projectedSnippet, projectedTruncated := s.activeContentDisplaySnippet(m); handled {
+		handled, projectedSnippet, projectedTruncated, err := s.activeContentDisplaySnippet(ctx, m)
+		if err != nil {
+			return SearchResponse{}, err
+		}
+		if handled {
 			projected = true
 			snippet = strings.TrimSpace(projectedSnippet)
 			snippetTruncated = projectedTruncated
@@ -82,52 +93,64 @@ func (s *Server) mapSearchResponse(resp agentapi.SemanticQueryResponse) SearchRe
 		TargetStatus:      resp.TargetStatus,
 		Confidence:        resp.Confidence,
 		Coverage:          resp.Coverage,
-	}
+	}, nil
 }
 
-func (s *Server) activeContentDisplaySnippet(match mcpapi.SemanticMatchPayload) (handled bool, snippet string, truncated bool) {
+func (s *Server) activeContentDisplaySnippet(ctx context.Context, match mcpapi.SemanticMatchPayload) (handled bool, snippet string, truncated bool, err error) {
 	if s == nil || s.catalog == nil || match.Type != "note" || strings.TrimSpace(match.Path) == "" {
-		return false, "", false
+		return false, "", false, nil
 	}
 	if !s.catalog.hasActiveContentCapability(match.Path) {
-		return false, "", false
+		return false, "", false, nil
 	}
 	if match.ContentKind == "stub" {
-		return true, "", false
+		return true, "", false, nil
 	}
-	regions, ok := s.projectVisibleSearchRegions(match.Path)
+	regions, ok, err := s.projectVisibleSearchRegions(ctx, match.Path)
+	if err != nil {
+		return true, "", false, err
+	}
 	if !ok {
-		return true, "", false
+		return true, "", false, nil
 	}
 	snippet, truncated = visibleDisplaySnippet(regions, match.Title, match.Heading, displaySnippetMaxBytes)
-	return true, snippet, truncated
+	return true, snippet, truncated, nil
 }
 
-func (s *Server) projectVisibleSearchRegions(rel string) ([]noteformat.SearchRegionFact, bool) {
+func (s *Server) projectVisibleSearchRegions(ctx context.Context, rel string) ([]noteformat.SearchRegionFact, bool, error) {
+	if err := ctx.Err(); err != nil {
+		return nil, false, err
+	}
 	readPath, err := resolveVaultReadPath(s.cfg.VaultPath, rel)
 	if err != nil || readPath.rel == "" {
-		return nil, false
+		return nil, false, nil
 	}
 	info, err := os.Stat(readPath.abs)
 	if err != nil || info.IsDir() {
-		return nil, false
+		return nil, false, nil
 	}
 	if s.runtime != nil {
 		if ignoreMatcher := s.runtime.IgnoreMatcher(); ignoreMatcher != nil {
 			if ignoreMatcher.IsIgnored(readPath.rel, false) || ignoreMatcher.IsIgnored(readPath.resolvedRel, false) {
-				return nil, false
+				return nil, false, nil
 			}
 		}
 	}
+	if err := ctx.Err(); err != nil {
+		return nil, false, err
+	}
 	content, err := os.ReadFile(readPath.abs)
 	if err != nil {
-		return nil, false
+		return nil, false, nil
+	}
+	if err := ctx.Err(); err != nil {
+		return nil, false, err
 	}
 	projection, isNote, err := s.catalog.projectNote(readPath.rel, content, info.ModTime().Unix())
 	if err != nil || !isNote || projection.Status != noteformat.ProjectionStatusCurrent {
-		return nil, false
+		return nil, false, nil
 	}
-	return projection.Facts.SearchRegions, true
+	return projection.Facts.SearchRegions, true, nil
 }
 
 func visibleDisplaySnippet(regions []noteformat.SearchRegionFact, title, heading string, maxBytes int) (string, bool) {

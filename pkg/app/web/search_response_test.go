@@ -1,6 +1,7 @@
 package web
 
 import (
+	"context"
 	"strings"
 	"testing"
 	"unicode/utf8"
@@ -13,7 +14,7 @@ import (
 )
 
 func TestMapSearchResponseOnlyPublishesSourceBackedSnippets(t *testing.T) {
-	resp := (&Server{}).mapSearchResponse(agentapi.SemanticQueryResponse{
+	resp, err := (&Server{}).mapSearchResponse(t.Context(), agentapi.SemanticQueryResponse{
 		Matches: []mcpapi.SemanticMatchPayload{
 			{
 				Type:    "note",
@@ -39,6 +40,7 @@ func TestMapSearchResponseOnlyPublishesSourceBackedSnippets(t *testing.T) {
 			},
 		},
 	})
+	require.NoError(t, err)
 
 	require.Len(t, resp.Matches, 3)
 	require.Equal(t, "unavailable", resp.Matches[0].SnippetStatus)
@@ -52,7 +54,7 @@ func TestMapSearchResponseOnlyPublishesSourceBackedSnippets(t *testing.T) {
 
 func TestMapSearchResponsePreservesCanonicalNoteTargets(t *testing.T) {
 	ref := &ontology.NodeRef{NotePath: "docs/spec.md", Fragment: "requirements-1234", Kind: "structural"}
-	resp := (&Server{}).mapSearchResponse(agentapi.SemanticQueryResponse{
+	resp, err := (&Server{}).mapSearchResponse(t.Context(), agentapi.SemanticQueryResponse{
 		Matches: []mcpapi.SemanticMatchPayload{{
 			Type:     "note",
 			Path:     "docs/spec.md",
@@ -60,10 +62,26 @@ func TestMapSearchResponsePreservesCanonicalNoteTargets(t *testing.T) {
 			NodeRef:  ref,
 		}},
 	})
+	require.NoError(t, err)
 
 	require.Len(t, resp.Matches, 1)
 	require.Equal(t, ref, resp.Matches[0].NodeRef)
 	require.Equal(t, "TechnicalSpec", resp.Matches[0].NoteType)
+}
+
+func TestMapSearchResponseStopsOnCanceledContext(t *testing.T) {
+	t.Parallel()
+
+	ctx, cancel := context.WithCancel(t.Context())
+	cancel()
+
+	_, err := (&Server{}).mapSearchResponse(ctx, agentapi.SemanticQueryResponse{
+		Matches: []mcpapi.SemanticMatchPayload{{
+			Type: "note",
+			Path: "reports/typed-report.html",
+		}},
+	})
+	require.ErrorIs(t, err, context.Canceled)
 }
 
 func TestVisibleDisplaySnippetFiltersSupplementalAndBoundsUTF8(t *testing.T) {

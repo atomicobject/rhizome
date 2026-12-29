@@ -291,4 +291,12 @@ Docs:
 		require.NotContains(t, match.Snippet, "<!doctype")
 		require.NotContains(t, match.Snippet, "rhizome-metadata")
 	})
+
+	t.Run("canceled context stops HTML snippet projection", func(t *testing.T) {
+		canceledCtx, cancel := context.WithCancel(ctx)
+		cancel()
+		_, ok, err := srv.projectVisibleSearchRegions(canceledCtx, "reports/typed-report.html")
+		require.ErrorIs(t, err, context.Canceled)
+		require.False(t, ok)
+	})
 }
