@@ -572,6 +572,8 @@ func TestSearchNoteFTSDifferentialVsStore(t *testing.T) {
 		 ('note_region_visible', 'reg-vis-1', 'notes/regions.md', 'Region Visible', 'regionmatch shared phrasing'),
 		 ('note_region_supplemental', 'reg-sup-1', 'notes/regions-sup.md', 'Region Supplemental', 'regionmatch shared phrasing'),
 		 ('ontology_record', 'ont-1', 'notes/ont.md', 'Ontology Record', 'ontologyterm embedded record'),
+		 ('doc_section', 'sec-phase-path', 'notes/phase.md', 'Budget', 'needs 2 people'),
+		 ('doc_section', 'sec-phase-2', 'notes/phase-2.md', 'Phase 2 Rollout', 'delivery rollout'),
 		 ('anchor', 'anc-1', 'pkg/foo.go', 'QuantumFunc', 'quantum codeonlytoken anchor body')`,
 	}
 	for _, stmt := range stmts {
@@ -614,6 +616,7 @@ func TestSearchNoteFTSDifferentialVsStore(t *testing.T) {
 		{"tie break order", "tiebreaktoken", 10},
 		{"default limit when non-positive", "architecture", 0},
 		{"tight limit", "architecture", 1},
+		{"distinguishing digit gates path-only rows", "phase 2", 10},
 	}
 
 	for _, tc := range queries {

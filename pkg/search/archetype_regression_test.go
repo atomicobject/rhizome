@@ -185,6 +185,57 @@ func TestArchetypeRegression_AgreedLinkLabelNamesTheTarget(t *testing.T) {
 	require.Equal(t, []string{target, rival}, paths, "the named target leads, once per owner")
 }
 
+func TestArchetypeRegression_DistinguishingSingleDigitOutranksWrongNumber(t *testing.T) {
+	target := "phases/phase-2.md"
+	wrongDoubleDigit := "phases/phase-12.md"
+	wrongSingleDigit := "phases/phase-1.md"
+
+	docHit := func(path, title, sectionID string, bm25Sim float64) search.Candidate {
+		h := knowledge.FileHandle(path)
+		h.Fragments = []string{"doc", sectionID}
+		return search.Candidate{
+			SourceRef: search.SourceRef{Path: path, Title: title, Kind: "doc_section"},
+			Handle:    h,
+			Owner:     knowledge.NoteHandle(path),
+			Type:      "doc_section",
+			Evidence:  []search.Evidence{{Type: "intel_doc_match", RawScore: bm25Sim, Source: "pkg/store", Details: map[string]string{"snippet": title}}},
+		}
+	}
+	vectorHit := func(path, title string, cosine float64) search.Candidate {
+		return search.Candidate{
+			SourceRef: search.SourceRef{Path: path, Title: title, Granularity: "node_body"},
+			Handle:    knowledge.NodeChunkHandle("node-"+path, path, "node_body", 0),
+			Owner:     knowledge.NoteHandle(path),
+			Type:      "note",
+			Evidence:  []search.Evidence{{Type: "note_vector_similarity", RawScore: cosine}},
+		}
+	}
+
+	spec := search.QuerySpec{Text: "Phase 2", Limits: search.Limits{Total: 10}}
+	service := productionArchetypePlan(t, spec, 1)
+	service.Retrievers = []search.Retriever{
+		fixedRetriever{name: "vector", candidates: []search.Candidate{
+			vectorHit(wrongDoubleDigit, "Phase 12 Archive", 0.65),
+			vectorHit(wrongSingleDigit, "Phase 1 Scoping", 0.64),
+			vectorHit(target, "Phase 2 Rollout", 0.62),
+		}},
+		fixedRetriever{name: "intel_lexical", candidates: []search.Candidate{
+			docHit(wrongDoubleDigit, "Phase 12 Archive", "s12", 0.72),
+			docHit(wrongSingleDigit, "Phase 1 Scoping", "s1", 0.72),
+			docHit(target, "Phase 2 Rollout", "s2-a", 0.78),
+			docHit(target, "Phase 2 Rollout", "s2-b", 0.75),
+		}},
+	}
+
+	response, err := service.Search(context.Background(), spec)
+	require.NoError(t, err)
+	var paths []string
+	for _, result := range response.Results {
+		paths = append(paths, result.Path)
+	}
+	require.Equal(t, []string{target, wrongDoubleDigit, wrongSingleDigit}, paths, "matching single digit leads and MaxPerOwner keeps one result per note")
+}
+
 func productionArchetypePlan(t *testing.T, spec search.QuerySpec, maxPerOwner int) planner.Plan {
 	t.Helper()
 	ctx := context.Background()

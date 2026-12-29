@@ -1082,3 +1082,58 @@ func TestBuildAssessedAnswerDropsLowConfidenceMustReadThatIsNotAboutTheQuery(t *
 		})
 	}
 }
+
+func TestAssessQueryHandlesSingleDigitEntitiesAndCorroboration(t *testing.T) {
+	ipQuery := "192.168.1.10 server"
+	ipCandidate := queryframe.EnrichCandidate(queryframe.Extract(ipQuery), search.Candidate{
+		SourceRef: search.SourceRef{Path: "infra/server-192-168-1-10.md", Title: "Server 192.168.1.10"},
+		Type:      "note",
+		Evidence: []search.Evidence{{
+			Type: "intel_doc_match", RawScore: 0.9, Source: "pkg/store",
+			Details: map[string]string{"snippet": "Server 192.168.1.10 configuration"},
+		}},
+	})
+	ipAssessed := AssessQuery(ipQuery, search.IntentSearch, []search.RankedResult{{Candidate: ipCandidate, FinalScore: 1.0}})
+	require.Len(t, ipAssessed, 1)
+	require.Equal(t, RelevanceStrong, ipAssessed[0].Relevance, "all-numeric literal with single-digit octet must match candidate phrase")
+
+	phaseQuery := "Phase 2"
+	wrongNumber := queryframe.EnrichCandidate(queryframe.Extract(phaseQuery), search.Candidate{
+		SourceRef: search.SourceRef{Path: "phases/phase-12.md", Title: "Phase 12 Archive"},
+		Type:      "note",
+		Evidence: []search.Evidence{
+			{Type: "note_vector_similarity", RawScore: 0.5},
+			{Type: "intel_doc_match", RawScore: 0.8, Source: "pkg/store", Details: map[string]string{"snippet": "Phase 12 Archive notes"}},
+		},
+	})
+	rightNumber := queryframe.EnrichCandidate(queryframe.Extract(phaseQuery), search.Candidate{
+		SourceRef: search.SourceRef{Path: "phases/phase-2.md", Title: "Phase 2 Rollout"},
+		Type:      "note",
+		Evidence: []search.Evidence{
+			{Type: "note_vector_similarity", RawScore: 0.5},
+			{Type: "intel_doc_match", RawScore: 0.8, Source: "pkg/store", Details: map[string]string{"snippet": "Phase 2 Rollout notes"}},
+		},
+	})
+	phaseAssessed := AssessQuery(phaseQuery, search.IntentSearch, []search.RankedResult{
+		{Candidate: wrongNumber, FinalScore: 0.8},
+		{Candidate: rightNumber, FinalScore: 0.9},
+	})
+	require.Len(t, phaseAssessed, 2)
+	require.Equal(t, RelevanceUseful, phaseAssessed[0].Relevance, "wrong-number note must not pass lexical corroboration")
+	require.Equal(t, RelevanceStrong, phaseAssessed[1].Relevance)
+
+	// When FTS5 stems a word queryframe does not expand ("running" -> "run"),
+	// EnrichCandidate adds no query_specificity; missing digit proof must still
+	// block corroboration on a wrong-number candidate.
+	stemmedWrongNumber := queryframe.EnrichCandidate(queryframe.Extract("running 2"), search.Candidate{
+		SourceRef: search.SourceRef{Path: "runs/run-12.md", Title: "Run 12"},
+		Type:      "note",
+		Evidence: []search.Evidence{
+			{Type: "note_vector_similarity", RawScore: 0.55},
+			{Type: "intel_doc_match", RawScore: 0.85, Source: "pkg/store", Details: map[string]string{"snippet": "Run 12 checklist"}},
+		},
+	})
+	stemmedAssessed := AssessQuery("running 2", search.IntentSearch, []search.RankedResult{{Candidate: stemmedWrongNumber, FinalScore: 0.9}})
+	require.Len(t, stemmedAssessed, 1)
+	require.Equal(t, RelevanceUseful, stemmedAssessed[0].Relevance, "missing query_specificity must not bypass single-digit corroboration check")
+}

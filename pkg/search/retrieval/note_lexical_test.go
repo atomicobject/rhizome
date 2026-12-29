@@ -124,3 +124,69 @@ func TestNoteLexicalRetrieverSharesQuotedCamelAndPluralConcepts(t *testing.T) {
 	require.Len(t, results, 1)
 	require.Equal(t, "docs/Search Services.md", results[0].Path)
 }
+
+func TestNoteLexicalRetrieverDistinguishesSingleDigitTitles(t *testing.T) {
+	r := &NoteLexicalRetriever{
+		PathSource: NotePathSourceFunc(func(context.Context) ([]string, error) {
+			return []string{
+				"phases/phase-1.md",
+				"phases/phase-2.md",
+				"phases/phase-12.md",
+				"phases/phase-20.md",
+				"notes/note-2.md",
+				"docs/document-2.md",
+			}, nil
+		}),
+		CatalogSource: NoteCatalogSourceFunc(func(context.Context) ([]NoteCatalogEntry, error) {
+			return []NoteCatalogEntry{
+				{Path: "phases/phase-1.md", Title: "Phase 1 Scoping"},
+				{Path: "phases/phase-2.md", Title: "Phase 2 Rollout"},
+				{Path: "phases/phase-12.md", Title: "Phase 12 Archive"},
+				{Path: "phases/phase-20.md", Title: "Phase 20 Review"},
+				{Path: "notes/note-2.md", Title: "Note 2"},
+				{Path: "docs/document-2.md", Title: "Document 2 Summary"},
+			}, nil
+		}),
+	}
+
+	results, err := r.Retrieve(context.Background(), search.QuerySpec{Text: "Phase 2", Limits: search.Limits{Total: 10}})
+	require.NoError(t, err)
+	require.Len(t, results, 4, "digit-only Note 2 must not match Phase 2")
+	require.Equal(t, "phases/phase-2.md", results[0].Path)
+	require.Equal(t, 1.0, results[0].Evidence[0].RawScore)
+	for _, other := range results[1:] {
+		require.Equal(t, 0.5, other.Evidence[0].RawScore)
+	}
+
+	doc2, err := r.Retrieve(context.Background(), search.QuerySpec{Text: "document 2", Limits: search.Limits{Total: 10}})
+	require.NoError(t, err)
+	require.Len(t, doc2, 1)
+	require.Equal(t, "docs/document-2.md", doc2[0].Path)
+
+	bare, err := r.Retrieve(context.Background(), search.QuerySpec{Text: "2", Limits: search.Limits{Total: 10}})
+	require.NoError(t, err)
+	require.Empty(t, bare)
+
+	require.Equal(t, 1.0, tokenMatchScore([]string{"phase", "2"}, "Phase 2"))
+	require.Equal(t, 0.5, tokenMatchScore([]string{"phase", "2"}, "Phase 12"))
+	require.Equal(t, 0.5, tokenMatchScore([]string{"phase", "2"}, "Phase 20"))
+	require.Equal(t, 0.0, tokenMatchScore([]string{"phase", "2"}, "Note 2"))
+	require.Equal(t, 0.0, tokenMatchScore([]string{"plain", "text", "7"}, "n77"))
+
+	typoRetriever := &NoteLexicalRetriever{
+		PathSource: NotePathSourceFunc(func(context.Context) ([]string, error) {
+			return []string{"sprints/sprint-1.md", "sprints/sprint-7.md"}, nil
+		}),
+		CatalogSource: NoteCatalogSourceFunc(func(context.Context) ([]NoteCatalogEntry, error) {
+			return []NoteCatalogEntry{
+				{Path: "sprints/sprint-1.md", Title: "Sprint 1"},
+				{Path: "sprints/sprint-7.md", Title: "Sprint 7"},
+			}, nil
+		}),
+	}
+	typoResults, err := typoRetriever.Retrieve(context.Background(), search.QuerySpec{Text: "sprnt 7", Intent: search.IntentSearch, Limits: search.Limits{Total: 10}})
+	require.NoError(t, err)
+	require.Len(t, typoResults, 2)
+	require.Equal(t, "sprints/sprint-7.md", typoResults[0].Path, "typo recovery keeps working with a single digit and ranks the matching digit first")
+	require.Equal(t, "typo_title_match", typoResults[0].Evidence[0].Type)
+}

@@ -216,6 +216,40 @@ func TestSearchRationaleFTS_BatchReplaceUpdatesFTS(t *testing.T) {
 	require.Equal(t, "batch01batch01", rows[0].ID)
 }
 
+func TestSearchRationaleFTS_PathOnlyRowsDoNotGetDigitCredit(t *testing.T) {
+	t.Parallel()
+
+	ctx := context.Background()
+	store, err := Open(filepath.Join(t.TempDir(), "test.db"))
+	require.NoError(t, err)
+	defer store.Close()
+
+	require.NoError(t, store.ReplaceRationaleForPath(ctx, "src/phase.go", []codeanchor.Rationale{{
+		ID:          "rat-path",
+		Path:        "src/phase.go",
+		Kind:        codeanchor.RationaleWhy,
+		Content:     "retry 2 times before failing",
+		StartLine:   5,
+		EndLine:     5,
+		Fingerprint: "fp-path",
+	}}))
+	require.NoError(t, store.ReplaceRationaleForPath(ctx, "src/rollout.go", []codeanchor.Rationale{{
+		ID:          "rat-body",
+		Path:        "src/rollout.go",
+		Kind:        codeanchor.RationaleWhy,
+		Content:     "phase rollout still needs cleanup",
+		StartLine:   9,
+		EndLine:     9,
+		Fingerprint: "fp-body",
+	}}))
+
+	rows, err := store.SearchRationaleFTS(ctx, "phase 2", nil, 10)
+	require.NoError(t, err)
+	require.Len(t, rows, 2)
+	require.Equal(t, "rat-body", rows[0].ID, "content match must stay ahead of a path-only match with a stray digit")
+	require.NotContains(t, rows[1].Snippet, "[2]")
+}
+
 func TestRationaleByKind(t *testing.T) {
 	t.Parallel()
 

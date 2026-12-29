@@ -294,3 +294,72 @@ func TestScoreCandidateReadsAgreedLinkLabelsWithTheTitle(t *testing.T) {
 	require.Empty(t, got.IdentityMatched)
 	require.NotEmpty(t, EnrichCandidate(frame, aliased).Evidence[1:], "the ranking boost still reaches query_specificity")
 }
+
+func TestExtractRetainsContextualSingleDigitsWithoutRelaxingNoise(t *testing.T) {
+	plain7 := Extract("plain text 7")
+	require.Equal(t, []string{"plain", "text", "7"}, plain7.CoreTerms)
+	require.Equal(t, [][]string{{"plain"}, {"text"}, {"7"}}, plain7.SupportTermGroups)
+
+	phase2 := Extract("Phase 2")
+	require.Equal(t, []string{"phase", "2"}, phase2.CoreTerms)
+	require.Equal(t, [][]string{{"phase"}, {"2"}}, phase2.SupportTermGroups)
+
+	for _, bare := range []string{"7", "1 2 3", "a 7"} {
+		frame := Extract(bare)
+		require.Empty(t, frame.Terms, "bare query %q should not retain single digits", bare)
+		require.Empty(t, frame.SupportTermGroups)
+	}
+	require.Equal(t, []string{"10"}, Extract("10 7").CoreTerms)
+	require.Equal(t, []string{"the"}, Extract("the 7").CoreTerms)
+	require.Empty(t, Extract("the 7").SupportTermGroups)
+	require.Equal(t, []string{"plain", "text"}, Extract("plain text a").CoreTerms)
+	require.Equal(t, []string{"plain", "text"}, Extract("plain text x").CoreTerms)
+}
+
+func TestScoreFieldsMatchesSingleDigitsAsWholeTokens(t *testing.T) {
+	frame := Extract("plain text 7")
+	exact := ScoreFields(frame, Fields{Path: "n7.md", Title: "Note 7", Snippet: "[Plain] [text] [7].", SourceSnippet: "[Plain] [text] [7]."})
+	doubleDigit := ScoreFields(frame, Fields{Path: "n77.md", Title: "Note 77", Snippet: "[Plain] [text] 77.", SourceSnippet: "[Plain] [text] 77."})
+	teens := ScoreFields(frame, Fields{Path: "n17.md", Title: "Note 17", Snippet: "[Plain] [text] 17.", SourceSnippet: "[Plain] [text] 17."})
+	other := ScoreFields(frame, Fields{Path: "n0.md", Title: "Note 0", Snippet: "[Plain] [text] 0.", SourceSnippet: "[Plain] [text] 0."})
+
+	require.Greater(t, exact.RankValue, doubleDigit.RankValue)
+	require.Equal(t, doubleDigit.RankValue, other.RankValue, "7 must not substring-match 77")
+	require.Equal(t, teens.RankValue, other.RankValue, "7 must not substring-match 17")
+	require.Contains(t, exact.IdentityMatched, "7")
+	require.Contains(t, exact.ContentMatched, "7")
+	require.NotContains(t, doubleDigit.IdentityMatched, "7")
+	require.NotContains(t, doubleDigit.ContentMatched, "7")
+
+	phaseFrame := Extract("Phase 2")
+	phase2 := ScoreFields(phaseFrame, Fields{Path: "phases/phase-2.md", Title: "Phase 2 Rollout"})
+	phase12 := ScoreFields(phaseFrame, Fields{Path: "phases/phase-12.md", Title: "Phase 12 Archive"})
+	datedPhase1 := ScoreFields(phaseFrame, Fields{Path: "phases/2026-01-01-phase-1.md", Title: "Phase 1 Scoping"})
+	digitOnly := ScoreFields(phaseFrame, Fields{Path: "notes/note-2.md", Title: "Note 2", Snippet: "Plain text 2."})
+	require.Greater(t, phase2.RankValue, phase12.RankValue)
+	require.Equal(t, phase12.RankValue, datedPhase1.RankValue)
+	require.Zero(t, digitOnly.RankValue, "a lone digit match without any query word must not score")
+
+	matcher := phaseFrame.ConceptMatcher()
+	require.Equal(t, 1.0, matcher.Coverage("Phase 2 Rollout"))
+	require.Equal(t, 0.5, matcher.Coverage("Phase 1 Scoping"))
+	require.Equal(t, 0.5, matcher.Coverage("Phase 12 Archive"))
+	require.Equal(t, 0.5, matcher.Coverage("Phase 20 Review"))
+	require.Zero(t, matcher.Coverage("Note 2"), "a lone digit without any query word must not cover")
+
+	substrWordAndDigit := ScoreFields(Extract("cat 2"), Fields{Path: "notes/concatenate-2.md", Title: "Concatenate 2", SourceSnippet: "Concatenate 2"})
+	require.Zero(t, substrWordAndDigit.SupportValue, "support specificity must not count a lone digit when the word only substring-matched")
+
+	// Three words plus a distinguishing digit stays within maxTitleConcepts.
+	threeWordDigit := Extract("mobile app rollout 2")
+	full := ScoreFields(threeWordDigit, Fields{Path: "plans/mobile-app-rollout-2.md", Title: "Mobile App Rollout 2"})
+	wrongNum := ScoreFields(threeWordDigit, Fields{Path: "plans/mobile-app-rollout-3.md", Title: "Mobile App Rollout 3"})
+	missingRollout := ScoreFields(threeWordDigit, Fields{Path: "plans/mobile-app.md", Title: "Mobile App", Breadcrumb: "Mobile App", Heading: "Mobile App"})
+	require.Greater(t, full.RankValue, wrongNum.RankValue)
+	require.Less(t, missingRollout.RankValue, full.RankValue)
+
+	// PhraseTerms retains single digits consistently for all-numeric literals and candidate text.
+	require.Equal(t, []string{"192", "168", "1", "10"}, PhraseTerms("192.168.1.10"))
+	require.Equal(t, []string{"server", "192", "168", "1", "10"}, PhraseTerms("Server 192.168.1.10"))
+	require.Equal(t, []string{"2026", "1", "15"}, PhraseTerms("2026-1-15"))
+}
