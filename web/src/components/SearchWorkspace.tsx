@@ -359,16 +359,43 @@ function RankedSearchWorkspace({
   const location = useRecordLocation(tab.viewParams, active);
   const [reconciled, setReconciled] = useState<{ from: string; to: string } | null>(null);
 
-  const [pendingSelect, setPendingSelect] = useState<{ from: string | null; id: string } | null>(
-    null,
+  const [pendingSelect, setPendingSelect] = useState<{
+    from: string | null;
+    id: string | null;
+  } | null>(null);
+
+  if (pendingSelect !== null && pendingSelect.from !== location.record) setPendingSelect(null);
+
+  const pendingActive = pendingSelect !== null && pendingSelect.from === location.record;
+  const allPagesRead = !previewing && !query.hasNextPage;
+
+  const pendingResolved = useMemo(
+    () =>
+      pendingActive && pendingSelect.id !== null
+        ? resolveRecord(pendingSelect.id, results, allPagesRead)
+        : null,
+    [pendingActive, pendingSelect, results, allPagesRead],
   );
+
+  const pendingReconciled =
+    pendingActive &&
+    !previewing &&
+    pendingSelect.id !== null &&
+    pendingResolved !== null &&
+    pendingResolved !== pendingSelect.id &&
+    ids.includes(pendingResolved)
+      ? pendingResolved
+      : null;
 
   // A user click or key move waiting out useLedgerSelection's URL throttle must not be reset
   // when full results reconcile the previous URL record.
   const hasPendingSelect =
-    pendingSelect !== null &&
-    pendingSelect.from === location.record &&
-    (previewing || query.hasNextPage || ids.includes(pendingSelect.id));
+    pendingActive &&
+    pendingReconciled === null &&
+    (pendingSelect.id === null ||
+      previewing ||
+      query.hasNextPage ||
+      (pendingResolved !== null && ids.includes(pendingResolved)));
 
   const activeRequested =
     location.record !== null &&
@@ -378,17 +405,19 @@ function RankedSearchWorkspace({
       : location.record;
 
   const resolvedRecord = useMemo(
-    () => resolveRecord(activeRequested, results, !previewing && !query.hasNextPage),
-    [activeRequested, results, previewing, query.hasNextPage],
+    () => resolveRecord(activeRequested, results, allPagesRead),
+    [activeRequested, results, allPagesRead],
   );
+
+  const targetRecord = pendingReconciled ?? (hasPendingSelect ? location.record : resolvedRecord);
 
   // The full search or a later page can still hold the linked result, so nothing else opens until
   // every page is read.
   const seeking =
     !hasPendingSelect &&
-    resolvedRecord !== null &&
+    targetRecord !== null &&
     (previewing || query.hasNextPage) &&
-    !ids.includes(resolvedRecord);
+    !ids.includes(targetRecord);
 
   const { fetchNextPage } = query;
 
@@ -410,7 +439,7 @@ function RankedSearchWorkspace({
     ids: seeking || (previewing && location.record === null) ? NO_IDS : ids,
     // While results are missing, one the reader chose can still come on a later page.
     list: previewing || query.hasNextPage ? JSON.stringify(queryKey) : undefined,
-    value: hasPendingSelect ? location.record : resolvedRecord,
+    value: targetRecord,
     onChange: handleRecordChange,
   });
 
@@ -421,7 +450,7 @@ function RankedSearchWorkspace({
       ledgerSelection.select(nextId, options);
     },
     close: () => {
-      setPendingSelect(null);
+      setPendingSelect(location.record !== null ? { from: location.record, id: null } : null);
       ledgerSelection.close();
     },
     // The keys wait for the full order, then move through the results on screen even while seeking.
@@ -433,15 +462,14 @@ function RankedSearchWorkspace({
     !previewing &&
     !seeking &&
     !hasPendingSelect &&
-    location.record !== null &&
-    resolvedRecord !== null &&
-    resolvedRecord !== location.record &&
-    ids.includes(resolvedRecord)
-      ? resolvedRecord
+    targetRecord !== null &&
+    targetRecord !== location.record &&
+    ids.includes(targetRecord)
+      ? targetRecord
       : null;
 
   useEffect(() => {
-    if (reconciledId === null || location.record === null) return;
+    if (reconciledId === null) return;
 
     // Never overwrite a newer user choice waiting in selection state or already on the URL.
     if (selection.selected !== reconciledId) return;
@@ -450,12 +478,17 @@ function RankedSearchWorkspace({
 
     if (urlRecord !== location.record && urlRecord !== reconciled?.to) return;
 
-    if (reconciled?.from !== location.record || reconciled?.to !== reconciledId) {
+    if (pendingActive) setPendingSelect(null);
+
+    if (
+      location.record !== null &&
+      (reconciled?.from !== location.record || reconciled?.to !== reconciledId)
+    ) {
       setReconciled({ from: location.record, to: reconciledId });
     }
 
     if (urlRecord !== reconciledId) location.onRecordChange(reconciledId, { replace: true });
-  }, [reconciledId, location, selection.selected, reconciled]);
+  }, [reconciledId, location, selection.selected, reconciled, pendingActive]);
 
   const open = results.find(({ id }) => id === selection.selected)?.match;
   const response = pages.at(-1);

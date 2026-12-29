@@ -1167,6 +1167,151 @@ describe("SearchWorkspace", () => {
     expect(leaf()).toHaveAccessibleName("Other");
   });
 
+  it("reconciles a quick second preview click when the second result itself rolls up and drops stale pending state on external navigation", async () => {
+    const firstFn = codeMatch("a.go", "A", {
+      kind: "function",
+      fqn: "p.A",
+      anchorID: "a-fn",
+      startLine: 20,
+      endLine: 25,
+      score: 0.9,
+    });
+
+    const firstMod = codeMatch("a.go", "a.go", {
+      kind: "module",
+      fqn: "p.A",
+      anchorID: "a-mod",
+      startLine: 1,
+      endLine: 1,
+      score: 0.85,
+    });
+
+    const secondFn = codeMatch("b.go", "Other", {
+      kind: "function",
+      fqn: "p.Other",
+      anchorID: "b-fn",
+      startLine: 10,
+      endLine: 14,
+      score: 0.8,
+    });
+
+    const secondMod = codeMatch("b.go", "b.go", {
+      kind: "module",
+      fqn: "p.Other",
+      anchorID: "b-mod",
+      startLine: 1,
+      endLine: 1,
+      score: 0.75,
+    });
+
+    const third = codeMatch("c.go", "Third", {
+      kind: "function",
+      fqn: "p.Third",
+      anchorID: "c-fn",
+      startLine: 5,
+      endLine: 8,
+      score: 0.99,
+    });
+
+    const full = deferredReply<WorkspaceSearchResponse>();
+    http.on("GET", "/api/v1/search", (request) =>
+      request.query.get("preview")
+        ? jsonReply<WorkspaceSearchResponse>({
+            count: 2,
+            total: 2,
+            matches: [firstFn, secondFn],
+          })
+        : full.promise,
+    );
+    http.on("GET", "/api/v1/files/view", (request) =>
+      jsonReply({
+        path: request.query.get("path") ?? "b.go",
+        lang: "",
+        content: Array.from({ length: 30 }, (_, index) => `line ${index + 1}`).join("\n"),
+      }),
+    );
+
+    const { followURL, unmount } = renderSearch(null);
+    const first = await screen.findByRole("button", { name: "A" });
+    const second = screen.getByRole("button", { name: "Other" });
+    vi.useFakeTimers();
+
+    try {
+      fireEvent.click(first);
+      followURL();
+      fireEvent.click(second);
+
+      // Both A and Other roll up before the 250 ms throttle fires: Other's rolled-up module wins.
+      full.resolve({ count: 3, total: 3, matches: [third, firstMod, secondMod] });
+      await act(() => vi.advanceTimersByTimeAsync(100));
+      expect(leaf()).toHaveAccessibleName("b.go");
+      expect(new URLSearchParams(window.location.search).get("record")).toBe(
+        "b.go#anchor:b-mod:p.Other",
+      );
+      followURL();
+
+      await act(() => vi.advanceTimersByTimeAsync(250));
+    } finally {
+      vi.useRealTimers();
+    }
+
+    expect(new URLSearchParams(window.location.search).get("record")).toBe(
+      "b.go#anchor:b-mod:p.Other",
+    );
+    expect(leaf()).toHaveAccessibleName("b.go");
+    unmount();
+
+    // R6-1: external URL navigation during the throttle clears pendingSelect so returning to A
+    // still reconciles A -> a-mod on refresh instead of reopening Other.
+    let rolled = false;
+    http.on("GET", "/api/v1/search", () =>
+      jsonReply<WorkspaceSearchResponse>({
+        count: 3,
+        total: 3,
+        matches: rolled ? [third, firstMod, secondFn] : [firstFn, secondFn, third],
+      }),
+    );
+    window.history.replaceState({}, "", "/notes?search=embedded+identifiers");
+    const secondRun = renderSearch(null);
+    const aBtn = await screen.findByRole("button", { name: "A" });
+    const otherBtn = screen.getByRole("button", { name: "Other" });
+    vi.useFakeTimers();
+
+    try {
+      fireEvent.click(aBtn);
+      secondRun.followURL();
+      fireEvent.click(otherBtn);
+
+      // External navigation moves to Third before the throttle fires, then back to A.
+      window.history.replaceState(
+        {},
+        "",
+        "/notes?search=embedded+identifiers&record=c.go%23anchor%3Ac-fn%3Ap.Third",
+      );
+      secondRun.followURL();
+      window.history.replaceState(
+        {},
+        "",
+        "/notes?search=embedded+identifiers&record=a.go%23anchor%3Aa-fn%3Ap.A",
+      );
+      secondRun.followURL();
+      await act(() => vi.advanceTimersByTimeAsync(300));
+    } finally {
+      vi.useRealTimers();
+    }
+
+    expect(leaf()).toHaveAccessibleName("A");
+    rolled = true;
+    await act(() => secondRun.queryClient.invalidateQueries({ queryKey: queryKeys.search.all() }));
+    await waitFor(() =>
+      expect(new URLSearchParams(window.location.search).get("record")).toBe(
+        "a.go#anchor:a-mod:p.A",
+      ),
+    );
+    secondRun.followURL();
+    expect(leaf()).toHaveAccessibleName("a.go");
+  });
+
   it("waits for all pages before treating a legacy link as unambiguous", async () => {
     const first = codeMatch("src/parser.rs", "parser.rs", {
       kind: "module",
