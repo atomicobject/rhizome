@@ -137,6 +137,9 @@ func previewFromHit(ctx context.Context, group semanticQueryGroup, vaultPath str
 		for _, h := range group.hits {
 			// A node chunk's ordinal does not index the note's heading sections.
 			if h.ChunkIndex < 0 || h.Kind == embeddings.OntologyNodeOwnerType {
+				if span := ontologyNodeSpanExcerpt(ctx, vaultPath, h); span != "" {
+					return trimPreview(span, 240)
+				}
 				continue
 			}
 			txt := embeddings.CoreChunkBody(semanticQueryChunkText(ctx, semanticReadNote, vaultPath, h.Path, h.ChunkIndex))

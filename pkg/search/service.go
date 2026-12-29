@@ -102,6 +102,7 @@ func (s *Service) Search(ctx context.Context, spec QuerySpec) (response Response
 	candidates = filterCandidatesByQuery(candidates, spec.Filters)
 	indexingperf.AddCount(ctx, indexingperf.SearchCandidatesFiltered, int64(len(candidates)))
 	candidates = coalesceNoteCandidates(candidates)
+	candidates = coalesceMarkdownHeadingCandidates(candidates)
 
 	results, err := s.rankCandidates(ctx, spec, candidates)
 	if err != nil {

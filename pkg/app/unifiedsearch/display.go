@@ -4,6 +4,7 @@ import (
 	"sort"
 	"strings"
 
+	"github.com/atomicobject/rhizome/pkg/ontology"
 	"github.com/atomicobject/rhizome/pkg/search"
 )
 
@@ -23,7 +24,8 @@ func CoalesceNoteResults(results []search.RankedResult) []DisplayItem {
 	}
 
 	for _, r := range results {
-		if r.Type != "note" || r.Owner.String() == "" {
+		if r.Type != "note" || r.Owner.String() == "" ||
+			(r.NodeRef != nil && r.NodeRef.Kind != "" && r.NodeRef.Kind != ontology.NodeKindNote) {
 			emitNonNote(r)
 			continue
 		}
