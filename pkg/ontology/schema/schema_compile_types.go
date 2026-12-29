@@ -4,7 +4,6 @@ import (
 	"github.com/vektah/gqlparser/v2/ast"
 	"maps"
 	"regexp"
-	"slices"
 	"strings"
 )
 
@@ -432,49 +431,6 @@ func cloneField(field *Field) *Field {
 		}
 	}
 	return &clone
-}
-
-func validateImplements(schema *Schema, typeName string, role TypeRole, fields []*Field, implements []string) error {
-	if slices.Contains(implements, "Section") && role == TypeRoleNote {
-		return compileError(nil, "interface_section_role", typeName, "", "ontology type %s cannot implement Section", typeName)
-	}
-	for _, ifaceName := range implements {
-		if ifaceName == "Section" {
-			continue
-		}
-		iface := schema.Interfaces[ifaceName]
-		if iface == nil {
-			return compileError(nil, "unknown_interface", typeName, "", "ontology type %s implements unknown interface %s", typeName, ifaceName)
-		}
-		for _, ifaceField := range iface.Fields {
-			if err := validateImplementedField(schema, typeName, fields, ifaceField); err != nil {
-				return err
-			}
-		}
-	}
-	return nil
-}
-
-func validateImplementedField(schema *Schema, typeName string, fields []*Field, expected *Field) error {
-	for _, field := range fields {
-		if field.Name != expected.Name {
-			continue
-		}
-		if field.TypeName != expected.TypeName && !TypeMatchesOrImplements(schema, field.TypeName, expected.TypeName) {
-			return compileError(field.position, "interface_field_target", typeName, field.Name, "ontology type %s field %s must target %s to satisfy interface, got %s", typeName, field.Name, expected.TypeName, field.TypeName)
-		}
-		if field.List != expected.List {
-			return compileError(field.position, "interface_field_list", typeName, field.Name, "ontology type %s field %s list shape does not satisfy implemented interface", typeName, field.Name)
-		}
-		if expected.Required && !field.Required {
-			return compileError(field.position, "interface_field_required", typeName, field.Name, "ontology type %s field %s must be required to satisfy implemented interface", typeName, field.Name)
-		}
-		if field.Kind != expected.Kind {
-			return compileError(field.position, "interface_field_kind", typeName, field.Name, "ontology type %s field %s kind %s does not satisfy interface kind %s", typeName, field.Name, field.Kind, expected.Kind)
-		}
-		return nil
-	}
-	return compileError(nil, "interface_field_missing", typeName, expected.Name, "ontology type %s is missing interface field %s", typeName, expected.Name)
 }
 
 func BuiltinSectionFields() []*Field {

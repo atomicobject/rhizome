@@ -123,12 +123,16 @@ func interfaceIdentitySDL(schema *ontoschema.Schema, ifaceName string, implement
 			out = append(out, line)
 		}
 	}
+	return append(out, interfaceNotePathSDL(schema, ifaceName, implementors)...)
+}
+
+func interfaceNotePathSDL(schema *ontoschema.Schema, ifaceName string, implementors []*ontoschema.NoteType) []string {
 	if interfaceNameFree(schema, ifaceName, recordFieldNotePath) && !slices.ContainsFunc(implementors, func(noteType *ontoschema.NoteType) bool {
 		return !hasNotePath(schema, noteType)
 	}) {
-		out = append(out, notePathSDL)
+		return []string{notePathSDL}
 	}
-	return out
+	return nil
 }
 
 func hasNotePath(schema *ontoschema.Schema, noteType *ontoschema.NoteType) bool {

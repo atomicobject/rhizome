@@ -81,10 +81,14 @@ func writeInterfacesSDL(b *strings.Builder, schema *ontoschema.Schema, typeNames
 		b.WriteString(iface.Name)
 		implements := append([]string(nil), iface.Implements...)
 		sectionDerived := ontoschema.TypeMatchesOrImplements(schema, iface.Name, "Section")
+		noteDerived := interfaceExtends(schema, iface, "Note")
 		if sectionDerived && !slices.Contains(implements, "Section") {
 			implements = append(implements, "Section")
 		}
-		if sectionDerived && !slices.Contains(implements, "Node") {
+		if noteDerived && !slices.Contains(implements, "Note") {
+			implements = append(implements, "Note")
+		}
+		if (sectionDerived || noteDerived) && !slices.Contains(implements, "Node") {
 			implements = append(implements, "Node")
 		}
 		if len(implements) > 0 {
@@ -96,18 +100,27 @@ func writeInterfacesSDL(b *strings.Builder, schema *ontoschema.Schema, typeNames
 		}
 		b.WriteString(" {\n")
 		var runtimeNames map[string]struct{}
-		if sectionDerived {
+		switch {
+		case sectionDerived:
 			builtins := append(nodeFieldsSDL(), sectionNodeFieldsSDL(nil)...)
+			writeSDLLines(b, builtins)
+			runtimeNames = runtimeFieldNameSet(builtins)
+		case noteDerived:
+			builtins := nodeFieldsSDL()
 			writeSDLLines(b, builtins)
 			runtimeNames = runtimeFieldNameSet(builtins)
 		}
 		writeAuthoredFields(b, iface.Fields, runtimeNames)
-		writeRelationCountFields(b, iface.Fields, iface.ByName, nil)
+		writeRelationCountFields(b, iface.Fields, iface.ByName, runtimeNames)
 		implementors := interfaceImplementors(schema, typeNames, iface.Name)
 		writeSDLLines(b, recordFactSDL(func(field string) bool {
 			return interfaceRecordFactFree(schema, iface.Name, implementors, field)
 		}))
-		if !sectionDerived {
+		switch {
+		case sectionDerived:
+		case noteDerived:
+			writeSDLLines(b, interfaceNotePathSDL(schema, iface.Name, implementors))
+		default:
 			writeSDLLines(b, interfaceIdentitySDL(schema, iface.Name, implementors))
 		}
 		b.WriteString("}\n\n")
@@ -187,6 +200,8 @@ func nodeFieldsSDLForType(noteType *ontoschema.NoteType) []string {
 	}
 	out := make([]string, 0, len(fields))
 	for _, field := range fields {
+		// Keep argument-bearing Node built-ins (neighborhood, localGraph) so
+		// authored fields with those names stay shadowed instead of breaking SDL.
 		name := strings.TrimSpace(strings.SplitN(field, ":", 2)[0])
 		if noteType.ByName[name] != nil {
 			continue
