@@ -67,7 +67,7 @@ query Explain($type: String!) {
 | Which of these records resolve? | Deduplicate canonical refs, skip an empty batch and use `nodes(refs:)`. Check per-item errors and page truncation. |
 | How many match? | Use a relationship count or indexed `groupCounts` with the intended filters and distinctness. |
 | What belongs on this page? | Filter and sort at the root. Select cheap fields, then batch expensive details only for the rows that need them. |
-| Did we check every match? | Follow each alias in `extensions.typedRoots` through its next offsets. Narrow or partition at an unknown candidate bound. Report any uncovered scope. |
+| Did we check every match? | Follow each alias in `extensions.typedRoots` through its next offsets. At an unknown candidate bound, retry after indexing on `source_unavailable` or narrow/partition the query. Report any uncovered scope. |
 
 Put filters, sorting, `semantic:`/`text:` matching, field selection and 1-hop related records (`neighborhood`, `localGraph` or typed relations) in GraphQL. Use JavaScript to coordinate calls, hydrate selected bodies with `rzm.files`, join and project. Put compatible roots in one operation: up to four groups can run concurrently, and roots sharing the metadata inventory (including typed `find:`) run in sequence. Conceptual or untyped content across notes and code uses `rzm.semanticQuery`; symbol and reference evidence uses the code operations.
 

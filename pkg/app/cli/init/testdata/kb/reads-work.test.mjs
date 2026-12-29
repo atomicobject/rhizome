@@ -82,6 +82,7 @@ test('inquire marks a missing text match incomplete without exposing the warning
   rzm.ontologyQuery = async (request) => {
     const result = await query(request);
     if (request.query.includes('r: assertion(')) {
+      result.payload.extensions.typedRoots.r = { status: 'unknown_candidate_bound', hasMore: null, nextOffset: null };
       result.payload.extensions.warnings = [{ code: 'source_unavailable', path: ['r'], message: 'Skipped private.md' }];
     }
     return result;
@@ -92,6 +93,62 @@ test('inquire marks a missing text match incomplete without exposing the warning
   assert.equal(out.truncated, true);
   assert.deepEqual(out.truncatedRoots, ['assertion']);
   assert.doesNotMatch(JSON.stringify(out), /private\.md/);
+});
+
+test('evidence trace preserves source_unavailable on unknown_candidate_bound mention search', async (t) => {
+  const root = vault(t);
+  const { trace } = await import(new URL('scripts/reads/lib/evidence.mjs', module).href);
+  const rzm = {
+    async ontologyQuery({ query }) {
+      if (query.includes('query Start(')) {
+        return {
+          ok: true,
+          payload: {
+            data: {
+              item: [],
+              rule: [],
+              claim: [],
+              assertion: [{ kbId: 'a-1', path: 'assertions/a-1.md', kind: 'claim', headline: 'H', status: 'active', connectionsSection: { content: '' }, sourcesSection: { citations: [] } }],
+              named: [],
+            },
+            extensions: { typedRoots: { item: { status: 'complete', hasMore: false }, rule: { status: 'complete', hasMore: false }, claim: { status: 'complete', hasMore: false }, assertion: { status: 'complete', hasMore: false }, named: { status: 'complete', hasMore: false } } },
+          },
+        };
+      }
+      if (query.includes('i0: assertion(text:')) {
+        const aliases = [...query.matchAll(/\b([a-z]\d+|back):/g)].map((m) => m[1]);
+        const data = Object.fromEntries(aliases.map((a) => [a, []]));
+        const typedRoots = Object.fromEntries(aliases.map((a) => [a, a === 'i0' ? { status: 'unknown_candidate_bound', hasMore: null, nextOffset: null } : { status: 'complete', hasMore: false }]));
+        return {
+          ok: true,
+          payload: {
+            data,
+            extensions: {
+              typedRoots,
+              warnings: [{ code: 'source_unavailable', path: ['i0'], message: 'Retry after indexing finishes.' }],
+            },
+          },
+        };
+      }
+      const aliases = [...query.matchAll(/\b([a-zA-Z]\w*):/g)].map((m) => m[1]).filter((a) => !['field', 'op', 'value', 'values', 'first', 'offset', 'filters'].includes(a));
+      return {
+        ok: true,
+        payload: {
+          data: Object.fromEntries(aliases.map((a) => [a, []])),
+          extensions: { typedRoots: Object.fromEntries(aliases.map((a) => [a, { status: 'complete', hasMore: false }])) },
+        },
+      };
+    },
+  };
+  const cwd = process.cwd();
+  process.chdir(root);
+  let out;
+  try {
+    out = await trace(rzm, { id: 'a-1' });
+  } finally {
+    process.chdir(cwd);
+  }
+  assert.equal(out.incomplete['links to a-1'], 'source_unavailable');
 });
 
 test('inquire asks a vault with no embedding provider for semantic recall once, then reads every root lexically', async (t) => {
