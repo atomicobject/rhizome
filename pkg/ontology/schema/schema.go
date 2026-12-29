@@ -307,6 +307,9 @@ func compileSchema(vaultPath string, authoredFiles []AuthoredFile, pathCase path
 		if err := validateImplements(schema, noteType.Name, noteType.Role, noteType.Fields, noteType.Implements); err != nil {
 			return nil, err
 		}
+		if err := validateNodeBuiltinFields(noteType); err != nil {
+			return nil, err
+		}
 	}
 
 	return schema, nil

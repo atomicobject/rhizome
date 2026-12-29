@@ -218,8 +218,15 @@ func (e *executor) sectionRootFieldValues(section *sectionRecord, fieldName stri
 	if section == nil {
 		return nil
 	}
-	switch strings.TrimSpace(fieldName) {
+	trimmed := strings.TrimSpace(fieldName)
+	noteType := e.schema.Types[section.TypeName]
+	switch trimmed {
 	case "title":
+		if noteType != nil {
+			if field := noteType.ByName[trimmed]; field != nil {
+				return section.fieldValues(field, section.PropertyCase)
+			}
+		}
 		if section.Projection != nil {
 			return []string{nodeCatalogTitleFromProjection(section.Projection)}
 		}
@@ -236,7 +243,6 @@ func (e *executor) sectionRootFieldValues(section *sectionRecord, fieldName stri
 	case "ref":
 		return []string{e.sectionNodeRef(section).String()}
 	}
-	noteType := e.schema.Types[section.TypeName]
 	if noteType == nil {
 		return nil
 	}
