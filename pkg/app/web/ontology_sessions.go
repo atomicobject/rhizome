@@ -36,6 +36,7 @@ type ontologyEditSession struct {
 	Overlay               *ontologyEditSessionReadOverlayCache
 	Receipts              map[string]ontologyEditRequestReceipt
 	NarrativeLastPrevious map[string]string
+	RowPreviewWitnesses   map[string]*noteRowPreviewWitnesses
 }
 
 type ontologyEditSessionReadOverlayCache struct {

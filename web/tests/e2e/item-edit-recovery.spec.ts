@@ -356,3 +356,124 @@ test("failed restore and a dropped Save request keep the checked item available"
     original.replace(`- [ ] ${target}`, `- [x] ${target}`),
   );
 });
+
+base(
+  "rapid same-row view edits survive a delayed stage reply and persist after reload",
+  async ({ page, request }) => {
+    const status = await (await request.get("/api/v1/status")).json();
+    const file = path.join(status.vaultPath, notePath);
+    const original = readFileSync(file, "utf8");
+    const pristine = readFileSync(fixture, "utf8");
+
+    let unblockDone!: () => void;
+    let markDoneFetched!: () => void;
+
+    const doneGate = new Promise<void>((resolve) => {
+      unblockDone = resolve;
+    });
+
+    const doneFetched = new Promise<void>((resolve) => {
+      markDoneFetched = resolve;
+    });
+
+    const stageStatuses: number[] = [];
+
+    try {
+      writeFileSync(file, pristine);
+      await expect
+        .poll(async () => {
+          const response = await request.post("/api/v1/views/e2e.action-items/execute", {
+            data: {},
+          });
+
+          if (!response.ok()) return false;
+          const data = await response.json();
+          const row = data.rows?.find((item: { title?: string }) => item.title === target);
+
+          return (
+            Array.isArray(row?.fields?.status) &&
+            row.fields.status.includes("open") &&
+            row?.fields?.done === "false" &&
+            Array.isArray(row?.fields?.assignedTo) &&
+            row.fields.assignedTo.includes("[[notes/people/alice]]")
+          );
+        })
+        .toBe(true);
+
+      await page.setViewportSize({ width: 1920, height: 900 });
+      await page.route(stage, async (route) => {
+        const body = route.request().postDataJSON();
+        const response = await route.fetch();
+        stageStatuses.push(response.status());
+
+        if (
+          Array.isArray(body?.ops) &&
+          body.ops.some((op: { field?: string }) => op.field === "done")
+        ) {
+          markDoneFetched();
+          await doneGate;
+        }
+
+        await route.fulfill({ response });
+      });
+
+      await page.goto("/notes");
+      await page.getByRole("button", { name: "Work", exact: true }).click();
+      await page.getByRole("button", { name: "Action Items Editing Fixture", exact: true }).click();
+      await expect(
+        page.getByRole("heading", { name: "Action Items Editing Fixture" }),
+      ).toBeVisible();
+
+      const row = page.locator(".configured-view__row").filter({ hasText: target });
+      await expect(row).toContainText("Alice", { timeout: 15_000 });
+
+      const firstRefresh = page.waitForResponse(
+        (response) =>
+          response.url().includes("/api/v1/views/e2e.action-items/execute") && response.ok(),
+      );
+
+      await row.getByRole("button", { name: "Edit Status" }).click();
+      await row.getByRole("combobox", { name: "Edit Status" }).selectOption("blocked");
+      await expect(row.getByRole("button", { name: "Edit Status" })).toContainText(/blocked/i);
+      await expect(page.locator(".ontology-edit-bar")).toContainText("1 change");
+      await firstRefresh;
+
+      await row.getByLabel("Edit Done").check();
+      await expect(row.getByLabel("Edit Done")).toBeChecked();
+      await doneFetched;
+
+      await row.getByRole("button", { name: "Edit Assigned To" }).click();
+      const assignee = row.getByRole("combobox", { name: "Edit Assigned To" });
+      const bobOption = assignee.locator("option", { hasText: "Bob" });
+      await expect(bobOption).toHaveCount(1);
+      const bobValue = await bobOption.getAttribute("value");
+      expect(bobValue).toBeTruthy();
+      await assignee.selectOption({ value: bobValue! });
+
+      unblockDone();
+
+      await expect(row.getByRole("link", { name: "Bob" })).toBeVisible();
+      await expect(page.locator(".ontology-edit-bar")).toContainText("3 changes");
+
+      const commitResponse = await clickAndWait(save(page), `${sessions}/*/commit`);
+      expect(commitResponse.ok(), await commitResponse.text()).toBe(true);
+      await expect(page.locator(".ontology-edit-bar")).toHaveCount(0);
+      expect(stageStatuses.every((code) => code === 200)).toBe(true);
+
+      await page.reload();
+      await expect(
+        page.getByRole("heading", { name: "Action Items Editing Fixture" }),
+      ).toBeVisible();
+      const persisted = page.locator(".configured-view__row").filter({ hasText: target });
+      await expect(persisted.getByRole("button", { name: "Edit Status" })).toContainText(
+        /blocked/i,
+      );
+      await expect(persisted.getByLabel("Edit Done")).toBeChecked();
+      await expect(persisted.getByRole("link", { name: "Bob" })).toBeVisible();
+    } finally {
+      unblockDone();
+      writeFileSync(file, original);
+      await expect.poll(() => recordFragments(request)).toHaveLength(2);
+    }
+  },
+);

@@ -111,7 +111,8 @@ func (s *Server) admitOntologyEditOps(ops []OntologyEditOp) error {
 }
 
 func (s *Server) canonicalizeOntologyEditOps(ctx context.Context, defs *ontologyDefinitions, ops []OntologyEditOp) ([]OntologyEditOp, error) {
-	return s.canonicalizeOntologyEditOpsForSessionLocked(ctx, defs, nil, ops)
+	var targets itemEditTargets
+	return s.canonicalizeOntologyEditOpsWithTargetsLocked(ctx, defs, nil, ops, &targets)
 }
 
 func isOntologyFieldEdit(op OntologyEditOp) bool {
@@ -123,7 +124,7 @@ func isOntologyFieldEdit(op OntologyEditOp) bool {
 }
 
 // A non-nil session must stay locked through appending the canonical operations.
-func (s *Server) canonicalizeOntologyEditOpsForSessionLocked(ctx context.Context, defs *ontologyDefinitions, session *ontologyEditSession, ops []OntologyEditOp) ([]OntologyEditOp, error) {
+func (s *Server) canonicalizeOntologyEditOpsWithTargetsLocked(ctx context.Context, defs *ontologyDefinitions, session *ontologyEditSession, ops []OntologyEditOp, targets *itemEditTargets) ([]OntologyEditOp, error) {
 	// Docs: [[ontology-edit-replay-conflict-contract]]
 	// requires web sessions to persist canonical node identity in addition to
 	// the author-facing locator that came from the UI.
@@ -132,7 +133,6 @@ func (s *Server) canonicalizeOntologyEditOpsForSessionLocked(ctx context.Context
 	}
 	out := cloneOntologyEditOps(ops)
 	nodeScope := s.nodeReadScope(ctx, defs)
-	var targets itemEditTargets
 	for i := range out {
 		ref, err := ontologyNodeRefFromOp(out[i])
 		if err != nil {
