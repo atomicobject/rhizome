@@ -1,6 +1,8 @@
 package ontology
 
 import (
+	"bytes"
+	"encoding/json"
 	"fmt"
 	"slices"
 	"strings"
@@ -9,9 +11,9 @@ import (
 )
 
 // ProjectedEditFieldValue returns the exact edit-level value and kind ("unset",
-// "null", "scalar", "list", or "object") currently stored for fieldName on
-// projection without collapsing empty lists, blank list elements, empty scalars,
-// or null values together.
+// "null", "scalar", "list", "raw-list", or "object") currently stored for
+// fieldName on projection without collapsing empty lists, blank list elements,
+// empty scalars, or null values together.
 func ProjectedEditFieldValue(projection *NodeProjection, fieldName string) ([]string, string, bool) {
 	if projection == nil {
 		return nil, "", false
@@ -156,13 +158,12 @@ func rawEditFieldValue(field *ontoschema.Field, raw any) ([]string, string) {
 		for _, item := range typed {
 			if item == nil {
 				hasNull = true
-				values = append(values, "null")
 				continue
 			}
 			values = append(values, rawEditListItem(field, item))
 		}
 		if hasNull {
-			return []string{"[" + strings.Join(values, ", ") + "]"}, "raw-list"
+			return []string{marshalCanonicalEditValue(field, typed)}, "raw-list"
 		}
 		return values, "list"
 	case []string:
@@ -172,7 +173,7 @@ func rawEditFieldValue(field *ontoschema.Field, raw any) ([]string, string) {
 		}
 		return values, "list"
 	case map[string]any, map[any]any:
-		return []string{fmt.Sprint(typed)}, "object"
+		return []string{marshalCanonicalEditValue(field, typed)}, "object"
 	case string:
 		return []string{normalizeFieldValue(field, typed)}, "scalar"
 	default:
@@ -181,6 +182,50 @@ func rawEditFieldValue(field *ontoschema.Field, raw any) ([]string, string) {
 			return []string{fmt.Sprint(typed)}, "scalar"
 		}
 		return normalizeFieldValues(field, values), "scalar"
+	}
+}
+
+func marshalCanonicalEditValue(field *ontoschema.Field, raw any) string {
+	normalized := normalizeCanonicalEditValue(field, raw)
+	var buf bytes.Buffer
+	enc := json.NewEncoder(&buf)
+	enc.SetEscapeHTML(false)
+	if err := enc.Encode(normalized); err != nil {
+		return fmt.Sprintf("%#v", normalized)
+	}
+	return strings.TrimSuffix(buf.String(), "\n")
+}
+
+func normalizeCanonicalEditValue(field *ontoschema.Field, raw any) any {
+	switch typed := raw.(type) {
+	case nil:
+		return nil
+	case []any:
+		out := make([]any, len(typed))
+		for i, item := range typed {
+			out[i] = normalizeCanonicalEditValue(field, item)
+		}
+		return out
+	case []string:
+		out := make([]string, len(typed))
+		for i, item := range typed {
+			out[i] = normalizeFieldValue(field, item)
+		}
+		return out
+	case map[string]any:
+		out := make(map[string]any, len(typed))
+		for k, v := range typed {
+			out[k] = normalizeCanonicalEditValue(field, v)
+		}
+		return out
+	case map[any]any:
+		out := make(map[string]any, len(typed))
+		for k, v := range typed {
+			out[fmt.Sprint(k)] = normalizeCanonicalEditValue(field, v)
+		}
+		return out
+	default:
+		return rawEditListItem(field, typed)
 	}
 }
 

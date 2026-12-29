@@ -474,6 +474,27 @@ func TestPublicImmediateEditsWitnessSeparatesEmptyListBlankItemScalarAndUnset(t 
 		require.Equal(t, ontology.CommitOutcomeCommitted, wroteNullStr.Outcome)
 		require.Equal(t, "---\nstatus: open\nowners: [\"null\"]\n---\n# Clear\n", fNullWrite.readPlan())
 
+		// Null-containing lists preserve item boundaries across concurrent external edits.
+		fBoundary := newClearPlanFixture(t, "---\nstatus: open\nowners: [null, \"a, b\"]\n---\n# Clear\n")
+		var boundarySession OntologyEditSessionResponse
+		postJSON(t, fBoundary.server.URL+"/api/v1/edit-sessions", OntologyEditSessionCreateRequest{
+			Ops: []OntologyEditOp{{Kind: "setField", Path: "plans/clear.md", Field: "owners", Values: []string{"Nia"}}},
+		}, &boundarySession)
+		const driftedBoundary = "---\nstatus: open\nowners: [null, a, b]\n---\n# Clear\n"
+		require.NoError(t, os.WriteFile(filepath.Join(fBoundary.fixture.root, "plans", "clear.md"), []byte(driftedBoundary), 0o644))
+		boundaryConflictRaw := fBoundary.postRaw(
+			"/api/v1/edit-sessions/"+boundarySession.SessionID+"/commit",
+			`{}`,
+			http.StatusConflict,
+		)
+		var boundaryConflict OntologyEditSessionResponse
+		require.NoError(t, json.Unmarshal(boundaryConflictRaw, &boundaryConflict))
+		require.Len(t, boundaryConflict.Conflicts, 1)
+		require.Equal(t, ontology.ConflictKindFieldChanged, boundaryConflict.Conflicts[0].Kind)
+		require.Equal(t, "scalar", boundaryConflict.Conflicts[0].CurrentValueKind)
+		require.Equal(t, []string{`[null,"a","b"]`}, boundaryConflict.Conflicts[0].CurrentValues)
+		require.Equal(t, driftedBoundary, fBoundary.readPlan())
+
 		// Markdown and HTML null/blank relation and list editor payloads + single-relation no-op pruning.
 		for name, tc := range map[string]struct {
 			path    string
