@@ -100,7 +100,7 @@ run() {
 }
 run index
 # Background index work can still be settling right after `rzm index` returns
-# ("stale search continuation"), so search gets a few short retries.
+# ("index changed during search"), so search gets a few short retries.
 for attempt in 1 2 3 4 5; do
 	run search "invoice" --limit 3 && break
 	[ "$attempt" = 5 ] && fail "search kept failing"

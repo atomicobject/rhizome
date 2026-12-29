@@ -141,6 +141,9 @@ func Execute(ctx context.Context, opts ApplicationOptions) (ApplicationResult, e
 	}
 	result, err := runRuntime(ctx, runtimeOpts)
 	if err != nil {
+		if cursor != nil && errors.Is(err, ErrIndexChanged) {
+			return ApplicationResult{}, fmt.Errorf("%w: %w", ErrCursorStale, err)
+		}
 		return ApplicationResult{}, err
 	}
 	if result.Cleanup != nil {

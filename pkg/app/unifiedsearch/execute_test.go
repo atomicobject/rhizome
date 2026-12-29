@@ -318,3 +318,50 @@ func TestExecuteFreeFormModesUseSharedIntentHeuristicForEveryFacet(t *testing.T)
 	require.True(t, seen)
 	require.Equal(t, "inferred", result.Request.IntentSource)
 }
+
+func TestExecuteDistinguishesFirstPageIndexChangeFromStaleContinuation(t *testing.T) {
+	vault := t.TempDir()
+	runtime := Options{NoteFormats: testNoteFormats(t), Query: "policy", IntentInput: string(search.IntentSearch), VaultPath: vault}
+	var calls atomic.Int32
+	_, err := Execute(context.Background(), ApplicationOptions{
+		Profile:      ProfileInteractive,
+		VisibleLimit: 1,
+		Runtime:      runtime,
+		runRuntime: func(context.Context, Options) (Result, error) {
+			calls.Add(1)
+			return Result{}, ErrIndexChanged
+		},
+	})
+	require.ErrorIs(t, err, ErrIndexChanged)
+	require.NotErrorIs(t, err, ErrCursorStale)
+	require.Equal(t, int32(1), calls.Load(), "first-page generation change must not retry")
+
+	first, err := Execute(context.Background(), ApplicationOptions{
+		Profile:      ProfileInteractive,
+		VisibleLimit: 1,
+		Runtime:      runtime,
+		runRuntime: func(context.Context, Options) (Result, error) {
+			return Result{IndexGeneration: "generation-1", Results: []search.RankedResult{
+				{Candidate: search.Candidate{SourceRef: search.SourceRef{Path: "a.md"}, Handle: knowledge.NoteHandle("a.md"), Type: "note"}, FinalScore: 2},
+				{Candidate: search.Candidate{SourceRef: search.SourceRef{Path: "b.md"}, Handle: knowledge.NoteHandle("b.md"), Type: "note"}, FinalScore: 1},
+			}}, nil
+		},
+	})
+	require.NoError(t, err)
+	require.NotEmpty(t, first.Continuation)
+
+	calls.Store(0)
+	_, err = Execute(context.Background(), ApplicationOptions{
+		Profile:      ProfileInteractive,
+		VisibleLimit: 1,
+		Continuation: first.Continuation,
+		Runtime:      runtime,
+		runRuntime: func(context.Context, Options) (Result, error) {
+			calls.Add(1)
+			return Result{}, ErrIndexChanged
+		},
+	})
+	require.ErrorIs(t, err, ErrCursorStale)
+	require.ErrorIs(t, err, ErrIndexChanged)
+	require.Equal(t, int32(1), calls.Load(), "continuation generation change must not retry")
+}

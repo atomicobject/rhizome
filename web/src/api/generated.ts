@@ -3736,6 +3736,15 @@ export interface operations {
           "application/json": components["schemas"]["SearchResponse"];
         };
       };
+      /** @description Search could not complete against a single index generation (`INDEX_CHANGED` on a first-page search without a continuation token, or `CONTINUATION_STALE` when a continuation token's index generation or ranked window changed). */
+      409: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorResponse"];
+        };
+      };
     };
   };
   searchPublicNotes: {

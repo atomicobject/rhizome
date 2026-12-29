@@ -1601,6 +1601,46 @@ describe("SearchWorkspace", () => {
       expect(await screen.findByRole("button", { name: "Best match" })).toBeVisible();
     });
 
+    it("recovers cleanly when the index changes during the first page without claiming a stale continuation", async () => {
+      const firstFull = deferredReply<{ error: string; code: string }>();
+      const refreshed = deferredReply<WorkspaceSearchResponse>();
+      let fullCalls = 0;
+      let previewCalls = 0;
+      http.on("GET", "/api/v1/search", (request) => {
+        if (request.query.get("preview")) {
+          previewCalls += 1;
+
+          return previewCalls === 1
+            ? jsonReply({ count: 1, matches: [early] })
+            : new Promise(() => {});
+        }
+
+        fullCalls += 1;
+
+        return fullCalls === 1 ? firstFull.promise : refreshed.promise;
+      });
+      renderSearch(null);
+      await screen.findByRole("button", { name: "Early match" });
+
+      firstFull.resolve({ error: "index changed during search", code: "INDEX_CHANGED" }, 409);
+
+      expect(await screen.findByText("Index changed during search")).toBeVisible();
+      expect(screen.getByRole("status")).toHaveTextContent(
+        /The index updated while this search was running\./,
+      );
+      expect(screen.queryByRole("alert")).toBeNull();
+      expect(screen.queryByText(/stale search continuation/i)).toBeNull();
+      expect(screen.queryByRole("button", { name: "Early match" })).toBeNull();
+      expect(fullCalls).toBe(1);
+
+      fireEvent.click(screen.getByRole("button", { name: "Refresh search" }));
+      await waitFor(() => expect(fullCalls).toBe(2));
+      expect(screen.queryByRole("button", { name: "Early match" })).toBeNull();
+
+      refreshed.resolve({ count: 1, total: 1, matches: [best] });
+      expect(await screen.findByRole("button", { name: "Best match" })).toBeVisible();
+    });
+
     it("shows the failure instead of the early matches when the full search fails", async () => {
       const full = searchInTwoSteps({ count: 1, matches: [early] });
       renderSearch(null);
@@ -1796,6 +1836,48 @@ describe("SearchWorkspace", () => {
     ).toBeVisible();
     expect(screen.getByRole("button", { name: "Retry" })).toBeVisible();
     expect(screen.getByRole("button", { name: "Cached contract" })).toBeVisible();
+  });
+
+  it("explains when the index changes during a refresh while keeping previous results visible", async () => {
+    let calls = 0;
+    http.on("GET", "/api/v1/search", (request) => {
+      if (request.query.get("preview")) return jsonReply({ count: 0, matches: [] });
+      calls += 1;
+
+      if (calls === 2) {
+        return jsonReply({ error: "index changed during search", code: "INDEX_CHANGED" }, 409);
+      }
+
+      return jsonReply<WorkspaceSearchResponse>({
+        count: 1,
+        total: 1,
+        matches: [
+          {
+            type: "note",
+            path: "docs/spec.md",
+            title: calls === 1 ? "Cached contract" : "Updated contract",
+            snippetStatus: "available",
+            snippet: "Previously loaded evidence.",
+          },
+        ],
+      });
+    });
+    const { queryClient } = renderSearch(null);
+    expect(await screen.findByRole("button", { name: "Cached contract" })).toBeVisible();
+
+    await act(async () => {
+      await queryClient.invalidateQueries({ queryKey: queryKeys.search.all() });
+    });
+
+    expect(
+      await screen.findByText(
+        /^The index changed while refreshing\. The previous results remain visible\./,
+      ),
+    ).toBeVisible();
+    expect(screen.getByRole("button", { name: "Cached contract" })).toBeVisible();
+
+    fireEvent.click(screen.getByRole("button", { name: "Retry" }));
+    expect(await screen.findByRole("button", { name: "Updated contract" })).toBeVisible();
   });
 });
 
